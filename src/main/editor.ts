@@ -12,10 +12,11 @@ function message(error: unknown): string {
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
   const open = sessions.get(sender.id)
-  if (open && open.root === target.root && open.asset.meta.assetId === target.assetId) return open
+  const stageId = target.stageId ?? '04-touch'
+  if (open && open.root === target.root && open.asset.meta.assetId === target.assetId && open.stage.stageId === stageId) return open
   open?.close()
   sessions.delete(sender.id)
-  const next = await EditorSession.open(target.root, target.assetId)
+  const next = await EditorSession.open(target.root, target.assetId, stageId)
   sessions.set(sender.id, next)
   next.watch(() => {
     if (sender.isDestroyed()) return

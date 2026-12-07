@@ -73,4 +73,6 @@ export type EditorResult =
 export interface EditorTarget {
   root: string
   assetId: string
+  /** Stage whose draft the editor opens; left out = `04-touch`. A motion stage is `motion-<id>`. */
+  stageId?: string
 }

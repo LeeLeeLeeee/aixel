@@ -14,6 +14,7 @@ import { decodePng } from '../core/png'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorHistoryRow, EditorLayer, EditorView } from '../shared/editor'
 
+const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑그림', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
@@ -52,11 +53,11 @@ export class EditorSession {
     readonly stage: StageStore<PixelDocument>
   ) {}
 
-  static async open(root: string, assetId: string): Promise<EditorSession> {
+  static async open(root: string, assetId: string, stageId = DEFAULT_STAGE): Promise<EditorSession> {
     const lib = await openLibrary(root)
     const asset = await openAsset(lib, assetId)
     if (asset.meta.method !== 'pixel') throw new Error(`픽셀 편집기는 픽셀 에셋만 엽니다(이 에셋: ${asset.meta.method})`)
-    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    const stage = new StageStore<PixelDocument>(asset, stageId)
     if (!(await stage.hasDraft())) {
       const latest = await stage.latestVersion()
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
