@@ -1,7 +1,8 @@
 import type { MethodRunTask, RunResult, RunView } from '../shared/runs'
 import type { KeyPermission } from './ai/keys'
 import type { AiTool } from './ai/tools'
-import type { AssetMeta } from './asset'
+import type { AssetHandle, AssetMeta } from './asset'
+import type { KindSettings } from '../shared/kinds'
 import type { BlobStore } from './blobs'
 import type { MethodGraph, MethodOutput } from './kinds/tileRegistry'
 import type { EditBundle, EditChange } from './edits'
@@ -13,6 +14,7 @@ import type { InputRef } from './stage'
  */
 export interface MethodContext {
   blobs: BlobStore
+  stage?: { asset: AssetHandle; id: string }
 }
 
 /** A check result area in document units (cells for pixel; pixels of a render for 3D later). */
@@ -82,6 +84,8 @@ export interface DrawingMethod<D = unknown> {
   exportStage: string
   output?: MethodOutput<D>['output']
   graph?: MethodGraph['graph']
+  /** Whether this method can create the requested kind and settings. Methods without this hook can be imported. */
+  kindSettingsProblem?(kind: string, settings: KindSettings): string | null
   /** Open: check and type a stored document. Save is plain JSON of the returned value. */
   parseDocument(value: unknown): D
   /** Hashes old edit records used for the same document (one per older schema it could have been saved as). */
@@ -90,12 +94,14 @@ export interface DrawingMethod<D = unknown> {
   versionDocument?(doc: D): D
   /** Method-owned tasks. Existing pixel runs use the stage bridge. */
   runs?: MethodRuns<D>
+  /** Routes even a generic value edit to methods whose edits must validate typed transitions. */
+  typedEdits?: boolean
   /**
-   * Apply one method-specific change (`type` other than `value`). `backward` undoes a recorded change.
+   * Apply one method-specific change. `backward` undoes a recorded change.
    * Must check everything before changing anything and throw if any `before` does not match.
-   * Returns the change as it should be recorded (e.g. with the picture before and after), so undo is exact.
+   * Returns the change as it should be recorded (e.g. with the picture before and after), so undo is exact. Dependent changes may be recorded together in their application order.
    */
-  applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }>
+  applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange | EditChange[] }>
   /** Check problems that stop confirming a version, one plain line each. Absent or empty: nothing stops it. */
   commitBlockers?(doc: D, ctx: MethodContext): Promise<string[]>
   renderPreview(doc: D, ctx: MethodContext, opts?: { frame?: string }): Promise<Buffer>

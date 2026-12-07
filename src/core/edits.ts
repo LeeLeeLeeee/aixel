@@ -7,8 +7,8 @@ export type Author = 'human' | `run:${string}` | `tool:${string}`
 export const HUMAN_DEFAULT_REASON = '손으로 고침'
 
 /**
- * A change that sets one value in the document, found by path. Methods with no cell grid (3D scene values,
- * 2D brush settings) record their edits this way; it works on any method's document.
+ * A change that sets one value in the document, found by path. Methods that need to validate all changes
+ * can opt into method-specific validation even for this change.
  */
 export interface ValueChange {
   type: 'value'

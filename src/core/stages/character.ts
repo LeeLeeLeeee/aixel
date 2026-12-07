@@ -111,6 +111,7 @@ export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle>
 
 export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
+  if (asset.meta.method !== 'pixel') throw new Error('이 방식은 자체 단계 연결을 사용합니다.')
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
   const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')

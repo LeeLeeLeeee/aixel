@@ -254,6 +254,7 @@ function finishTarget(stage: StageView, first: boolean): string | null {
 export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
+    if (task.kind === 'method') return stage.def.label
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
@@ -262,10 +263,9 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
     }
-    // Method-owned tasks get their scope text from their own screen.
-    const redo = (task as Extract<RunTask, { kind: 'redo' }>).redo
+    const { redo } = task
     if (stage.def.candidates) {
-      const count = (task as Extract<RunTask, { kind: 'redo' }>).design?.count ?? 1
+      const count = task.design?.count ?? 1
       return redo.kind === 'restart' ? `새 시안 ${count}장 · 요청 글에서` : `새 시안 ${count}장 · 같은 요청과 이유로`
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`

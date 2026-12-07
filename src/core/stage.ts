@@ -100,7 +100,7 @@ export class StageStore<D = unknown> {
   ) {
     this.dir = assetPaths.stage(asset.dir, stageId)
     this.method = getMethod(asset.meta.method) as DrawingMethod<D>
-    this.ctx = { blobs: asset.blobs }
+    this.ctx = { blobs: asset.blobs, stage: { asset, id: stageId } }
   }
 
   private get draftPath(): string {
@@ -220,7 +220,8 @@ export class StageStore<D = unknown> {
       for (const change of input.changes) {
         const result = await this.applyOne(doc, change, 'forward')
         doc = result.doc
-        recorded.push(result.recorded)
+        if (Array.isArray(result.recorded)) recorded.push(...result.recorded)
+        else recorded.push(result.recorded)
       }
       doc = this.method.parseDocument(doc)
       const afterHash = documentHash(doc)
@@ -360,7 +361,13 @@ export class StageStore<D = unknown> {
         const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
         throw new Error(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
       }
-      const n = ((await this.listVersions()).at(-1) ?? 0) + 1
+      const document = this.method.versionDocument?.(draft.document) ?? draft.document
+      const hash = documentHash(document)
+      const last = (await this.listVersions()).at(-1)
+      if (this.method.versionDocument && last !== undefined && this.matchesDocumentHash(document, (await this.readVersion(last)).documentHash)) {
+        throw new Error('이미 확정한 판입니다.')
+      }
+      const n = (last ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
       const version: VersionFile<D> = {
         schemaVersion: 1,
@@ -369,9 +376,9 @@ export class StageStore<D = unknown> {
         version: n,
         committedAt: new Date().toISOString(),
         committedBy: 'human',
-        documentHash: documentHash(draft.document),
+        documentHash: hash,
         inputs: inputs ?? draft.origin?.inputs ?? [],
-        document: draft.document,
+        document,
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
         ...(candidateCount === undefined ? {} : { candidateCount }),
         ...(confirmNote && { confirmNote }),
@@ -379,6 +386,15 @@ export class StageStore<D = unknown> {
       }
       await writeJsonAtomic(this.versionPath(n), version)
       return version
+    })
+  }
+
+  async withCurrentDraft<T>(seenHash: string, read: (draft: DraftFile<D>) => Promise<T>): Promise<T> {
+    if (!(await this.hasDraft())) throw new Error('작업본이 없습니다.')
+    return this.withLock(async () => {
+      const draft = await this.readDraft()
+      if (documentHash(draft.document) !== seenHash) throw new StaleStageDraftError(STALE_DRAFT)
+      return read(draft)
     })
   }
 
@@ -390,8 +406,8 @@ export class StageStore<D = unknown> {
     return documentHash(document) === hash || (this.method.legacyDocumentHashes?.(document) ?? []).includes(hash)
   }
 
-  private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }> {
-    if (isValueChange(change)) return { doc: applyValueChange(doc, change, direction), recorded: change }
+  private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange | EditChange[] }> {
+    if (!this.method.typedEdits && isValueChange(change)) return { doc: applyValueChange(doc, change, direction), recorded: change }
     return this.method.applyChange(doc, change, this.ctx, direction)
   }
 

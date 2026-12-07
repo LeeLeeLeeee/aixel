@@ -91,6 +91,7 @@ function validatePainted(cells: CellPoint[], source: { width: number; height: nu
 
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
   const { task } = request
+  if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
   let { worker } = request
   const ctx = await stageContext(request.target)
   const rigJob = task.kind === 'stage' ? task.rig : undefined

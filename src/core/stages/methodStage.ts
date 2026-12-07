@@ -12,11 +12,19 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
   const latest = versions.at(-1)
   const draft = await stage.hasDraft() ? await stage.readDraft() : null
   const hash = draft && documentHash(draft.document)
-  const changed = !!draft && hash !== latest?.documentHash
+  const confirmedHash = draft && documentHash(method.versionDocument?.(draft.document) ?? draft.document)
+  const changed = !!draft && confirmedHash !== latest?.documentHash
   const subject = draft ?? latest
-  const ctx = { blobs: asset.blobs }
+  const ctx = { blobs: asset.blobs, stage: { asset, id: def.id } }
   const blockers = subject ? await method.commitBlockers?.(subject.document, ctx) ?? [] : []
-  const picture = async (document: unknown) => pngUrl(await method.renderPreview(document, ctx))
+  const picture = async (document: unknown) => {
+    try {
+      return pngUrl(await method.renderPreview(document, ctx))
+    } catch (error) {
+      if (document === subject?.document && blockers.length) return null
+      throw error
+    }
+  }
   return {
     assetId: asset.meta.assetId, def, state: changed ? 'review' : latest ? 'confirmed' : 'empty',
     blocked: blockers.length,

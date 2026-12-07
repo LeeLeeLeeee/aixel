@@ -18,7 +18,7 @@ import { graphLock, readDraft, saveStageArtifacts } from './state'
 const directionNames = DIRECTION_WORDS
 
 function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
-  const picked = prepared.task.kind === 'check' ? undefined : prepared.task.directions
+  const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
   const quarter = (previous?.set ?? prepared.asset.meta.directionSet) === 'quarter'
   const set: DirectionSet = previous ?? (quarter

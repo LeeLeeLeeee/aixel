@@ -1,0 +1,129 @@
+import type {
+  PaintDocument, PaintLayer, PaintLayerSettings, PaintLayout, PaintPngRef, PaintPoint, PaintRect, PaintRedrawMask, PaintSize, PaintTile
+} from '../../../shared/paint'
+import { isBlobRef } from '../../blobs'
+import { asArray, asBool, asInt, asRecord, asString } from '../../json'
+
+export const PAINT_TILE_SIZE = 256
+export const PAINT_MAX_CANVAS = 4096
+export const PAINT_MAX_LAYERS = 16
+
+export function tileKey({ x, y }: PaintPoint): number {
+  return y * (PAINT_MAX_CANVAS / PAINT_TILE_SIZE) + x
+}
+
+export function tileSize(canvas: PaintSize, { x, y }: PaintPoint): PaintSize {
+  return {
+    width: Math.min(PAINT_TILE_SIZE, canvas.width - x * PAINT_TILE_SIZE),
+    height: Math.min(PAINT_TILE_SIZE, canvas.height - y * PAINT_TILE_SIZE)
+  }
+}
+
+export function tilePoint(value: unknown, canvas: PaintSize): PaintPoint {
+  const raw = asRecord(value, '타일')
+  const x = asInt(raw.x, '타일 x', 0)
+  const y = asInt(raw.y, '타일 y', 0)
+  if (x >= Math.ceil(canvas.width / PAINT_TILE_SIZE) || y >= Math.ceil(canvas.height / PAINT_TILE_SIZE)) {
+    throw new Error(`타일 (${x}, ${y})이 캔버스 밖에 있습니다.`)
+  }
+  return { x, y }
+}
+
+export function tileRows<T>(value: unknown, canvas: PaintSize, read: (raw: Record<string, unknown>) => T): (PaintPoint & T)[] {
+  const rows = asArray(value, '타일 목록')
+  const count = Math.ceil(canvas.width / PAINT_TILE_SIZE) * Math.ceil(canvas.height / PAINT_TILE_SIZE)
+  if (rows.length > count) throw new Error(`이 캔버스에 타일을 ${count}개까지 넣을 수 있습니다.`)
+  const seen = new Set<number>()
+  return rows.map((row) => {
+    const point = tilePoint(row, canvas)
+    const key = tileKey(point)
+    if (seen.has(key)) throw new Error(`타일 (${point.x}, ${point.y})이 겹칩니다.`)
+    seen.add(key)
+    return { ...point, ...read(asRecord(row, '타일')) }
+  }).sort((a, b) => tileKey(a) - tileKey(b))
+}
+
+export function pngRef(value: unknown): PaintPngRef {
+  if (!isBlobRef(value) || value.ext !== 'png') throw new Error('타일 PNG 참조를 확인해 주세요.')
+  return { hash: value.hash, ext: 'png' }
+}
+
+export function parseTiles(value: unknown, canvas: PaintSize): PaintTile[] {
+  return tileRows(value, canvas, (raw) => ({ png: pngRef(raw.png) }))
+}
+
+export function parseLayerSettings(value: unknown): PaintLayerSettings {
+  const raw = asRecord(value, '레이어')
+  const opacity = asInt(raw.opacity, '레이어 불투명도', 0)
+  if (opacity > 255) throw new Error('레이어 불투명도는 0–255로 넣어 주세요.')
+  if (raw.blend !== 'normal') throw new Error('레이어 합성은 일반 모드만 쓸 수 있습니다.')
+  const name = asString(raw.name, '레이어 이름')
+  if (!name.trim()) throw new Error('레이어 이름을 적어 주세요.')
+  return { id: asString(raw.id, '레이어 ID'), name, opacity, visible: asBool(raw.visible, '레이어 보임'), blend: 'normal' }
+}
+
+export function parseLayer(value: unknown, canvas: PaintSize): PaintLayer {
+  const raw = asRecord(value, '레이어')
+  return { ...parseLayerSettings(raw), tiles: parseTiles(raw.tiles, canvas) }
+}
+
+export function parseRedrawMask(value: unknown, doc: Pick<PaintDocument, 'layers' | 'canvas'>): PaintRedrawMask | null {
+  if (value === null) return null
+  const raw = asRecord(value, '다시 그릴 마스크')
+  const layerId = asString(raw.layerId, '마스크의 레이어 ID')
+  if (!doc.layers.some(({ id }) => id === layerId)) throw new Error('다시 그릴 마스크의 레이어가 없습니다.')
+  return { layerId, tiles: parseTiles(raw.tiles, doc.canvas) }
+}
+
+export function parseRect(value: unknown, label: string): PaintRect {
+  const raw = asRecord(value, label)
+  return {
+    x: asInt(raw.x, `${label} x`), y: asInt(raw.y, `${label} y`),
+    width: asInt(raw.width, `${label} 너비`, 1), height: asInt(raw.height, `${label} 높이`, 1)
+  }
+}
+
+function point(value: unknown, label: string): PaintPoint {
+  const raw = asRecord(value, label)
+  return { x: asInt(raw.x, `${label} x`), y: asInt(raw.y, `${label} y`) }
+}
+
+function pair(value: unknown, label: string): [number, number] {
+  const fields = asArray(value, label)
+  if (fields.length !== 2) throw new Error(`${label}의 x, y 두 좌표를 넣어 주세요.`)
+  return [asInt(fields[0], `${label} x`), asInt(fields[1], `${label} y`)]
+}
+
+export function parsePaintLayout(value: unknown): PaintLayout | null {
+  if (value === null) return null
+  const raw = asRecord(value, '종류별 배치')
+  if (raw.kind === 'prop') {
+    return {
+      kind: 'prop', anchor: pair(raw.anchor, '소품 기준점'), collision: parseRect(raw.collision, '소품 충돌 영역'),
+      lightAt: raw.lightAt === null ? null : pair(raw.lightAt, '소품 광원 위치')
+    }
+  }
+  if (raw.kind === 'effect') return { kind: 'effect', anchor: point(raw.anchor, '이펙트 기준점') }
+  throw new Error('소품이나 이펙트의 배치를 확인해 주세요.')
+}
+
+export function parsePaintDocument(value: unknown): PaintDocument {
+  const raw = asRecord(value, '2D 그림 문서')
+  if (raw.schemaVersion !== 1) throw new Error(`2D 그림 문서의 형식 판 ${String(raw.schemaVersion)}을 읽을 수 없습니다.`)
+  const size = asRecord(raw.canvas, '캔버스')
+  const canvas = { width: asInt(size.width, '캔버스 너비', 1), height: asInt(size.height, '캔버스 높이', 1) }
+  if (canvas.width > PAINT_MAX_CANVAS || canvas.height > PAINT_MAX_CANVAS) throw new Error('캔버스는 가로와 세로가 1–4096px이어야 합니다.')
+  const rows = asArray(raw.layers, '레이어 목록')
+  if (!rows.length || rows.length > PAINT_MAX_LAYERS) throw new Error('레이어는 1–16개여야 합니다.')
+  const layers = rows.map((layer) => parseLayer(layer, canvas))
+  if (new Set(layers.map(({ id }) => id)).size !== layers.length) throw new Error('레이어 ID가 겹칩니다.')
+  const selection = raw.selection === null ? null : parseTiles(raw.selection, canvas)
+  return {
+    schemaVersion: 1, canvas, layers, selection,
+    redrawMask: parseRedrawMask(raw.redrawMask, { canvas, layers }), layout: parsePaintLayout(raw.layout)
+  }
+}
+
+export function paintVersionDocument(doc: PaintDocument): PaintDocument {
+  return { ...doc, selection: null, redrawMask: null }
+}

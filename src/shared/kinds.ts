@@ -275,6 +275,7 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  method?: string
   assetInputs?: AssetInputChoice[]
   root: string
   name: string

@@ -74,6 +74,13 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const request = input.request.trim()
   const kind = input.settings.kind
   if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  const method = getMethod(input.method ?? 'pixel')
+  if (method.kindSettingsProblem) {
+    const problem = method.kindSettingsProblem(kind, input.settings)
+    if (problem) throw new Error(problem)
+  } else if (method.id !== 'pixel') {
+    throw new Error('이 방식은 그림을 가져와 만들 수 있습니다.')
+  }
   if (!isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
@@ -92,7 +99,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
-  const asset = await createAsset(lib, { name, kind, method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const asset = await createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })

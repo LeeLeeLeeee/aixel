@@ -1,5 +1,5 @@
 /** Plain data for the 2D drawing method. See docs/contracts/m8-paint.md. */
-import type { ItemSettings, KindAssetRequest, KindSettings, PropJson, EffectJson } from './kinds'
+import { kindSettingsProblem, type ItemSettings, type KindAssetRequest, type KindSettings, type PropJson, type EffectJson } from './kinds'
 import type { EditorTarget } from './editor'
 import type { MethodRunTask, RunAcceptRequest, RunChoice, RunResult, RunStartRequest } from './runs'
 
@@ -13,6 +13,23 @@ export type PaintSettings =
 export interface PaintAssetRequest extends Omit<KindAssetRequest, 'settings'> {
   method: 'paint'
   settings: PaintSettings
+}
+
+export function paintSettingsProblem(kind: string, settings?: KindSettings): string | null {
+  switch (kind) {
+    case 'character': return '2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.'
+    case 'material':
+    case 'tileset':
+    case 'wall': return '타일에 맞춘 이음새와 마스크는 픽셀 방식에서 만듭니다.'
+    case 'prop':
+    case 'item':
+    case 'effect': break
+    default: return '2D 그림으로 만들 수 없는 종류입니다.'
+  }
+  if (!settings || settings.kind !== kind) return '종류에 맞는 설정을 확인해 주세요.'
+  if (settings.kind === 'item' && settings.item.held) return '손에 드는 아이템의 잡는 점과 자세는 픽셀 방식에서 만듭니다.'
+  if (settings.kind === 'effect' && settings.effect.frameCount > 1) return '여러 장 이펙트는 픽셀 방식에서 만듭니다.'
+  return kindSettingsProblem(settings)
 }
 
 export interface PaintPoint {
