@@ -1,0 +1,75 @@
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { writeExportBundle } from '../../src/core/exportBundle'
+import { sha256 } from '../../src/core/hash'
+import { importPicture } from '../../src/core/importPicture'
+import { libraryPaths } from '../../src/core/library'
+import { decodePng, pixelAt } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+async function confirmedAsset() {
+  const lib = await tempLibrary()
+  const png = await writeSamplePng(await tempDir())
+  const { assetId } = await importPicture(lib, png, { name: '생쥐', palette: [DARK, RED] })
+  return { lib, assetId, png }
+}
+
+describe('export bundle', () => {
+  it('refuses to export before a person confirms a version', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    await expect(writeExportBundle(lib, assetId)).rejects.toThrow('확정한 판이 없어')
+  })
+
+  it('writes export.json, asset.json and 기준그림.png with matching hashes', async () => {
+    const { lib, assetId, png } = await confirmedAsset()
+    await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
+    const { dir, exportJson } = await writeExportBundle(lib, assetId)
+    expect(dir).toBe(libraryPaths.export(lib.root, assetId))
+    expect((await readdir(dir)).sort()).toEqual(['asset.json', 'export.json', '기준그림.png'].sort())
+
+    const onDisk = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as typeof exportJson
+    expect(onDisk).toEqual(exportJson)
+    expect(onDisk).toMatchObject({ version: 1, libraryId: lib.info.libraryId, assetId, exportVersion: 1, kind: 'character', name: '생쥐', profile: null })
+    expect(onDisk.rig).toEqual({ body: null, weaponPart: false, hasPartRig: false })
+    expect(Object.keys(onDisk.motions)).toEqual(['기준그림'])
+    expect(onDisk.motions['기준그림'].motionId).toMatch(/^[0-9a-f-]{36}$/)
+    for (const [path, hash] of Object.entries(onDisk.files)) expect(sha256(await readFile(join(dir, path)))).toBe(hash)
+    expect(Object.keys(onDisk.files).sort()).toEqual(['asset.json', '기준그림.png'])
+
+    const assetJson = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8')) as Record<string, unknown>
+    expect(assetJson).toEqual({
+      version: 1,
+      kind: 'character',
+      motions: { 기준그림: { frameWidth: 6, frameHeight: 4, frameCount: 1 } },
+      palette: { file: null, colors: [DARK, RED] }
+    })
+    // The exported picture has the same pixels as the imported one.
+    const source = decodePng(await readFile(png))
+    const out = decodePng(await readFile(join(dir, '기준그림.png')))
+    expect(out.width).toBe(6)
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) expect(pixelAt(out, x, y)).toBe(pixelAt(source, x, y))
+  })
+
+  it('raises the export version and keeps the motionId; a stop before publishing leaves the old bundle', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
+    const first = await writeExportBundle(lib, assetId)
+    await expect(
+      writeExportBundle(lib, assetId, {
+        beforePublish: () => {
+          throw new Error('앱이 꺼짐')
+        }
+      })
+    ).rejects.toThrow('앱이 꺼짐')
+    const still = JSON.parse(await readFile(join(first.dir, 'export.json'), 'utf8')) as { exportVersion: number }
+    expect(still.exportVersion).toBe(1)
+    expect((await readdir(libraryPaths.exports(lib.root))).filter((n) => n.startsWith('.'))).toEqual([])
+
+    const second = await writeExportBundle(lib, assetId)
+    expect(second.exportJson.exportVersion).toBe(2)
+    expect(second.exportJson.motions['기준그림'].motionId).toBe(first.exportJson.motions['기준그림'].motionId)
+  })
+})

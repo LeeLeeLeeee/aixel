@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { BlobStore } from './blobs'
+import { readJson, writeJsonAtomic } from './fsx'
+import { asInt, asRecord, asString } from './json'
+import { libraryPaths, type Library } from './library'
+
+export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'effect'] as const
+export type AssetKind = (typeof ASSET_KINDS)[number]
+
+/** `assets/<assetId>/meta.json`: what the app base knows about an asset. Nothing about layers or palettes. */
+export interface AssetMeta {
+  schemaVersion: 1
+  assetId: string
+  kind: AssetKind
+  /** Drawing method id (`pixel`, later `painting`, `3d`). */
+  method: string
+  name: string
+  createdAt: string
+  profile: { gameId: string; version: number } | null
+  /** Motion name → fixed motionId. Renaming a motion keeps its id. */
+  motions: Record<string, string>
+  lastExportVersion: number
+}
+
+export function isAssetKind(value: unknown): value is AssetKind {
+  return typeof value === 'string' && (ASSET_KINDS as readonly string[]).includes(value)
+}
+
+export const assetPaths = {
+  meta: (dir: string) => join(dir, 'meta.json'),
+  blobs: (dir: string) => join(dir, 'blobs'),
+  stage: (dir: string, stageId: string) => join(dir, 'stages', stageId)
+}
+
+export interface AssetHandle {
+  lib: Library
+  dir: string
+  meta: AssetMeta
+  blobs: BlobStore
+}
+
+export function parseAssetMeta(value: unknown): AssetMeta {
+  const raw = asRecord(value, 'meta.json')
+  if (raw.schemaVersion !== 1) throw new Error(`meta.json: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!isAssetKind(raw.kind)) throw new Error(`meta.json: 모르는 종류 ${String(raw.kind)}`)
+  const profile = raw.profile === null ? null : asRecord(raw.profile, 'meta.json profile')
+  const motions = asRecord(raw.motions, 'meta.json motions')
+  return {
+    schemaVersion: 1,
+    assetId: asString(raw.assetId, 'meta.json assetId'),
+    kind: raw.kind,
+    method: asString(raw.method, 'meta.json method'),
+    name: asString(raw.name, 'meta.json name'),
+    createdAt: asString(raw.createdAt, 'meta.json createdAt'),
+    profile: profile === null ? null : { gameId: asString(profile.gameId, 'profile.gameId'), version: asInt(profile.version, 'profile.version', 1) },
+    motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
+    lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0)
+  }
+}
+
+export async function createAsset(
+  lib: Library,
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile'] }
+): Promise<AssetHandle> {
+  const assetId = randomUUID()
+  const dir = libraryPaths.asset(lib.root, assetId)
+  await mkdir(assetPaths.blobs(dir), { recursive: true })
+  const meta: AssetMeta = {
+    schemaVersion: 1,
+    assetId,
+    kind: input.kind,
+    method: input.method,
+    name: input.name,
+    createdAt: new Date().toISOString(),
+    profile: input.profile ?? null,
+    motions: {},
+    lastExportVersion: 0
+  }
+  await writeJsonAtomic(assetPaths.meta(dir), meta)
+  return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+}
+
+export async function openAsset(lib: Library, assetId: string): Promise<AssetHandle> {
+  const dir = libraryPaths.asset(lib.root, assetId)
+  const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
+  if (meta.assetId !== assetId) throw new Error(`meta.json의 assetId(${meta.assetId})가 폴더 이름(${assetId})과 다릅니다`)
+  return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+}
+
+export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
+  await writeJsonAtomic(assetPaths.meta(asset.dir), asset.meta)
+}
+
+/** Returns the fixed motionId for a motion name, giving the motion a new id the first time. Caller saves meta. */
+export function motionIdFor(meta: AssetMeta, motion: string): string {
+  const existing = meta.motions[motion]
+  if (existing) return existing
+  const id = randomUUID()
+  meta.motions[motion] = id
+  return id
+}

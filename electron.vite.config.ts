@@ -1,0 +1,17 @@
+import { defineConfig } from 'electron-vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  main: {
+    build: {
+      rollupOptions: {
+        // The headless CLI ships next to the main process: out/main/cli.js. It never imports electron.
+        input: { index: 'src/main/index.ts', cli: 'src/cli/aixel.ts' }
+      }
+    }
+  },
+  preload: {},
+  renderer: {
+    plugins: [react()]
+  }
+})

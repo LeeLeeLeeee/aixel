@@ -1,0 +1,256 @@
+import { randomUUID } from 'node:crypto'
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { assetPaths, type AssetHandle } from './asset'
+import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
+import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
+import { hashJson } from './hash'
+import { asArray, asInt, asRecord, asString } from './json'
+import { getMethod, type DrawingMethod, type MethodContext } from './method'
+
+export const STAGE_FILE_SCHEMA_VERSION = 1
+
+/** Another asset's (or stage's) confirmed version used as input, pinned by hash (plan 4-5). */
+export interface InputRef {
+  assetId: string
+  stageId: string
+  version: number
+  hash: string
+}
+
+/**
+ * `stages/<stageId>/draft.json`: the stage's working document (the plan's `document.json`). Edits pile up here
+ * until a person confirms a version. `history` lists applied and undone edit bundles, newest last.
+ */
+export interface DraftFile<D> {
+  schemaVersion: 1
+  method: string
+  stageId: string
+  createdAt: string
+  createdBy: Author
+  document: D
+  history: { done: string[]; undone: string[] }
+}
+
+/** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */
+export interface VersionFile<D> {
+  schemaVersion: 1
+  method: string
+  stageId: string
+  version: number
+  committedAt: string
+  committedBy: 'human'
+  documentHash: string
+  inputs: InputRef[]
+  document: D
+}
+
+export function documentHash(document: unknown): string {
+  return hashJson(document)
+}
+
+export class StageStore<D = unknown> {
+  readonly dir: string
+  readonly method: DrawingMethod<D>
+  private readonly ctx: MethodContext
+
+  /** `hooks` is a test seam for the final rename of draft.json. */
+  constructor(
+    readonly asset: AssetHandle,
+    readonly stageId: string,
+    private readonly hooks?: WriteHooks
+  ) {
+    this.dir = assetPaths.stage(asset.dir, stageId)
+    this.method = getMethod(asset.meta.method) as DrawingMethod<D>
+    this.ctx = { blobs: asset.blobs }
+  }
+
+  private get draftPath(): string {
+    return join(this.dir, 'draft.json')
+  }
+
+  private editPath(id: string): string {
+    return join(this.dir, 'edits', `${id}.json`)
+  }
+
+  private versionPath(n: number): string {
+    return join(this.dir, 'versions', `v${n}.json`)
+  }
+
+  async hasDraft(): Promise<boolean> {
+    return exists(this.draftPath)
+  }
+
+  async readDraft(): Promise<DraftFile<D>> {
+    const raw = asRecord(await readJson(this.draftPath), 'draft.json')
+    if (raw.schemaVersion !== STAGE_FILE_SCHEMA_VERSION) throw new Error(`draft.json: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+    if (raw.method !== this.method.id) throw new Error(`draft.json: 그림 방식이 ${String(raw.method)}입니다(에셋은 ${this.method.id})`)
+    if (!isAuthor(raw.createdBy)) throw new Error('draft.json: createdBy가 올바르지 않습니다')
+    const history = asRecord(raw.history, 'draft.json history')
+    return {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: asString(raw.stageId, 'draft.json stageId'),
+      createdAt: asString(raw.createdAt, 'draft.json createdAt'),
+      createdBy: raw.createdBy,
+      document: this.method.parseDocument(raw.document),
+      history: {
+        done: asArray(history.done, 'history.done').map((id, i) => asString(id, `history.done[${i}]`)),
+        undone: asArray(history.undone, 'history.undone').map((id, i) => asString(id, `history.undone[${i}]`))
+      }
+    }
+  }
+
+  async createDraft(document: D, createdBy: Author): Promise<DraftFile<D>> {
+    if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
+    const draft: DraftFile<D> = {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: this.stageId,
+      createdAt: new Date().toISOString(),
+      createdBy,
+      document: this.method.parseDocument(document),
+      history: { done: [], undone: [] }
+    }
+    await writeJsonAtomic(this.draftPath, draft, this.hooks)
+    return draft
+  }
+
+  /**
+   * Applies one edit bundle. `baseHash` must be the document hash the editor or tool last saw; if the draft
+   * changed since, nothing is applied. All changes apply or none do. Order on disk: new blobs (during apply),
+   * the edit record, then draft.json by rename — a stop at any point leaves the old draft.
+   */
+  async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[] }): Promise<EditBundle | null> {
+    const reason = reasonFor(input.author, input.reason)
+    if (input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
+    const draft = await this.readDraft()
+    const beforeHash = documentHash(draft.document)
+    if (beforeHash !== input.baseHash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요')
+    let doc = draft.document
+    const recorded: EditChange[] = []
+    for (const change of input.changes) {
+      const result = await this.applyOne(doc, change, 'forward')
+      doc = result.doc
+      recorded.push(result.recorded)
+    }
+    doc = this.method.parseDocument(doc)
+    const afterHash = documentHash(doc)
+    if (afterHash === beforeHash) return null
+    const bundle: EditBundle = {
+      id: randomUUID(),
+      author: input.author,
+      at: new Date().toISOString(),
+      reason,
+      beforeHash,
+      afterHash,
+      changes: recorded
+    }
+    await writeJsonAtomic(this.editPath(bundle.id), bundle)
+    await this.writeDraft({ ...draft, document: doc, history: { done: [...draft.history.done, bundle.id], undone: [] } })
+    return bundle
+  }
+
+  /** Undoes the newest applied bundle. Returns it, or null when there is nothing to undo. */
+  async undo(): Promise<EditBundle | null> {
+    const draft = await this.readDraft()
+    const id = draft.history.done.at(-1)
+    if (!id) return null
+    const bundle = await this.readEdit(id)
+    if (documentHash(draft.document) !== bundle.afterHash) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
+    let doc = draft.document
+    for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+    if (documentHash(doc) !== bundle.beforeHash) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
+    await this.writeDraft({
+      ...draft,
+      document: doc,
+      history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id] }
+    })
+    return bundle
+  }
+
+  async redo(): Promise<EditBundle | null> {
+    const draft = await this.readDraft()
+    const id = draft.history.undone.at(-1)
+    if (!id) return null
+    const bundle = await this.readEdit(id)
+    if (documentHash(draft.document) !== bundle.beforeHash) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
+    let doc = draft.document
+    for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
+    if (documentHash(doc) !== bundle.afterHash) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
+    await this.writeDraft({
+      ...draft,
+      document: doc,
+      history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1) }
+    })
+    return bundle
+  }
+
+  async readEdit(id: string): Promise<EditBundle> {
+    return parseEditBundle(await readJson(this.editPath(id)))
+  }
+
+  async listVersions(): Promise<number[]> {
+    const dir = join(this.dir, 'versions')
+    if (!(await exists(dir))) return []
+    return (await readdir(dir))
+      .map((name) => /^v(\d+)\.json$/.exec(name))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .map((m) => Number(m[1]))
+      .sort((a, b) => a - b)
+  }
+
+  async readVersion(n: number): Promise<VersionFile<D>> {
+    const raw = asRecord(await readJson(this.versionPath(n)), `v${n}.json`)
+    if (raw.schemaVersion !== STAGE_FILE_SCHEMA_VERSION) throw new Error(`v${n}.json: 모르는 형식 판`)
+    const document = this.method.parseDocument(raw.document)
+    const hash = asString(raw.documentHash, `v${n}.json documentHash`)
+    if (documentHash(document) !== hash) throw new Error(`v${n}.json: 문서가 기록한 해시와 다릅니다`)
+    return {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: this.stageId,
+      version: asInt(raw.version, `v${n}.json version`, 1),
+      committedAt: asString(raw.committedAt, `v${n}.json committedAt`),
+      committedBy: 'human',
+      documentHash: hash,
+      inputs: asArray(raw.inputs, `v${n}.json inputs`) as InputRef[],
+      document
+    }
+  }
+
+  async latestVersion(): Promise<VersionFile<D> | null> {
+    const n = (await this.listVersions()).at(-1)
+    return n === undefined ? null : this.readVersion(n)
+  }
+
+  /** Locks the current draft as the next version. Only a person confirms (plan 3, step 4). */
+  async commitVersion(by: Author, inputs: InputRef[] = []): Promise<VersionFile<D>> {
+    if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
+    const draft = await this.readDraft()
+    const n = ((await this.listVersions()).at(-1) ?? 0) + 1
+    if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
+    const version: VersionFile<D> = {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: this.stageId,
+      version: n,
+      committedAt: new Date().toISOString(),
+      committedBy: 'human',
+      documentHash: documentHash(draft.document),
+      inputs,
+      document: draft.document
+    }
+    await writeJsonAtomic(this.versionPath(n), version)
+    return version
+  }
+
+  private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }> {
+    if (isValueChange(change)) return { doc: applyValueChange(doc, change, direction), recorded: change }
+    return this.method.applyChange(doc, change, this.ctx, direction)
+  }
+
+  private async writeDraft(draft: DraftFile<D>): Promise<void> {
+    await writeJsonAtomic(this.draftPath, draft, this.hooks)
+  }
+}

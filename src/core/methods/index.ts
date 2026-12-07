@@ -1,0 +1,8 @@
+import { listMethods, registerMethod } from '../method'
+import { pixelMethod } from './pixel'
+
+/** Registers the built-in drawing methods once. */
+export function registerBuiltinMethods(): void {
+  if (listMethods().some((m) => m.id === pixelMethod.id)) return
+  registerMethod(pixelMethod)
+}

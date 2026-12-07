@@ -1,0 +1,45 @@
+import { asArray, asInt, asNullableString, asRecord, asString } from './json'
+
+/** `profiles/<gameId>.json`, written by the game app (export bundle spec, 게임 프로필). aixel only reads it. */
+export interface GameProfile {
+  schemaVersion: 1
+  gameId: string
+  version: number
+  view: 'side' | 'top'
+  tileSize: { width: number; height: number } | null
+  palette: string[] | null
+  style: string | null
+  referenceHeight: number | null
+  characters: { name: string; file: string }[]
+  items: { name: string; file: string; grip: { x: number; y: number } }[]
+}
+
+export function parseGameProfile(value: unknown): GameProfile {
+  const raw = asRecord(value, '게임 프로필')
+  if (raw.schemaVersion !== 1) throw new Error('게임 프로필: schemaVersion이 1이 아닙니다')
+  if (raw.view !== 'side' && raw.view !== 'top') throw new Error('게임 프로필: view는 side 또는 top입니다')
+  const tile = raw.tileSize === null ? null : asRecord(raw.tileSize, '게임 프로필 tileSize')
+  return {
+    schemaVersion: 1,
+    gameId: asString(raw.gameId, '게임 프로필 gameId'),
+    version: asInt(raw.version, '게임 프로필 version', 1),
+    view: raw.view,
+    tileSize: tile === null ? null : { width: asInt(tile.width, 'tileSize.width', 1), height: asInt(tile.height, 'tileSize.height', 1) },
+    palette: raw.palette === null ? null : asArray(raw.palette, '게임 프로필 palette').map((c, i) => asString(c, `palette[${i}]`)),
+    style: asNullableString(raw.style, '게임 프로필 style'),
+    referenceHeight: raw.referenceHeight === null ? null : asInt(raw.referenceHeight, '게임 프로필 referenceHeight', 1),
+    characters: asArray(raw.characters, '게임 프로필 characters').map((entry, i) => {
+      const c = asRecord(entry, `characters[${i}]`)
+      return { name: asString(c.name, `characters[${i}].name`), file: asString(c.file, `characters[${i}].file`) }
+    }),
+    items: asArray(raw.items, '게임 프로필 items').map((entry, i) => {
+      const item = asRecord(entry, `items[${i}]`)
+      const grip = asRecord(item.grip, `items[${i}].grip`)
+      return {
+        name: asString(item.name, `items[${i}].name`),
+        file: asString(item.file, `items[${i}].file`),
+        grip: { x: asInt(grip.x, `items[${i}].grip.x`), y: asInt(grip.y, `items[${i}].grip.y`) }
+      }
+    })
+  }
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the built CLI (npm run build makes out/main/cli.js).
+here="$(cd "$(dirname "$0")/.." && pwd)"
+if [ ! -f "$here/out/main/cli.js" ]; then
+  echo "먼저 빌드해 주세요: (cd $here && npm run build)" >&2
+  exit 1
+fi
+exec node "$here/out/main/cli.js" "$@"
