@@ -27,7 +27,8 @@ export interface StageScreenProps {
   note: string | null
   onLibrary: () => void
   onStage: (stageId: string) => void
-  onEditor: () => void
+  /** The stage whose draft the editor opens: 05, 06 or 07 when it has a draft or a version, otherwise 04. */
+  onEditor: (stageId: string) => void
   onMotions: () => void
 }
 
@@ -280,6 +281,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const worker = workerFor(stage.def, pickedWorker.choice)
   const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
   const directionStage = stage.def.id === DIRECTIONS_STAGE
+  // 05, 06, 07 open their own draft in the editor (the part rig screen) once there is one; an empty one has nothing to open.
+  const ownDraft = stage.draft !== null || stage.versions.length > 0
+  const editStageId = ownDraft && (RIG_STAGES.some((s) => s === stage.def.id) || directionStage) ? stage.def.id : '04-touch'
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task = directionStage && directions.length ? { kind: 'stage' as const, directions } : ordinaryTask
@@ -823,7 +827,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
               onConfirm={() => void sendToGame()}
-              onEdit={p.onEditor}
+              onEdit={() => p.onEditor(editStageId)}
             />
           ) : (
             <ConfirmCard
@@ -833,7 +837,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               why={stage.confirmWhy}
               busy={p.busy}
               onConfirm={() => void confirm()}
-              onEdit={stage.def.editable ? p.onEditor : null}
+              onEdit={stage.def.editable ? () => p.onEditor(editStageId) : null}
             />
           )}
         </aside>

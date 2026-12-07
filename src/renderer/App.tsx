@@ -91,7 +91,7 @@ function Screens(): React.JSX.Element {
         note={screen.note}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onEditor={() => setScreen({ kind: 'editor', assetId, stageId: RIG_STAGES.some((s) => s === screen.stageId) || screen.stageId === DIRECTIONS_STAGE ? screen.stageId : '04-touch' })}
+        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )
