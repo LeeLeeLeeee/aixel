@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, RIG_STAGES, type DirectionSetName } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
-import type { CharacterSize } from '../../shared/stageSetup'
+import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
@@ -201,10 +202,11 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-/** Assets whose newest 04 version has not gone to the game yet: the version to send, as the stage views show it. */
 function unsentVersions(library: LibraryView, views: Map<string, StageView[]>): { assetId: string; name: string; version: number }[] {
   return library.assets.flatMap((row) => {
-    const latest = views.get(row.assetId)?.find((s) => s.def.editable)?.versions.at(-1)
+    const stages = views.get(row.assetId) ?? []
+    const source = stages.find((s) => s.def.id === RIG_STAGES[1]) ?? stages.find((s) => s.def.id === '04-touch')
+    const latest = source?.versions.at(-1)
     return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
   })
 }
@@ -265,7 +267,7 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
       <p className={said?.includes('보내지 못했') ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '04 손질과 동작의 최신 확정 판을 에셋마다 묶어 보냅니다.' : '04 손질과 동작의 최신 확정 판을 모두 보냈습니다.')}
+        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
       </p>
     </section>
   )
@@ -275,6 +277,19 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
 
 const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
 const METHODS = ['픽셀', '2D 그림', '3D']
+const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
+  '': { label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
+  biped: { label: '두발', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.' },
+  quadruped: { label: '네발', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.' },
+  custom: { label: '직접 정하기', hint: '몸의 관절과 부위 구성을 직접 정합니다.' }
+}
+
+const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
+const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: string }> = {
+  '': { label: '만들지 않음', hint: '04(부위 리그면 06)가 마지막 단계입니다. 나중에 단계 화면의 「방향 그림 더하기」로 더할 수 있습니다.' },
+  'top-down': { label: DIRECTION_SET_LABELS['top-down'], hint: '07 방향에서 위, 오른쪽, 왼쪽 그림을 더 그립니다. 기준 그림은 아래쪽(정면)입니다.' },
+  quarter: { label: DIRECTION_SET_LABELS.quarter, hint: '07 방향에서 오른쪽 위, 왼쪽 아래, 왼쪽 위 그림을 더 그립니다. 기준 그림은 오른쪽 아래입니다.' }
+}
 
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
@@ -296,6 +311,8 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
+  const [partRig, setPartRig] = useState<RigBody | ''>('')
+  const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const pick = useRunChoice(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -317,7 +334,17 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : pick.why
+  // The set is the game's view (game-workbench): a side view or no profile draws no extra directions; a profile with
+  // `camera` takes only that view's set, and a quarter view does not go with parts. Sets it rules out say why.
+  const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
+  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
+  const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
+  const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
+    const reason = setWhy(set)
+    return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
+  }).join(' ') : ''
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+    : busy ? '만드는 중입니다…' : pick.why
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -325,7 +352,8 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
     setError(null)
     try {
       const made = await window.aixelStageSetup.createCharacter({
-        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed, profileVersion: chosen?.profileVersion
+        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed,
+        profileVersion: chosen?.profileVersion, partRig: partRig || undefined, directionSet: directions
       })
       if (!made.ok) {
         setError(made.error)
@@ -340,6 +368,8 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       })
       setRequest('')
       setName('')
+      setPartRig('')
+      setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
       onMade({ assetId: made.assetId, stageId: '01-design', note: started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
     } finally {
@@ -367,6 +397,12 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
           </button>
         ))}
       </div>
+      <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
+      <select id="new-part-rig" className="input" value={partRig} aria-describedby="new-part-rig-hint"
+        onChange={(e) => setPartRig(e.target.value as RigBody | '')}>
+        {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
       <label className="field-label" htmlFor="new-request">
         요청 글
       </label>
@@ -397,6 +433,17 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
         {chosen
           ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
           : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+      </p>
+      <label className="field-label" htmlFor="new-directions">방향 세트</label>
+      <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
+        onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
+        {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
+          <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
+        ))}
+      </select>
+      <p className="hint" id="new-directions-hint">
+        {topView ? `${DIRECTION_OPTIONS[directions ?? ''].hint}${blockedText ? ` ${blockedText}` : ''}`
+          : `${chosen ? '옆모습 게임은' : '프로필 없이 만드는 캐릭터는'} 방향 세트를 쓰지 않아 고를 수 없습니다.`}
       </p>
       <div className="field-label">크기 (비우면 위 기준)</div>
       <div className="size-row">

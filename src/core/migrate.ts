@@ -1,19 +1,25 @@
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
-import { createAsset, openAsset, saveAssetMeta, type AssetMeta } from './asset'
+import { basename, join, relative, resolve, sep } from 'node:path'
+import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetMeta } from './asset'
 import { BlobStore } from './blobs'
 import { writeExportBundle, type ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asArray, asInt, asRecord } from './json'
-import type { Library } from './library'
+import { listProfiles, readProfile, type Library } from './library'
 import { BASE_PICTURE, PIXEL_EXPORT_STAGE } from './methods/pixel'
-import { parseAseprite } from './methods/pixel/aseprite'
+import { parseAsepriteForComparison } from './methods/pixel/aseprite'
 import { PIXEL_SCHEMA_VERSION, type Frame, type FrameTag, type PixelDocument } from './methods/pixel/document'
+import { applyFit, readRigFolder, skeletonFromJson, type RigFolderFiles, type SkeletonJson } from './methods/pixel/rigFolderIo'
+import type { RigFitJson, RigFolderPart } from './methods/pixel/rigFolder'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
-import { blankImage, decodePng, encodePng, pixelAt, type Rgba } from './png'
-import { StageStore } from './stage'
+import { blankImage, decodePng, encodePng, paste, pixelAt, type Rgba } from './png'
+import { JOINTS, PARTS, defaultsFor, keepColorsFromRequest, writeCharacterSpec } from './stages/character'
+import { reference } from './stages/pictures'
+import { rigFileName } from './stages/rigPython'
+import { versionRef } from './stages/state'
+import { StageStore, type InputRef, type VersionFile } from './stage'
 
 /** The lock file a migration leaves in the game's `art/make/<name>/`. Only `aixel migrate` writes it. */
 export const LOCK_FILE = 'aixel-managed.json'
@@ -52,6 +58,7 @@ export interface MigrationDifference {
 export interface MigrationResult {
   assetId: string
   version: number
+  stageId: string
   exportVersion: number
   lockPath: string
   lock: AixelLock
@@ -65,6 +72,18 @@ export class MigrationDeferred extends Error {
       differences.slice(0, 20).map((d) => `- ${d.motion}${d.frame === null ? '' : ` ${d.frame}번째 컷`} · ${d.against}: ${d.text}`).join('\n') +
       (differences.length > 20 ? `\n- 외 ${differences.length - 20}곳` : ''))
   }
+}
+
+export async function migrationProfile(lib: Library, gameId?: string) {
+  if (gameId !== undefined) {
+    if (!gameId || gameId.startsWith('.') || /[/\\]/.test(gameId)) throw new Error('게임 프로필 ID가 올바르지 않습니다')
+    const profile = await readProfile(lib, gameId)
+    if (profile.gameId !== gameId) throw new Error(`게임 프로필 ID가 파일 이름과 다릅니다: ${gameId}`)
+    return profile
+  }
+  const profiles = await listProfiles(lib)
+  if (profiles.length > 1) throw new Error(`게임 프로필이 여러 개입니다. --profile로 고르세요 (${profiles.map(({ gameId }) => gameId).join(', ')})`)
+  return profiles[0] ?? null
 }
 
 /** Fields of a game motion the document itself holds; everything else is carried as it is. */
@@ -100,7 +119,7 @@ interface HandEdit {
  * compared with the game's pictures and its last hand-edited Aseprite files, pixels and times. If anything differs
  * nothing is written anywhere ({@link MigrationDeferred}); otherwise the game copy gets the lock file last.
  */
-export async function migrateRegistered(lib: Library, gameFolder: string, name: string, hooks?: { beforeLock?: () => Promise<void> }): Promise<MigrationResult> {
+export async function migrateRegistered(lib: Library, gameFolder: string, name: string, options?: { beforeLock?: () => Promise<void>; gameId?: string }): Promise<MigrationResult> {
   const game = await realpath(resolve(gameFolder))
   if (!(await exists(join(game, 'project.godot')))) throw new Error(`Godot 게임 폴더가 아닙니다(project.godot 없음): ${game}`)
   if (!name || name.startsWith('.') || /[/\\]/.test(name)) throw new Error(`등록 에셋 이름이 올바르지 않습니다: ${name}`)
@@ -117,6 +136,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   const layout = asRecord(JSON.parse((await readGameFile(dir, 'asset.json', seen)).toString('utf8')), `${registeredDir}/asset.json`)
   if (layout.kind !== undefined && layout.kind !== 'character') throw new Error(`캐릭터만 옮깁니다(이 에셋: ${String(layout.kind)})`)
   const notes: string[] = []
+  const originals = new Map<string, string>()
   const motions = await readGameMotions(dir, registeredDir, layout, seen)
   const base = motions.find((m) => m.name === BASE_PICTURE)
   if (!base) throw new Error(`${registeredDir}/asset.json에 기준그림 동작이 없습니다`)
@@ -127,7 +147,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   const differences: MigrationDifference[] = []
   const checked = new Map<string, string[]>()
   for (const motion of motions) {
-    const edit = await readHandEdit(game, makeDir, dir, motion, seen)
+    const edit = await readHandEdit(game, makeDir, dir, motion, seen, originals)
     checked.set(motion.name, [`${registeredDir}/${motion.name}.png`])
     if (!edit) {
       notes.push(`${motion.name}: 손수정 Aseprite 파일이 없어 게임 PNG와만 비교했습니다`)
@@ -146,15 +166,23 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   const omittedLayout = omittedLayoutOf(motions, doc.document)
   const motionFields = Object.fromEntries(motions.filter((m) => Object.keys(m.extra).length).map((m) => [m.name, m.extra]))
   const displayName = typeof layout.displayName === 'string' && layout.displayName.trim() ? layout.displayName.trim() : name
-  if (displayName !== name) notes.push(`표시 이름 「${displayName}」은 게임이 정하는 값이라 제작 이름은 ${name}으로 했습니다`)
+  if (displayName !== name) notes.push(`게임에 표시하는 이름은 「${displayName}」입니다. 제작 이름은 「${name}」으로 옮겼습니다`)
 
   const rigInGame = await readGameRig(dir, seen)
-  if (rigInGame?.hasPartRig) notes.push('부위 리그는 M5에서 옮길 때까지 게임에 그대로 두고, 묶음의 리그 요약은 게임 등록의 값을 냅니다')
+  const rig = await readMigrationRig(makeDir, dir, name, originals)
+  const specPath = join(makeDir, 'spec.json')
+  const legacySpec = rig && await exists(specPath)
+    ? JSON.parse((await readOriginal(specPath, originals)).toString('utf8')) as { criteria?: { mustKeep?: unknown } } | null
+    : null
+  const keepColors = keepColorsFromRequest(legacySpec?.criteria?.mustKeep)
+  const profile = await migrationProfile(lib, options?.gameId)
+  let version: VersionFile<PixelDocument> | undefined
   const gameFiles = await hashFolder(dir)
   // A name `asset.json` spells in another case than the disk (case-insensitive file systems) keeps the disk spelling.
   const spelled = new Map(Object.keys(gameFiles).map((path) => [path.toLowerCase(), path]))
   for (const [path, hash] of seen) gameFiles[spelled.get(path.toLowerCase()) ?? path] = hash
-  const created = await createAsset(lib, { kind: 'character', method: 'pixel', name }, async (staged) => {
+  const created = await createAsset(lib, { kind: 'character', method: 'pixel', name, partRig: rig?.files.rig.body ?? undefined,
+    profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     for (const cel of doc.images) await staged.blobs.put(cel, 'png')
     if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
     if (rigInGame) staged.meta.rigInGame = rigInGame
@@ -165,11 +193,18 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
       for (const [path, bytes] of carried) staged.meta.carriedFiles[path] = await staged.blobs.put(bytes, 'png')
     }
     await saveAssetMeta(staged)
-    await new StageStore<PixelDocument>(staged, PIXEL_EXPORT_STAGE).createDraft(doc.document, 'tool:migrate')
+    if (profile || keepColors.length) {
+      await writeCharacterSpec(staged, { request: name, profile, defaults: defaultsFor(profile), references: [], keepColors })
+    }
+    const touch = await confirmMigrationStage(staged, PIXEL_EXPORT_STAGE, doc.document)
+    version = touch
+    if (rig) {
+      version = await migrateRigStages(staged, game, touch, base, rig, notes)
+      checked.get(BASE_PICTURE)?.push(relative(game, rig.asepritePath).split(sep).join('/'))
+    }
   })
+  if (!version) throw new Error('이전한 판을 찾을 수 없습니다')
   const asset = await openAsset(lib, created.meta.assetId)
-  // The person who runs `aixel migrate` confirms: the comparison above is what they look at.
-  const version = await new StageStore<PixelDocument>(asset, PIXEL_EXPORT_STAGE).commitVersion('human')
   const { dir: bundleDir, exportJson } = await writeExportBundle(lib, asset.meta.assetId)
   const bundleDifferences = [...await compareBundle(bundleDir, exportJson, motions), ...await compareCarried(bundleDir, exportJson, carried, assetFields)]
   const noLock = `라이브러리 에셋 ${asset.meta.assetId}는 만들어졌지만 게임 사본에 잠금 파일을 쓰지 않았습니다`
@@ -188,17 +223,21 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     gameFiles,
     bundleFiles: exportJson.files
   }
-  await hooks?.beforeLock?.()
+  await options?.beforeLock?.()
   // A game file saved while the migration ran would make the lock's base differ from the bundle it published.
   const now = await hashFolder(dir)
-  const changed = Object.keys({ ...gameFiles, ...now }).filter((path) => gameFiles[path] !== now[path]).sort()
+  const changed = Object.keys({ ...gameFiles, ...now }).filter((path) => gameFiles[path] !== now[path]).sort().map((path) => `${registeredDir}/${path}`)
+  for (const [path, hash] of originals) {
+    if (!(await exists(path)) || sha256(await readFile(path)) !== hash) changed.push(relative(game, path).split(sep).join('/'))
+  }
   if (changed.length) {
-    throw new MigrationDeferred(changed.map((path) => ({ motion: path, frame: null, against: `${registeredDir}/${path}`, text: '이전하는 동안 게임 파일이 바뀌었습니다' })), [...notes, noLock])
+    throw new MigrationDeferred([...new Set(changed)].map((path) => ({ motion: basename(path), frame: null, against: path, text: '이전하는 동안 게임 파일이 바뀌었습니다' })), [...notes, noLock])
   }
   await writeJsonAtomic(lockPath, lock)
   return {
     assetId: lock.assetId,
     version: version.version,
+    stageId: version.stageId,
     exportVersion: exportJson.exportVersion,
     lockPath,
     lock,
@@ -268,7 +307,7 @@ async function readGameMotions(dir: string, registeredDir: string, layout: Recor
  * picture the 04 touch-up `art/make/<name>/04-touch/base.aseprite`, and for a direction picture (`of`, `dir`) the
  * registered `07-directions/<dir>.aseprite`. Rendered the way the export would draw it.
  */
-async function readHandEdit(game: string, makeDir: string, dir: string, motion: GameMotion, seen: Map<string, string>): Promise<HandEdit | null> {
+async function readHandEdit(game: string, makeDir: string, dir: string, motion: GameMotion, seen: Map<string, string>, originals: Map<string, string>): Promise<HandEdit | null> {
   const direction = motion.extra.dir
   const candidates = motion.name === BASE_PICTURE
     ? [join(makeDir, '04-touch', 'base.aseprite'), join(dir, `${BASE_PICTURE}.aseprite`)]
@@ -281,8 +320,8 @@ async function readHandEdit(game: string, makeDir: string, dir: string, motion: 
   if (!found.length) return null
   const path = found[0]
   const inRegistered = relative(dir, path)
-  const bytes = inRegistered.startsWith('..') ? await readFile(path) : await readGameFile(dir, inRegistered.split(sep).join('/'), seen)
-  const { document, images } = parseAseprite(bytes)
+  const bytes = inRegistered.startsWith('..') ? await readOriginal(path, originals) : await readGameFile(dir, inRegistered.split(sep).join('/'), seen)
+  const { document, images } = parseAsepriteForComparison(bytes)
   const scratch = await mkdtemp(join(tmpdir(), 'aixel-migrate-'))
   try {
     const blobs = new BlobStore(scratch)
@@ -312,7 +351,7 @@ function compareHandEdit(motion: GameMotion, edit: HandEdit): MigrationDifferenc
 }
 
 /** Cells whose colour (or transparency) differ; -1 when the sizes differ. */
-function countDifferentCells(a: Rgba, b: Rgba): number {
+export function countDifferentCells(a: Rgba, b: Rgba): number {
   if (a.width !== b.width || a.height !== b.height) return -1
   let cells = 0
   for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (pixelAt(a, x, y) !== pixelAt(b, x, y)) cells++
@@ -528,4 +567,110 @@ async function hashFolder(dir: string, prefix = ''): Promise<Record<string, stri
     else if (entry.isFile()) out[rel.normalize('NFC')] = sha256(await readFile(join(dir, rel)))
   }
   return out
+}
+
+async function readOriginal(path: string, originals: Map<string, string>): Promise<Buffer> {
+  const bytes = await readFile(path)
+  originals.set(path, sha256(bytes))
+  return bytes
+}
+
+export async function confirmMigrationStage(asset: AssetHandle, stageId: string, doc: PixelDocument, inputs: InputRef[] = []) {
+  const stage = new StageStore<PixelDocument>(asset, stageId)
+  await stage.createDraft(doc, 'tool:migrate', { inputs, startedFrom: null })
+  return stage.commitVersion('human')
+}
+
+interface MigrationRig {
+  files: RigFolderFiles
+  skeleton: SkeletonJson
+  fit: RigFitJson
+  asepritePath: string
+  aseprite: Buffer
+}
+
+async function readMigrationRig(makeDir: string, registered: string, name: string, originals: Map<string, string>): Promise<MigrationRig | null> {
+  const makeParts = join(makeDir, PARTS)
+  const registeredParts = join(registered, PARTS)
+  const folder = await exists(join(makeParts, 'rig.json')) ? makeParts : registeredParts
+  if (!(await exists(join(folder, 'rig.json')))) return null
+  const json = async <T>(path: string): Promise<T> => JSON.parse((await readOriginal(path, originals)).toString('utf8')) as T
+  const rig = await json<RigFolderFiles['rig']>(join(folder, 'rig.json'))
+  // Older registrations can have a summary with slots but no canvas or layer data.
+  if (!Array.isArray(rig.canvas) || !rig.slots.some((slot) => slot.part !== null)) return null
+  if (rig.body !== 'biped' && rig.body !== 'quadruped' && rig.body !== 'custom') throw new Error('06 rig.json의 몸 종류가 올바르지 않습니다')
+  const parts: RigFolderFiles['parts'] = {}
+  for (const slot of rig.slots) {
+    if (slot.part === null) continue
+    const id = rigFileName(slot.part)
+    parts[id] = await json<RigFolderPart>(join(folder, 'parts', `${id}.json`))
+  }
+  const skeleton = await json<SkeletonJson>(join(makeDir, 'skeleton.json'))
+  if (skeleton.body !== rig.body) throw new Error('05 뼈대와 06 리그의 몸 종류가 다릅니다')
+  const fit = await json<RigFitJson>(join(makeDir, JOINTS, 'fit.json'))
+  const asepritePath = join(folder, `${name}.aseprite`)
+  return { files: { rig, parts }, skeleton, fit, asepritePath, aseprite: await readOriginal(asepritePath, originals) }
+}
+
+async function migrateRigStages(
+  asset: AssetHandle, game: string, touch: VersionFile<PixelDocument>, base: GameMotion, source: MigrationRig, notes: string[]
+): Promise<VersionFile<PixelDocument>> {
+  const frame = touch.document.frames.find((f) => f.id === touch.document.tags.find((t) => t.name === BASE_PICTURE)?.from)
+  if (!frame || base.count !== 1) throw new Error('06 부위의 기준 그림은 한 컷이어야 합니다')
+  const { layer, colors, moves } = await readRigFolder(source.files, asset, { layerId: 'rig', frameId: frame.id })
+  layer.moves = moves
+  const palette = [...new Set([...touch.document.palette, ...colors])]
+  const baseImage = await asset.blobs.put(encodePng(base.frames[0]), 'png')
+  const { width, height } = touch.document
+  const doc: PixelDocument = {
+    schemaVersion: PIXEL_SCHEMA_VERSION, width, height, palette, frames: [frame], tags: [],
+    layers: [reference('base-reference', '04 기준 그림', baseImage, false), layer]
+  }
+  const expected = parseAsepriteForComparison(source.aseprite)
+  for (const bytes of expected.images.values()) await asset.blobs.put(bytes, 'png')
+  const against = relative(game, source.asepritePath).split(sep).join('/')
+  const differences: MigrationDifference[] = []
+  const compare = (motion: string, a: Rgba, b: Rgba) => {
+    const cells = countDifferentCells(a, b)
+    if (cells) differences.push({ motion, against, frame: 1, text: cells < 0 ? '캔버스 크기가 다릅니다' : `${cells}칸이 다릅니다` })
+  }
+  if (expected.document.frames.length !== 1) {
+    differences.push({ motion: '06 합성', against, frame: null, text: '손수정본이 한 컷이 아닙니다' })
+  } else {
+    const expectedFrame = expected.document.frames[0].id
+    const composite = await renderFrame(doc, asset, frame.id, PREVIEW_KINDS)
+    compare('06 기준그림', base.frames[0], composite)
+    compare('06 합성', composite, await renderFrame(expected.document, asset, expectedFrame, PREVIEW_KINDS))
+    const oldLayers = expected.document.layers.filter((l) => l.kind === 'pixel' || l.kind === 'fx')
+    const found = new Set<string>()
+    for (const placement of layer.frames[frame.id]) {
+      const old = oldLayers.find((l) => l.name === placement.partId || l.name === `${placement.partId}.base`)
+      const oldCel = old?.cels[expectedFrame]
+      const shape = layer.shapes.find((s) => s.id === placement.shapeId)
+      if (!old || !oldCel || !shape) {
+        differences.push({ motion: placement.partId, against, frame: 1, text: '부위 레이어나 그림이 없습니다' })
+        continue
+      }
+      found.add(old.id)
+      const a = blankImage(width, height), b = blankImage(width, height)
+      paste(a, decodePng(await asset.blobs.get(shape.image)), placement.x, placement.y)
+      paste(b, decodePng(await asset.blobs.get(oldCel.image)), oldCel.x, oldCel.y)
+      compare(placement.partId, a, b)
+    }
+    for (const old of oldLayers) {
+      if (old.visible && old.cels[expectedFrame] && !found.has(old.id)) {
+        differences.push({ motion: old.name, against, frame: 1, text: '리그 JSON에 없는 손수정 레이어입니다' })
+      }
+    }
+  }
+  if (differences.length) throw new MigrationDeferred(differences, notes)
+
+  const skeleton = applyFit(skeletonFromJson({ ...source.skeleton, slots: source.skeleton.slots ?? source.files.rig.slots }), source.fit)
+  const joints = await confirmMigrationStage(asset, JOINTS, {
+    ...doc, layers: [
+      { id: 'body', kind: 'pixel', name: '04 기준 그림', visible: true, cels: { [frame.id]: { image: baseImage, x: 0, y: 0, z: 0 } } },
+      { ...layer, skeleton, parts: [], shapes: [], frames: {}, moves: [] }
+    ]
+  }, [versionRef(asset, touch)])
+  return confirmMigrationStage(asset, PARTS, doc, [versionRef(asset, joints)])
 }

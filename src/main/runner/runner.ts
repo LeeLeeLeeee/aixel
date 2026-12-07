@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type {
   RunAcceptRequest,
   RunActResult,
@@ -21,6 +21,7 @@ import type {
   RunView
 } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
 import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
@@ -29,13 +30,16 @@ import type { BlobStore } from '../../core/blobs'
 import type { EditChange } from '../../core/edits'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
+import { hashJson } from '../../core/hash'
 import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
+import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
+import { body, directionPictures } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
-import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, type LaunchSpec } from './launch'
+import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
@@ -118,6 +122,8 @@ interface Live<P, S> {
   end: LineEvent['end'] | null
   lastError: string | null
   lastStderr: string | null
+  /** Picture-only review: the pictures this process was asked to look at, the ones Claude opened, and Read errors. */
+  looking: Looking | null
   spawnError: string | null
   cancelRequested: boolean
   scriptResult: S | null
@@ -125,6 +131,37 @@ interface Live<P, S> {
   ended: Promise<void>
   resolveEnded: () => void
   killTimer: NodeJS.Timeout | null
+}
+
+/**
+ * Why a picture-only review did not see its pictures, or null: it said so (both CLIs), or Claude never opened
+ * one of them with Read (Claude -p has no attachments; Codex gets them with -i).
+ */
+function notSeen(looking: Looking, worker: RunRecord['request']['worker'], answer: string | null): string | null {
+  const said = unseenReason(answer)
+  if (said) return said
+  if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return null
+  const missed = looking.images.filter((file) => !looking.opened.has(file))
+  if (!missed.length) return null
+  return `열지 않은 그림 ${missed.length}장: ${missed.map((file) => basename(file)).join(', ')}`
+}
+
+interface Looking {
+  images: string[]
+  opened: Set<string>
+  /** Read errors by path, cleared when a later Read opens the file. */
+  failed: Map<string, string>
+}
+
+/** A failure detail with the pictures Claude tried and failed to open, so a later end (최대 턴 수) does not hide it. */
+function withReadErrors(detail: string | null, looking: Looking | null): string | null {
+  const errors = (looking?.images ?? []).flatMap((file) => {
+    const error = looking?.failed.get(file)
+    return error ? [`${basename(file)}(${error})`] : []
+  })
+  if (!errors.length) return detail
+  const read = `열지 못한 그림 ${errors.length}장: ${errors.join(', ')}`
+  return detail ? `${detail} · ${read}` : read
 }
 
 const now = (): string => new Date().toISOString()
@@ -252,6 +289,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       end: null,
       lastError: null,
       lastStderr: null,
+      looking: null,
       spawnError: null,
       cancelRequested: false,
       scriptResult: null,
@@ -438,6 +476,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     } catch (error) {
       return refuse(errorText(error))
     }
+    const sourceRun = prepared.draft?.origin?.runId
+    const producer = sourceRun ? runs.get(sourceRun)?.record.view : undefined
+    if ((target.stageId === DIRECTIONS_STAGE || target.stageId === '06-parts') && request.task.kind === 'check' && request.worker.type === 'cli' &&
+        producer?.worker.type === 'cli' && producer.worker.choice.tool === request.worker.choice.tool) {
+      return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
+    }
     const runId = newRunId()
     const folder = runFolder(root, target.assetId, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up
@@ -524,7 +568,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         stageId: view.target.stageId,
         permission: l.record.aiDraft ? 'edit' : 'read',
         ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
-        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {})
+        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {}),
+        ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})
       }).token
     }
     if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
@@ -557,7 +602,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const ruleProblem = claudeRuleProblem(spec)
       if (ruleProblem) return finishFailed(l, ruleProblem, null)
     }
-    const args = choice.tool === 'claude' ? claudeArgs(spec) : codexArgs(spec)
+    const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
+    const answers: (string | null)[] = []
+    const toolArgs = choice.tool === 'claude' ? claudeArgs : codexArgs
     if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
     if (l.cancelRequested) return finishCanceled(l)
     const startProcess = (first?: string | null): void => {
@@ -571,11 +618,27 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
         note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
       }
+      const group = groupReviews?.[answers.length]
+      if (group && groupReviews) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: answers.length, total: groupReviews.length } }
+        note(l, `부위 그림 검토 ${answers.length + 1}/${groupReviews.length}`)
+      }
+      const shown = group ? { ...spec, ...group } : spec
+      l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set(), failed: new Map() } : null
+      const args = toolArgs(shown)
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       l.child = child
       const finish = (): void => {
         if (l.child !== child) return
-        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined, first)
+        if (groupReviews && answers.length < groupReviews.length - 1) {
+          void finishProcess(l, (answer) => {
+            answers.push(answer ?? null)
+            startProcess()
+          })
+          return
+        }
+        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
+          groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
       const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
@@ -593,6 +656,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
           }
           if (e.error) l.lastError = e.error
+          if (e.opened) {
+            l.looking?.opened.add(resolve(l.workDir, e.opened))
+            l.looking?.failed.delete(resolve(l.workDir, e.opened))
+          }
+          if (e.readFailed) l.looking?.failed.set(resolve(l.workDir, e.readFailed.path), e.readFailed.error)
           if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
           if (e.activity) {
             note(l, e.activity)
@@ -693,7 +761,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishProcess = async (
-    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null
+    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
   ): Promise<void> => {
     if (ended(l.record.view.state) || l.busy) return
     l.busy = true
@@ -703,12 +771,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const code = l.child?.exitCode ?? null
       const signal = l.child?.signalCode ?? null
       if (l.spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', l.spawnError)
-      if (l.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', l.end.message ?? l.lastError)
+      if (l.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(l.end.message ?? l.lastError, l.looking))
       if (code !== 0) {
         const how = signal ? `신호 ${signal}로 끝났습니다` : `끝 코드 ${code ?? '없음'}로 끝났습니다`
-        return await finishFailed(l, `프로그램이 ${how}.`, l.lastError ?? l.lastStderr)
+        return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(l.lastError ?? l.lastStderr, l.looking))
       }
-      if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
+      if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(l.lastStderr, l.looking))
+      const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
+      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
         repeat(l.end.message)
@@ -754,9 +824,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         await store.replaceDraft(document, `run:${view.runId}`, draft.origin ?? { inputs: [], startedFrom: null, runId: view.runId }, draft, guard)
       }
       if (first !== undefined) {
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 2 } }
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
       }
-      await finishDone(l, first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
+      await finishDone(l, reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.' : first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
@@ -842,9 +912,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
+      rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
-      afterPreview: await preview(aiDraft.document, ctx)
+      afterPreview: await preview(aiDraft.document, ctx),
+      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null
     }
+  }
+
+  /** The 06 (or 04) version a 07 run drew its directions from, or null for records from before pinned inputs. */
+  const runSetup = async (asset: AssetHandle, view: RunView): Promise<PixelDocument | null> => {
+    const pinned = view.inputs?.[0]
+    if (!pinned) return null
+    return (await new StageStore<PixelDocument>(asset, pinned.stageId).readVersion(pinned.version)).document
   }
 
   const readScriptResult = async (l: Live<P, S>): Promise<S> => {
@@ -909,6 +988,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
       }
       const base = await readAiBase(asset, view.target.stageId, view.runId)
+      if (view.task.kind === 'stage' && view.task.rig) {
+        const ai = aiDraft.document
+        const problem = scopeProblem(base, rigScope(base, ai), { parts: view.task.rig.parts })
+        if (problem) throw new Error(problem)
+        const ordinary = ({ layers, ...doc }: PixelDocument) => ({ ...doc, layers: layers.filter(({ kind }) => kind !== 'rig-part') })
+        if (hashJson(ordinary(base)) !== hashJson(ordinary(ai))) throw new Error('부위 작업에서 다른 레이어나 문서 설정이 바뀌었습니다')
+        const [before, after] = await Promise.all([body(asset, base), body(asset, ai)])
+        if (!Buffer.from(before.data).equals(after.data)) throw new Error('부위 작업에서 기준 자세의 합친 그림이 바뀌었습니다')
+      }
       const reasons = await Promise.all(aiDraft.history.done.map(async (id) => (await aiStore.readEdit(id)).reason))
       const reason = oneLine(`실행 ${view.number} 받아들임: ${[...new Set(reasons)].join(' / ') || '고친 칸'}`, 400)
       const taken = await opts.bridge.withStageAcceptance(
@@ -924,11 +1012,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             draftHash: request.draftHash,
             picks: request.picks,
             reason,
-            guard
+            guard,
+            cellsOnly: request.cellsOnly === true
           }),
         guard
       )
-      return await decide(l, 'accepted', taken.taken === 0 ? `실행 ${view.number}: 넣을 칸이 없어 작업본은 그대로입니다` : `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`)
+      const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
+      const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
+        : taken.taken > 0 && taken.rig ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 리그 편집)`
+          : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`
+            : `실행 ${view.number}의 리그 편집을 받아들였습니다`
+      return await decide(l, 'accepted', accepted)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be
       // looked at again or the stage run again (the stage says which in its message).

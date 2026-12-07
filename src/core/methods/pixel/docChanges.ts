@@ -8,6 +8,7 @@ import type { Layer, PixelDocument } from './document'
 import { layerGrid } from './grid'
 import { replaceColor } from './tools/fill'
 import { isPaletteHex } from './tools/color'
+import { recolorShapes } from './rigChanges'
 
 /**
  * Builders for document changes that are not single cells: palette colours and the layer list. Each returns the
@@ -35,8 +36,8 @@ export function addPaletteColor(doc: PixelDocument, color: string): EditChange[]
 }
 
 /**
- * Changes one palette colour and repaints every cell of the old colour in all drawn layers and frames, so the
- * picture keeps using only palette colours.
+ * Changes one palette colour and repaints every cell of the old colour in all drawn layers and frames and in every
+ * rig shape, so the picture keeps using only palette colours. Ramps that hold the colour follow.
  */
 export async function editPaletteColor(doc: PixelDocument, ctx: MethodContext, from: string, to: string): Promise<EditChange[]> {
   const index = doc.palette.indexOf(from)
@@ -54,7 +55,35 @@ export async function editPaletteColor(doc: PixelDocument, ctx: MethodContext, f
       changes.push(change)
     }
   }
+  changes.push(...(await recolorShapes(doc, ctx, from, to)))
+  if (doc.ramps?.some((r) => r.colors.includes(from))) {
+    const ramps = doc.ramps.map((r) => ({ ...r, colors: r.colors.map((c) => (c === from ? to : c)) }))
+    changes.push({ type: 'value', path: ['ramps'], before: json(doc.ramps), after: json(ramps) })
+  }
   return changes
+}
+
+/**
+ * A ramp's steps, dark to light (1-3). `before` null adds it, `after` null removes it. Changing one step's colour
+ * to a colour not in the palette recolours the document like a palette edit; other changes need every colour in
+ * the palette already. Removed colours stay in the palette.
+ */
+export async function setRamp(doc: PixelDocument, ctx: MethodContext, name: string, before: string[] | null, after: string[] | null): Promise<EditChange[]> {
+  const ramps = doc.ramps ?? []
+  const current = ramps.find((r) => r.name === name)?.colors ?? null
+  if (JSON.stringify(current) !== JSON.stringify(before)) throw new Error(`램프 ${name}의 지금 단계가 before와 다릅니다`)
+  if (JSON.stringify(before) === JSON.stringify(after)) return []
+  if (before && after && before.length === after.length) {
+    const changed = before.map((c, i) => [c, after[i]] as const).filter(([a, b]) => a !== b)
+    if (changed.length === 1 && !doc.palette.includes(changed[0][1])) return editPaletteColor(doc, ctx, changed[0][0], changed[0][1])
+  }
+  if (after) {
+    if (!name.trim()) throw new Error('램프 이름이 비어 있습니다')
+    const outside = after.filter((c) => !doc.palette.includes(c))
+    if (outside.length > 0) throw new Error(`팔레트에 없는 색입니다: ${outside.join(', ')}. 단계 색 하나를 바꾸면 문서 전체가 새 색으로 바뀌고, 단계를 더하려면 팔레트에 먼저 넣어 주세요`)
+  }
+  const next = after === null ? ramps.filter((r) => r.name !== name) : current === null ? [...ramps, { name, colors: after }] : ramps.map((r) => (r.name === name ? { name, colors: after } : r))
+  return [{ type: 'value', path: ['ramps'], before: json(doc.ramps ?? null), after: json(next) }]
 }
 
 export function renameLayer(doc: PixelDocument, layerId: string, name: string): EditChange[] {

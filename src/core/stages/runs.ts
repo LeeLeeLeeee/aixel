@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -10,8 +11,10 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { body, pixelDocument } from './pictures'
+import { readRigLook } from './rigLook'
+import { rigLayer, runRigStage } from './rigStages'
 import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
@@ -77,8 +80,12 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const { task, worker } = request
   if (task.kind === 'redo' && task.redo.kind === 'cuts') throw new Error('정한 컷만 다시 요청하기는 동작 단계에서 할 수 있습니다')
   const ctx = await stageContext(request.target)
+  const rigJob = task.kind === 'stage' ? task.rig : undefined
+  if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
-  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN
+  const rigScript = ctx.id === JOINTS || ctx.id === PARTS
+  const directions = ctx.id === DIRECTIONS_STAGE
+  const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN)
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
@@ -98,7 +105,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const latestAtStart = await newestInputs(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const upstreamStage = ctx.def.inputs[0]
-    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN) && task.kind === 'stage') || redo?.kind === 'restart'
+    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN || ((rigScript || directions) && !draft)) && task.kind === 'stage') || redo?.kind === 'restart'
     const inputVersion = request.inputVersion ?? options.inputVersion
     let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
     if (inputVersion !== undefined) {
@@ -123,6 +130,27 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
       throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
     }
+    let rigScope = ''
+    if (rigJob) {
+      const layer = draft && !draft.origin?.pending && rigLayer(draft.document)
+      if (!layer || request.seenDraftHash === null) throw new Error('06 부위 작업본을 먼저 열어 주세요')
+      const { job, parts } = rigJob
+      if (!Array.isArray(parts) || parts.length < 1 || new Set(parts).size !== parts.length ||
+          parts.some((id) => !layer.parts.some((part) => part.id === id && part.role !== 'fx'))) {
+        throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
+      }
+      rigScope = `고칠 부위 ID · ${parts.join(', ')}`
+      if (job === 'fix-look') {
+        const look = await readRigLook(store(ctx).dir)
+        const findings = look?.problems.filter(({ part }) => parts.includes(part)) ?? []
+        if (!look || look.rigHash !== hashJson(layer) || parts.some((id) => !findings.some(({ part }) => part === id))) {
+          throw new Error('지금 작업본의 부위 검토에서 지적받은 부위를 골라 주세요')
+        }
+        rigScope += `\n지적\n${findings.map(({ part, pose, kind, note }) => `${part} · ${pose} · ${kind} · ${note}`).join('\n')}\n지적받은 부위만 손질하고, 기준 자세에서 합친 그림을 보존하세요. 고치기 전후를 확인하세요.`
+      } else if (job !== 'draw-hidden' || parts.length > 9) {
+        throw new Error('가려진 곳은 한 번에 부위 1개부터 9개까지 그릴 수 있습니다')
+      }
+    }
     let design: PreparedStageRun['design'] = null
     let baseDocument: PixelDocument | null = null
     let aiDraft: AiDraftSource = null
@@ -143,13 +171,13 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
       baseDocument = draft.document
     } else {
-      const usesDraft = redo?.kind === 'reason' || redo?.kind === 'painted' || (ctx.id === TOUCH && redo?.kind !== 'restart')
+      const usesDraft = redo?.kind === 'reason' || redo?.kind === 'painted' || ((ctx.id === TOUCH || ((rigScript || directions) && !!draft && !draft.origin?.pending)) && redo?.kind !== 'restart')
       if (usesDraft) {
         if (!draft || draft.origin?.pending) throw new Error('다시 요청할 작업본이 없습니다')
         if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
         if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
         baseDocument = draft.document
-        aiDraft = { from: 'draft' }
+        aiDraft = directions ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
       } else {
         baseDocument = await inputDraft(ctx, inputs)
         aiDraft = { from: 'document', document: baseDocument, inputs }
@@ -160,7 +188,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
     const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
       `기준\n${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · ${spec.defaults.canvas.width}×${spec.defaults.canvas.height} · 키 ${spec.defaults.characterHeight}칸`,
-      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope].filter(Boolean).join('\n\n')
+      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
     return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath }
   })
 }
@@ -223,11 +251,11 @@ async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocume
 }
 
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
-  if (prepared.ctx.id !== TOUCH || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 손질본을 만들지 않습니다')
+  if ((prepared.ctx.id !== TOUCH && prepared.ctx.id !== DIRECTIONS_STAGE) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 작업본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
-    const next = await withOldTouch(prepared.ctx, document, prepared.draft?.document)
+    const next = prepared.ctx.id === TOUCH ? await withOldTouch(prepared.ctx, document, prepared.draft?.document) : document
     await replaceRunDraft(prepared, next, runId, guard)
   })
 }
@@ -262,6 +290,11 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (ctx.id === JOINTS || ctx.id === PARTS) {
+    await assertStageInputs(prepared)
+    options.signal?.throwIfAborted()
+    return runRigStage(prepared, dir, options)
+  }
   if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()

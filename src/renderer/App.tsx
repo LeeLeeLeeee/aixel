@@ -50,9 +50,10 @@ function Screens(): React.JSX.Element {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
+    // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
-        target={{ root: library.root, assetId, ...(motionStageId ? { stageId: motionStageId } : {}) }}
+        target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : undefined}
@@ -87,7 +88,7 @@ function Screens(): React.JSX.Element {
         note={screen.note}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onEditor={() => setScreen({ kind: 'editor', assetId, stageId: '04-touch' })}
+        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )

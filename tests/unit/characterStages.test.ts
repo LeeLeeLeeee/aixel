@@ -10,10 +10,11 @@ import { type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import {
-  acceptFreshDocument, acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
+  acceptFreshDocument, acceptPixelStage, addDirections, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
 import type { RunStartRequest } from '../../src/shared/runs'
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -89,8 +90,10 @@ describe('픽셀 캐릭터 단계', () => {
     const { defaults, target } = await newCharacter()
     expect(defaults).toEqual(NO_PROFILE_DEFAULTS)
     const { graph, stages } = await listStages(target(DESIGN))
-    expect(graph.stages.map(({ id }) => id)).toEqual(PIXEL_CHARACTER_BASE)
+    expect(graph.stages.map(({ id }) => id)).toEqual([...PIXEL_CHARACTER_BASE])
     expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty'])
+    // No profile is a side view: no direction set now or later.
+    expect([graph.directionSet, graph.directionSetsToAdd]).toEqual([null, []])
     expect(stages[0].confirmWhy).toBe('시안을 골라야 확정할 수 있습니다.')
 
     const first = await makeDesign(target(DESIGN))
@@ -104,6 +107,107 @@ describe('픽셀 캐릭터 단계', () => {
     const confirmed = await confirmStage(target(DESIGN), hash(picked))
     expect(confirmed.versions.map(({ candidateId }) => candidateId)).toEqual([first.id, second.id])
     expect(confirmed.state).toBe('confirmed')
+  })
+
+  it('부위 리그를 고른 캐릭터는 06 부위에서 끝나고, 방향 세트가 있으면 06을 07 방향의 기준으로 삼는다', async () => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(lib.root, 'profiles', 'top.json'), {
+      schemaVersion: 1, gameId: 'top', version: 1, view: 'top', tileSize: { width: 16, height: 16 }, referenceHeight: 26, palette: ['#773300', '#ffffff'], style: '낮은 채도', characters: [], items: []
+    })
+    const [joints, parts] = RIG_STAGES
+    const wolf = await createCharacter(lib.root, { name: '늑대', request: '네발 늑대', gameId: 'top', partRig: 'quadruped' })
+    const plain = await listStages({ root: lib.root, assetId: wolf.asset.meta.assetId })
+    expect(plain.graph.stages.slice(-2).map(({ id, inputs }) => ({ id, inputs }))).toEqual([{ id: joints, inputs: [TOUCH] }, { id: parts, inputs: [joints] }])
+    // A quarter set does not go with parts (game-workbench), so only the top-down set can be added later.
+    expect(plain.graph.directionSetsToAdd).toEqual(['top-down'])
+    await expect(createCharacter(lib.root, { name: '늑대 2', request: '네발 늑대', gameId: 'top', partRig: 'quadruped', directionSet: 'quarter' }))
+      .rejects.toThrow('쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다')
+    await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'quarter')).rejects.toThrow('쿼터뷰의 부위 캐릭터')
+
+    await addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')
+    const added = await listStages({ root: lib.root, assetId: wolf.asset.meta.assetId })
+    expect(added.graph.stages.at(-1)).toMatchObject({ id: DIRECTIONS_STAGE, inputs: [parts] })
+    expect([added.graph.directionSet, added.graph.directionSetsToAdd]).toEqual(['top-down', []])
+    await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')).rejects.toThrow('이미 방향 세트가 있습니다')
+
+    const scout = await createCharacter(lib.root, { name: '정찰병', request: '쿼터뷰 정찰병', gameId: 'top', directionSet: 'quarter' })
+    const quarter = await listStages({ root: lib.root, assetId: scout.asset.meta.assetId })
+    expect(quarter.graph.stages.at(-1)).toMatchObject({ id: DIRECTIONS_STAGE, inputs: [TOUCH] })
+    expect(quarter.graph.directionSet).toBe('quarter')
+    await expect(createCharacter(lib.root, { name: '옆 정찰병', request: '정찰병', gameId: null, directionSet: 'top-down' }))
+      .rejects.toThrow('옆모습 게임은 방향 세트를 쓰지 않습니다')
+  })
+
+  it('게임 프로필의 세부 시점이 있으면 그 시점의 방향 세트 하나만 고르고, 못 고르는 세트는 까닭을 적는다', async () => {
+    const lib = await tempLibrary()
+    const profile = (gameId: string, camera?: 'top-down' | 'quarter') => writeJsonAtomic(join(lib.root, 'profiles', `${gameId}.json`), {
+      schemaVersion: 1, gameId, version: 1, view: 'top', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
+      palette: null, style: null, characters: [], items: []
+    })
+    await profile('top-down', 'top-down')
+    await profile('quarter', 'quarter')
+    const input = { name: '정찰병', request: '정찰병', gameId: 'top-down' }
+    await expect(createCharacter(lib.root, { ...input, directionSet: 'quarter' })).rejects.toThrow('탑다운 게임은 탑다운 4방향 세트만 씁니다')
+    const top = await createCharacter(lib.root, input)
+    const topTarget = { root: lib.root, assetId: top.asset.meta.assetId }
+    expect(top.defaults.camera).toBe('top-down')
+    expect((await listStages(topTarget)).graph).toMatchObject({
+      directionSetsToAdd: ['top-down'], directionSetsBlocked: [{ set: 'quarter', why: '탑다운 게임은 탑다운 4방향 세트만 씁니다' }]
+    })
+    await expect(addDirections(topTarget, 'quarter')).rejects.toThrow('탑다운 게임은')
+
+    await expect(createCharacter(lib.root, { ...input, gameId: 'quarter', directionSet: 'top-down' })).rejects.toThrow('쿼터뷰 게임은 쿼터뷰 대각 4방향 세트만 씁니다')
+    const quarter = await createCharacter(lib.root, { ...input, gameId: 'quarter' })
+    const quarterTarget = { root: lib.root, assetId: quarter.asset.meta.assetId }
+    expect((await listStages(quarterTarget)).graph.directionSetsToAdd).toEqual(['quarter'])
+    await addDirections(quarterTarget, 'quarter')
+    expect((await listStages(quarterTarget)).graph).toMatchObject({ directionSet: 'quarter', directionSetsToAdd: [], directionSetsBlocked: [] })
+
+    // A quarter view with parts takes no set: the button stays, off, with both reasons.
+    const parts = await createCharacter(lib.root, { ...input, gameId: 'quarter', partRig: 'biped' })
+    expect((await listStages({ root: lib.root, assetId: parts.asset.meta.assetId })).graph).toMatchObject({
+      directionSetsToAdd: [],
+      directionSetsBlocked: [
+        { set: 'top-down', why: '쿼터뷰 게임은 쿼터뷰 대각 4방향 세트만 씁니다' },
+        { set: 'quarter', why: '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다' }
+      ]
+    })
+  })
+
+  it('세부 시점 없이 만든 에셋은 지금 게임 프로필의 세부 시점을 따른다', async () => {
+    const lib = await tempLibrary()
+    const write = (camera?: 'top-down') => writeJsonAtomic(join(lib.root, 'profiles', 'old.json'), {
+      schemaVersion: 1, gameId: 'old', version: 1, view: 'top', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
+      palette: null, style: null, characters: [], items: []
+    })
+    await write()
+    const made = await createCharacter(lib.root, { name: '정찰병', request: '정찰병', gameId: 'old' })
+    const target = { root: lib.root, assetId: made.asset.meta.assetId }
+    expect(made.defaults.camera).toBeUndefined()
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down', 'quarter'])
+    await write('top-down')
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
+    await expect(addDirections(target, 'quarter')).rejects.toThrow('탑다운 게임은')
+  })
+
+  it('저장한 옆모습보다 지금 프로필의 세부 시점을 따르고, 옆모습이면 까닭을 한 번 보인다', async () => {
+    const lib = await tempLibrary()
+    const write = (camera?: 'top-down') => writeJsonAtomic(join(lib.root, 'profiles', 'side.json'), {
+      schemaVersion: 1, gameId: 'side', version: 1, view: 'side', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
+      palette: null, style: null, characters: [], items: []
+    })
+    await write()
+    const made = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: 'side' })
+    const target = { root: lib.root, assetId: made.asset.meta.assetId }
+    const side = '옆모습 게임은 방향 세트를 쓰지 않습니다'
+    expect((await listStages(target)).graph).toMatchObject({
+      directionSetsToAdd: [], directionSetsBlocked: [{ set: 'top-down', why: side }, { set: 'quarter', why: side }]
+    })
+    // game-workbench writes the game's view and the making camera apart: the camera decides.
+    await write('top-down')
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
+    await addDirections(target, 'top-down')
+    expect((await listStages(target)).graph.directionSet).toBe('top-down')
   })
 
   it('동시에 온 시안 중 첫 안을 확정하고 나중에 온 시안만 검토로 표시한다', async () => {

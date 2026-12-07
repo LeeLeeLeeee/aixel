@@ -11,8 +11,11 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
+import { rigLookChecks } from './rigLook'
+import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
@@ -188,6 +191,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   const file = artifactPath(ctx, documentHash(doc))
   const own = await exists(file)
   let saved = own ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
+  // 07 checks saved before they had names show as `n-height`; they read in the same words as new ones.
+  if (ctx.id === DIRECTIONS_STAGE) saved = { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
   if (ctx.id === TOUCH && input && !own) {
@@ -217,6 +222,33 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
     const start = tag ? frameIndices.get(tag.from) ?? 0 : 0
     return ` · ${tag ? tag.name + ' ' : ''}${index - start + 1}번 컷`
   })
+  if (ctx.id === JOINTS) {
+    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'rigBody') }
+    checks.push(rigBodyCheck(ctx, doc))
+    // Joints moved by hand have no 05 checks under their hash yet: say so, block, and open 다시 검사 (흠 17).
+    if (!own && rigLayer(doc)) checks.push({
+      ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
+      amount: '다시 검사 필요'
+    })
+  }
+  if (ctx.id === PARTS) {
+    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
+    checks.push(...await rigLookChecks(ctx, doc))
+    const joints = inputs.find(({ stageId }) => stageId === JOINTS)
+    const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
+    if (!touch) checks.push(rigCheck('recompose', false, '05 관절 판에서 사용한 04 기준 그림이 없습니다.', 'block'))
+    else {
+      const source = await readPinned(ctx.asset, touch)
+      const cells = changedCells(await body(ctx.asset, source.document), await body(ctx.asset, doc))
+      checks.push({
+        ...rigCheck('recompose', cells.length === 0, cells.length ? '04 기준 그림과 다른 칸을 고쳐 주세요.' : '04 기준 그림과 모든 칸이 같습니다.', 'block'),
+        amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
+      })
+    }
+    if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({
+      ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
+    })
+  }
   if (!saved.checks.some(({ id }) => id === 'palette')) {
     for (const [index, frame] of doc.frames.entries()) {
       const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'palette').map(({ x, y }) => ({ x, y }))
@@ -292,6 +324,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     changed = changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.length
+  const setupRef = ((ready ? origin?.inputs : latest?.inputs) ?? [])[0]
+  const directionPics = ctx.id === DIRECTIONS_STAGE && subject
+    ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
@@ -300,10 +335,13 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
-        preview: await preview(ctx.asset, version.document)
+        preview: await preview(ctx.asset, version.document),
+        directionPictures: ctx.id === DIRECTIONS_STAGE
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
+    directionPictures: directionPics,
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
@@ -317,7 +355,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
       !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
-          sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
+          sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null
   }
@@ -333,7 +371,9 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const asset = await stageAsset(target)
   const graph = characterGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
-  return { graph, stages }
+  if (!graph.stages.length) return { graph, stages }
+  const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
+  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked }, stages }
 }
 
 export async function confirmStage(target: StageTarget, seenHash: string): Promise<StageView> {
@@ -378,7 +418,7 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       return
     }
     if (choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
-    if (ctx.id === PIXEL || ctx.id === CLEAN) {
+    if (ctx.id === PIXEL || ctx.id === CLEAN || ctx.id === JOINTS || ctx.id === PARTS || ctx.id === DIRECTIONS_STAGE) {
       await writeJsonAtomic(nextInputPath(ctx), { originHash: hashJson(draft?.origin ?? null), input: change.latest })
       return
     }

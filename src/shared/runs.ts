@@ -6,6 +6,7 @@
  */
 
 import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
+import type { Direction, DirectionPicture } from './rig'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -52,9 +53,16 @@ export interface RunTarget {
  * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
  */
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number } }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[] }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
   | { kind: 'check'; question: string }
+
+/**
+ * M5: what a 05/06 run does beyond the stage's first run. `parts` limits the run key to those parts (06).
+ * - `draw-hidden`: a picture AI completes those parts and only hidden cells are taken (가려진 곳 그리기).
+ * - `fix-look`: fix what the second model found on those parts.
+ */
+export type RigRunJob = { job: 'draw-hidden' | 'fix-look'; parts: string[] }
 
 export interface RunStartRequest {
   target: RunTarget
@@ -170,6 +178,10 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
+  rig?: { summary: string; blocked: string | null } | null
+  /** 07 방향: the AI draft's directions one by one, the base first (the slider shows only the first cut). */
+  directionPictures?: DirectionPicture[] | null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────
@@ -189,6 +201,8 @@ export interface RunAcceptRequest {
   draftHash: string
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
+  /** M5. Take only the cells and drop the AI's rig edit (the person changed the rig while the run went). */
+  cellsOnly?: boolean
 }
 
 export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }

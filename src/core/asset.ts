@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { DirectionSetName } from '../shared/rig'
+import type { RigBody } from '../shared/stageSetup'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
@@ -32,6 +34,10 @@ export interface AssetMeta {
    * document has rig parts of its own, the bundle's `export.json.rig` gives this, so the game keeps showing it.
    */
   rigInGame?: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
+  /** The body kind that enables stages 05 and 06 for a pixel character. */
+  partRig?: RigBody
+  /** The direction set the character is drawn in (07 방향 is in its stages only then; game-workbench spec `directions`). */
+  directionSet?: DirectionSetName
   /** Top-level make fields of a migrated game `asset.json` the editor does not edit yet (`directions`), written back as they are. */
   assetFields?: Record<string, unknown>
   /** Files a carried field points at (a motion's `keyPoses.file`): bundle path → blob, written into the bundle as they are. */
@@ -78,11 +84,23 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
+    ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
+    ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
     ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) }),
     ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) })
   }
+}
+
+function parsePartRig(value: unknown): NonNullable<AssetMeta['partRig']> {
+  if (value === 'biped' || value === 'quadruped' || value === 'custom') return value
+  throw new Error(`meta.json partRig: 모르는 몸 종류 ${String(value)}`)
+}
+
+export function parseDirectionSet(value: unknown): DirectionSetName {
+  if (value === 'top-down' || value === 'quarter') return value
+  throw new Error(`meta.json directionSet: 모르는 방향 세트 ${String(value)}`)
 }
 
 function parseRigSummary(value: unknown): NonNullable<AssetMeta['rigInGame']> {
@@ -119,7 +137,7 @@ function parseMotionFields(value: unknown): Record<string, Record<string, unknow
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName },
   initialize?: (asset: AssetHandle) => Promise<void>
 ): Promise<AssetHandle> {
   const assetId = randomUUID()
@@ -133,7 +151,9 @@ export async function createAsset(
     createdAt: new Date().toISOString(),
     profile: input.profile ?? null,
     motions: {},
-    lastExportVersion: 0
+    lastExportVersion: 0,
+    ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
+    ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) })
   }
   const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
   if (!initialize) {

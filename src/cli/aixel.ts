@@ -10,7 +10,7 @@ import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
-import { MigrationDeferred, migrateRegistered } from '../core/migrate'
+import { runMigrate } from './commands/migrate'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 import { runExportPng } from './commands/export-png'
 import { runImportAseprite } from './commands/import-aseprite'
@@ -28,9 +28,12 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
-  aixel migrate <라이브러리> <게임 사본> <등록 에셋 이름>
+  aixel migrate <라이브러리> <게임 사본> <등록 에셋 이름> [--profile 게임ID]
       게임에 등록된 캐릭터 하나(기준 그림과 동작)를 라이브러리 에셋으로 옮겨 판으로 확정하고 묶음으로 냅니다.
       마지막 손수정본과 프레임마다 픽셀과 시간이 같을 때만 게임 사본 art/make/<이름>/aixel-managed.json에 잠금 파일을 씁니다.
+  aixel migrate <라이브러리> <partrig 데이터 루트> <캐릭터 폴더 이름> --format partrig [--rig rig.json] [--profile 게임ID]
+    라이브러리에 게임 프로필이 하나면 연결합니다. 여러 개면 --profile로 고릅니다.
+      partrig 모양과 동작을 옮기고 손수정 Aseprite와 대조합니다.
 ${AI_USAGE}`
 
 interface Parsed {
@@ -107,21 +110,8 @@ async function run(argv: string[]): Promise<void> {
       console.log(`내보냈습니다: ${dir}\n내보내기 판 ${exportJson.exportVersion} · 파일 ${Object.keys(exportJson.files).join(', ')}`)
       return
     }
-    case 'migrate': {
-      const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
-      try {
-        const result = await migrateRegistered(lib, need(positional, 1, '게임 사본 폴더'), need(positional, 2, '등록 에셋 이름'))
-        console.log(`옮겼습니다: ${result.lock.name} → assetId ${result.assetId}\n04 손질 v${result.version} 확정 · 내보내기 판 ${result.exportVersion} · 잠금 파일 ${result.lockPath}`)
-        for (const m of result.motions) console.log(`- ${m.name} ${m.frames}컷: ${m.checkedAgainst.join(', ')}와 픽셀·시간 같음`)
-        for (const note of result.notes) console.log(`참고: ${note}`)
-      } catch (error) {
-        if (!(error instanceof MigrationDeferred)) throw error
-        console.error(error.message)
-        for (const note of error.notes) console.error(`참고: ${note}`)
-        process.exitCode = 2
-      }
-      return
-    }
+    case 'migrate':
+      return runMigrate(need(positional, 0, '라이브러리 폴더'), need(positional, 1, '게임 사본 또는 partrig 데이터 폴더'), need(positional, 2, '에셋 이름'), options)
     case 'import-aseprite': return runImportAseprite(positional, options)
     case 'export-png': return runExportPng(positional, options)
     case 'list': {

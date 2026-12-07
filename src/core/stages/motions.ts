@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { isMotionStage, type MotionKind, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
+import type { RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -9,7 +10,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
-import { stageAsset, TOUCH } from './character'
+import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -24,25 +25,27 @@ export interface MotionSettings {
 }
 
 export const motionStageId = (id: string): string => `motion-${id}`
-const settingsPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'motion.json')
+export const settingsPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'motion.json')
 const reviewPath = (stage: StageStore<PixelDocument>, hash: string): string => join(stage.dir, 'reviews', `${hash}.json`)
 export const producerPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'producers', `${runId}.json`)
 
 export const retryPath = (stage: StageStore<PixelDocument>, source: InputRef): string => join(stage.dir, 'retries', `v${source.version}.json`)
 
-export const sameSource = (a: Pick<InputRef, 'version' | 'hash'> | undefined, b: Pick<InputRef, 'version' | 'hash'>): boolean =>
-  a?.version === b.version && a.hash === b.hash
+export const sameSource = (a: InputRef | undefined, b: InputRef): boolean =>
+  a?.stageId === b.stageId && a.version === b.version && a.hash === b.hash
 
 export async function motionGeneration(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null) {
   const runId = draft?.origin?.runId
   if (!runId) return null
   const path = producerPath(stage, runId)
-  return await exists(path) ? await readJson(path) as { kind?: MotionKind; frameIds?: string[]; poses?: string[] } : null
+  return await exists(path) ? await readJson(path) as { kind?: MotionKind; frameIds?: string[]; poses?: string[]; rig?: RigMotionPlan } : null
 }
 
-export function latestReference(asset: AssetHandle) {
-  return new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
+export function latestReference(asset: AssetHandle, kind?: MotionKind) {
+  return new StageStore<PixelDocument>(asset, kind === 'rig' ? PARTS : TOUCH).latestVersion()
 }
+
+export const motionSourceLabel = (kind: MotionKind): string => kind === 'rig' ? '06 부위' : '04 손질'
 
 export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
   const tag = doc.tags.find(({ name }) => name.normalize('NFC') === BASE_PICTURE)
@@ -87,12 +90,13 @@ export async function findMotions(asset: AssetHandle) {
 
 export async function listMotions(target: AssetTarget): Promise<{ motions: MotionSummary[]; sourceVersion: number | null }> {
   const asset = await stageAsset(target)
-  const latest = await latestReference(asset)
+  const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
   const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    const upstream = await latestReference(asset, settings.plan.kind)
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
-      upstreamChanged: (draft?.origin?.inputs[0] ?? settings.source).version !== latest?.version
+      upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream))
     }
   }))
   return { motions, sourceVersion: latest?.version ?? null }
@@ -100,8 +104,9 @@ export async function listMotions(target: AssetTarget): Promise<{ motions: Motio
 
 export async function openMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
-  const [settings, latest, versions, draft, confirmed] = await Promise.all([
-    readMotion(stage), latestReference(asset), stage.listVersions(),
+  const settings = await readMotion(stage)
+  const [latest, versions, draft, confirmed] = await Promise.all([
+    latestReference(asset, settings.plan.kind), stage.listVersions(),
     (async () => await stage.hasDraft() ? await stage.readDraft() : null)(), stage.latestVersion()
   ])
   const used = draft?.origin?.inputs[0] ?? settings.source
@@ -112,6 +117,9 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const draftHash = draft ? documentHash(draft.document) : null
   const reviewFile = draftHash && reviewPath(stage, reviewKey(draftHash, used))
   const review = reviewFile && await exists(reviewFile) ? await readJson(reviewFile) as MotionView['review'] : null
+  const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
+  const rigFile = draft && rig ? rigCheckPath(stage, draft.document, used) : null
+  const rigFailures = rigFile && await exists(rigFile) ? await readJson(rigFile) as string[] : undefined
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => ({
     id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
   }))) : []
@@ -123,7 +131,9 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
-    canConfirm: !!review && !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
+    rigFailures,
+    canConfirm: !!review && (!rig || rigFailures?.length === 0) &&
+      !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
       sameSource(used, settings.source) &&
       (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   }
@@ -143,16 +153,23 @@ export async function createMotion(target: AssetTarget, input: MotionRequest): P
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    const source = await latestReference(asset)
-    if (!source) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요')
-    if ([...Object.keys(asset.meta.motions), ...motionFrames(source.document).map((motion) => motion.name)]
+    const kind = asset.meta.partRig ? 'rig' : 'draw'
+    const source = await latestReference(asset, kind)
+    if (!source) throw new Error(`${motionSourceLabel(kind)}에서 기준 그림을 먼저 확정해 주세요`)
+    const base = kind === 'rig' ? await latestReference(asset) : source
+    if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
       .some((other) => other.toLowerCase() === name.toLowerCase())) {
       throw new Error('같은 이름의 동작이 있습니다')
     }
     const id = motionStageId(motionIdFor(asset.meta, name))
     const stage = new StageStore<PixelDocument>(asset, id)
     const rows = Array.from({ length: frameCount }, () => ({ pose: '', durationMs: 100, x: 0, y: 0 }))
-    await writeJsonAtomic(settingsPath(stage), { request: { name, description, frameCount, loop }, source: versionRef(asset, source), plan: { kind: 'draw', rows } })
+    const plan: MotionPlan = { kind, rows }
+    if (kind === 'rig') plan.rig = {
+      poses: rows.map(() => ({ rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} })),
+      cuts: rows.map(() => ({})), loop, ground: 'floor', travel: 0, hit: null
+    }
+    await writeJsonAtomic(settingsPath(stage), { request: { name, description, frameCount, loop }, source: versionRef(asset, source), plan })
     await saveAssetMeta(asset)
     return id
   }))
@@ -160,7 +177,7 @@ export async function createMotion(target: AssetTarget, input: MotionRequest): P
 }
 
 export function validatePlan(settings: MotionSettings, plan: MotionPlan): MotionPlan {
-  if (!['hold', 'draw'].includes(plan.kind) || !Array.isArray(plan.rows) || plan.rows.length !== settings.request.frameCount) {
+  if (!['hold', 'draw', 'rig'].includes(plan.kind) || !Array.isArray(plan.rows) || plan.rows.length !== settings.request.frameCount) {
     throw new Error('요청한 컷 수에 맞춰 계획을 작성해 주세요')
   }
   const rows = plan.rows.map(({ pose, durationMs, x, y, topRow, bottomRow }) => {
@@ -176,13 +193,33 @@ export function validatePlan(settings: MotionSettings, plan: MotionPlan): Motion
       ...(plan.kind === 'hold' && { topRow, bottomRow })
     }
   })
-  return { kind: plan.kind, rows }
+  if (plan.kind !== 'rig') return { kind: plan.kind, rows }
+  const rig = plan.rig
+  if (!rig || !Array.isArray(rig.poses) || !Array.isArray(rig.cuts) || rig.poses.length !== rows.length || rig.cuts.length !== rows.length ||
+      rig.loop !== settings.request.loop || !['none', 'floor'].includes(rig.ground) || !Number.isFinite(rig.travel)) {
+    throw new Error('리그 자세와 컷 설정을 컷마다 하나씩 쓰고 반복 여부와 바닥을 지정해 주세요')
+  }
+  const fields = (value: unknown, valid: (item: unknown) => boolean) =>
+    !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(valid)
+  const point = (value: unknown) => !!value && typeof value === 'object' && 'x' in value && 'y' in value &&
+    Number.isFinite(value.x) && Number.isFinite(value.y)
+  if (rig.poses.some((pose) => !pose || !fields(pose.rot, Number.isFinite) || !fields(pose.world, Number.isFinite) ||
+      !fields(pose.move, point) || !fields(pose.ik, point) || !fields(pose.order, Number.isInteger) ||
+      !fields(pose.attach, (id) => id === null || typeof id === 'string')) ||
+      rig.cuts.some((cut) => !cut || typeof cut !== 'object' || Array.isArray(cut) ||
+        [cut.air, cut.turn].some((flag) => flag !== undefined && typeof flag !== 'boolean') ||
+        (cut.hand != null && (typeof cut.hand.pose !== 'string' || !['back', 'front'].includes(cut.hand.layer)))) ||
+      (rig.hit !== null && (!rig.hit || typeof rig.hit.chain !== 'string' || typeof rig.hit.cutId !== 'string' || !rig.hit.cutId))) {
+    throw new Error('리그 자세, 컷 설정 또는 타격 위치의 형식을 확인해 주세요')
+  }
+  return { kind: plan.kind, rows, rig }
 }
 
 export async function saveMotionPlan(target: StageTarget, plan: MotionPlan): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
+    if ((settings.plan.kind === 'rig') !== (plan.kind === 'rig')) throw new Error('리그 동작과 픽셀 동작의 계획을 같은 단계에서 바꿀 수 없습니다')
     await writeJsonAtomic(settingsPath(stage), { ...settings, plan: validatePlan(settings, plan) })
   })
   return openMotion(target)
@@ -192,8 +229,8 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset)
-    if (!latest) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요')
+    const latest = await latestReference(asset, settings.plan.kind)
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요`)
     const { keptThrough: _kept, ...rest } = settings
     await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest) })
   })
@@ -204,8 +241,8 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset)
-    if (!latest) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요')
+    const latest = await latestReference(asset, settings.plan.kind)
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요`)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const source = draft?.origin?.inputs[0] ?? settings.source
     await writeJsonAtomic(settingsPath(stage), { ...settings, source, keptThrough: versionRef(asset, latest) })
@@ -215,6 +252,16 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
 
 const reviewKey = (hash: string, source: InputRef): string => `v${source.version}-${hash}`
 
+function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): string {
+  // Earlier takes are kept as hidden reference layers when a result is accepted.
+  const body = { ...document, layers: document.layers.filter((layer) => layer.kind !== 'reference') }
+  return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}.json`)
+}
+
+export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: string[]): Promise<void> {
+  await writeJsonAtomic(rigCheckPath(stage, document, source), failures)
+}
+
 export async function recordMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef, tool: MotionTool, report: string, measurements: MotionMeasurement[]): Promise<void> {
   await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
 }
@@ -223,6 +270,7 @@ export async function confirmMotion(target: StageTarget, seenHash: string): Prom
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const view = await openMotion(target)
+    if (view.draftHash === seenHash && view.rigFailures?.length) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
     if (!view.canConfirm || view.draftHash !== seenHash) throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
     const doc = (await stage.readDraft()).document
     await stage.commitVersion('human', undefined, seenHash, (current) => {

@@ -5,6 +5,7 @@
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
 import { josa } from '../../shared/korean'
+import { DIRECTION_WORDS } from '../../shared/rig'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -212,6 +213,8 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'}`
+      if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
     }
     const redo = task.redo

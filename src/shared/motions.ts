@@ -1,8 +1,10 @@
+import type { RigMotionPlan } from './rig'
 import type { StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 
-export type MotionKind = 'hold' | 'draw'
+/** `rig` (M5): poses of the part rig, built into cuts (rig characters whose pose changes, RUNBOOK 판단 원칙). */
+export type MotionKind = 'hold' | 'draw' | 'rig'
 
 export interface MotionRequest {
   name: string
@@ -23,6 +25,8 @@ export interface MotionPose {
 export interface MotionPlan {
   kind: MotionKind
   rows: MotionPose[]
+  /** Only with `kind: 'rig'`: one pose per row. */
+  rig?: RigMotionPlan
 }
 
 export interface MotionSummary {
@@ -52,6 +56,7 @@ export interface MotionView extends MotionSummary {
   producer: 'claude' | 'codex' | null
   needsSourceChoice: boolean
   canRetryDraw: boolean
+  rigFailures?: string[]
   canConfirm: boolean
 }
 
@@ -71,3 +76,7 @@ export interface AixelMotionsApi {
   keep(target: StageTarget): Promise<MotionView>
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
 }
+
+/** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */
+export const RIG_CUTS_TEXT = '리그 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 06 부위 모양으로 다시 짓습니다. ' +
+  '같은 각도의 부위는 그대로 둔 컷과 같은 모양을 씁니다. 자세를 바꾸려면 컷 계획의 리그 자세 값을 고쳐 주세요.'

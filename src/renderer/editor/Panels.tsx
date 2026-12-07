@@ -145,6 +145,8 @@ interface LayerProps {
   onRename: (layer: EditorLayer, name: string) => void
   onAdd: (kind: 'pixel' | 'fx') => void
   onAddReference: () => void
+  /** M5 rig screen: the part tree takes the rest of the side, so the list stays short (four rows, then it scrolls). */
+  compact?: boolean
 }
 
 function layerNote(layer: EditorLayer, active: boolean): string {
@@ -173,12 +175,12 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
   }
 
   return (
-    <section className="ed-side-sec ed-side-grow">
+    <section className={props.compact ? 'ed-side-sec' : 'ed-side-sec ed-side-grow'}>
       <div className="ed-side-head">
         <h2>레이어</h2>
         <span className="dim-text">위가 앞 · 두 번 누르면 이름 바꾸기</span>
       </div>
-      <ul className="ed-layers">
+      <ul className="ed-layers" style={props.compact ? { maxHeight: 4 * 28 } : undefined}>
         {top.map((layer) => {
           const on = layer.id === activeId
           return (

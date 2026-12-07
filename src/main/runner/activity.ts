@@ -11,6 +11,10 @@ export interface LineEvent {
   error?: string
   /** The CLI's own end of the session, with its last report. */
   end?: { ok: boolean; message: string | null }
+  /** A file Claude's Read tool opened without an error (picture-only reviews check every picture was seen). */
+  opened?: string
+  /** A file Claude's Read tool failed to open, with the tool's error: kept for the failure detail if never opened. */
+  readFailed?: { path: string; error: string }
 }
 
 type Json = Record<string, unknown>
@@ -65,6 +69,7 @@ export type StreamFormat = 'claude' | 'codex'
 /** One reader per run (Claude refusals refer back to the tool call by id). */
 export function createLineReader(format: StreamFormat): (line: string) => LineEvent[] {
   const tools = new Map<string, string>()
+  const reads = new Map<string, string>()
   const denied = new Set<string>()
   let lastMessage: string | null = null
 
@@ -83,17 +88,24 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
         if (block.type !== 'tool_use') return []
         const name = text(block.name)
         tools.set(text(block.id), deniedTool(name, block.input))
+        if (name === 'Read' && isObject(block.input)) reads.set(text(block.id), text(block.input.file_path))
         return [{ activity: toolActivity(name) }]
       })
     }
     if (e.type === 'user') {
       return content.flatMap((block): LineEvent[] => {
-        if (block.type !== 'tool_result' || block.is_error !== true) return []
+        if (block.type !== 'tool_result') return []
         const id = text(block.tool_use_id)
+        if (block.is_error !== true) {
+          const path = reads.get(id)
+          return path ? [{ opened: path }] : []
+        }
         const output = Array.isArray(block.content) ? block.content.filter(isObject).map((p) => text(p.text)).join('\n') : text(block.content)
         const description = tools.get(id) ?? '도구'
-        if (/^Permission to use \S+ has been denied|haven't granted/.test(output)) return deny(id, description)
-        return [{ activity: `주의: ${oneLine(output) || `${description} 호출 실패`}` }]
+        const path = reads.get(id)
+        const failed: LineEvent[] = path ? [{ readFailed: { path, error: oneLine(output) || `${description} 호출 실패` } }] : []
+        if (/^Permission to use \S+ has been denied|haven't granted/.test(output)) return [...deny(id, description), ...failed]
+        return [{ activity: `주의: ${oneLine(output) || `${description} 호출 실패`}` }, ...failed]
       })
     }
     if (e.type !== 'result') return []

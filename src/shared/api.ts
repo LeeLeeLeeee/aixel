@@ -42,7 +42,7 @@ export const IPC = {
 
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
-import type { EditorAction, EditorResult, EditorTarget } from './editor'
+import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import { josa, ro } from './korean'
 
 export interface AixelEditorApi {
@@ -56,6 +56,8 @@ export interface AixelEditorApi {
   /** `docHash` is the draft the person looked at; a draft changed since is not confirmed. */
   editorCommit(target: EditorTarget, docHash: string): Promise<EditorResult>
   editorClose(): Promise<void>
+  /** M5: 「±15° 돌려 보기」 of one part in the shown cut (Python; nothing is saved). */
+  editorTurnPreview(target: EditorTarget, partId: string): Promise<EditorTurnResult>
   /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
   onEditorChanged(listener: (result: EditorResult) => void): () => void
 }
@@ -66,6 +68,7 @@ export const EDITOR_IPC = {
   undo: 'editor:undo',
   redo: 'editor:redo',
   addReference: 'editor:add-reference',
+  turnPreview: 'editor:turn-preview',
   commit: 'editor:commit',
   close: 'editor:close',
   changed: 'editor:changed'

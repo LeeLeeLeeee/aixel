@@ -1,0 +1,273 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { KeyRing, type KeyPermission } from '../../src/core/ai/keys'
+import { callTool, type ToolContext } from '../../src/core/ai/tools'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
+import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
+import { rigScope, scopeProblem, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
+import type { EditChange } from '../../src/core/edits'
+import { decodePng, pixelAt } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { EditorSession, type RigTurner } from '../../src/main/editorService'
+import { stageContext } from '../../src/core/stages/character'
+import { openStage, saveStageArtifacts } from '../../src/core/stages/state'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+const LIGHT = '#f0c09a'
+
+/** A 6×6 two-part rig: body (back) and an arm (front) over the body's cells (2, 2) and (2, 3). */
+function rigJson(): RigFolderJson {
+  return {
+    version: 1,
+    char: 'test',
+    body: 'biped',
+    canvas: [6, 6],
+    ground_y: 5,
+    height: 6,
+    bones: [
+      { name: 'root', parent: null, pivot: [2, 4], radius: 2, part: 'torso' },
+      { name: 'neck', parent: 'root', pivot: [2, 1], radius: 1, part: 'torso' },
+      { name: 'arm_near_up', parent: 'neck', pivot: [2, 2], radius: 1, part: 'arm_near_up' }
+    ],
+    ik: {},
+    slots: [
+      { name: 'torso', bone: 'root', part: 'torso', bones: ['root', 'neck'] },
+      { name: 'arm_near_up', bone: 'arm_near_up', part: 'arm_near_up', bones: ['arm_near_up'] }
+    ],
+    tips: { neck: [2, 0] },
+    rest: null,
+    thickness: { arm_near_up: 1 },
+    edits: [],
+    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT },
+    base: 'base.png'
+  }
+}
+
+const PARTS = {
+  torso: { at: [1, 0] as [number, number], rows: ['22', '11', '11', '11', '11', '1.'] },
+  arm_near_up: { at: [2, 2] as [number, number], rows: ['3', '3'] }
+}
+
+/** An asset whose `stageId` draft holds only the rig layer; `partRig` goes into meta.json when given. */
+async function rigAsset(stageId: string, partRig: string | null) {
+  const lib = await tempLibrary()
+  const png = await writeSamplePng(await tempDir())
+  const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED, LIGHT] })
+  if (partRig) {
+    const path = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), partRig }))
+  }
+  const asset = await openAsset(lib, assetId)
+  const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+  const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: 6, height: 6, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
+  const stage = new StageStore<PixelDocument>(asset, stageId)
+  await stage.createDraft(doc, 'tool:test')
+  return { lib, assetId, stage }
+}
+
+async function toolSetup(stageId: string, permission: KeyPermission = 'edit', scope: { parts?: string[] } = {}) {
+  const { lib, assetId, stage } = await rigAsset(stageId, 'biped')
+  const keys = new KeyRing()
+  const key = keys.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId, permission, ...scope })
+  const ctx: ToolContext = { key, isLive: () => keys.isLive(key.token) }
+  return { stage, ctx }
+}
+
+const hashOf = async (stage: StageStore<PixelDocument>): Promise<string> => documentHash((await stage.readDraft()).document)
+const rigLayer = async (stage: StageStore<PixelDocument>) => {
+  const layer = (await stage.readDraft()).document.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('no rig layer')
+  return layer
+}
+
+describe('rig AI tools', () => {
+  it('reads the part tree and moves a part forward, refusing a stale base', async () => {
+    const { stage, ctx } = await toolSetup('06-parts')
+    const read = await callTool(ctx, 'rig_read', {})
+    expect(read.text).toContain('torso "몸통"')
+    expect(read.text).toContain('arm_near_up "가까운 위팔" 부모 torso')
+    const base = await hashOf(stage)
+    const out = await callTool(ctx, 'rig_set_part', { baseHash: base, reason: '팔을 몸 뒤로', partId: 'arm_near_up', order: { before: 1, after: 0 } })
+    expect(out.text).toContain('고쳤습니다')
+    expect((await rigLayer(stage)).parts.map((p) => p.id)).toEqual(['arm_near_up', 'torso'])
+    await expect(callTool(ctx, 'rig_set_part', { baseHash: base, reason: '다시', partId: 'torso', order: { before: 1, after: 0 } })).rejects.toThrow()
+  })
+
+  it('keeps tools to their stage and the key to its parts', async () => {
+    const { stage, ctx } = await toolSetup('06-parts', 'edit', { parts: ['torso'] })
+    const base = await hashOf(stage)
+    await expect(callTool(ctx, 'rig_set_joints', { baseHash: base, reason: '관절', pivots: { neck: { before: { x: 2, y: 1 }, after: { x: 2, y: 2 } } } })).rejects.toThrow(/05 관절에서만/)
+    await expect(callTool(ctx, 'rig_set_part', { baseHash: base, reason: '팔 앵커', partId: 'arm_near_up', anchor: { before: { x: 2, y: 2 }, after: { x: 3, y: 2 } } })).rejects.toThrow()
+    expect(await hashOf(stage)).toBe(base)
+  })
+
+  it('paints only hidden cells of a 06 shape', async () => {
+    const { stage, ctx } = await toolSetup('06-parts')
+    const base = await hashOf(stage)
+    // torso.base cell (1, 2) is canvas (2, 2), under the arm; (0, 2) is canvas (1, 2), in plain sight.
+    await expect(callTool(ctx, 'rig_shape_cells', { baseHash: base, reason: '보이는 칸', shapeId: 'torso.base', cells: [{ x: 0, y: 2, before: DARK, after: RED }] })).rejects.toThrow(/보이는 칸/)
+    const out = await callTool(ctx, 'rig_shape_cells', { baseHash: base, reason: '가려진 칸', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
+    expect(out.text).toContain('고쳤습니다')
+  })
+
+  it('says rig_pose needs the rig build when the app has not given one', async () => {
+    const { stage, ctx } = await toolSetup('motion-walk')
+    await expect(callTool(ctx, 'rig_pose', { baseHash: await hashOf(stage), reason: '자세', cuts: [{ frameId: 'f1', before: null, after: { rot: { neck: 10 } } }] })).rejects.toThrow()
+  })
+})
+
+describe('editor rig screen', () => {
+  it('shows the rig only when meta.partRig is set', async () => {
+    const off = await rigAsset('06-parts', null)
+    expect((await (await EditorSession.open(off.lib.root, off.assetId, '06-parts')).view()).rig).toBeNull()
+    const on = await rigAsset('06-parts', 'biped')
+    const rig = (await (await EditorSession.open(on.lib.root, on.assetId, '06-parts')).view()).rig
+    expect(rig).toMatchObject({ stage: 'parts', partRig: 'biped' })
+    expect(rig?.parts.map((p) => [p.name, p.depth, p.parentName])).toEqual([
+      ['몸통', 0, null],
+      ['가까운 위팔', 1, '몸통']
+    ])
+    expect(rig?.owners[2 * 6 + 2]).toBe('arm_near_up')
+    expect(rig?.owners[2 * 6 + 1]).toBe('torso')
+    expect(rig?.rebuildWhy).toBe('자세는 리그 동작 단계에서 짓습니다')
+  })
+
+  it('moves an anchor, changes the order and paints a hidden cell, each one undoable edit', async () => {
+    const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'anchor', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })
+    await session.act({ type: 'rigOrder', partId: 'arm_near_up', before: 1, after: 0 })
+    await expect(session.act({ type: 'rigPaint', shapeId: 'torso.base', cells: [{ x: 0, y: 2, before: DARK, after: RED }] })).rejects.toThrow(/보이는 칸/)
+    const view = await session.view()
+    expect(view.history.map((h) => h.reason)).toEqual(['가까운 위팔을 뒤로', '가까운 위팔 앵커를 (2, 2)에서 (2, 3)로 옮김'])
+    expect((await rigLayer(stage)).parts.find((p) => p.id === 'arm_near_up')?.anchor).toEqual({ x: 2, y: 3 })
+    await session.undo()
+    expect((await rigLayer(stage)).parts.map((p) => p.id)).toEqual(['torso', 'arm_near_up'])
+    // With the arm back in front, torso (1, 2) is hidden again and may be painted.
+    await session.act({ type: 'rigPaint', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
+    expect((await session.view()).history[0].reason).toBe('몸통 모양 1칸 칠함')
+  })
+
+  it('adds a ramp and refuses a pose without the rig build', async () => {
+    const { lib, assetId } = await rigAsset('motion-walk', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    await session.act({ type: 'rigRamp', name: '피부', before: null, after: [DARK, LIGHT] })
+    expect((await session.view()).rig?.ramps).toEqual([{ name: '피부', colors: [DARK, LIGHT] }])
+    expect((await session.view()).rig?.rebuildWhy).toBe('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+    await expect(session.act({ type: 'rigPose', frameId: 'f1', rot: { neck: 10 } })).rejects.toThrow('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+  })
+
+  it('turns the chosen part −15°, 0° and +15° through the app turner, and says why when there is none', async () => {
+    const { lib, assetId } = await rigAsset('06-parts', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    expect((await session.view()).rig?.turnWhy).toBe('돌려 보기(Python)가 이 창에 아직 연결되지 않았습니다')
+    await expect(session.turnPreview('arm_near_up')).rejects.toThrow('돌려 보기(Python)')
+    const asked: Parameters<RigTurner>[0][] = []
+    session.rigTurner = async (req) => {
+      asked.push(req)
+      return req.degrees.map(() => new Uint8Array([137, 80, 78, 71]))
+    }
+    expect((await session.view()).rig?.turnWhy).toBeNull()
+    const images = await session.turnPreview('arm_near_up')
+    expect(asked.map((r) => [r.bone, r.degrees, r.pose, r.layerId])).toEqual([['arm_near_up', [-15, 0, 15], null, 'rig']])
+    expect(images.map((i) => i.label)).toEqual(['가까운 위팔 −15°', '0° · 지금', '가까운 위팔 +15°'])
+    expect(images[0].src).toBe('data:image/png;base64,iVBORw==')
+    session.rigTurner = async () => [new Uint8Array([1])]
+    await expect(session.turnPreview('arm_near_up')).rejects.toThrow('각도 수와 다릅니다')
+  })
+})
+
+const BLUE = '#2a5a7a'
+const POSE = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+
+async function edit(stage: StageStore<PixelDocument>, build: (doc: PixelDocument) => EditChange[]): Promise<PixelDocument> {
+  const doc = (await stage.readDraft()).document
+  const saved = await stage.saveEdit({ author: 'human', reason: '시험', baseHash: documentHash(doc), changes: build(doc) })
+  if (!saved) throw new Error('바뀐 것이 없습니다')
+  return saved.document
+}
+
+describe('M5 review fixes', () => {
+  it('counts a pose change for the parts it moves even when no cell changes', async () => {
+    const { stage } = await rigAsset('motion-walk', 'biped')
+    const doc = (await stage.readDraft()).document
+    const layer = await rigLayer(stage)
+    const posed = (rot: Record<string, number>): PixelDocument => ({ ...doc, layers: [{ ...layer, poses: { f1: { ...POSE, rot } } }] })
+    const arm = rigScope(posed({}), posed({ arm_near_up: 5 }))
+    expect([...arm.parts]).toEqual(['arm_near_up'])
+    expect(scopeProblem(doc, arm, { parts: ['torso'] })).toBe('범위 밖 부위가 바뀝니다: arm_near_up')
+    // The neck turns the arm hanging from it too.
+    expect([...rigScope(posed({}), posed({ neck: 5 })).parts].sort()).toEqual(['arm_near_up', 'torso'])
+    expect(scopeProblem(doc, rigScope(posed({}), posed({ nope: 5 })), { parts: ['torso'] })).toContain('어느 부위를 움직이는지 알 수 없어')
+  })
+
+  it('takes only the cells when the person changed the rig during the run', async () => {
+    const { lib, assetId } = await rigAsset('06-parts', 'biped')
+    const asset = await openAsset(lib, assetId)
+    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    const rig = await rigLayer(new StageStore<PixelDocument>(asset, '06-parts'))
+    const base = await edit(stage, (d) => [
+      { type: 'value', path: ['height'], before: d.height, after: 6 },
+      { type: 'value', path: ['layers'], before: d.layers as never, after: [...d.layers, rig] as never }
+    ])
+    await createAiDraft(asset, '04-touch', 'r1', base)
+    const ai = await edit(openAiDraft(asset, '04-touch', 'r1'), (d) => [
+      { type: 'value', path: ['palette'], before: d.palette, after: [...d.palette, BLUE] },
+      { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }, { x: 0, y: 3, before: null, after: BLUE }] },
+      ...setPartPoint(d, 'rig', 'arm_near_up', 'anchor', { before: { x: 2, y: 2 }, after: { x: 3, y: 2 } })
+    ])
+    const mine = await edit(stage, (d) => setPartOrder(d, 'rig', 'arm_near_up', { before: 1, after: 0 }))
+    const input = { stage, base, ai, ctx: { blobs: asset.blobs }, runId: 'r1', draftHash: documentHash(mine), picks: [], reason: '받아들임' }
+    await expect(takeRun(input)).rejects.toThrow('칸만 받거나 실행을 다시 하세요')
+    const taken = await takeRun({ ...input, cellsOnly: true })
+    expect([taken.taken, taken.skipped, taken.rig]).toEqual([1, 1, false])
+    const after = (await stage.readDraft()).document
+    const body = after.layers.find((l) => l.id === 'body')
+    if (body?.kind !== 'pixel') throw new Error('no body layer')
+    const picture = decodePng(await asset.blobs.get(body.cels.f1.image))
+    expect([pixelAt(picture, 0, 0), pixelAt(picture, 0, 3)]).toEqual([RED, null])
+    expect(after.palette).not.toContain(BLUE)
+    const kept = after.layers.find((l) => l.id === 'rig')
+    expect(kept?.kind === 'rig-part' ? [kept.parts.map((p) => p.id), kept.parts.find((p) => p.id === 'arm_near_up')?.anchor] : null)
+      .toEqual([['arm_near_up', 'torso'], { x: 2, y: 2 }])
+  })
+
+  it('keeps rig motion cuts in plan order and the rebuild mark on a copied cut', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    const why = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+    expect((await session.view()).rig?.structureWhy).toBe(why)
+    await expect(session.act({ type: 'addFrame', after: 'f1' })).rejects.toThrow(why)
+    await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: POSE } }])
+    const marked = await edit(stage, (d) => setPartPoint(d, 'rig', 'arm_near_up', 'anchor', { before: { x: 2, y: 2 }, after: { x: 2, y: 3 } }))
+    const copied = duplicateFrame(marked, 'f1')
+    const doc = await edit(stage, () => copied.changes)
+    const layer = doc.layers[0]
+    expect(layer.kind === 'rig-part' ? layer.needsRebuild : null).toEqual(['f1', copied.frameId])
+  })
+
+  it('says the directions of a 07 document without a rig layer', async () => {
+    const { lib, assetId, stage } = await rigAsset('07-directions', null)
+    await edit(stage, () => [{ type: 'value', path: ['directions'], before: null, after: { set: 'top-down', base: 'e', drawn: { n: 'f1' }, flip: { w: 'e' } } }])
+    const view = await (await EditorSession.open(lib.root, assetId, '07-directions')).view()
+    expect([view.rig, view.directionsText]).toEqual([null, '기준 e · n(컷 1) · w는 e를 뒤집음'])
+  })
+})
+
+describe('05 joints moved by hand (흠 17)', () => {
+  it('asks for 다시 검사 and blocks until the 05 checks judged this very draft', async () => {
+    const { lib, assetId, stage } = await rigAsset('05-joints', 'biped')
+    const target = { root: lib.root, assetId, stageId: '05-joints' }
+    const view = await openStage(target)
+    const row = view.checks?.checks.find(({ id }) => id === 'jointsChecked')
+    expect(row).toMatchObject({ level: 'block', ok: false, amount: '다시 검사 필요', label: '관절 검사' })
+    await saveStageArtifacts(await stageContext(target), (await stage.readDraft()).document, { checks: [], proposals: [] })
+    expect((await openStage(target)).checks?.checks.some(({ id }) => id === 'jointsChecked')).toBe(false)
+  })
+})
