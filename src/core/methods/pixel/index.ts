@@ -1,4 +1,5 @@
 import type { AssetMeta } from '../../asset'
+import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext, MethodExport } from '../../method'
 import { encodePng } from '../../png'
 import { applyCellsChange } from './cells'
@@ -13,6 +14,10 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
   label: '픽셀',
   exportStage: PIXEL_EXPORT_STAGE,
   parseDocument: parsePixelDocument,
+  legacyDocumentHash({ tags, ...doc }) {
+    if (tags.length === 0) return hashJson({ ...doc, schemaVersion: 1 })
+    return undefined
+  },
   applyChange: applyCellsChange,
 
   async renderPreview(doc, ctx, opts) {

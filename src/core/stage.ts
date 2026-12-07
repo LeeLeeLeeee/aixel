@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
@@ -7,6 +7,7 @@ import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString } from './json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
+import { withStageLock } from './stageLock'
 
 export const STAGE_FILE_SCHEMA_VERSION = 1
 
@@ -102,18 +103,21 @@ export class StageStore<D = unknown> {
   }
 
   async createDraft(document: D, createdBy: Author): Promise<DraftFile<D>> {
-    if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
-    const draft: DraftFile<D> = {
-      schemaVersion: 1,
-      method: this.method.id,
-      stageId: this.stageId,
-      createdAt: new Date().toISOString(),
-      createdBy,
-      document: this.method.parseDocument(document),
-      history: { done: [], undone: [] }
-    }
-    await writeJsonAtomic(this.draftPath, draft, this.hooks)
-    return draft
+    await mkdir(this.dir, { recursive: true })
+    return this.withLock(async () => {
+      if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
+      const draft: DraftFile<D> = {
+        schemaVersion: 1,
+        method: this.method.id,
+        stageId: this.stageId,
+        createdAt: new Date().toISOString(),
+        createdBy,
+        document: this.method.parseDocument(document),
+        history: { done: [], undone: [] }
+      }
+      await writeJsonAtomic(this.draftPath, draft, this.hooks)
+      return draft
+    })
   }
 
   /**
@@ -122,68 +126,74 @@ export class StageStore<D = unknown> {
    * the edit record, then draft.json by rename — a stop at any point leaves the old draft.
    */
   async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[] }): Promise<EditBundle | null> {
-    const reason = reasonFor(input.author, input.reason)
-    if (input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
-    const draft = await this.readDraft()
-    const beforeHash = documentHash(draft.document)
-    if (beforeHash !== input.baseHash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요')
-    let doc = draft.document
-    const recorded: EditChange[] = []
-    for (const change of input.changes) {
-      const result = await this.applyOne(doc, change, 'forward')
-      doc = result.doc
-      recorded.push(result.recorded)
-    }
-    doc = this.method.parseDocument(doc)
-    const afterHash = documentHash(doc)
-    if (afterHash === beforeHash) return null
-    const bundle: EditBundle = {
-      id: randomUUID(),
-      author: input.author,
-      at: new Date().toISOString(),
-      reason,
-      beforeHash,
-      afterHash,
-      changes: recorded
-    }
-    await writeJsonAtomic(this.editPath(bundle.id), bundle)
-    await this.writeDraft({ ...draft, document: doc, history: { done: [...draft.history.done, bundle.id], undone: [] } })
-    return bundle
+    return this.withLock(async () => {
+      const reason = reasonFor(input.author, input.reason)
+      if (input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
+      const draft = await this.readDraft()
+      const beforeHash = documentHash(draft.document)
+      if (beforeHash !== input.baseHash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요')
+      let doc = draft.document
+      const recorded: EditChange[] = []
+      for (const change of input.changes) {
+        const result = await this.applyOne(doc, change, 'forward')
+        doc = result.doc
+        recorded.push(result.recorded)
+      }
+      doc = this.method.parseDocument(doc)
+      const afterHash = documentHash(doc)
+      if (afterHash === beforeHash) return null
+      const bundle: EditBundle = {
+        id: randomUUID(),
+        author: input.author,
+        at: new Date().toISOString(),
+        reason,
+        beforeHash,
+        afterHash,
+        changes: recorded
+      }
+      await writeJsonAtomic(this.editPath(bundle.id), bundle)
+      await this.writeDraft({ ...draft, document: doc, history: { done: [...draft.history.done, bundle.id], undone: [] } })
+      return bundle
+    })
   }
 
   /** Undoes the newest applied bundle. Returns it, or null when there is nothing to undo. */
   async undo(): Promise<EditBundle | null> {
-    const draft = await this.readDraft()
-    const id = draft.history.done.at(-1)
-    if (!id) return null
-    const bundle = await this.readEdit(id)
-    if (documentHash(draft.document) !== bundle.afterHash) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
-    let doc = draft.document
-    for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
-    if (documentHash(doc) !== bundle.beforeHash) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
-    await this.writeDraft({
-      ...draft,
-      document: doc,
-      history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id] }
+    return this.withLock(async () => {
+      const draft = await this.readDraft()
+      const id = draft.history.done.at(-1)
+      if (!id) return null
+      const bundle = await this.readEdit(id)
+      if (!this.matchesDocumentHash(draft.document, bundle.afterHash)) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
+      let doc = draft.document
+      for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+      if (!this.matchesDocumentHash(doc, bundle.beforeHash)) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
+      await this.writeDraft({
+        ...draft,
+        document: doc,
+        history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id] }
+      })
+      return bundle
     })
-    return bundle
   }
 
   async redo(): Promise<EditBundle | null> {
-    const draft = await this.readDraft()
-    const id = draft.history.undone.at(-1)
-    if (!id) return null
-    const bundle = await this.readEdit(id)
-    if (documentHash(draft.document) !== bundle.beforeHash) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
-    let doc = draft.document
-    for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
-    if (documentHash(doc) !== bundle.afterHash) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
-    await this.writeDraft({
-      ...draft,
-      document: doc,
-      history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1) }
+    return this.withLock(async () => {
+      const draft = await this.readDraft()
+      const id = draft.history.undone.at(-1)
+      if (!id) return null
+      const bundle = await this.readEdit(id)
+      if (!this.matchesDocumentHash(draft.document, bundle.beforeHash)) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
+      let doc = draft.document
+      for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
+      if (!this.matchesDocumentHash(doc, bundle.afterHash)) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
+      await this.writeDraft({
+        ...draft,
+        document: doc,
+        history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1) }
+      })
+      return bundle
     })
-    return bundle
   }
 
   async readEdit(id: string): Promise<EditBundle> {
@@ -205,7 +215,7 @@ export class StageStore<D = unknown> {
     if (raw.schemaVersion !== STAGE_FILE_SCHEMA_VERSION) throw new Error(`v${n}.json: 모르는 형식 판`)
     const document = this.method.parseDocument(raw.document)
     const hash = asString(raw.documentHash, `v${n}.json documentHash`)
-    if (documentHash(document) !== hash) throw new Error(`v${n}.json: 문서가 기록한 해시와 다릅니다`)
+    if (!this.matchesDocumentHash(document, hash)) throw new Error(`v${n}.json: 문서가 기록한 해시와 다릅니다`)
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -226,23 +236,33 @@ export class StageStore<D = unknown> {
 
   /** Locks the current draft as the next version. Only a person confirms (plan 3, step 4). */
   async commitVersion(by: Author, inputs: InputRef[] = []): Promise<VersionFile<D>> {
-    if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
-    const draft = await this.readDraft()
-    const n = ((await this.listVersions()).at(-1) ?? 0) + 1
-    if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
-    const version: VersionFile<D> = {
-      schemaVersion: 1,
-      method: this.method.id,
-      stageId: this.stageId,
-      version: n,
-      committedAt: new Date().toISOString(),
-      committedBy: 'human',
-      documentHash: documentHash(draft.document),
-      inputs,
-      document: draft.document
-    }
-    await writeJsonAtomic(this.versionPath(n), version)
-    return version
+    return this.withLock(async () => {
+      if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
+      const draft = await this.readDraft()
+      const n = ((await this.listVersions()).at(-1) ?? 0) + 1
+      if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
+      const version: VersionFile<D> = {
+        schemaVersion: 1,
+        method: this.method.id,
+        stageId: this.stageId,
+        version: n,
+        committedAt: new Date().toISOString(),
+        committedBy: 'human',
+        documentHash: documentHash(draft.document),
+        inputs,
+        document: draft.document
+      }
+      await writeJsonAtomic(this.versionPath(n), version)
+      return version
+    })
+  }
+
+  private withLock<T>(fn: () => Promise<T>): Promise<T> {
+    return withStageLock(join(this.dir, '.lock'), fn)
+  }
+
+  private matchesDocumentHash(document: D, hash: string): boolean {
+    return documentHash(document) === hash || this.method.legacyDocumentHash?.(document) === hash
   }
 
   private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }> {
