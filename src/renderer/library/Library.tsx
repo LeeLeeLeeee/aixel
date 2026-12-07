@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
@@ -8,6 +8,7 @@ import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
+import { useFocusCount } from '../useFocus'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
@@ -113,10 +114,15 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
             </>
           ) : null}
         </main>
-        {library ? <NewAsset root={library.root} onMade={(t) => {
-          onOpen(t)
-          void window.aixel.currentLibrary().then(onResult)
-        }} /> : null}
+        {library ? (
+          <aside className="lib-side">
+            <NewAsset root={library.root} onMade={(t) => {
+              onOpen(t)
+              void window.aixel.currentLibrary().then(onResult)
+            }} />
+            <ExportCard library={library} views={views} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+          </aside>
+        ) : null}
       </div>
     </div>
   )
@@ -148,7 +154,7 @@ function AssetTable({ rows, onOpen }: { rows: { row: AssetRow; status: AssetStat
                 <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
                   {row.name}
                 </button>
-                <div className="dim mono">{row.assetId.slice(0, 8)}</div>
+                <div className={row.profile?.changed ? 'hint-warn' : 'dim'}>{row.profile?.text ?? (row.problem ? row.assetId.slice(0, 8) : '프로필 없음')}</div>
               </td>
               <td>{row.kindLabel}</td>
               <td>{row.methodLabel}</td>
@@ -163,7 +169,7 @@ function AssetTable({ rows, onOpen }: { rows: { row: AssetRow; status: AssetStat
               </td>
               <td>
                 <div>{row.exportText}</div>
-                {row.exportDate ? <div className="dim">{formatDate(row.exportDate)}</div> : null}
+                {row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
               </td>
             </tr>
           )
@@ -188,6 +194,80 @@ function formatDate(iso: string): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
+/** 방금 보냄 for the last ten minutes, the day after that. */
+function sentWhen(iso: string): string {
+  return Date.now() - new Date(iso).getTime() < 10 * 60_000 ? '방금 보냄' : formatDate(iso)
+}
+
+// ── 내보내기 ─────────────────────────────────────────────
+
+/** Assets whose newest 04 version has not gone to the game yet: the version to send, as the stage views show it. */
+function unsentVersions(library: LibraryView, views: Map<string, StageView[]>): { assetId: string; name: string; version: number }[] {
+  return library.assets.flatMap((row) => {
+    const latest = views.get(row.assetId)?.find((s) => s.def.editable)?.versions.at(-1)
+    return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
+  })
+}
+
+function ExportCard({ library, views, onSent }: { library: LibraryView; views: Map<string, StageView[]>; onSent: () => void }): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  const sent = library.assets.filter((row) => row.exportVersion != null)
+  const unsent = unsentVersions(library, views)
+
+  const sendAll = async (): Promise<void> => {
+    setBusy(true)
+    setSaid(null)
+    const failed: string[] = []
+    try {
+      for (const item of unsent) {
+        const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version)
+        if (!r.ok) failed.push(`${item.name}: ${r.error}`)
+      }
+      const done = unsent.length - failed.length
+      setSaid(failed.length ? `${done}개를 보냈고 ${failed.length}개는 보내지 못했습니다. ${failed.join(' ')}` : `${done}개를 게임에 보냈습니다. game-workbench가 가져갈 수 있습니다.`)
+      onSent()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card export-card">
+      <h2>내보내기</h2>
+      <dl className="export-facts">
+        <dt>게임에 보낸 것</dt>
+        <dd>{sent.length ? `에셋 ${sent.length}개` : '없음'}</dd>
+        <dt>안 보낸 판</dt>
+        <dd>{unsent.length ? `${unsent.length}개` : '없음'}</dd>
+      </dl>
+      <details className="export-folder">
+        <summary>내보내기 폴더 펼쳐 보기</summary>
+        <p className="hint mono">{library.root}/exports</p>
+        <ul className="export-list">
+          {sent.map((row) => (
+            <li key={row.assetId}>
+              {row.name} · {row.exportText}
+            </li>
+          ))}
+          {unsent.map((item) => (
+            <li key={`u-${item.assetId}`} className="dim">
+              {item.name} · 04 손질 v{item.version} 아직 안 보냄
+            </li>
+          ))}
+          {sent.length + unsent.length === 0 ? <li className="dim">아직 보낸 에셋이 없습니다.</li> : null}
+        </ul>
+      </details>
+      <button type="button" className="btn" disabled={busy || unsent.length === 0} onClick={() => void sendAll()}>
+        {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
+      </button>
+      <p className={said?.includes('보내지 못했') ? 'hint hint-warn' : 'hint'}>
+        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '04 손질에서 확정한 최신 판을 에셋마다 새 판으로 보냅니다.' : '04 손질에서 확정한 판은 모두 보냈습니다.')}
+      </p>
+    </section>
+  )
+}
+
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
 const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
@@ -195,7 +275,7 @@ const METHODS = ['픽셀', '2D 그림', '3D']
 
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
-  return `${p.gameId ?? '프로필'} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
+  return `${p.gameId ?? '프로필'}${p.profileVersion ? ` v${p.profileVersion}` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
 }
 
 const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
@@ -218,13 +298,18 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
 
-  useEffect(() => {
-    void window.aixelStageSetup.listProfiles(root).then((r) => {
-      if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
-      setProfiles(r.profiles)
-      setGameId(r.profiles[0]?.gameId ?? '')
-    })
+  // Read again after a refused request: the game may have written a newer profile meanwhile.
+  const loadProfiles = useCallback(async (): Promise<void> => {
+    const r = await window.aixelStageSetup.listProfiles(root)
+    if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
+    setProfiles(r.profiles)
+    setGameId((id) => (r.profiles.some((p) => p.gameId === id) ? id : r.profiles[0]?.gameId ?? ''))
   }, [root])
+
+  const focus = useFocusCount()
+  useEffect(() => {
+    void loadProfiles()
+  }, [loadProfiles, focus])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
@@ -236,8 +321,13 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed })
-      if (!made.ok) return setError(made.error)
+      const made = await window.aixelStageSetup.createCharacter({
+        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed, profileVersion: chosen?.profileVersion
+      })
+      if (!made.ok) {
+        setError(made.error)
+        return void loadProfiles()
+      }
       saveTool(pick.choice.tool)
       const started = await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
@@ -255,79 +345,77 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   }
 
   return (
-    <aside className="lib-side">
-      <section className="card">
-        <h2>새 에셋 만들기</h2>
-        <div className="field-label">종류</div>
-        <div className="pill-row">
-          {KINDS.map((k) => (
-            <button key={k} type="button" className="pill" aria-pressed={k === '캐릭터'} disabled={k !== '캐릭터'}>
-              {k}
-            </button>
-          ))}
-        </div>
-        <p className="hint">지금은 캐릭터만 만들 수 있습니다. 다른 종류는 다음 판에서 엽니다.</p>
-        <div className="field-label">그림 방식</div>
-        <div className="pill-row">
-          {METHODS.map((m) => (
-            <button key={m} type="button" className="pill" aria-pressed={m === '픽셀'} disabled={m !== '픽셀'}>
-              {m === '픽셀' ? m : `${m} · 준비 중`}
-            </button>
-          ))}
-        </div>
-        <label className="field-label" htmlFor="new-request">
-          요청 글
-        </label>
-        <textarea id="new-request" className="input textarea" placeholder="예: 횃불을 든 고블린 정찰병" value={request} onChange={(e) => setRequest(e.target.value)} />
-        <p className="hint">무엇을 그릴지 한두 문장이면 됩니다.</p>
-        <label className="field-label" htmlFor="new-name">
-          이름 (비우면 요청 글에서 지음)
-        </label>
-        <input
-          id="new-name"
-          className="input"
-          placeholder={request.trim() ? `비우면 「${nameFromRequest(request)}」으로 지음` : '예: 고블린 정찰병'}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <label className="field-label" htmlFor="new-profile">
-          게임 프로필
-        </label>
-        <select id="new-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
-          {profiles.map((p) => (
-            <option key={p.gameId} value={p.gameId ?? ''}>
-              {profileText(p)}
-            </option>
-          ))}
-          <option value="">고르지 않음</option>
-        </select>
-        <p className="hint">
-          {chosen
-            ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필은 에셋 안에 복사해 둡니다.`
-            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
-        </p>
-        <div className="field-label">크기 (비우면 위 기준)</div>
-        <div className="size-row">
-          {SIZE_FIELDS.map(([key, label]) => (
-            <label key={key} className="size-field">
-              <span className="hint">{label}</span>
-              <input
-                className="input input-sm"
-                inputMode="numeric"
-                aria-label={`크기 ${label}`}
-                value={size[key]}
-                onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
-              />
-            </label>
-          ))}
-        </div>
-        <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
-        <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
-        <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-          에셋 만들기
-        </button>
-        <p className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
-      </section>
-    </aside>
+    <section className="card">
+      <h2>새 에셋 만들기</h2>
+      <div className="field-label">종류</div>
+      <div className="pill-row">
+        {KINDS.map((k) => (
+          <button key={k} type="button" className="pill" aria-pressed={k === '캐릭터'} disabled={k !== '캐릭터'}>
+            {k}
+          </button>
+        ))}
+      </div>
+      <p className="hint">지금은 캐릭터만 만들 수 있습니다. 다른 종류는 다음 판에서 엽니다.</p>
+      <div className="field-label">그림 방식</div>
+      <div className="pill-row">
+        {METHODS.map((m) => (
+          <button key={m} type="button" className="pill" aria-pressed={m === '픽셀'} disabled={m !== '픽셀'}>
+            {m === '픽셀' ? m : `${m} · 준비 중`}
+          </button>
+        ))}
+      </div>
+      <label className="field-label" htmlFor="new-request">
+        요청 글
+      </label>
+      <textarea id="new-request" className="input textarea" placeholder="예: 횃불을 든 고블린 정찰병" value={request} onChange={(e) => setRequest(e.target.value)} />
+      <p className="hint">무엇을 그릴지 한두 문장이면 됩니다.</p>
+      <label className="field-label" htmlFor="new-name">
+        이름 (비우면 요청 글에서 지음)
+      </label>
+      <input
+        id="new-name"
+        className="input"
+        placeholder={request.trim() ? `비우면 「${nameFromRequest(request)}」으로 지음` : '예: 고블린 정찰병'}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <label className="field-label" htmlFor="new-profile">
+        게임 프로필
+      </label>
+      <select id="new-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
+        {profiles.map((p) => (
+          <option key={p.gameId} value={p.gameId ?? ''}>
+            {profileText(p)}
+          </option>
+        ))}
+        <option value="">고르지 않음</option>
+      </select>
+      <p className="hint">
+        {chosen
+          ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
+          : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+      </p>
+      <div className="field-label">크기 (비우면 위 기준)</div>
+      <div className="size-row">
+        {SIZE_FIELDS.map(([key, label]) => (
+          <label key={key} className="size-field">
+            <span className="hint">{label}</span>
+            <input
+              className="input input-sm"
+              inputMode="numeric"
+              aria-label={`크기 ${label}`}
+              value={size[key]}
+              onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
+            />
+          </label>
+        ))}
+      </div>
+      <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+      <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
+      <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
+        에셋 만들기
+      </button>
+      <p className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
+    </section>
   )
 }

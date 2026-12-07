@@ -5,6 +5,7 @@ import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
 import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
+import { useFocusCount } from './useFocus'
 
 type Screen =
   | { kind: 'library' }
@@ -19,9 +20,11 @@ function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
 
+  // Read on start and whenever the window comes back to the front: the game may have written a newer profile.
+  const focus = useFocusCount()
   useEffect(() => {
     void window.aixel.currentLibrary().then(setResult)
-  }, [])
+  }, [focus])
 
   const library = result?.ok ? result.library : null
   const toLibrary = (): void => {

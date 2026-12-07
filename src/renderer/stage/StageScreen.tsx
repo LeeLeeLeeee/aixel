@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AssetGameInfo } from '../../shared/api'
 import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
-  stageRun, stageSub, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
+  stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
+import { useFocusCount } from '../useFocus'
 
 export interface StageScreenProps {
   root: string
@@ -44,6 +46,30 @@ function useNow(on: boolean): number {
     return () => clearInterval(timer)
   }, [on])
   return now
+}
+
+/**
+ * The profile line and the last bundle sent; read again whenever a version is sent (`key` changes), when the
+ * window comes back to the front (the game may have written a newer profile), and on 다시 읽기 after a failure.
+ */
+function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
+  const [info, setInfo] = useState<AssetGameInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
+  const focus = useFocusCount()
+  useEffect(() => {
+    let live = true
+    void window.aixelExport.gameInfo({ root, assetId }).then((r) => {
+      if (!live) return
+      if (!r.ok) return setError(r.error)
+      setError(null)
+      setInfo(r.info)
+    })
+    return () => {
+      live = false
+    }
+  }, [root, assetId, key, tries, focus])
+  return { info, error, reload: () => setTries((n) => n + 1) }
 }
 
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
@@ -223,7 +249,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)
   const allNumbered = [...numbered.failing, ...numbered.notices]
-  const chosen = allNumbered.find((n) => n.check.id === selectedCheck) ?? null
+  const chosen = allNumbered.find((n) => checkKey(n.check) === selectedCheck) ?? null
   const checkMarks: Mark[] = chosen
     ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
     : []
@@ -351,6 +377,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
+  const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
+  const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
+  const sendable = latest && stage.def.editable && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const sendToGame = async (): Promise<void> => {
+    if (!sendable || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
+      p.setMessage(r.ok ? r.message : r.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const choose = async (inputStageId: string, choice: 'keep' | 'restart'): Promise<void> => {
     p.setBusy(true)
     try {
@@ -369,9 +411,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const next = nextVersion(stage)
   // The draft or the picked candidate may be exactly the latest version: then it is 확정, not 확정 전.
   const isLatest = latest !== null &&
-    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : latest.documentHash === stage.draft?.documentHash)
+    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
   const sameAsLatest = stage.state === 'confirmed' && isLatest
-  const chip = stageChip(stage, run)
+  const chip = stageChip(stage, run, stages)
   const titleLine = (() => {
     if (stage.def.candidates) {
       const n = stage.design?.candidates.length ?? 0
@@ -580,6 +622,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
           캐릭터 · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+          {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
+          {game && !game.profile ? ' · 프로필 없음' : ''}
+        </span>
+        {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
+        <span className="hint asset-export">
+          내보내기: {gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
+          {gameError ? (
+            <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
+              다시 읽기
+            </button>
+          ) : null}
         </span>
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -652,15 +705,30 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
           <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
-          <ConfirmCard
-            stage={stage}
-            text={confirmText}
-            label={confirmLabel(stage, next)}
-            why={stage.confirmWhy}
-            busy={p.busy}
-            onConfirm={() => void confirm()}
-            onEdit={stage.def.editable ? p.onEditor : null}
-          />
+          {sendable ? (
+            <ConfirmCard
+              stage={stage}
+              text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 게임에 보낸 판 v${(game?.exported?.exportVersion ?? 0) + 1}${ro((game?.exported?.exportVersion ?? 0) + 1)} 내보내기 폴더에 씁니다.`}
+              label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              why={sendable.exportVersion
+                ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다(게임에 보낸 판 v${sendable.exportVersion}). 내보내기 폴더에 썼고, game-workbench가 가져갈 수 있습니다.`
+                : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
+                  : game ? null : '내보내기 상태를 읽는 중입니다…'}
+              busy={p.busy}
+              onConfirm={() => void sendToGame()}
+              onEdit={p.onEditor}
+            />
+          ) : (
+            <ConfirmCard
+              stage={stage}
+              text={confirmText}
+              label={confirmLabel(stage, next)}
+              why={stage.confirmWhy}
+              busy={p.busy}
+              onConfirm={() => void confirm()}
+              onEdit={stage.def.editable ? p.onEditor : null}
+            />
+          )}
         </aside>
       </div>
     </div>
@@ -673,7 +741,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
       <span className="hint strip-label">기준 그림 · 차례로 확정합니다</span>
       <ol className="strip-row">
         {stages.map((s, i) => {
-          const chip = stageChip(s, stageRun(s, runs))
+          const chip = stageChip(s, stageRun(s, runs), stages)
           return (
             <li key={s.def.id} className="strip-item">
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
@@ -683,7 +751,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">
-                  {stageSub(s)} {chip ? <StateChip chip={chip} /> : null}
+                  {stageWasSkipped(s, stages) && !chip ? '건너뜀' : stageSub(s)} {chip ? <StateChip chip={chip} /> : null}
                 </span>
               </button>
             </li>
@@ -773,6 +841,11 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
       {locked ? <p className="hint">{locked}</p> : null}
     </div>
   )
+}
+
+/** The draft is exactly this confirmed version (확정 직후, or nothing changed since). */
+function isLatestDraft(stage: StageView, latest: StageView['versions'][number]): boolean {
+  return latest.documentHash === stage.draft?.documentHash
 }
 
 function formatDay(iso: string): string {

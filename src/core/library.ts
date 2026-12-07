@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
+import type { AssetHandle } from './asset'
+import { ro } from '../shared/korean'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
@@ -75,4 +77,57 @@ export async function listProfiles(lib: Library): Promise<GameProfile[]> {
   if (!(await exists(dir))) return []
   const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
   return Promise.all(names.map((n) => readProfile(lib, n.slice(0, -'.json'.length))))
+}
+
+/** How the game profile an asset was made with stands against the library's current one (plan 5-5). */
+export type ProfileState =
+  | { state: 'none' }
+  | { state: 'same'; gameId: string; version: number }
+  | { state: 'changed'; gameId: string; from: number; to: number }
+  | { state: 'missing'; gameId: string; version: number }
+  | { state: 'unreadable'; gameId: string; version: number; problem: string }
+
+/** Older assets may have a profile ID and version without a saved copy of its rules. */
+export async function assetProfileState(asset: AssetHandle): Promise<ProfileState> {
+  const used = asset.meta.profile
+  if (!used) return { state: 'none' }
+  let snapshot: GameProfile | null = null
+  const request = join(asset.dir, 'character-request.json')
+  if (await exists(request)) {
+    try {
+      const saved = parseGameProfile(asRecord(await readJson(request), 'character-request.json').profile)
+      if (saved.gameId === used.gameId && saved.version === used.version) snapshot = saved
+    } catch { /* Fall back to the version when the original rules cannot be read. */ }
+  }
+  return profileState(asset.lib, used, snapshot)
+}
+
+function profileRules({ view, tileSize, palette, style, referenceHeight }: GameProfile): string {
+  return JSON.stringify({ view, tileSize, palette, style, referenceHeight })
+}
+
+export async function profileState(lib: Library, used: { gameId: string; version: number } | null, snapshot: GameProfile | null = null): Promise<ProfileState> {
+  if (!used) return { state: 'none' }
+  const path = join(libraryPaths.profiles(lib.root), `${used.gameId}.json`)
+  if (!(await exists(path))) return { state: 'missing', ...used }
+  try {
+    const current = await readProfile(lib, used.gameId)
+    // Older request snapshots only recorded the broader side/top view.
+    const cameraChanged = snapshot?.camera !== undefined && current.camera !== undefined && snapshot.camera !== current.camera
+    if (snapshot ? !cameraChanged && profileRules(current) === profileRules(snapshot) : current.version === used.version) return { state: 'same', ...used }
+    return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version }
+  } catch (error) {
+    return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** The line an asset screen shows about its profile, or null when it was made without one. */
+export function profileText(state: ProfileState): string | null {
+  switch (state.state) {
+    case 'none': return null
+    case 'same': return `게임 프로필 ${state.gameId} v${state.version}`
+    case 'changed': return `게임 프로필 ${state.gameId}이 v${state.from}에서 v${state.to}${ro(state.to)} 바뀜 · 이 에셋은 v${state.from} 기준`
+    case 'missing': return `게임 프로필 ${state.gameId}이 라이브러리에 없음 · 에셋에 복사한 v${state.version} 기준`
+    case 'unreadable': return `게임 프로필 ${state.gameId}을 읽지 못함 · 에셋에 복사한 v${state.version} 기준 (${state.problem})`
+  }
 }

@@ -1,0 +1,531 @@
+import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, relative, resolve, sep } from 'node:path'
+import { createAsset, openAsset, saveAssetMeta, type AssetMeta } from './asset'
+import { BlobStore } from './blobs'
+import { writeExportBundle, type ExportJson } from './exportBundle'
+import { exists, readJson, writeJsonAtomic } from './fsx'
+import { sha256 } from './hash'
+import { asArray, asInt, asRecord } from './json'
+import type { Library } from './library'
+import { BASE_PICTURE, PIXEL_EXPORT_STAGE } from './methods/pixel'
+import { parseAseprite } from './methods/pixel/aseprite'
+import { PIXEL_SCHEMA_VERSION, type Frame, type FrameTag, type PixelDocument } from './methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { blankImage, decodePng, encodePng, pixelAt, type Rgba } from './png'
+import { StageStore } from './stage'
+
+/** The lock file a migration leaves in the game's `art/make/<name>/`. Only `aixel migrate` writes it. */
+export const LOCK_FILE = 'aixel-managed.json'
+
+export interface AixelLock {
+  version: 1
+  managedBy: 'aixel'
+  libraryId: string
+  assetId: string
+  /** Make name: the folder under `art/make/`. */
+  name: string
+  /** The game's registered folder, relative to the game, `/`-separated. */
+  registeredDir: string
+  migratedAt: string
+  /** The bundle version published by the migration, with the same pictures as the game had. */
+  exportVersion: number
+  /** Game motion name → the bundle's motionId. */
+  motions: Record<string, string>
+  /** Files in `registeredDir` at migration time (hidden files left out) → SHA-256. */
+  gameFiles: Record<string, string>
+  /** The files of the bundle the migration published (`export.json.files`, path → SHA-256). The bundle re-encodes the
+   * game's PNGs, so the import compares a later bundle with these to tell which files aixel changed since. */
+  bundleFiles: Record<string, string>
+}
+
+/** One difference between the migrated asset and the game's last hand-edited pictures. Any one defers the migration. */
+export interface MigrationDifference {
+  motion: string
+  /** 1-based; null when the whole motion differs (size, count). */
+  frame: number | null
+  /** Which picture the migrated frame was compared with. */
+  against: string
+  text: string
+}
+
+export interface MigrationResult {
+  assetId: string
+  version: number
+  exportVersion: number
+  lockPath: string
+  lock: AixelLock
+  motions: { name: string; frames: number; checkedAgainst: string[] }[]
+  notes: string[]
+}
+
+export class MigrationDeferred extends Error {
+  constructor(readonly differences: MigrationDifference[], readonly notes: string[]) {
+    super(`옮긴 결과가 게임의 마지막 손수정본과 달라 이전을 미뤘습니다(차이 ${differences.length}곳). 게임 사본과 라이브러리는 바꾸지 않았습니다.\n` +
+      differences.slice(0, 20).map((d) => `- ${d.motion}${d.frame === null ? '' : ` ${d.frame}번째 컷`} · ${d.against}: ${d.text}`).join('\n') +
+      (differences.length > 20 ? `\n- 외 ${differences.length - 20}곳` : ''))
+  }
+}
+
+/** Fields of a game motion the document itself holds; everything else is carried as it is. */
+const LAYOUT_FIELDS = new Set(['frameWidth', 'frameHeight', 'frameCount', 'durations', 'loop'])
+/** The base picture's export writes only its size, so its game `durations` and `loop` are carried as they are. */
+const BASE_LAYOUT_FIELDS = new Set(['frameWidth', 'frameHeight', 'frameCount'])
+/** The game plays a motion without `durations` at 12 FPS unless the person saved another FPS. */
+const DEFAULT_DURATION_MS = Math.round(1000 / 12)
+
+interface GameMotion {
+  name: string
+  width: number
+  height: number
+  count: number
+  durations: number[] | null
+  loop: boolean | null
+  extra: Record<string, unknown>
+  /** Frames cut from the game PNG. */
+  frames: Rgba[]
+  /** The hand edit's times, used by the document when the game leaves `durations` out. */
+  editDurations?: number[]
+}
+
+interface HandEdit {
+  label: string
+  frames: Rgba[]
+  durations: number[]
+}
+
+/**
+ * Brings one character registered in a game (a copy of the game) into the library: its base picture and motions
+ * as one pixel document, confirmed as a version and published as a bundle with the same pictures. Every frame is
+ * compared with the game's pictures and its last hand-edited Aseprite files, pixels and times. If anything differs
+ * nothing is written anywhere ({@link MigrationDeferred}); otherwise the game copy gets the lock file last.
+ */
+export async function migrateRegistered(lib: Library, gameFolder: string, name: string, hooks?: { beforeLock?: () => Promise<void> }): Promise<MigrationResult> {
+  const game = await realpath(resolve(gameFolder))
+  if (!(await exists(join(game, 'project.godot')))) throw new Error(`Godot 게임 폴더가 아닙니다(project.godot 없음): ${game}`)
+  if (!name || name.startsWith('.') || /[/\\]/.test(name)) throw new Error(`등록 에셋 이름이 올바르지 않습니다: ${name}`)
+  const makeDir = join(game, 'art', 'make', name)
+  const lockPath = join(makeDir, LOCK_FILE)
+  if (await exists(lockPath)) {
+    const lock = asRecord(await readJson(lockPath), LOCK_FILE)
+    throw new Error(`이미 aixel로 옮긴 에셋입니다(assetId ${String(lock.assetId)}, ${String(lock.migratedAt)})`)
+  }
+  const registeredDir = await findRegisteredDir(game, makeDir, name)
+  const dir = join(game, registeredDir)
+  // Registered folder path → SHA-256 of the bytes this migration read: the lock's base for the files the bundle uses.
+  const seen = new Map<string, string>()
+  const layout = asRecord(JSON.parse((await readGameFile(dir, 'asset.json', seen)).toString('utf8')), `${registeredDir}/asset.json`)
+  if (layout.kind !== undefined && layout.kind !== 'character') throw new Error(`캐릭터만 옮깁니다(이 에셋: ${String(layout.kind)})`)
+  const notes: string[] = []
+  const motions = await readGameMotions(dir, registeredDir, layout, seen)
+  const base = motions.find((m) => m.name === BASE_PICTURE)
+  if (!base) throw new Error(`${registeredDir}/asset.json에 기준그림 동작이 없습니다`)
+  const { width, height } = base
+  const odd = motions.filter((m) => m.width !== width || m.height !== height)
+  if (odd.length) throw new Error(`동작마다 프레임 크기가 다른 캐릭터는 아직 옮기지 않습니다: ${odd.map((m) => `${m.name} ${m.width}×${m.height}`).join(', ')} (기준그림 ${width}×${height})`)
+
+  const differences: MigrationDifference[] = []
+  const checked = new Map<string, string[]>()
+  for (const motion of motions) {
+    const edit = await readHandEdit(game, makeDir, dir, motion, seen)
+    checked.set(motion.name, [`${registeredDir}/${motion.name}.png`])
+    if (!edit) {
+      notes.push(`${motion.name}: 손수정 Aseprite 파일이 없어 게임 PNG와만 비교했습니다`)
+      continue
+    }
+    checked.get(motion.name)?.push(edit.label)
+    differences.push(...compareHandEdit(motion, edit))
+    motion.editDurations = edit.durations
+  }
+  if (differences.length) throw new MigrationDeferred(differences, notes)
+
+  const carried = await readCarriedFiles(dir, registeredDir, motions, seen)
+  const assetFields = layout.directions === undefined ? null : { directions: layout.directions }
+  const palette = paletteFor(layout, motions, notes)
+  const doc = await buildDocument(motions, width, height, palette)
+  const omittedLayout = omittedLayoutOf(motions, doc.document)
+  const motionFields = Object.fromEntries(motions.filter((m) => Object.keys(m.extra).length).map((m) => [m.name, m.extra]))
+  const displayName = typeof layout.displayName === 'string' && layout.displayName.trim() ? layout.displayName.trim() : name
+  if (displayName !== name) notes.push(`표시 이름 「${displayName}」은 게임이 정하는 값이라 제작 이름은 ${name}으로 했습니다`)
+
+  const rigInGame = await readGameRig(dir, seen)
+  if (rigInGame?.hasPartRig) notes.push('부위 리그는 M5에서 옮길 때까지 게임에 그대로 두고, 묶음의 리그 요약은 게임 등록의 값을 냅니다')
+  const gameFiles = await hashFolder(dir)
+  // A name `asset.json` spells in another case than the disk (case-insensitive file systems) keeps the disk spelling.
+  const spelled = new Map(Object.keys(gameFiles).map((path) => [path.toLowerCase(), path]))
+  for (const [path, hash] of seen) gameFiles[spelled.get(path.toLowerCase()) ?? path] = hash
+  const created = await createAsset(lib, { kind: 'character', method: 'pixel', name }, async (staged) => {
+    for (const cel of doc.images) await staged.blobs.put(cel, 'png')
+    if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
+    if (rigInGame) staged.meta.rigInGame = rigInGame
+    if (assetFields) staged.meta.assetFields = assetFields
+    if (Object.keys(omittedLayout).length) staged.meta.omittedLayout = omittedLayout
+    if (carried.size) {
+      staged.meta.carriedFiles = {}
+      for (const [path, bytes] of carried) staged.meta.carriedFiles[path] = await staged.blobs.put(bytes, 'png')
+    }
+    await saveAssetMeta(staged)
+    await new StageStore<PixelDocument>(staged, PIXEL_EXPORT_STAGE).createDraft(doc.document, 'tool:migrate')
+  })
+  const asset = await openAsset(lib, created.meta.assetId)
+  // The person who runs `aixel migrate` confirms: the comparison above is what they look at.
+  const version = await new StageStore<PixelDocument>(asset, PIXEL_EXPORT_STAGE).commitVersion('human')
+  const { dir: bundleDir, exportJson } = await writeExportBundle(lib, asset.meta.assetId)
+  const bundleDifferences = [...await compareBundle(bundleDir, exportJson, motions), ...await compareCarried(bundleDir, exportJson, carried, assetFields)]
+  const noLock = `라이브러리 에셋 ${asset.meta.assetId}는 만들어졌지만 게임 사본에 잠금 파일을 쓰지 않았습니다`
+  if (bundleDifferences.length) throw new MigrationDeferred(bundleDifferences, [...notes, noLock])
+
+  const lock: AixelLock = {
+    version: 1,
+    managedBy: 'aixel',
+    libraryId: lib.info.libraryId,
+    assetId: asset.meta.assetId.toLowerCase(),
+    name,
+    registeredDir,
+    migratedAt: new Date().toISOString(),
+    exportVersion: exportJson.exportVersion,
+    motions: Object.fromEntries(Object.entries(exportJson.motions).map(([motion, { motionId }]) => [motion, motionId])),
+    gameFiles,
+    bundleFiles: exportJson.files
+  }
+  await hooks?.beforeLock?.()
+  // A game file saved while the migration ran would make the lock's base differ from the bundle it published.
+  const now = await hashFolder(dir)
+  const changed = Object.keys({ ...gameFiles, ...now }).filter((path) => gameFiles[path] !== now[path]).sort()
+  if (changed.length) {
+    throw new MigrationDeferred(changed.map((path) => ({ motion: path, frame: null, against: `${registeredDir}/${path}`, text: '이전하는 동안 게임 파일이 바뀌었습니다' })), [...notes, noLock])
+  }
+  await writeJsonAtomic(lockPath, lock)
+  return {
+    assetId: lock.assetId,
+    version: version.version,
+    exportVersion: exportJson.exportVersion,
+    lockPath,
+    lock,
+    motions: motions.map((m) => ({ name: m.name, frames: m.count, checkedAgainst: checked.get(m.name) ?? [] })),
+    notes
+  }
+}
+
+/** Reads the lock file of a make folder, or null when the asset is not managed by aixel. */
+export async function readLock(game: string, name: string): Promise<AixelLock | null> {
+  const path = join(game, 'art', 'make', name, LOCK_FILE)
+  if (!(await exists(path))) return null
+  const raw = asRecord(await readJson(path), LOCK_FILE)
+  if (raw.version !== 1 || raw.managedBy !== 'aixel') throw new Error(`${LOCK_FILE}: 모르는 형식입니다`)
+  return raw as unknown as AixelLock // shape written by migrateRegistered above
+}
+
+async function findRegisteredDir(game: string, makeDir: string, name: string): Promise<string> {
+  for (const record of ['registered-v2.json', 'registered.json']) {
+    const path = join(makeDir, record)
+    if (!(await exists(path))) continue
+    const dir = asRecord(await readJson(path), record).dir
+    if (typeof dir !== 'string') throw new Error(`${record}에 등록 폴더(dir)가 없습니다`)
+    return insideGame(game, dir)
+  }
+  const fallback = `assets/characters/${name}`
+  if (await exists(join(game, fallback, 'asset.json'))) return fallback
+  throw new Error(`등록된 캐릭터를 찾지 못했습니다: art/make/${name}/registered.json도, ${fallback}/asset.json도 없습니다`)
+}
+
+function insideGame(game: string, dir: string): string {
+  const full = resolve(game, dir)
+  const rel = relative(game, full)
+  if (!rel || rel.startsWith('..') || rel.includes(`..${sep}`)) throw new Error(`게임 밖의 등록 폴더입니다: ${dir}`)
+  return rel.split(sep).join('/')
+}
+
+async function readGameMotions(dir: string, registeredDir: string, layout: Record<string, unknown>, seen: Map<string, string>): Promise<GameMotion[]> {
+  const raw = asRecord(layout.motions, `${registeredDir}/asset.json motions`)
+  const names = Object.keys(raw).map((n) => n.normalize('NFC'))
+  // The base picture goes first: it is the document's first frame.
+  names.sort((a, b) => Number(b === BASE_PICTURE) - Number(a === BASE_PICTURE))
+  const motions: GameMotion[] = []
+  for (const name of names) {
+    const entry = asRecord(raw[name] ?? raw[name.normalize('NFD')], `motions.${name}`)
+    const width = asInt(entry.frameWidth, `motions.${name}.frameWidth`, 1)
+    const height = asInt(entry.frameHeight, `motions.${name}.frameHeight`, 1)
+    const count = asInt(entry.frameCount, `motions.${name}.frameCount`, 1)
+    const durations = entry.durations === undefined ? null : asArray(entry.durations, `motions.${name}.durations`).map((d, i) => asInt(d, `motions.${name}.durations[${i}]`, 1))
+    if (durations && durations.length !== count) throw new Error(`motions.${name}: durations ${durations.length}개, 프레임 ${count}개`)
+    if (entry.loop !== undefined && typeof entry.loop !== 'boolean') throw new Error(`motions.${name}.loop: 참/거짓이 아닙니다`)
+    const held = name === BASE_PICTURE ? BASE_LAYOUT_FIELDS : LAYOUT_FIELDS
+    const extra = Object.fromEntries(Object.entries(entry).filter(([key]) => !held.has(key)))
+    if (!(await exists(join(dir, `${name}.png`)))) throw new Error(`동작 그림이 없습니다: ${registeredDir}/${name}.png`)
+    const sheet = decodePng(await readGameFile(dir, `${name}.png`, seen))
+    if (sheet.width !== width * count || sheet.height !== height) {
+      throw new Error(`${registeredDir}/${name}.png 크기 ${sheet.width}×${sheet.height}가 asset.json(${width}×${height}, ${count}컷 가로 한 줄)과 다릅니다`)
+    }
+    const frames = Array.from({ length: count }, (_, i) => crop(sheet, i * width, 0, width, height))
+    motions.push({ name, width, height, count, durations, loop: entry.loop === undefined ? null : entry.loop, extra, frames })
+  }
+  return motions
+}
+
+/**
+ * The last hand-edited Aseprite file of a motion: the game's `<motion>.aseprite` next to the PNG, for the base
+ * picture the 04 touch-up `art/make/<name>/04-touch/base.aseprite`, and for a direction picture (`of`, `dir`) the
+ * registered `07-directions/<dir>.aseprite`. Rendered the way the export would draw it.
+ */
+async function readHandEdit(game: string, makeDir: string, dir: string, motion: GameMotion, seen: Map<string, string>): Promise<HandEdit | null> {
+  const direction = motion.extra.dir
+  const candidates = motion.name === BASE_PICTURE
+    ? [join(makeDir, '04-touch', 'base.aseprite'), join(dir, `${BASE_PICTURE}.aseprite`)]
+    : [join(dir, `${motion.name}.aseprite`)]
+  if (typeof motion.extra.of === 'string' && typeof direction === 'string' && /^[^./\\][^/\\]*$/.test(direction)) {
+    candidates.unshift(join(dir, '07-directions', `${direction}.aseprite`))
+  }
+  const found = []
+  for (const path of candidates) if (await exists(path)) found.push(path)
+  if (!found.length) return null
+  const path = found[0]
+  const inRegistered = relative(dir, path)
+  const bytes = inRegistered.startsWith('..') ? await readFile(path) : await readGameFile(dir, inRegistered.split(sep).join('/'), seen)
+  const { document, images } = parseAseprite(bytes)
+  const scratch = await mkdtemp(join(tmpdir(), 'aixel-migrate-'))
+  try {
+    const blobs = new BlobStore(scratch)
+    for (const bytes of images.values()) await blobs.put(bytes, 'png')
+    const frames: Rgba[] = []
+    for (const frame of document.frames) frames.push(await renderFrame(document, { blobs }, frame.id, PREVIEW_KINDS))
+    return { label: relative(game, path).split(sep).join('/'), frames, durations: document.frames.map((f) => f.durationMs) }
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+function compareHandEdit(motion: GameMotion, edit: HandEdit): MigrationDifference[] {
+  const out: MigrationDifference[] = []
+  if (edit.frames.length !== motion.count) {
+    return [{ motion: motion.name, frame: null, against: edit.label, text: `컷 수가 다릅니다(게임 ${motion.count}컷, 손수정본 ${edit.frames.length}컷)` }]
+  }
+  for (const [i, frame] of motion.frames.entries()) {
+    const cells = countDifferentCells(frame, edit.frames[i])
+    if (cells !== 0) out.push({ motion: motion.name, frame: i + 1, against: edit.label, text: cells < 0 ? `크기가 다릅니다(${edit.frames[i].width}×${edit.frames[i].height})` : `${cells}칸이 다릅니다` })
+    const time = motion.durations?.[i]
+    if (time !== undefined && time !== edit.durations[i]) {
+      out.push({ motion: motion.name, frame: i + 1, against: edit.label, text: `시간이 다릅니다(게임 ${time}ms, 손수정본 ${edit.durations[i]}ms)` })
+    }
+  }
+  return out
+}
+
+/** Cells whose colour (or transparency) differ; -1 when the sizes differ. */
+function countDifferentCells(a: Rgba, b: Rgba): number {
+  if (a.width !== b.width || a.height !== b.height) return -1
+  let cells = 0
+  for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) if (pixelAt(a, x, y) !== pixelAt(b, x, y)) cells++
+  return cells
+}
+
+function paletteFor(layout: Record<string, unknown>, motions: GameMotion[], notes: string[]): string[] {
+  const used = new Set<string>()
+  let partial = 0
+  for (const motion of motions) {
+    for (const frame of motion.frames) {
+      for (let y = 0; y < frame.height; y++) {
+        for (let x = 0; x < frame.width; x++) {
+          const color = pixelAt(frame, x, y)
+          if (color === null) continue
+          if (color.length !== 7) partial++
+          else used.add(color)
+        }
+      }
+    }
+  }
+  if (partial) throw new Error(`반투명 칸이 ${partial}개 있어 옮기지 않습니다. 픽셀 그림은 완전 투명이나 불투명만 씁니다`)
+  const declared = layout.palette === undefined ? [] : asArray(asRecord(layout.palette, 'asset.json palette').colors, 'asset.json palette.colors')
+    .map((c) => String(c).toLowerCase())
+  const palette = [...new Set(declared)]
+  const extra = [...used].filter((c) => !palette.includes(c)).sort()
+  if (!palette.length) return [...used].sort()
+  if (extra.length) notes.push(`게임 팔레트에 없는 색 ${extra.length}개를 팔레트 끝에 더했습니다: ${extra.join(', ')}`)
+  const all = [...palette, ...extra]
+  if (all.length > 256) throw new Error(`색이 너무 많습니다(${all.length}색, 256색까지)`)
+  return all
+}
+
+async function buildDocument(motions: GameMotion[], width: number, height: number, palette: string[]): Promise<{ document: PixelDocument; images: Buffer[] }> {
+  const frames: Frame[] = []
+  const tags: FrameTag[] = []
+  const cels: Record<string, { image: { hash: string; ext: string }; x: number; y: number; z: number }> = {}
+  const images: Buffer[] = []
+  for (const [m, motion] of motions.entries()) {
+    const ids = motion.frames.map((_, i) => `m${m + 1}f${i + 1}`)
+    for (const [i, image] of motion.frames.entries()) {
+      frames.push({ id: ids[i], durationMs: motion.durations?.[i] ?? motion.editDurations?.[i] ?? DEFAULT_DURATION_MS })
+      if (!image.data.some((v, k) => k % 4 === 3 && v !== 0)) continue
+      const bytes = encodePng(image)
+      images.push(bytes)
+      cels[ids[i]] = { image: { hash: sha256(bytes), ext: 'png' }, x: 0, y: 0, z: 0 }
+    }
+    // The game repeats a motion unless `loop` is false; the base picture is a still.
+    const repeats = motion.name === BASE_PICTURE ? motion.loop === true : motion.loop !== false
+    tags.push({ name: motion.name, from: ids[0], to: ids.at(-1) ?? ids[0], direction: 'forward', repeat: repeats ? 0 : 1 })
+  }
+  const document: PixelDocument = {
+    schemaVersion: PIXEL_SCHEMA_VERSION,
+    width,
+    height,
+    palette,
+    frames,
+    tags,
+    layers: [{ id: 'body', name: '몸', visible: true, kind: 'pixel', cels }]
+  }
+  return { document, images }
+}
+
+/** Reads the published bundle back and checks every motion against the game, pixels and times. */
+async function compareBundle(bundleDir: string, exportJson: ExportJson, motions: GameMotion[]): Promise<MigrationDifference[]> {
+  const out: MigrationDifference[] = []
+  const assetJson = asRecord(await readJson(join(bundleDir, 'asset.json')), '묶음 asset.json')
+  const layout = asRecord(assetJson.motions, '묶음 asset.json motions')
+  for (const motion of motions) {
+    const against = `묶음 v${exportJson.exportVersion} ${motion.name}.png`
+    if (!exportJson.files[`${motion.name}.png`]) {
+      out.push({ motion: motion.name, frame: null, against, text: '묶음에 그림이 없습니다' })
+      continue
+    }
+    const sheet = decodePng(await readFile(join(bundleDir, `${motion.name}.png`)))
+    if (sheet.width !== motion.width * motion.count || sheet.height !== motion.height) {
+      out.push({ motion: motion.name, frame: null, against, text: `크기가 다릅니다(${sheet.width}×${sheet.height})` })
+      continue
+    }
+    const entry = asRecord(layout[motion.name], `묶음 motions.${motion.name}`)
+    for (const [i, frame] of motion.frames.entries()) {
+      const cells = countDifferentCells(frame, crop(sheet, i * motion.width, 0, motion.width, motion.height))
+      if (cells) out.push({ motion: motion.name, frame: i + 1, against, text: `${cells}칸이 다릅니다` })
+    }
+    // A field the game leaves out stays out: the game keeps its own FPS and repeat.
+    if (JSON.stringify(entry.durations) !== JSON.stringify(motion.durations ?? undefined)) {
+      out.push({ motion: motion.name, frame: null, against, text: `시간이 다릅니다(${JSON.stringify(entry.durations) ?? '없음'})` })
+    }
+    if (entry.loop !== (motion.loop ?? undefined)) out.push({ motion: motion.name, frame: null, against, text: `반복 여부가 다릅니다(${String(entry.loop)})` })
+  }
+  return out
+}
+
+/**
+ * The pictures a motion's `keyPoses.file` points at, read from the registered folder (even under `references/`) so
+ * the bundle carries them. The shape is checked with the game's rules: the import refuses a `keyPoses` it cannot read.
+ */
+async function readCarriedFiles(dir: string, registeredDir: string, motions: GameMotion[], seen: Map<string, string>): Promise<Map<string, Buffer>> {
+  const out = new Map<string, Buffer>()
+  const sheets = new Set(['asset.json', ...motions.map((m) => `${m.name}.png`.toLowerCase())])
+  for (const motion of motions) {
+    const value = motion.extra.keyPoses
+    if (value === undefined) continue
+    const where = `${registeredDir}/asset.json motions.${motion.name}.keyPoses`
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${where}: 게임 형식(file, columns, frames)과 다릅니다`)
+    const poses = value as Record<string, unknown> // checked just above: a plain object
+    const file = typeof poses.file === 'string' ? poses.file.normalize('NFC') : ''
+    const frames = Array.isArray(poses.frames) ? poses.frames : []
+    const ascending = frames.every((f: unknown, i) => typeof f === 'number' && Number.isInteger(f) && f >= 1 && f <= motion.count && (i === 0 || f > Number(frames[i - 1])))
+    if (!importablePath(file) || sheets.has(file.toLowerCase())) throw new Error(`${where}.file: 묶음에 넣을 수 없는 경로입니다(${String(poses.file)})`)
+    if (!Number.isInteger(poses.columns) || Number(poses.columns) < 1 || !frames.length || Number(poses.columns) > frames.length || !ascending) {
+      throw new Error(`${where}: 게임 형식(file, columns, frames)과 다릅니다`)
+    }
+    // The import looks the picture up by the name `asset.json` gives: the same NFC name as the bundle file.
+    motion.extra.keyPoses = { ...poses, file }
+    if (out.has(file)) continue
+    if (!(await exists(join(dir, ...file.split('/'))))) throw new Error(`${where}.file이 가리키는 그림이 없습니다: ${registeredDir}/${file}`)
+    const bytes = await readGameFile(dir, file, seen)
+    decodePng(bytes)
+    out.set(file, bytes)
+  }
+  return out
+}
+
+/**
+ * The game import's rule for a key pose picture in a bundle: `/`-separated parts that are not empty, `.`, `..`, the
+ * app's own names or hold `\`, `:` or control characters; a `.png` (any case, as the game layout reads it) that is
+ * not a `_n`/`_albedo` map.
+ */
+function importablePath(file: string): boolean {
+  const parts = file.split('/')
+  if (parts.some((part) => !part || part === '.' || part === '..' || /[\\:\u0000-\u001f]/.test(part))) return false
+  if (parts.some((part) => RESERVED_NAMES.has(part.toLowerCase()))) return false
+  return file.toLowerCase().endsWith('.png') && !/_(n|albedo)\.png$/i.test(file)
+}
+
+const RESERVED_NAMES = new Set(['.workbench-registration', '.workbench'])
+
+/**
+ * The times and repeat the document holds for a motion whose game `asset.json` left `durations` or `loop` out. The
+ * export leaves the field out while the document still holds these, so the game keeps its FPS and repeat.
+ */
+function omittedLayoutOf(motions: GameMotion[], doc: PixelDocument): NonNullable<AssetMeta['omittedLayout']> {
+  const out: NonNullable<AssetMeta['omittedLayout']> = {}
+  let start = 0
+  for (const motion of motions) {
+    const frames = doc.frames.slice(start, start + motion.count)
+    start += motion.count
+    if (motion.name === BASE_PICTURE) continue
+    const omitted = {
+      ...(motion.durations === null ? { durations: frames.map((f) => f.durationMs) } : {}),
+      ...(motion.loop === null ? { loop: true } : {})
+    }
+    if (Object.keys(omitted).length) out[motion.name] = omitted
+  }
+  return out
+}
+
+/** The carried pictures and top-level fields must reach the bundle unchanged. */
+async function compareCarried(bundleDir: string, exportJson: ExportJson, carried: Map<string, Buffer>, assetFields: Record<string, unknown> | null): Promise<MigrationDifference[]> {
+  const out: MigrationDifference[] = []
+  for (const [path, bytes] of carried) {
+    if (exportJson.files[path] !== sha256(bytes)) out.push({ motion: path, frame: null, against: `묶음 v${exportJson.exportVersion} ${path}`, text: '자세 그림이 게임과 다릅니다' })
+  }
+  if (!assetFields) return out
+  const assetJson = asRecord(await readJson(join(bundleDir, 'asset.json')), '묶음 asset.json')
+  for (const [key, value] of Object.entries(assetFields)) {
+    if (JSON.stringify(assetJson[key]) !== JSON.stringify(value)) out.push({ motion: key, frame: null, against: `묶음 v${exportJson.exportVersion} asset.json`, text: `${key} 값이 게임과 다릅니다` })
+  }
+  return out
+}
+
+const WEAPON = /(^|[_.-])(weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|shield)([_.-]|$)/i
+
+/**
+ * The rig summary the game reads for this registration today, from its `06-parts/rig.json` (same rules as the game's
+ * asset list: body kind, a slot naming a weapon, any slot with a part). Null when the registration has no rig file.
+ */
+async function readGameRig(dir: string, seen: Map<string, string>): Promise<AssetMeta['rigInGame'] | null> {
+  if (!(await exists(join(dir, '06-parts', 'rig.json')))) return null
+  const rig = asRecord(JSON.parse((await readGameFile(dir, '06-parts/rig.json', seen)).toString('utf8')), '06-parts/rig.json')
+  const slots = Array.isArray(rig.slots) ? rig.slots.filter((s): s is Record<string, unknown> => s !== null && typeof s === 'object' && !Array.isArray(s)) : []
+  const body = rig.body === 'biped' || rig.body === 'quadruped' || rig.body === 'custom' ? rig.body : null
+  const weaponPart = slots.some((s) => typeof s.name === 'string' && typeof s.part === 'string' && !!s.part && !s.fx &&
+    [s.name, s.bone, s.part].some((n) => typeof n === 'string' && WEAPON.test(n)))
+  return { body, weaponPart, hasPartRig: slots.some((s) => typeof s.part === 'string') }
+}
+
+function crop(src: Rgba, x0: number, y0: number, width: number, height: number): Rgba {
+  const out = blankImage(width, height)
+  for (let y = 0; y < height; y++) {
+    const from = ((y0 + y) * src.width + x0) * 4
+    out.data.set(src.data.subarray(from, from + width * 4), y * width * 4)
+  }
+  return out
+}
+
+/** Reads a file of the registered folder and remembers the hash of the bytes the migration used. */
+async function readGameFile(dir: string, rel: string, seen: Map<string, string>): Promise<Buffer> {
+  const bytes = await readFile(join(dir, ...rel.split('/')))
+  seen.set(rel.normalize('NFC'), sha256(bytes))
+  return bytes
+}
+
+/** Every file under `dir` but hidden ones, relative and `/`-separated → SHA-256. */
+async function hashFolder(dir: string, prefix = ''): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  const entries = (await readdir(join(dir, prefix), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) Object.assign(out, await hashFolder(dir, rel))
+    else if (entry.isFile()) out[rel.normalize('NFC')] = sha256(await readFile(join(dir, rel)))
+  }
+  return out
+}

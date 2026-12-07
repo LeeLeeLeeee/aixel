@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
@@ -7,7 +7,9 @@ import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
 import { decodePng, pixelAt } from '../../src/core/png'
+import { assetGameState, exportedAs, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
+import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 async function confirmedAsset() {
@@ -33,6 +35,7 @@ describe('export bundle', () => {
     const onDisk = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as typeof exportJson
     expect(onDisk).toEqual(exportJson)
     expect(onDisk).toMatchObject({ version: 1, libraryId: lib.info.libraryId, assetId, exportVersion: 1, kind: 'character', name: '생쥐', profile: null })
+    expect(new Date(onDisk.exportedAt).toISOString()).toBe(onDisk.exportedAt)
     expect(onDisk.rig).toEqual({ body: null, weaponPart: false, hasPartRig: false })
     expect(Object.keys(onDisk.motions)).toEqual(['기준그림'])
     expect(onDisk.motions['기준그림'].motionId).toMatch(/^[0-9a-f-]{36}$/)
@@ -71,5 +74,66 @@ describe('export bundle', () => {
     const second = await writeExportBundle(lib, assetId)
     expect(second.exportJson.exportVersion).toBe(2)
     expect(second.exportJson.motions['기준그림'].motionId).toBe(first.exportJson.motions['기준그림'].motionId)
+  })
+})
+
+describe('게임에 보내기 (M3)', () => {
+  it('sends the confirmed version the person saw once, refuses a stale or repeated send, and says which bundle it became', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('확정한 판이 없어 게임에 보낼 수 없습니다')
+    const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+    await stage.commitVersion('human')
+    expect(await assetGameState(lib, assetId)).toEqual({ profile: null, exported: null })
+
+    expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보낸 판 v1입니다')
+    expect(await exportedAs(stage, 1)).toBe(1)
+    expect((await assetGameState(lib, assetId)).exported?.exportVersion).toBe(1)
+
+    // A newer version confirmed after the screen was drawn is not sent in place of the one the person saw.
+    await stage.commitVersion('human')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('보내려던 사이 v2가 확정됐습니다')
+    expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 2 })
+    const rows = await summarizeAssets(lib)
+    expect(rows[0]).toMatchObject({ exportText: '게임에 보낸 판 v2', exportVersion: 2, profileText: null, profileChanged: false })
+  })
+
+  it('writes the version it was given even when a newer one is confirmed, and two writers never share an export version', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+    await stage.commitVersion('human')
+    await stage.commitVersion('human')
+    await writeExportBundle(lib, assetId, undefined, 1)
+    expect(await exportedAs(stage, 1)).toBe(1)
+    expect(await exportedAs(stage, 2)).toBeNull()
+
+    const both = await Promise.all([writeExportBundle(lib, assetId), writeExportBundle(lib, assetId)])
+    expect(both.map(({ exportJson }) => exportJson.exportVersion).sort()).toEqual([2, 3])
+  })
+
+  it('counts a bundle published just before the app stopped as sent, and writes the missing mark on the next send', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+    await stage.commitVersion('human')
+    const stop = { afterPublish: () => { throw new Error('앱이 꺼짐') } }
+    await expect(writeExportBundle(lib, assetId, stop, 1)).rejects.toThrow('앱이 꺼짐')
+    await expect(access(join(stage.dir, 'exported', 'v1.json'))).rejects.toThrow()
+    expect(await exportedAs(stage, 1)).toBe(1)
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보낸 판 v1입니다')
+
+    await stage.commitVersion('human')
+    expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 2 })
+    expect(JSON.parse(await readFile(join(stage.dir, 'exported', 'v1.json'), 'utf8'))).toMatchObject({ exportVersion: 1 })
+    expect((await readdir(join(stage.dir, 'exported'))).sort()).toEqual(['v1.json', 'v2.json'])
+  })
+
+  it('drops the pending note of a bundle that was never published', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+    await stage.commitVersion('human')
+    const stop = { beforePublish: () => { throw new Error('앱이 꺼짐') } }
+    await expect(writeExportBundle(lib, assetId, stop)).rejects.toThrow('앱이 꺼짐')
+    expect(await exportedAs(stage, 1)).toBeNull()
+    expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
   })
 })

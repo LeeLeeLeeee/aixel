@@ -91,3 +91,7 @@ app.on('before-quit', (event) => {
 // Character stages (M2).
 import { registerStageIpc } from './stages'
 void app.whenReady().then(registerStageIpc)
+
+// 게임에 보내기 (M3).
+import { registerExportIpc } from './exports'
+void app.whenReady().then(registerExportIpc)

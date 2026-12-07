@@ -9,6 +9,7 @@ import { checkPixelDocument } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
+import { exportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
@@ -209,21 +210,28 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   }
   const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs })
   const checks: StageCheck[] = []
+  const frameIndices = new Map(doc.frames.map(({ id }, index) => [id, index]))
+  const frameLabels = doc.frames.map((_, index) => {
+    if (doc.frames.length === 1) return ''
+    const tag = doc.tags.find(({ from, to }) => (frameIndices.get(from) ?? Infinity) <= index && index <= (frameIndices.get(to) ?? -1))
+    const start = tag ? frameIndices.get(tag.from) ?? 0 : 0
+    return ` · ${tag ? tag.name + ' ' : ''}${index - start + 1}번 컷`
+  })
   if (!saved.checks.some(({ id }) => id === 'palette')) {
-    for (const frame of doc.frames) {
+    for (const [index, frame] of doc.frames.entries()) {
       const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'palette').map(({ x, y }) => ({ x, y }))
       checks.push({
-        id: 'palette', label: '팔레트', level: 'block', ok: cells.length === 0,
+        id: 'palette', label: `팔레트${frameLabels[index]}`, level: 'block', ok: cells.length === 0,
         text: cells.length ? '팔레트에 없는 색을 팔레트 안의 색으로 바꿔 주세요.' : '팔레트에 있는 색만 썼습니다.',
         amount: cells.length ? `${cells.length}칸` : `${doc.palette.length}색`,
         cells: cells.slice(0, 200), cellCount: cells.length, frameId: frame.id, candidateId: null, proposalId: null
       })
     }
   }
-  for (const frame of doc.frames) {
+  for (const [index, frame] of doc.frames.entries()) {
     const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'stray').map(({ x, y }) => ({ x, y }))
     checks.push({
-      id: 'stray', label: '떨어진 점', level: 'notice', ok: cells.length === 0,
+      id: 'stray', label: `떨어진 점${frameLabels[index]}`, level: 'notice', ok: cells.length === 0,
       text: cells.length ? '주변 여덟 칸이 모두 투명한 점이 있습니다.' : '떨어진 점이 없습니다.',
       amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length,
       frameId: frame.id, candidateId: null, proposalId: null
@@ -286,12 +294,15 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const missingInput = ctx.def.inputs.length > newest.length
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
-    versions: await Promise.all(versions.map(async (version) => ({
-      version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
-      documentHash: version.documentHash, candidateId: version.candidateId ?? null,
-      exported: await exists(join(stage.dir, 'exported', `v${version.version}.json`)),
-      preview: await preview(ctx.asset, version.document)
-    }))),
+    versions: await Promise.all(versions.map(async (version) => {
+      const exportVersion = await exportedAs(stage, version.version)
+      return {
+        version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
+        documentHash: version.documentHash, candidateId: version.candidateId ?? null,
+        exported: exportVersion !== null, exportVersion,
+        preview: await preview(ctx.asset, version.document)
+      }
+    })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,

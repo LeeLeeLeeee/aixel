@@ -42,14 +42,19 @@ export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | nul
   return newest
 }
 
-export function stageChip(stage: StageView, run: RunView | null): Chip | null {
+export function stageWasSkipped(stage: StageView, stages: StageView[]): boolean {
+  const index = stages.findIndex(({ def }) => def.id === stage.def.id)
+  return stage.state === 'empty' && index >= 0 && stages.slice(index + 1).some(({ state }) => state !== 'empty')
+}
+
+export function stageChip(stage: StageView, run: RunView | null, stages: StageView[] = []): Chip | null {
   if (stage.state === 'upstream-changed') return chip('changed')
   if (run?.state === 'queued') return chip('wait')
   if (run && !isEnded(run)) return chip('work')
   if (run?.state === 'done' && run.decision === 'waiting') return chip('mine')
   if (stage.state === 'working') return chip('work')
   if (stage.state === 'review') return stage.blocked > 0 ? chip('blocked') : chip('mine')
-  if (stage.state === 'empty' && stage.redoWhy === null) return chip('mine')
+  if (stage.state === 'empty' && stage.redoWhy === null && !stageWasSkipped(stage, stages)) return chip('mine')
   return null
 }
 
@@ -125,7 +130,7 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const current = stages.find((stage, i) => stage.state !== 'confirmed' && !(stage.state === 'empty' && i < lastWorked))
+  const current = stages.find((stage) => stage.state !== 'confirmed' && !stageWasSkipped(stage, stages))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }

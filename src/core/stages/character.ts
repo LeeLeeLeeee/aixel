@@ -3,9 +3,10 @@ import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { libraryPaths, openLibrary, readProfile } from '../library'
+import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
+import { ro } from '../../shared/korean'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -49,6 +50,8 @@ export interface CharacterRequest {
   request: string
   gameId: string | null
   size?: CharacterSize | null
+  /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
+  profileVersion?: number
 }
 
 export interface CharacterSpec {
@@ -56,15 +59,15 @@ export interface CharacterSpec {
   profile: GameProfile | null
   defaults: StageDefaults
   references: { name: string; blob: BlobRef }[]
+  /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
+  items?: { name: string; blob: BlobRef; grip: { x: number; y: number } }[]
 }
 
 export function defaultsFor(profile: GameProfile | null): StageDefaults {
   if (!profile) return structuredClone(NO_PROFILE_DEFAULTS)
   const characterHeight = profile.referenceHeight ?? NO_PROFILE_DEFAULTS.characterHeight
-  const canvas = {
-    width: Math.max(3, profile.tileSize?.width ?? NO_PROFILE_DEFAULTS.canvas.width),
-    height: Math.max(characterHeight + 2, profile.tileSize?.height ?? NO_PROFILE_DEFAULTS.canvas.height)
-  }
+  const side = Math.max(NO_PROFILE_DEFAULTS.canvas.width, Math.ceil((characterHeight + 2) / 8) * 8)
+  const canvas = { width: side, height: side }
   const palette = profile.palette ? [...new Set(profile.palette.map((color) => color.toLowerCase()))] : null
   if (palette && (!palette.length || palette.some((color) => !isHexColor(color)))) {
     throw new Error('게임 프로필의 팔레트에는 #rrggbb 꼴의 색을 한 개 이상 적어 주세요')
@@ -91,22 +94,30 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
+  if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
+    throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+  }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
-    for (const entry of profile?.characters ?? []) {
-      const dir = await realpath(libraryPaths.profiles(lib.root))
-      const path = resolve(dir, entry.file)
-      if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
-      const realPath = await realpath(path)
-      if (!realPath.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
-      const bytes = await readFile(realPath)
-      decodePng(bytes)
-      references.push({ name: entry.name, blob: await staged.blobs.put(bytes, 'png') })
-    }
-    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references } satisfies CharacterSpec)
+    for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
+    const items: NonNullable<CharacterSpec['items']> = []
+    for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items } satisfies CharacterSpec)
   })
   return { asset, defaults }
+}
+
+/** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */
+async function profilePicture(lib: Library, entry: { name: string; file: string }): Promise<Buffer> {
+  const dir = await realpath(libraryPaths.profiles(lib.root))
+  const path = resolve(dir, entry.file)
+  if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+  const realPath = await realpath(path)
+  if (!realPath.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+  const bytes = await readFile(realPath)
+  decodePng(bytes)
+  return bytes
 }
 
 export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec): Promise<void> {

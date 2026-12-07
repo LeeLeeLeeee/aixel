@@ -24,8 +24,11 @@ export interface StageSettingsView extends StageSettings {
 export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
 
 export interface AixelStageSetupApi {
-  /** `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults. */
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null }): Promise<
+  /**
+   * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
+   * `profileVersion`: the profile version shown; a different one in the library refuses the request.
+   */
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>

@@ -1,10 +1,7 @@
-import { stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { openAsset, type AssetKind } from './asset'
-import { exists, readJson } from './fsx'
-import { asInt, asRecord } from './json'
-import { libraryPaths, listAssetIds, type Library } from './library'
+import { listAssetIds, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
+import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 
 /** Stage names people read. Kinds and methods add theirs as stages are built (M2). */
@@ -21,7 +18,13 @@ export interface AssetSummary {
   stateText: string
   exportText: string
   exportDate: string | null
+  /** The bundle version last sent to the game, or null. */
+  exportVersion: number | null
   previewPng: Buffer | null
+  /** The game profile the asset was made with, and whether the library's copy has changed since. */
+  profileText: string | null
+  /** The game rules have changed, or the profile cannot be read. */
+  profileChanged: boolean
   problem: string | null
 }
 
@@ -41,7 +44,8 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const latest = await stage.latestVersion()
     const shown = draft?.document ?? latest?.document ?? null
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
-    const exported = await readExport(lib, assetId)
+    const exported = await lastExport(lib, assetId)
+    const profile = await assetProfileState(asset)
     return {
       assetId,
       name: asset.meta.name,
@@ -50,9 +54,12 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       methodLabel: method.label,
       stageLabel: STAGE_LABELS[method.exportStage] ?? method.exportStage,
       stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
-      exportText: exported ? `내보낸 판 v${exported.version}` : '아직 안 내보냄',
-      exportDate: exported?.date ?? null,
+      exportText: exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
+      exportDate: exported?.at ?? null,
+      exportVersion: exported?.exportVersion ?? null,
       previewPng: preview,
+      profileText: profileText(profile),
+      profileChanged: profile.state !== 'none' && profile.state !== 'same',
       problem: null
     }
   } catch (error) {
@@ -66,7 +73,10 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       stateText: '읽지 못함',
       exportText: '-',
       exportDate: null,
+      exportVersion: null,
       previewPng: null,
+      profileText: null,
+      profileChanged: false,
       problem: error instanceof Error ? error.message : String(error)
     }
   }
@@ -76,12 +86,4 @@ function stateText(version: number | null, versionHash: string | null, draftHash
   if (version === null) return draftHash === null ? '빈 에셋' : '작업본 · 확정 전'
   if (draftHash === null || draftHash === versionHash) return `v${version} 확정`
   return `v${version} 확정 · 작업본에 고친 것 있음`
-}
-
-async function readExport(lib: Library, assetId: string): Promise<{ version: number; date: string } | null> {
-  const path = join(libraryPaths.export(lib.root, assetId), 'export.json')
-  if (!(await exists(path))) return null
-  const raw = asRecord(await readJson(path), 'export.json')
-  const info = await stat(path)
-  return { version: asInt(raw.exportVersion, 'exportVersion', 1), date: info.mtime.toISOString() }
 }
