@@ -178,7 +178,7 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     expect((error as MigrationDeferred).differences.map((d) => [d.motion, d.against])).toEqual([['기준그림-w', 'assets/characters/hero/07-directions/w.aseprite']])
   })
 
-  it('names a key pose picture the way the bundle does, and refuses a path the import would refuse', async () => {
+  it('names a key pose picture the way the bundle does (NFC, any-case .png), and refuses a path the import would refuse', async () => {
     const lib = await tempLibrary()
     const nfd = 'references/걷기.png'.normalize('NFD')
     const { game } = await gameCopy({
@@ -197,14 +197,25 @@ describe('migrate: one registered character into the library (plan 7)', () => {
 
     const upper = await gameCopy({
       layout: async (motions, dir) => {
-        motions.walk.keyPoses = { ...keyPoses, file: 'references/walk.PNG' }
-        await writeFile(join(dir, 'references', 'walk.PNG'), await readFile(fixture('linked-2.png')))
+        motions.walk.keyPoses = { ...keyPoses, file: 'references/Pose.PNG' }
+        await writeFile(join(dir, 'references', 'Pose.PNG'), await readFile(fixture('linked-2.png')))
+      }
+    })
+    const upperLib = await tempLibrary()
+    const upperResult = await migrateRegistered(upperLib, upper.game, 'hero')
+    const upperFiles = (JSON.parse(await readFile(join(libraryPaths.export(upperLib.root, upperResult.assetId), 'export.json'), 'utf8')) as { files: Record<string, string> }).files
+    expect(upperFiles['references/Pose.PNG']).toBe(sha256(await readFile(fixture('linked-2.png'))))
+
+    const bad = await gameCopy({
+      layout: async (motions, dir) => {
+        motions.walk.keyPoses = { ...keyPoses, file: 'references/a:b.png' }
+        await writeFile(join(dir, 'references', 'a:b.png'), await readFile(fixture('linked-2.png')))
       }
     })
     const other = await tempLibrary()
-    await expect(migrateRegistered(other, upper.game, 'hero')).rejects.toThrow('묶음에 넣을 수 없는 경로입니다(references/walk.PNG)')
+    await expect(migrateRegistered(other, bad.game, 'hero')).rejects.toThrow('묶음에 넣을 수 없는 경로입니다(references/a:b.png)')
     expect(await listAssetIds(other)).toEqual([])
-    expect(await readLock(upper.game, 'hero')).toBeNull()
+    expect(await readLock(bad.game, 'hero')).toBeNull()
   })
 
   it('writes no lock when a game picture is saved while the migration runs', async () => {

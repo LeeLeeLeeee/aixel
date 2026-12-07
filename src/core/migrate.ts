@@ -150,7 +150,10 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
 
   const rigInGame = await readGameRig(dir, seen)
   if (rigInGame?.hasPartRig) notes.push('부위 리그는 M5에서 옮길 때까지 게임에 그대로 두고, 묶음의 리그 요약은 게임 등록의 값을 냅니다')
-  const gameFiles = { ...await hashFolder(dir), ...Object.fromEntries(seen) }
+  const gameFiles = await hashFolder(dir)
+  // A name `asset.json` spells in another case than the disk (case-insensitive file systems) keeps the disk spelling.
+  const spelled = new Map(Object.keys(gameFiles).map((path) => [path.toLowerCase(), path]))
+  for (const [path, hash] of seen) gameFiles[spelled.get(path.toLowerCase()) ?? path] = hash
   const created = await createAsset(lib, { kind: 'character', method: 'pixel', name }, async (staged) => {
     for (const cel of doc.images) await staged.blobs.put(cel, 'png')
     if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
@@ -436,13 +439,14 @@ async function readCarriedFiles(dir: string, registeredDir: string, motions: Gam
 
 /**
  * The game import's rule for a key pose picture in a bundle: `/`-separated parts that are not empty, `.`, `..`, the
- * app's own names or hold `\`, `:` or control characters; a lowercase `.png` that is not a `_n`/`_albedo` map.
+ * app's own names or hold `\`, `:` or control characters; a `.png` (any case, as the game layout reads it) that is
+ * not a `_n`/`_albedo` map.
  */
 function importablePath(file: string): boolean {
   const parts = file.split('/')
   if (parts.some((part) => !part || part === '.' || part === '..' || /[\\:\u0000-\u001f]/.test(part))) return false
   if (parts.some((part) => RESERVED_NAMES.has(part.toLowerCase()))) return false
-  return file.endsWith('.png') && !/_(n|albedo)\.png$/i.test(file)
+  return file.toLowerCase().endsWith('.png') && !/_(n|albedo)\.png$/i.test(file)
 }
 
 const RESERVED_NAMES = new Set(['.workbench-registration', '.workbench'])
