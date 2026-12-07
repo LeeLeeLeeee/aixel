@@ -27,6 +27,7 @@ import {
 } from '../methods/pixel/rigChanges'
 import { decodePng, pixelAt } from '../png'
 import { documentHash } from '../stage'
+import { readMotion } from '../stages/motions'
 import type { RigMotionPlan } from '../../shared/rig'
 import {
   assertBase,
@@ -326,7 +327,7 @@ const setPartTool = defineTool({
   input: { ...editArgs, partId: z.string(), anchor: pointEdit.optional(), pivot: pointEdit.optional(), order: z.object({ before: int, after: int }).strict().optional() },
   async run(ctx, args) {
     requireEdit(ctx)
-    requireStage(ctx, ['parts', 'motion'], 'rig_set_part')
+    const kind = requireStage(ctx, ['parts', 'motion'], 'rig_set_part')
     const { t, doc } = await draftDoc(ctx, args.asset)
     assertBase(doc, args.baseHash)
     const layerId = rigOf(doc).id
@@ -337,7 +338,10 @@ const setPartTool = defineTool({
       changes.push(...made)
       now = preview(now, made)
     }
-    if (args.anchor) step(setPartPoint(now, layerId, args.partId, 'anchor', args.anchor))
+    if (args.anchor) {
+      const keepDrawn = kind === 'motion' && (await readMotion(t.versions)).plan.rig?.reconstructed === true
+      step(setPartPoint(now, layerId, args.partId, 'anchor', { ...args.anchor, keepDrawn }))
+    }
     if (args.pivot) step(setPartPoint(now, layerId, args.partId, 'pivot', args.pivot))
     if (args.order) step(setPartOrder(now, layerId, args.partId, args.order))
     return applyRig(ctx, t, doc, args, changes, `부위 ${args.partId}`)

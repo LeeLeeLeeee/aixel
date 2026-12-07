@@ -42,6 +42,18 @@ export interface MotionMeasurement {
   areaPercent: number
 }
 
+export interface RigMotionIssueCell {
+  frameId: string
+  x: number
+  y: number
+  partId: string | null
+}
+
+export interface RigMotionIssue {
+  text: string
+  cell?: RigMotionIssueCell
+}
+
 export interface MotionView extends MotionSummary {
   request: MotionRequest
   plan: MotionPlan
@@ -56,7 +68,7 @@ export interface MotionView extends MotionSummary {
   producer: 'claude' | 'codex' | null
   needsSourceChoice: boolean
   canRetryDraw: boolean
-  rigFailures?: string[]
+  rigFailures?: RigMotionIssue[]
   canConfirm: boolean
 }
 

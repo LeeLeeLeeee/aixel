@@ -54,7 +54,7 @@ export interface RunTarget {
  */
 export type RunTask =
   | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[] }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[] }
   | { kind: 'check'; question: string }
 
 /**

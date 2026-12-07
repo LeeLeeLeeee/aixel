@@ -34,3 +34,19 @@
   .motion-layout { grid-template-columns: minmax(0, 1fr); }
   .motion-page { padding-inline: 12px; }
 }
+
+.motion-rig-issues {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.motion-rig-issues li + li {
+  margin-top: 4px;
+}
+
+.motion-rig-issues .btn {
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+}

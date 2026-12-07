@@ -152,6 +152,8 @@ describe('editor rig screen', () => {
     // With the arm back in front, torso (1, 2) is hidden again and may be painted.
     await session.act({ type: 'rigPaint', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
     expect((await session.view()).history[0].reason).toBe('몸통 모양 1칸 칠함')
+    await session.act({ type: 'rigPaint', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: RED, after: null }] })
+    expect((await session.view()).history[0].reason).toBe('몸통 모양 1칸 지움')
   })
 
   it('adds a ramp and refuses a pose without the rig build', async () => {
@@ -250,6 +252,24 @@ describe('M5 review fixes', () => {
     const doc = await edit(stage, () => copied.changes)
     const layer = doc.layers[0]
     expect(layer.kind === 'rig-part' ? layer.needsRebuild : null).toEqual(['f1', copied.frameId])
+  })
+
+  it('keeps the existing placements when moving an anchor on a replayed cut', async () => {
+    const { stage } = await rigAsset('motion-walk', 'biped')
+    const layer = await rigLayer(stage)
+    const drawn = layer.frames.f1.map((p) => p.partId === 'arm_near_up' ? { ...p, offset: { x: 0, y: 0 } } : p)
+    await edit(stage, () => [
+      { type: 'value', path: ['layers', 0, 'frames', 'f1'], before: layer.frames.f1, after: drawn },
+      { type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: POSE } }
+    ])
+    await edit(stage, (doc) => setPartPoint(doc, 'rig', 'arm_near_up', 'anchor', {
+      before: { x: 2, y: 2 }, after: { x: 3, y: 2 }, keepDrawn: true
+    }))
+    const after = await rigLayer(stage)
+    expect(after.frames.f1.map(({ x, y }) => [x, y])).toEqual(drawn.map(({ x, y }) => [x, y]))
+    expect(after.frames.f1.find(({ partId }) => partId === 'arm_near_up')?.offset).toEqual({ x: -1, y: 0 })
+    expect(after.parts.find(({ id }) => id === 'arm_near_up')?.pivot).toEqual({ x: 3, y: 2 })
+    expect(after.needsRebuild).toEqual(['f1'])
   })
 
   it('says the directions of a 07 document without a rig layer', async () => {

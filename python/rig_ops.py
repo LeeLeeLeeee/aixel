@@ -340,6 +340,25 @@ def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True, fi
     return [place(layer["part"]) for layer in layers if layer["part"] in pose]
 
 
+def ground_parts(entries, shapes, fx, ground, *, pristine=False):
+    bottoms = []
+    for entry in entries:
+        if entry["part"] in fx:
+            continue
+        shape = shapes[entry["part"], entry["variant"]]
+        rows = (shape["sourceShape"] if pristine else shape)["rows"]
+        bottom = next((y for y in range(len(rows) - 1, -1, -1) if rows[y].strip(".")), None)
+        if bottom is not None:
+            bottoms.append(bottom + entry["pos"][1])
+    if not bottoms:
+        return
+    delta = ground - max(bottoms)
+    for entry in entries:
+        entry["pos"][1] += delta
+        if "at" in entry:
+            entry["at"][1] += delta
+
+
 def render_motion(build):
     composer = outline_rules.Rig(build)
     folder = build / "frames"
@@ -418,6 +437,18 @@ def rigbuild(request, root, out, *, known=None):
                "parts": place_parts(layers, shapes, pose, fixed_parts=p.get("fixedParts", ())),
                "sourceParts": place_parts(layers, shapes, pose, pristine=True, fixed_parts=p.get("fixedParts", ()))}
               for p, pose in zip(data["poses"], poses)]
+    kept_placements = request.get("keptPlacements", {})
+    ground_frames = set(request.get("groundFrames", []))
+    if kept_placements or ground_frames:
+        drawings = {(shape["part"], shape["variant"]): shape for shape in shapes.values()}
+        fx = {layer["part"] for layer in layers if layer["fx"]}
+        for frame in frames:
+            old = kept_placements.get(frame["label"])
+            if old and {(p["part"], p["variant"]) for p in old} == {(p["part"], p["variant"]) for p in frame["parts"]}:
+                frame["parts"] = old
+            if frame["label"] in ground_frames and rig["ground_y"] is not None:
+                ground_parts(frame["parts"], drawings, fx, rig["ground_y"])
+                ground_parts(frame["sourceParts"], drawings, fx, rig["ground_y"], pristine=True)
     loop = bool(data.get("loop", request.get("loop", False)))
     write_json(out / "motion.json", {"tag": tag, "loop": loop, "rest": rest, "sourceRest": source_rest, "frames": frames})
     result = render_motion(out)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
-import { isMotionStage } from '../shared/motions'
+import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
@@ -12,7 +12,7 @@ import { useFocusCount } from './useFocus'
 type Screen =
   | { kind: 'library' }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null }
-  | { kind: 'editor'; assetId: string; stageId: string | null }
+  | { kind: 'editor'; assetId: string; stageId: string | null; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
@@ -57,6 +57,7 @@ function Screens(): React.JSX.Element {
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : undefined}
+        issueCell={screen.issueCell}
       />
     )
   }
@@ -73,7 +74,7 @@ function Screens(): React.JSX.Element {
         onLibrary={toLibrary}
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
-        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
+        onEditor={(stageId, issueCell) => setScreen({ kind: 'editor', assetId, stageId, issueCell })}
       />
     )
   }

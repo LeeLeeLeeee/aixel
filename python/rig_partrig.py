@@ -251,7 +251,8 @@ def build(root, out, scratch, args):
     staged.mkdir()
     report = scratch / "plan"
     report.mkdir()
-    request = {**pose_request(args, source), **earlier_pictures(args, root)}
+    request = {**pose_request(args, source), **earlier_pictures(args, root),
+               "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", [])}
     checks = rig_ops.rigplan(request, source, report)
     if not checks["pass"]:
         for name in ("check.json", "feedback.md", "sheet.png"):
