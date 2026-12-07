@@ -18,6 +18,7 @@ import { findMotions, sameSource } from './stages/motions'
 import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
 import type { KindExportFields } from '../shared/kinds'
+import type { TilesetExportFields } from '../shared/tileKinds'
 
 export const EXPORT_BUNDLE_VERSION = 2
 const PARTS = RIG_STAGES[1]
@@ -45,6 +46,8 @@ export interface ExportJson extends KindExportFields {
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
   rig: MethodExport['rig']
+  /** M6b: a tileset's upper and lower materials (tileKinds.ts `TilesetExportFields`), from the kind's `exportFields`. */
+  materials?: TilesetExportFields['materials']
 }
 
 /** Test seams: before the bundle is published, and right after (a crash there leaves only the pending note). */

@@ -1,0 +1,124 @@
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import wallRules from '../../resources/rules/wallRules.json'
+import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
+import { tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
+import { materialFinishOf, prepareTileRun, runTileMode, tileStageSpec } from '../../src/core/kinds/tileRun'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import type { VersionFile } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { tilesetCanvas, wallSlots, type TileKindSettings, type TilesetSettings } from '../../src/shared/tileKinds'
+import { tempDir, tempLibrary } from './helpers'
+
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const resourceRoot = process.cwd()
+/** A tileset-ref.png game-workbench wrote, when its checkout sits beside this one. */
+const GW_TILESET_REF = resolve(process.cwd(), '../game-workbench/examples/sprite-lab/art/make/draft_cave_tiles/tileset-ref.png')
+const COLORS = ['#253040', '#49586a', '#9aa5b8', '#e8742c']
+const material: Extract<TileKindSettings, { kind: 'material' }> = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 3 } }
+
+const tileset = (layout: 16 | 47, view: TilesetSettings['view']): TilesetSettings => ({
+  tileSize: 16, view, layout, upper: { source: 'words', description: '돌' }, lower: { source: 'words', description: '용암' }
+})
+
+/** A repeating stone pattern: every edge meets its opposite edge like the inside does. */
+function stone(): Buffer {
+  const image = blankImage(16, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, COLORS[(x * 3 + y * 5 + (x * y) % 3) % 3])
+  return encodePng(image)
+}
+
+describe('참조 그림', () => {
+  it.skipIf(!existsSync(GW_TILESET_REF))('16장 쿼터뷰 섬 참조가 game-workbench의 tileset-ref.png와 같은 칸입니다', async () => {
+    const ours = decodePng(tilesetReferencePng(tileset(16, 'quarter')))
+    const theirs = decodePng(await readFile(GW_TILESET_REF))
+    expect([ours.width, ours.height]).toEqual([theirs.width, theirs.height])
+    expect(Buffer.from(ours.data).equals(Buffer.from(theirs.data))).toBe(true)
+  })
+
+  it('47장 섬 참조는 옆 견본까지 그리고 벽 틀은 02 캔버스와 같은 비율입니다', () => {
+    const settings = tileset(47, 'top-down')
+    const { width, height } = tilesetCanvas(settings)
+    const picture = decodePng(tilesetReferencePng(settings, 1))
+    expect([picture.width, picture.height]).toEqual([width, height])
+    // The patch starts a tile right of the island (14 × 16px): upper material blue.
+    expect(Array.from(picture.data.subarray((8 * width + 248) * 4, (8 * width + 248) * 4 + 3))).toEqual([0x2a, 0x6f, 0xdb])
+    const wall = { view: 'quarter', tileSize: 16, height: 2, layout: 6, actor: null } as const
+    const slots = wallSlots(wall)
+    const { frame, room } = wallReferencePngs(wall)
+    const scale = Math.floor(1024 / Math.max(slots.width, slots.height))
+    expect([decodePng(frame).width, decodePng(frame).height]).toEqual([slots.width * scale, slots.height * scale])
+    expect(decodePng(room).width).toBe(16 * 8 * scale)
+  })
+})
+
+describe('벽 세트 wall.json', () => {
+  it('game-workbench manifest와 같은 필드를 씁니다', () => {
+    const value = wallJson({ tileSize: 16, height: 2, layout: 10 })
+    expect(value).toMatchObject({ version: 1, view: 'quarter', tileWidth: 16, tileHeight: 8, columns: 10, high: { file: 'walls.png', height: 32 }, low: { file: 'walls-low.png', height: 8 }, fallback: wallRules.fallback })
+    expect(value.pieces.map(({ role, mask, atlas }) => [role, mask, atlas])).toEqual(wallRules.pieces.slice(0, 10).map(([role, mask], i) => [role, mask, [i, 0]]))
+  })
+})
+
+describe('02 kindSpec', () => {
+  it('타일셋은 47장이면 옆 견본을 켜고 말로 고른 아래 재질을 넘깁니다', () => {
+    expect(tileStageSpec({ kind: 'tileset', tileset: tileset(47, 'side') })).toEqual({
+      kind: 'tileset', tileset: { tileSize: 16, view: 'side', layout: 47, variantPatch: true, lower: { source: 'words', description: '용암' } }
+    })
+    expect(tileStageSpec({ kind: 'tileset', tileset: { ...tileset(16, 'top-down'), lower: { source: 'asset', assetId: 'a' } } }))
+      .toEqual({ kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, variantPatch: false } })
+  })
+})
+
+describe.skipIf(!pythonPath)('재질 05 실행과 내보내기', () => {
+  it('한 장 갈래 초안 셋을 만들고, 그 컷으로 검사하고, tiles.png와 material.json을 냅니다', async () => {
+    const { root } = await tempLibrary()
+    const { asset } = await createCharacter(root, { name: '돌바닥', request: '동굴 돌바닥', gameId: null })
+    const work = await tempDir()
+    const options = { resourceRoot, pythonPath }
+    const touch = pixelDocument(16, 16, COLORS, await asset.blobs.put(stone(), 'png'))
+    const start = await runTileMode(asset, { mode: 'material-start', settings: material, document: touch }, work, options)
+    expect(start.result.ok).toBe(true)
+    expect(start.result.tiles?.map(({ file, cut }) => [file, cut])).toEqual([['tiles/1.png', null], ['tiles/2.png', null], ['tiles/3.png', null]])
+    const finish = materialFinishOf(start.result, ['f1', 'f2', 'f3'])
+    expect(finish).toEqual({ kind: 'material', route: 'drafts', swatch: null })
+
+    const cels: Record<string, { image: { hash: string; ext: string }; x: number; y: number; z: number }> = {}
+    for (const [i, id] of ['f1', 'f2', 'f3'].entries()) {
+      cels[id] = { image: await asset.blobs.put(start.pictures.get(`tiles/${i + 1}.png`)!, 'png'), x: 0, y: 0, z: 0 }
+    }
+    const draft: PixelDocument = { ...touch, frames: ['f1', 'f2', 'f3'].map((id) => ({ id, durationMs: 100 })), layers: [{ ...touch.layers[0], kind: 'pixel', cels } as PixelDocument['layers'][number]] }
+    const { request, pictures } = await prepareTileRun(asset, { mode: 'material-check', settings: material, document: draft, finish })
+    expect(Object.keys(pictures)).toEqual(['tiles/1.png', 'tiles/2.png', 'tiles/3.png'])
+    expect(request.args.swatch).toBeNull()
+    const check = await runTileMode(asset, { mode: 'material-check', settings: material, document: draft, finish }, work, options)
+    expect(check.result.material).toEqual(start.result.material)
+    expect(check.checks.map(({ id }) => id)).toEqual(['fits', 'palette', 'alpha', 'variants', 'edges', 'seams'])
+
+    const version = { document: draft } as VersionFile<PixelDocument>
+    const out = await exportTileFiles(asset, version, material, finish, { ...options, workRoot: work })
+    expect(out.files.map(({ path }) => path)).toEqual(['tiles.png', 'material.json'])
+    const sheet = decodePng(out.files[0].bytes)
+    expect([sheet.width, sheet.height]).toEqual([48, 16])
+    expect(JSON.parse(Buffer.from(out.files[1].bytes).toString())).toEqual(start.result.material)
+    expect(out.assetJson).toEqual({ version: 1, kind: 'material', palette: { file: null, colors: COLORS } })
+  })
+
+  it('견본이 모자라면 실패와 찾은 장수를 돌려주고 타일은 내지 않습니다', async () => {
+    const { root } = await tempLibrary()
+    const { asset } = await createCharacter(root, { name: '돌바닥', request: '동굴 돌바닥', gameId: null })
+    const halves = blankImage(48, 48)
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) setPixel(halves, x, y, x < 24 ? COLORS[0] : COLORS[2])
+    const touch = pixelDocument(16, 16, COLORS, await asset.blobs.put(stone(), 'png'))
+    touch.layers.unshift({ id: 'swatch', name: 'swatch', visible: false, kind: 'reference', image: await asset.blobs.put(encodePng(halves), 'png'), x: 0, y: 0 })
+    const output = await runTileMode(asset, { mode: 'material-start', settings: material, document: touch }, await tempDir(), { resourceRoot, pythonPath })
+    expect(output.result.ok).toBe(false)
+    expect(output.result.failure?.cause).toBe('design')
+    expect(output.result.tiles).toEqual([])
+    expect(output.checks.find(({ id }) => id === 'swatchVariants')).toMatchObject({ ok: false, level: 'block', amount: '1장 / 3장' })
+  })
+})
