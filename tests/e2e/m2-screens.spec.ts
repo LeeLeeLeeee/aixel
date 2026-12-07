@@ -205,7 +205,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByLabel('모델', { exact: true }).fill('test-redo-model')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('계정 CLI 기본값 · 모델 test-redo-model')
+    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('기본 계정 · 모델 test-redo-model')
     expect((await workers('04-touch'))[0]).toEqual(chosenWorker(null, 'test-redo-model'))
     const now = await touch.readDraft()
     const mine: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ ...cell, before, after: others[1] }] }

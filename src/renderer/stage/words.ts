@@ -82,7 +82,8 @@ export function workerScope(worker: RunWorker): string {
   const label = workerLabel(worker)
   if (worker.type === 'app' || worker.choice.tool === 'agy') return label
   const { account, model } = worker.choice
-  return `${label} · 계정 ${account ?? 'CLI 기본값'} · 모델 ${model ?? 'CLI 기본값'}`
+  // The same words as the 실행 칸: 기본 계정 and 기본 모델 when nothing is picked.
+  return `${label} · ${account ? `계정 ${account}` : '기본 계정'} · ${model ? `모델 ${model}` : '기본 모델'}`
 }
 
 /** One sentence: what the person should do next on this stage, or what is going on. */
