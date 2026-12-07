@@ -1,4 +1,4 @@
-export { createCharacter, defaultsFor } from './character'
+export { addDirections, createCharacter, defaultsFor } from './character'
 export { appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate } from './state'
 export type { CandidateInput } from './state'
 export {

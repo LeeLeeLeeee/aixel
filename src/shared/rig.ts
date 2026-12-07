@@ -114,6 +114,12 @@ export const DIRECTION_SETS = {
   'top-down': { bases: ['e', 's'], allowed: ['e', 's', 'n', 'w'] },
   quarter: { bases: ['se'], allowed: ['se', 'ne', 'sw', 'nw'] }
 } as const
+export type DirectionSetName = keyof typeof DIRECTION_SETS
+
+export const DIRECTION_SET_LABELS: Record<DirectionSetName, string> = {
+  'top-down': '탑다운 4방향',
+  quarter: '쿼터뷰 대각 4방향'
+}
 
 /**
  * The directions of one character, kept in the 07 document (`PixelDocument.directions`) so cut copies, deletes and

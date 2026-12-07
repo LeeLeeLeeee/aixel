@@ -1,13 +1,13 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { createAsset, openAsset, type AssetHandle, type AssetMeta } from '../asset'
+import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
-import { DIRECTIONS_STAGE, RIG_STAGES, RIG_STAGE_LABELS, type RigStageId } from '../../shared/rig'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -22,17 +22,47 @@ const stages: StageDef[] = [
 ]
 
 export function characterGraph(asset: AssetHandle): StageGraph {
-  const { kind, method, partRig } = asset.meta
+  const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
   if (partRig) graph.push(
     { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: [TOUCH], candidates: false, editable: true, autoNext: null },
     { id: PARTS, label: RIG_STAGE_LABELS[PARTS], branch: 'rig', runner: 'script', inputs: [JOINTS], candidates: false, editable: true, autoNext: null }
   )
-  graph.push({ id: DIRECTIONS_STAGE, label: RIG_STAGE_LABELS[DIRECTIONS_STAGE], branch: 'directions', runner: 'ai',
+  // 07 only for a character asked with a direction set (game-workbench status.py); otherwise 04 (or 06) is the last stage.
+  if (directionSet) graph.push({ id: DIRECTIONS_STAGE, label: RIG_STAGE_LABELS[DIRECTIONS_STAGE], branch: 'directions', runner: 'ai',
     inputs: [partRig ? PARTS : TOUCH], candidates: false, editable: true, autoNext: null })
-  return { kind, method, stages: graph }
+  return { kind, method, stages: graph, directionSet: directionSet ?? null }
 }
+
+/**
+ * Why the asset cannot take this direction set (game-workbench `directionAttachmentProblem`): the set follows the
+ * game's view, so a side view takes none, and a quarter view does not go with parts. `view` is the request's.
+ */
+export function directionSetProblem(meta: DirectionMeta, view: StageDefaults['view'], set: DirectionSetName): string | null {
+  if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 방향 그림을 더할 수 있습니다'
+  if (meta.directionSet) return '이미 방향 세트가 있습니다'
+  if (meta.assetFields?.directions !== undefined) return '게임에서 옮겨 온 방향 그림이 이미 있습니다'
+  if (view === 'side') return '옆모습 게임은 방향 세트를 쓰지 않습니다'
+  if (set === 'quarter' && meta.partRig) return '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다'
+  return null
+}
+
+export function directionSetsToAdd(meta: DirectionMeta, view: StageDefaults['view']): DirectionSetName[] {
+  return DIRECTION_SET_NAMES.filter((set) => directionSetProblem(meta, view, set) === null)
+}
+
+/** 「방향 그림 더하기」: gives the asset a direction set, so 07 joins its stages after 04 (or 06). */
+export async function addDirections(target: StageAssetTarget, set: DirectionSetName): Promise<void> {
+  const asset = await stageAsset(target)
+  const problem = directionSetProblem(asset.meta, (await readCharacterSpec(asset)).defaults.view, parseDirectionSet(set))
+  if (problem) throw new Error(problem)
+  asset.meta.directionSet = set
+  await saveAssetMeta(asset)
+}
+
+type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields'>
+const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
 
 export interface StageContext {
   asset: AssetHandle
@@ -61,6 +91,8 @@ export interface CharacterRequest {
   gameId: string | null
   size?: CharacterSize | null
   partRig?: AssetMeta['partRig']
+  /** Draw extra directions in this set (07 방향); left out for none. */
+  directionSet?: DirectionSetName
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
 }
@@ -127,7 +159,10 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
+  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig }, defaults.view, directionSet)
+  if (problem) throw new Error(problem)
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []

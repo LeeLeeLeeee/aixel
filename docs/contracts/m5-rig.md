@@ -141,6 +141,7 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
 | 리그 동작 | `motion` | `ai` | 06 | 예 | `motion-<UUID>`, `MotionKind` `rig` |
 
 - **부위 캐릭터인지:** 05와 06은 부위로 움직일 캐릭터에만 있습니다. M5-tools가 에셋 `meta.json`의 선택 필드 `partRig`(`biped`, `quadruped`, `custom`)에 두기로 정했습니다. 없는 옛 에셋은 종전대로입니다. 05가 `skeleton.body`를 이 값으로 채우고, 다르면 검사가 막습니다. 편집기도 리그 기능을 보일지 이 값으로 정합니다.
+- **방향 세트가 있는지:** 07은 방향 세트가 있는 캐릭터에만 있습니다(game-workbench `status.py`가 요청의 `directions`를 보는 것과 같음). 세트는 에셋 `meta.json`의 선택 필드 `directionSet`(`top-down`, `quarter`)에 둡니다. 없으면 04(부위 캐릭터면 06)가 마지막 단계입니다. 새 에셋 화면에서 고르거나, 나중에 단계 화면의 「방향 그림 더하기」(`addDirections`)로 더합니다. 옆모습 게임과 프로필 없는 캐릭터는 세트를 쓰지 않고, 쿼터뷰 세트는 부위 캐릭터와 함께 쓰지 않습니다(`directionSetProblem`). 게임에서 옮겨 온 방향 그림(`assetFields.directions`)이 있는 에셋에도 더하지 않습니다.
 - **07 절차**(game-workbench `07-directions.md`):
   - 방향 묶음은 `top-down`(기준 `e`나 `s`, 쓸 수 있는 방향 `e s n w`)과 `quarter`(기준 `se`, `se ne sw nw`)입니다(`DIRECTION_SETS`). `drawn`에는 기준 방향을 빼고 따로 그린 방향만 둡니다. 뒤집는 방향은 그린 방향이 아니어야 하고, 기준이나 그린 방향을 가리켜야 합니다. 내보낼 때 `asset.json`의 `drawn`에는 기준 방향을 앞에 더합니다.
   - 그리기 전에 참조 둘을 준비합니다. 첫째는 방향용 참조(그 각도의 몸 모양), 둘째는 확정 그림입니다. 요청에는 그 각도에서 보일 것과 가려질 것, 무기를 쥔 손을 적습니다. 부위 캐릭터면 관절 기준 자세와 장비를 지키라고 적습니다.

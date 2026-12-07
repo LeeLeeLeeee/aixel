@@ -22,7 +22,7 @@ const directionNames: Record<Direction, string> = {
 function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
   const picked = prepared.task.kind === 'stage' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
-  const quarter = picked?.some((name) => (DIRECTION_SETS.quarter.allowed as readonly string[]).includes(name))
+  const quarter = (previous?.set ?? prepared.asset.meta.directionSet) === 'quarter'
   const set: DirectionSet = previous ?? (quarter
     ? { set: 'quarter', base: 'se', drawn: {}, flip: {} }
     : { set: 'top-down', base: prepared.spec.defaults.view === 'side' ? 'e' : 's', drawn: {}, flip: {} })

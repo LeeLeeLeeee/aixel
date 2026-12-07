@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
 import type { OverlapCell, RigRunJob, RunLog, RunResult, RunView } from '../../shared/runs'
-import { DIRECTIONS_STAGE, RIG_STAGES, type Direction } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
@@ -87,6 +87,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   // A message belongs to the stage it was said on: an answer arriving after a switch does not show on another stage.
   const [said, setSaid] = useState<{ stageId: string; text: string | null }>({ stageId, text: props.note })
   const [busy, setBusy] = useState(false)
+  const [relist, setRelist] = useState(0)
   const runs = useAssetRuns(root, assetId)
 
   useEffect(() => {
@@ -105,7 +106,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       live = false
       off()
     }
-  }, [root, assetId])
+  }, [root, assetId, relist])
 
   // Opening a stage makes its draft ready (04 starts from 03) and keeps it watched.
   useEffect(() => {
@@ -151,6 +152,8 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
     <StageBody
       {...props}
       key={stage.def.id}
+      graph={graph}
+      onGraphChanged={() => setRelist((n) => n + 1)}
       stage={stage}
       stages={stages}
       labels={labels}
@@ -165,6 +168,9 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
 }
 
 interface BodyProps extends StageScreenProps {
+  graph: StageGraph
+  /** Reads the stage list again (a direction set added 07). */
+  onGraphChanged: () => void
   stage: StageView
   stages: StageView[]
   labels: Map<string, string>
@@ -391,9 +397,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
-  const rigBusy = going || waiting || p.busy
   const pickedLook = chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
   const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
+  // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
+  const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
+  const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위 ID를 적어 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
+  const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
+  const fixWhy = rigBusyWhy ?? pickedWorker.why
+  const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
     if (!stage.draft || sending.current || pickedWorker.why) return
     sending.current = true
@@ -616,11 +627,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pick = worker.type === 'app'
     ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
     : <RunChoiceFields pick={pickedWorker} />
+  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
   const directionPick = directionStage ? (
     <fieldset>
       <legend>그릴 방향</legend>
-      <p className="hint">탑다운은 기준 그림이 보는 방향을 빼고 고르세요. 쿼터뷰의 기준은 오른쪽 아래입니다.</p>
-      {DIRECTION_CHOICES.map((group, i) => (
+      <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰 세트입니다. 기준 그림은 오른쪽 아래입니다.' : '탑다운 세트입니다. 기준 그림이 보는 방향은 빼고 고르세요.'}</p>
+      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name))).filter((group) => group.length).map((group, i) => (
         <div key={i}>
           {group.map(([name, label]) => (
             <label key={name}>
@@ -721,6 +733,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {stage.def.id === exportStage || directionStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {stage.def.id === exportStage && p.graph.directionSetsToAdd?.length ? (
+          <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -794,23 +809,29 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setPassReason('')
           }} recheck={recheck} />
           {(partsStage || directionStage) && stage.draft ? (
-            <button type="button" className="btn btn-sm" disabled={going || waiting || p.busy} onClick={() => void runCheck(true)}>
-              {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
-            </button>
+            <div className="rig-actions">
+              <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
+                {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
+              </button>
+              <p className="hint">{rigBusyWhy ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+            </div>
           ) : null}
           {partsStage && stage.draft ? (
             <section className="card rig-actions">
               <label htmlFor="hidden-parts">가려진 곳을 그릴 부위 ID</label>
               <input id="hidden-parts" value={hiddenParts} onChange={(event) => setHiddenParts(event.target.value)} placeholder="편집기에 표시된 ID · 여러 개는 쉼표로 구분" />
-              <button type="button" className="btn btn-sm" disabled={rigBusy || !partsToDraw.length || partsToDraw.length > 9}
+              <button type="button" className="btn btn-sm" disabled={drawWhy !== null}
                 onClick={() => void runRigJob({ job: 'draw-hidden', parts: partsToDraw })}>가려진 곳 그리기</button>
+              <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개의 가려진 곳을 AI가 이어 그립니다`}</p>
               {pickedLook ? (
                 <>
-                  <button type="button" className="btn btn-sm" disabled={rigBusy}
-                    onClick={() => void runRigJob({ job: 'fix-look', parts: [pickedLook.text.split(' · ')[0]] })}>이 부위만 다시</button>
+                  <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
+                    onClick={() => void runRigJob({ job: 'fix-look', parts: [lookPart] })}>이 부위만 다시</button>
+                  <p className="hint">{fixWhy ?? `「${lookPart}」 부위만 AI가 다시 그립니다`}</p>
                   <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
                   <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
-                  <button type="button" className="btn btn-sm" disabled={rigBusy || !passReason.trim()} onClick={() => void passLook()}>넘기기</button>
+                  <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>넘기기</button>
+                  <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
                 </>
               ) : null}
             </section>
@@ -844,6 +865,33 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** 「방향 그림 더하기」: gives a character asked without directions a direction set, which adds 07 after this stage. */
+function AddDirections(p: { root: string; assetId: string; sets: DirectionSetName[]; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+  const [set, setSet] = useState<DirectionSetName>(p.sets[0])
+  const [adding, setAdding] = useState(false)
+  const add = async (): Promise<void> => {
+    setAdding(true)
+    const r = await window.aixelStages.addDirections({ root: p.root, assetId: p.assetId }, set)
+    setAdding(false)
+    if (!r.ok) return p.setMessage(`방향 그림을 더하지 못했습니다: ${r.error}`)
+    p.setMessage(`${DIRECTION_SET_LABELS[set]} 세트를 더했습니다. 07 방향에서 그립니다.`)
+    p.onAdded()
+  }
+  return (
+    <span className="hint">
+      {p.sets.length > 1 ? (
+        <select className="input input-sm" aria-label="더할 방향 세트" value={set} onChange={(e) => setSet(e.target.value as DirectionSetName)}>
+          {p.sets.map((name) => <option key={name} value={name}>{DIRECTION_SET_LABELS[name]}</option>)}
+        </select>
+      ) : null}
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>
+        방향 그림 더하기{p.sets.length > 1 ? '' : ` · ${DIRECTION_SET_LABELS[set]}`}
+      </button>
+      {adding ? ' 더하는 중…' : null}
+    </span>
   )
 }
 

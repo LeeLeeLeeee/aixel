@@ -4,6 +4,8 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { DirectionSetName } from './rig'
+
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
   x: number
@@ -50,6 +52,10 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  /** The asset's direction set (07 is in the graph only then); null or absent without one. */
+  directionSet?: DirectionSetName | null
+  /** Sets 「방향 그림 더하기」 may add now; empty when the asset cannot take one (side view, already has one). */
+  directionSetsToAdd?: DirectionSetName[]
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -317,6 +323,8 @@ export interface AixelStagesApi {
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
+  /** Gives the asset a direction set, which adds 07 to its stages. */
+  addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export const STAGE_IPC = {
@@ -335,3 +343,4 @@ export interface PassRigLookRequest {
 }
 
 export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
+export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
