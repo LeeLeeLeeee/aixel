@@ -195,6 +195,25 @@ class RigToolsTest(unittest.TestCase):
                                        if issue["rule"] == "contact"])
 
 
+class RebuildShapeTest(unittest.TestCase):
+    """흠 24: rebuilding one cut takes the turned drawing a kept cut already shows at that angle."""
+
+    def test_rebuilt_cut_takes_the_kept_cut_drawing(self):
+        sys.path.insert(0, str(TOOLS))
+        import rig_ops
+        rig = {"slots": [{"name": "head", "part": "head", "bone": "head"}],
+               "bones": [{"name": "head", "parent": None, "pivot": [8, 8]}]}
+        plan = {"poses": [{"frame": n, "rot": {"head": deg}} for n, deg in ((1, 0), (2, 4), (3, 7), (4, 3))]}
+        layers = [{"layer": 0, "part": "head", "parent": None, "pivot": [8, 8], "radius": 2, "fx": False}]
+        # The first build gave the 4° cut and the 3° cut one drawing at 4°; cut 2 is rebuilt, the others stay.
+        known = [("head", "head", 0.0), ("head", "head", 4.0), ("head", "head", 7.0)]
+        _, poses = rig_ops.collect_poses(rig, plan, layers, 2.5, {1, 3, 4}, known)
+        self.assertEqual(poses[1]["head"]["angle"], 4.0)
+        # Without the kept drawings the rebuilt cut snaps to the kept cut's exact 3° and gets a new drawing.
+        _, poses = rig_ops.collect_poses(rig, plan, layers, 2.5, {1, 3, 4})
+        self.assertEqual(poses[1]["head"]["angle"], 3.0)
+
+
 class MouseRigBoundaryTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

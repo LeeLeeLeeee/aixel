@@ -3,6 +3,7 @@ import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, pixelAt, type Rgba } from '../png'
+import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
 import type { CellPoint } from '../../shared/stages'
 
 export function pixelDocument(width: number, height: number, palette: string[], image?: BlobRef): PixelDocument {
@@ -45,4 +46,45 @@ export function changedCells(a: Rgba, b: Rgba): CellPoint[] {
     }
   }
   return cells
+}
+
+function mirrored(image: Rgba): Rgba {
+  const data = new Uint8Array(image.data.length)
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const from = (y * image.width + x) * 4
+      data.set(image.data.subarray(from, from + 4), (y * image.width + image.width - 1 - x) * 4)
+    }
+  }
+  return { width: image.width, height: image.height, data }
+}
+
+/**
+ * A 07 document's directions one by one, in the set's order with the base first. `setup` is the 06 (or 04) version
+ * the directions were drawn from; without it the base and directions mirroring it are left out.
+ */
+export async function directionPictures(asset: AssetHandle, doc: PixelDocument, setup: PixelDocument | null): Promise<DirectionPicture[] | null> {
+  const directions = doc.directions
+  if (!directions) return null
+  const images = new Map<Direction, Rgba>()
+  if (setup) images.set(directions.base, await body(asset, setup))
+  for (const [name, frameId] of Object.entries(directions.drawn) as [Direction, string][]) {
+    if (doc.frames.some(({ id }) => id === frameId)) images.set(name, await renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS))
+  }
+  const out: DirectionPicture[] = []
+  const url = (image: Rgba): string => pngUrl(encodePng(image))
+  const base = images.get(directions.base)
+  if (base) out.push({ direction: directions.base, kind: 'base', preview: url(base) })
+  for (const name of DIRECTION_SETS[directions.set].allowed) {
+    if (name === directions.base) continue
+    const drawn = directions.drawn[name] !== undefined ? images.get(name) : undefined
+    if (drawn) {
+      out.push({ direction: name, kind: 'drawn', preview: url(drawn), frameId: directions.drawn[name] })
+      continue
+    }
+    const source = directions.flip[name]
+    const from = source ? images.get(source) : undefined
+    if (from) out.push({ direction: name, kind: 'flip', preview: url(mirrored(from)) })
+  }
+  return out
 }

@@ -153,7 +153,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted, directionCount = null }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -169,12 +169,15 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   onAccept: (cellsOnly: boolean) => void
   onDiscard: () => void
   painted: boolean
+  /** 07 방향: the directions the result has besides the base; cells say nothing there (each direction is a new cut). */
+  directionCount?: number | null
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
   const rigBlocked = result?.rig?.blocked ?? null
   const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : rigBlocked && changed === 0 ? `${rigBlocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
   const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
+    : directionCount !== null ? '받아들이면 이 방향 그림들이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
     : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
@@ -182,7 +185,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         <h3>
           실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
         </h3>
-        {!script && result ? (
+        {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
+        {!script && result && directionCount === null ? (
           <span className="hint">
             바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
           </span>
@@ -241,7 +245,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         </>
       ) : null}
       {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
-      {!script && result && result.overlaps.length === 0 ? (
+      {!script && result && result.overlaps.length === 0 && directionCount === null ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
       <div className="two-btn">
@@ -345,13 +349,15 @@ function CountPick({ value, onChange }: { value: number; onChange: (n: number) =
   )
 }
 
-export function StartCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+export function StartCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
   scope: string
   pick: React.ReactNode
+  /** A choice of its own row above the AI picker (07: the directions to draw). */
+  before?: React.ReactNode
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
@@ -366,6 +372,7 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
       {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
       <p className="strong">범위: {scope}</p>
+      {before}
       <div className="act-row">
         {pick}
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
@@ -377,13 +384,15 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
   )
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
   scope: string
   pick: React.ReactNode
+  /** A choice of its own row above the AI picker (07: the directions to draw). */
+  before?: React.ReactNode
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
@@ -412,6 +421,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
         ) : null}
       </div>
       <p className="strong">범위: {scope}</p>
+      {before}
       <div className="act-row">
         {pick}
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>

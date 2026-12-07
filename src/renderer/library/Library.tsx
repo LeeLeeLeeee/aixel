@@ -336,7 +336,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const typed = sizeFrom(size)
   // The set is the game's view (game-workbench): a side view or no profile draws no extra directions; a profile with
   // `camera` takes only that view's set, and a quarter view does not go with parts. Sets it rules out say why.
-  const topView = chosen?.view === 'top' && chosen.camera !== 'side'
+  const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {

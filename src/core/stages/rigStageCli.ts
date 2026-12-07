@@ -1,6 +1,6 @@
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
@@ -14,10 +14,7 @@ import { readRigChecks, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
 
-const directionNames: Record<Direction, string> = {
-  e: '오른쪽', s: '아래쪽(정면)', n: '위쪽(뒷면)', w: '왼쪽',
-  ne: '오른쪽 위', se: '오른쪽 아래', sw: '왼쪽 아래', nw: '왼쪽 위'
-}
+const directionNames = DIRECTION_WORDS
 
 function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
   const picked = prepared.task.kind === 'stage' ? prepared.task.directions : undefined

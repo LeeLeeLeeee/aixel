@@ -15,6 +15,8 @@ import type { EditChange } from '../../src/core/edits'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
+import { stageContext } from '../../src/core/stages/character'
+import { openStage, saveStageArtifacts } from '../../src/core/stages/state'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -255,5 +257,17 @@ describe('M5 review fixes', () => {
     await edit(stage, () => [{ type: 'value', path: ['directions'], before: null, after: { set: 'top-down', base: 'e', drawn: { n: 'f1' }, flip: { w: 'e' } } }])
     const view = await (await EditorSession.open(lib.root, assetId, '07-directions')).view()
     expect([view.rig, view.directionsText]).toEqual([null, '기준 e · n(컷 1) · w는 e를 뒤집음'])
+  })
+})
+
+describe('05 joints moved by hand (흠 17)', () => {
+  it('asks for 다시 검사 and blocks until the 05 checks judged this very draft', async () => {
+    const { lib, assetId, stage } = await rigAsset('05-joints', 'biped')
+    const target = { root: lib.root, assetId, stageId: '05-joints' }
+    const view = await openStage(target)
+    const row = view.checks?.checks.find(({ id }) => id === 'jointsChecked')
+    expect(row).toMatchObject({ level: 'block', ok: false, amount: '다시 검사 필요', label: '관절 검사' })
+    await saveStageArtifacts(await stageContext(target), (await stage.readDraft()).document, { checks: [], proposals: [] })
+    expect((await openStage(target)).checks?.checks.some(({ id }) => id === 'jointsChecked')).toBe(false)
   })
 })

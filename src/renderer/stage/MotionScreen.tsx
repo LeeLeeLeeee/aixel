@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sentText } from '../../shared/api'
-import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
+import { RIG_CUTS_TEXT, type MotionPlan, type MotionPose, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
 import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -172,7 +172,7 @@ function MotionDetail({
   const canRun = runWhy === null
   const cutsWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
     : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.'
-      : !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+      : view.plan.kind !== 'rig' && !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
   const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
   const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
   const drawWhy = planWhy ?? (currentPlan.kind !== 'hold' ? pick.why : null)
@@ -261,11 +261,12 @@ function MotionDetail({
             <section className="motion-card">
               <h2>정한 컷만 다시</h2>
               <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
-              <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              {view.plan.kind === 'rig' ? <p className="hint">{RIG_CUTS_TEXT}</p>
+                : <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>}
               <RunChoiceFields pick={pick} />
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={cutsWhy !== null} aria-describedby="motion-cuts-why" onClick={() => void act(() =>
-                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, picked, view)
+                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason: view.plan.kind === 'rig' ? '' : reason } }, picked, view)
                 )}>고른 컷 다시 요청</button>
                 <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
               </div>

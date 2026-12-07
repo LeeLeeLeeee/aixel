@@ -5,7 +5,7 @@ import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 
 const TOUCH = '04-touch'
 
-/** The 04 손질 stage of the open asset (checks, proposals, its run), read again after every saved edit (docHash). */
+/** The stage the editor opened (04 손질 when none), with its checks, proposals and run, read again after every saved edit (docHash). */
 export function useTouchStage(target: EditorTarget, docHash: string | null): StageView | null {
   const [stage, setStage] = useState<StageView | null>(null)
   useEffect(() => {
@@ -18,7 +18,8 @@ export function useTouchStage(target: EditorTarget, docHash: string | null): Sta
   useEffect(() => {
     let live = true
     const off = window.aixelStages.onStageChanged((s) => {
-      if (live && s.assetId === target.assetId && s.def.id === TOUCH) setStage(s)
+      // Only the stage this editor opened: a 04 change must not replace the 05 or 06 checks (흠 17).
+      if (live && s.assetId === target.assetId && s.def.id === (target.stageId ?? TOUCH)) setStage(s)
     })
     return () => {
       live = false

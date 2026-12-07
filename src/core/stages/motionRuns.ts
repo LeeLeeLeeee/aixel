@@ -118,8 +118,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (task.kind === 'redo' && task.redo.kind === 'cuts') {
       if (!draft || !tool) throw new Error('동작 편집기에서 컷을 골라 다시 요청해 주세요.')
       const { frameIds, reason } = task.redo
-      if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || !reason.trim()) {
-        throw new Error('고칠 컷과 이유를 지정해 주세요.')
+      if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || (generationKind !== 'rig' && !reason.trim())) {
+        throw new Error(generationKind === 'rig' ? '다시 지을 컷을 골라 주세요.' : '고칠 컷과 이유를 지정해 주세요.')
       }
       await protectHumanCuts(stage, asset, draft, frameIds)
       const selectedRows = generationKind === 'draw' ? draft.document.frames.flatMap(({ id, durationMs }, i) => {
@@ -265,8 +265,10 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
     return {
       images, imagesOnly: true,
-      prompt: `「${prepared.settings.request.name}」 자세 그림을 기준 그림과 비교해 주세요. ${prepared.settings.request.description}
-순서대로 자세가 의도에 맞고 팔다리와 실루엣이 읽히는지 보세요. JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림을 보고 판단한 이유"}입니다.`
+      // The pictures first: the reviewer says what each cut shows before it reads what was asked (흠 24).
+      prompt: `먼저 자세 그림(sheet.png)과 기준 그림(base.png)을 열어, 요청을 읽기 전에 컷마다 무엇이 보이는지 판단하세요. 팔다리와 실루엣이 읽히는지, 기준 그림의 부위 모양이 그대로인지 봅니다.
+그다음 요청한 동작과 맞는지 견줍니다. 요청: 「${prepared.settings.request.name}」 ${prepared.settings.request.description}
+JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림에서 본 것과 판단한 이유"}입니다.`
     }
   }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
