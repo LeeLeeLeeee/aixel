@@ -304,12 +304,40 @@ export function tilesetTileSize(tileset: TilesetSettings): { width: number; heig
   return { width: tileset.tileSize, height: tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize }
 }
 
-/** game-workbench `tilesetCanvas`: 02–04 of a tileset work on the whole island. */
-export function tilesetCanvas(tileset: TilesetSettings): { width: number; height: number } {
+/** game-workbench `tilesetCanvas`: the island alone. */
+export function tilesetIslandCanvas(tileset: TilesetSettings): { width: number; height: number } {
   const side = TILESET_ISLAND_SIDE - (tileset.layout === 16 ? 1 : 0)
   const { width: w, height: h } = tilesetTileSize(tileset)
   if (tileset.view === 'quarter') return { width: Math.ceil(side * w), height: Math.ceil(side * h) }
   return { width: side * w, height: side * h }
+}
+
+/**
+ * Side of the upper-material patch beside a 47-tile island, in tiles (game-workbench `tilesetRules.json`
+ * `variants.patchSize`, `variantPatch`). game-workbench turns it on for every new 47-tile tileset; 05 finds the upper
+ * variants in it. 16 tiles have no patch (their variants come from the island's plain tiles).
+ */
+export const TILESET_PATCH_SIDE = 4
+
+/** game-workbench `tilesetSampleCanvas`: 02–04 of a tileset work on the island, plus the patch for 47 tiles. */
+export function tilesetCanvas(tileset: TilesetSettings): { width: number; height: number } {
+  const island = tilesetIslandCanvas(tileset)
+  if (tileset.layout === 16) return island
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  return { width: island.width + (TILESET_PATCH_SIDE + 1) * w, height: Math.max(island.height, TILESET_PATCH_SIDE * h) }
+}
+
+/**
+ * game-workbench `TileTransform`: one tile turned or mirrored in 05 to fix a wrong mask (타일 보기 > 시계 방향 90°,
+ * 좌우 뒤집기, 위아래 뒤집기). Exact pixel moves, no resampling. Quarter view: no turning (diamonds), mirroring only.
+ * Applied by the core as one cell edit on that tile's cut (`AixelStagesApi.transformTile`).
+ */
+export interface TileTransform {
+  /** The cut of the tile (`finish.tiles[i]` or `finish.lower`). */
+  cut: string
+  rotate: 0 | 90 | 180 | 270
+  flipX: boolean
+  flipY: boolean
 }
 
 /** game-workbench `wallSlots`: 02–04 of a wall set work on the reference frame with one slot per piece. */

@@ -101,6 +101,8 @@ M6a가 만든 길에 세 종류를 더합니다. 캐릭터 코드와 M6a 종류�
 - 작업본은 처음 실행(`tileset-start`)이 만듭니다. 캔버스는 한 타일 크기이고, 컷은 시트 순서의 타일(16장이나 47장), 47장의 아래 바탕, 재질별 변형입니다. 코어가 컷 ID를 만들어 `finish.tiles`, `finish.lower`, `finish.variants`에 넣습니다(M6a 06 자세와 같은 방식).
 - 04의 섬 그림은 05 문서의 참고 레이어 `island`로 깝니다. 종류 칸이 섬을 조립해 보일 때 쓰지 않고, 편집기에서 견줄 때만 씁니다.
 - 변형 비율(`finish.weights`)은 종류 칸에서 사람이 정하고 `setFinish`로 넣습니다. 처음 값은 game-workbench `tileset.py`의 기본 비율입니다.
+- **섬 옆 변형 견본(47장):** game-workbench는 새 47장 타일셋마다 섬 오른쪽에 위 재질만 칠한 4×4칸 견본을 붙여 요청합니다(`spec.ts`의 `variantPatch: true`, `requests.ts`의 견본 문장). aixel도 47장이면 늘 붙입니다. 01 참조와 02 캔버스(`tilesetCanvas`)에 견본 자리가 들어가고, `tileset-start`가 위 재질 변형을 이 견본에서 찾습니다. 16장은 섬 안의 순수 타일에서 찾습니다.
+- **타일 돌리기와 뒤집기:** game-workbench 타일 보기(`TilesetTileReview.tsx`)의 「시계 방향 90°」, 좌우·위아래 뒤집기 보정을 옮깁니다. 마스크가 틀린 타일을 고르면 종류 칸이 돌리거나 뒤집은 모습과 그때의 마스크 검사(`tileset-check`의 `maskTransforms`)를 미리 보여 주고, 적용하면 코어가 그 타일의 컷에 칸 편집 하나로 넣습니다(`AixelStagesApi.transformTile`, `TileTransform`). 칸을 정확히 옮기기만 해서 다시 뽑기가 없습니다. 쿼터뷰는 마름모라 돌리기 없이 뒤집기만 됩니다.
 
 벽 세트:
 
@@ -119,7 +121,7 @@ M6a가 만든 길에 세 종류를 더합니다. 캐릭터 코드와 M6a 종류�
 | 종류 | 캔버스 | `fit` | 02 변환 | 02–04의 자리 검사 |
 |---|---|---|---|---|
 | 재질 | 한 칸×한 칸(`materialCanvas`) | `tile` | 알려진 `(한 칸×2)²` 격자의 칸 대표색으로 견본을 되살립니다. 비율 오차 5%, 칸 일치율 85% 미만이면 `grid` 실패. 견본 안의 타일 창 가운데 이음새 점수가 가장 낮은 창을 고릅니다. 투명한 견본은 거절 | 크기, 팔레트, 빈 칸 없음 |
-| 타일셋 | 섬 캔버스(`tilesetCanvas`) | `island` | 투명 여백이나 한 색 테두리 안의 섬 견본을 찾아 섬 전체를 되살립니다. 비율 오차 10%, 칸 일치율 85%. 쿼터뷰는 마름모 끝의 빠진 한 열을 메움 | 크기, 팔레트, 사각 시점은 빈 칸 없음, 쿼터뷰는 마름모 안만 불투명 |
+| 타일셋 | 섬 캔버스, 47장은 섬 옆 변형 견본까지(`tilesetCanvas`) | `island` | 투명 여백이나 한 색 테두리 안의 섬 견본을 찾아 섬 전체(47장은 견본 포함)를 되살립니다. 비율 오차 10%, 칸 일치율 85%. 쿼터뷰는 마름모 끝의 빠진 한 열을 메움 | 크기, 팔레트, 사각 시점은 빈 칸 없음, 쿼터뷰는 마름모 안만 불투명 |
 | 벽 세트 | 조각 틀(`wallSlots`) | `wall` | 틀의 조각 자리마다 그림을 읽습니다(game-workbench `kinds/wall.py`의 `normalize`). 그려 넣은 회색 체커 배경은 거절 | 크기, 팔레트, 조각 윤곽 안팎의 투명 칸 |
 
 - `characterHeight`는 세 종류 모두 캔버스 높이입니다. 화면에 보이지 않습니다.
@@ -217,7 +219,7 @@ M6a가 만든 길에 세 종류를 더합니다. 캐릭터 코드와 M6a 종류�
 
 - `in.json.spec`은 game-workbench `spec.json`의 필드 이름(`kind`, `material`, `tileset`, `wall`, `criteria.palette.colors`)을 씁니다.
 - `checks.json`과 `result.failure`는 M6a와 같은 모양입니다.
-- 쓰지 않는 것: Aseprite 저장과 왕복 검사, `status.py`의 상태와 시도 보관(`_attempt-<n>/`), `edits.json`의 고칠 곳 표시, `tile-patches.json`, `tileset_edit.py`의 회전과 뒤집기 보정, `--save-weights`. 표시와 칸 고치기는 편집기와 AI 실행이 맡고, 비율은 `finish.weights`가 맡습니다.
+- 쓰지 않는 것: Aseprite 저장과 왕복 검사, `status.py`의 상태와 시도 보관(`_attempt-<n>/`), `edits.json`의 고칠 곳 표시, `tile-patches.json`, `--save-weights`. 표시와 칸 고치기는 편집기와 AI 실행이 맡고, 비율은 `finish.weights`가 맡습니다. `tileset_edit.py`의 회전과 뒤집기는 코어의 칸 편집으로 옮기고(2-1), 미리 보기의 마스크 검사만 `tileset-check`가 합니다.
 - 벽 세트의 견본 방은 game-workbench에서 게임에 등록된 캐릭터를 세웠습니다. aixel은 설정의 캐릭터 그림(`actor.png`)을 쓰고, 없으면 회색 사람 모양을 그립니다.
 
 ## 5. AI 실행과 열쇠 범위
@@ -262,7 +264,7 @@ M6a-gw가 아이템, 소품, 이펙트에 만든 길을 넓힙니다. 세 종류
    - 벽 세트: `wallOutputSizes(wall.json, { view, tileSize, height: high.height / tileSize, layout: columns })`와 두 PNG 크기
 2. **설치 자리와 이름:** 아이템과 소품처럼 캐릭터 폴더 아래 `aixel_<…>` 폴더에 설치합니다. 파일 이름은 묶음 그대로입니다. `asset.json`은 게임이 씁니다: `kind`, `displayName`, 동작(재질 `tiles`, 타일셋 `tiles`와 `lower`, 벽 세트 `walls`와 `walls-low`의 프레임 크기, 지금 등록기의 `generatedMotions`와 같음), 제작 팔레트.
 3. **방 편집이 읽는 곳:** 지금 지도 자원 목록(`mapAssetSources.ts`, `roomResources.ts`)은 타일셋과 벽 세트를 제작 폴더(`art/make/<이름>`의 `spec.json`, `status.json`)에서 읽습니다. aixel에서 온 에셋은 제작 폴더가 없으므로 설치 폴더의 `tileset.json`, `wall.json`과 등록 기록에서 읽게 합니다. 재질은 이미 설치 폴더의 `material.json`을 읽습니다.
-   - 타일셋의 위아래 재질 정체(지금 `asset:<이름>`이나 `words:<설명>`)는 aixel 재질이면 `aixel:<libraryId>/<assetId>`로 합니다. 같은 라이브러리의 재질은 설치 여부나 폴더 이름과 상관없이 같은 지형으로 합쳐집니다. 등록 기록에 `export.json.materials`를 남겨 다음 가져오기와 목록이 씁니다.
+   - 타일셋의 위아래 재질 정체는 aixel 재질에서 온 것만 `aixel:<libraryId>/<assetId>`로 합니다. 같은 라이브러리의 재질은 설치 여부나 폴더 이름과 상관없이 같은 지형으로 합쳐집니다. 게임에 원래 있던 지형 ID(`asset:<이름>`, `words:<설명>`)는 그대로 두고, 방 편집은 두 형식을 모두 받습니다. 등록 기록에 `export.json.materials`를 남겨 다음 가져오기와 목록이 씁니다.
    - 방의 「재질이 바뀜」(`roomMaterialRevisions.ts`)은 설치 폴더 파일의 해시를 보므로 새 판을 가져오면 그대로 뜹니다. 시험으로 확인합니다.
 4. **설치 기록과 복구:** 아이템, 소품과 같이 지금 등록 기록(`.workbench-registration`, `source`, 설치 일지, `recoverAixelImports`)을 씁니다.
 5. **셋 비교와 필드 병합:** 세 종류의 파일은 모두 aixel 것입니다. 게임에서 고친 파일이 있으면 캐릭터 파일처럼 지킬지 바꿀지 묻습니다. 벽 세트의 두 PNG는 지금 등록기처럼 짝으로 지키거나 바꿉니다(한쪽만 바꾸지 않음).
@@ -280,6 +282,7 @@ M6a-gw가 아이템, 소품, 이펙트에 만든 길을 넓힙니다. 세 종류
 | 확정의 까닭: `confirmStage`의 `note`, `VersionFile.confirmNote`, `StageView.confirmReason`, 판 목록 글 | core |
 | `StageDef.redoRunner`와 다시 요청의 AI 실행 연결 | core |
 | `DrawingMethod.output`, `graph` 연결부와 픽셀 방식의 `output` | core |
+| 타일 돌리기와 뒤집기(`transformTile`, 칸 편집 하나) | core |
 | `picture-set` 그림 방식(문서, 01-import 단계, 검사, 미리보기), `aixel import-set`, 새 에셋의 그림 세트 넣기 | core |
 | 디자인 입력: 새 에셋 칸, 01 시안으로 넣기, `pick` 기록, 동작 요청의 「그림 세트의 컷 시간 쓰기」 | core |
 | 화면: 세 종류의 설정 칸(재질 고르기 목록 포함), 종류 칸 셋(재질 반복 보기와 가장자리 띠, 타일셋 섬과 시트 보기와 비율, 벽 견본 방), 단계 화면의 입력 줄과 까닭 칸 | core |
@@ -304,7 +307,7 @@ M6a-gw가 아이템, 소품, 이펙트에 만든 길을 넓힙니다. 세 종류
 - **지시서의 「재질: 이음새 없는 타일, 타일셋: 칸 나누기와 이음, 벽 세트: 조각과 방향」:** 벽 세트의 「방향」은 조각의 이음 방향(`wallRules.json`의 이웃 마스크)입니다. 캐릭터의 방향 그림 세트와는 다릅니다. 벽 세트는 쿼터뷰 한 시점만 만듭니다.
 - **바탕을 고쳐야 하는 일 넷:** `readPinned`가 다른 에셋을 여는 것, 판 파일의 `confirmNote`, 그림 방식의 `output`과 `graph`, `StageDef.redoRunner`. 모두 덧붙이기지만 바탕 파일이라 리드 확인이 필요합니다.
 - **「가져온 그림 세트」를 그림 방식으로 둔 까닭:** 반투명 PNG와 시간이 붙은 방향 세트는 픽셀 문서에 담을 수 없습니다(팔레트 강제, 투명도 0과 255). 그렇다고 바탕에 따로 저장 길을 만들면 M9의 3D 렌더 판과 두 길이 생깁니다. 그림 방식 하나로 두면 3D가 같은 `output`을 내고, 받는 쪽은 한 길만 압니다.
-- **타일셋 다시 만들기 보정:** game-workbench의 타일 회전과 뒤집기 보정(`transforms`)과 섬 옆 변형 견본(`variantPatch`)은 옮기지 않습니다. 회전은 편집기의 규칙(회전 없음)과 맞지 않고, 변형은 섬 안의 순수 타일에서 찾는 길로 충분합니다. 필요하면 다음 판에서 정합니다.
+- **타일 돌리기와 섬 옆 변형 견본을 옮기는 까닭:** 둘 다 game-workbench 제작 화면이 지금 쓰는 기능입니다. 변형 견본은 새 47장 타일셋마다 저절로 켜지고(`spec.ts:135`), 변형 요청 단추도 이것을 봅니다(`TilesetOutput.tsx:104`). 돌리기와 뒤집기는 타일 보기 화면의 보정 단추입니다(`TilesetTileReview.tsx`). 게임 세 개(`examples/`)에는 타일셋이 `sprite-lab`의 16장 하나뿐이고, 그 제작 폴더에 보정 표시(`05-tileset/edits.json`)가 없어 실제로 쓴 흔적은 없습니다. 그래도 M6b 끝난 상태가 「제작 화면이 하던 일을 맵 말고 모두」이므로 옮깁니다. 90° 돌리기는 칸을 그대로 옮기므로 픽셀 규칙(자유 회전과 다시 뽑기 금지)과 부딪치지 않습니다.
 - **캐릭터 07 방향 그림을 다른 에셋에 넘기기:** 지시서의 예였지만, 07은 M5를 합친 뒤에 있습니다. 픽셀 방식의 `output`이 07 판에서 `picture-set`을 내는 일은 M5를 합친 뒤 붙이고, M6b의 시험은 가져온 그림 세트로 합니다.
 - **쿼터뷰 프로필:** M6a와 같이 프로필에 `quarter`가 없어 손으로 고릅니다.
 - **재질과 타일셋 이전(`aixel migrate`):** M7a에서 합니다.

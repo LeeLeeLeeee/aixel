@@ -89,6 +89,8 @@ export interface TilePyRequest {
     swatch?: { cut: number; x: number; y: number }[] | null
     /** tileset-*: per side, the pinned material's colours when that side is made from a material; null for words. */
     materials?: { upper: { colors: string[] } | null; lower: { colors: string[] } | null }
+    /** tileset-check: also judge the masks of these tiles as if turned or mirrored (the 타일 보기 preview). */
+    transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]
     /** tileset-check: weights per side (index 0 = the plain tile), or null for the defaults. */
     weights?: { upper: number[]; lower: number[] } | null
   }
@@ -112,6 +114,8 @@ export interface TilePyResult {
   }
   /** tileset-start: tile files by sheet index (`lower` for the 47 lower ground) and variants per side, under `out/`. */
   sheet?: { tiles: string[]; lower: string | null; variants: { upper: string[]; lower: string[] }; harmonized: { changedPixels: number } }
+  /** tileset-check: mask failure spans per asked transform, keyed `<tile>:<rotate>:<flipX 0|1>:<flipY 0|1>` (game-workbench `maskTransforms`). */
+  maskTransforms?: Record<string, [number, number, number][]>
   /** tileset-check: game-workbench `tileset.json` as `tileset.py` writes it (core fills `lower` and `variants.file`). */
   tileset?: Record<string, unknown>
   /** wall: the two strips under `out/` and the seam list (`05-wall/seams.json`). */
