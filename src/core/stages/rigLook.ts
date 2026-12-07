@@ -1,0 +1,156 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { RigLookAccepted, RigLookProblem } from '../../shared/rig'
+import type { PassRigLookRequest, StageCheck, StageTarget, StageView } from '../../shared/stages'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import { asArray, asRecord, asString } from '../json'
+import { writeRigFolder } from '../methods/pixel/rigFolderIo'
+import type { RigLookJson } from '../methods/pixel/rigFolder'
+import type { PixelDocument } from '../methods/pixel/document'
+import { encodePng } from '../png'
+import { documentHash } from '../stage'
+import { body } from './pictures'
+import { PARTS, stageContext, type StageContext } from './character'
+import { runRigPython, writeRigInputs } from './rigPython'
+import { readRigChecks, rigCheck, rigLayer, setupInputs } from './rigStages'
+import { assertStageInputs, type PreparedStageRun } from './runs'
+import { graphLock, readDraft, saveStageArtifacts, store, viewStage } from './state'
+
+export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
+  const { asset, baseDocument, resourceRoot, pythonPath } = prepared
+  const layer = baseDocument && rigLayer(baseDocument)
+  if (!baseDocument || !layer?.parts.length) throw new Error('검토할 06 부위 작업본을 먼저 만들어 주세요')
+  const { setup } = await setupInputs(prepared)
+  const files = await writeRigFolder(baseDocument, layer, { blobs: asset.blobs }, {
+    char: asset.meta.name, frameId: baseDocument.frames[0].id, moves: layer.moves ?? []
+  })
+  const names = files.rig.slots.flatMap(({ part, fx }) => part && !fx && files.parts[part] ? [part] : [])
+  const groups: string[][] = []
+  // Each file group contains at most four drawn parts. This also bounds the number of different limbs.
+  for (let i = 0; i < names.length; i += 4) groups.push(names.slice(i, i + 4))
+  if (!groups.length) throw new Error('그림을 검토할 부위가 없습니다')
+  const sourceHash = documentHash(baseDocument)
+  const reviewGroups = []
+  for (const [i, group] of groups.entries()) {
+    const folder = join(dir, `review-${i + 1}`)
+    await writeRigInputs(folder, files)
+    await writeFile(join(folder, 'base.png'), encodePng(await body(asset, setup)))
+    const result = await runRigPython(folder, 'look-input', sourceHash, { resourceRoot, pythonPath }, { parts: group })
+    const prompt = (await readFile(await result.path('look/prompt.txt'), 'utf8')) +
+      '\n답은 설명 없이 {"problems":[{"part":"부위","kind":"종류","pose":"rest","severity":"visible","note":"보인 문제"}]} 형식의 JSON으로 반환하세요.'
+    const images = await Promise.all(result.files.filter((name) => /^look\/(figure|parts|flex-4x)\.png$/.test(name)).sort((a, b) =>
+      ['look/figure.png', 'look/parts.png', 'look/flex-4x.png'].indexOf(a) - ['look/figure.png', 'look/parts.png', 'look/flex-4x.png'].indexOf(b)
+    ).map(result.path))
+    reviewGroups.push({ prompt, images })
+    if (i === 0) await writeJsonAtomic(join(dir, 'look-checks.json'), await result.json('checks.json'))
+  }
+  await writeJsonAtomic(join(dir, 'look-groups.json'), groups)
+  return { prompt: reviewGroups[0].prompt, imagesOnly: true, reviewGroups }
+}
+
+const kinds = ['빠진 곳', '남의 덩어리', '잘린 면', '굵기·모양', '관절 겹침', '채운 색']
+const poses = ['rest', 'fwd60', 'back45', 'bend60', 'up']
+const key = (problem: Pick<RigLookProblem, 'part' | 'kind'>): string => JSON.stringify([problem.part, problem.kind])
+const checkId = (problem: Pick<RigLookProblem, 'part' | 'kind'>): string => `look-${hashJson(key(problem))}`
+
+async function readAccepted(stageDir: string): Promise<RigLookAccepted[]> {
+  const path = join(stageDir, 'look-accepted.json')
+  return await exists(path) ? await readJson(path) as RigLookAccepted[] : []
+}
+
+export async function readRigLook(stageDir: string) {
+  const path = join(stageDir, 'look.json')
+  if (!(await exists(path))) return null
+  const look = await readJson(path) as RigLookJson
+  const accepted = await readAccepted(stageDir)
+  const known = new Set(accepted.map(key))
+  return { ...look, accepted, problems: look.problems.filter((item) => !known.has(key(item))) }
+}
+
+export async function rigLookChecks(ctx: StageContext, doc: PixelDocument): Promise<StageCheck[]> {
+  const layer = rigLayer(doc)
+  const look = layer && await readRigLook(store(ctx).dir)
+  if (!layer || !look) return []
+  const amount = look.rigHash === hashJson(layer) ? '' : '지난 결과'
+  const checks = look.problems.map((item) => ({
+    ...rigCheck(checkId(item), false, `${item.part} · ${item.kind} · ${item.note}`), label: '다른 모델의 부위 검토', amount
+  }))
+  if (!checks.length) checks.push({ ...rigCheck('look', true, '두 번 검토한 그림에 새로 알릴 지적이 없습니다.'), amount })
+  return [...checks, ...look.accepted.map((item) => ({
+    ...rigCheck(`passed-${checkId(item)}`, true, `${item.part} · ${item.kind} · ${item.reason}`), label: '넘어간 지적', amount: '넘기기 기록'
+  }))]
+}
+
+export async function passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageView> {
+  const ctx = await stageContext(target)
+  const reason = request.reason.trim()
+  if (ctx.id !== PARTS || !reason || reason.length > 400) throw new Error('부위 검토 지적을 넘기는 까닭을 1자부터 400자까지 써 주세요')
+  await graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    const layer = draft && rigLayer(draft.document)
+    const stageDir = store(ctx).dir
+    const look = await readRigLook(stageDir)
+    if (!draft || draft.origin?.pending || documentHash(draft.document) !== request.documentHash || !layer || look?.rigHash !== hashJson(layer)) {
+      throw new Error('작업본 또는 검토 결과가 바뀌었습니다. 다시 읽어 주세요')
+    }
+    const finding = look.problems.find((item) => checkId(item) === request.checkId)
+    if (!finding) throw new Error('지금 작업본에서 넘어갈 지적을 찾을 수 없습니다')
+    const { part, kind } = finding
+    await writeJsonAtomic(join(stageDir, 'look-accepted.json'), [...look.accepted, { part, kind, reason }])
+  })
+  return viewStage(ctx)
+}
+
+function parseAnswer(answer: string, group: string[]): RigLookProblem[] {
+  const match = answer.trim().match(/^```(?:json)?\s*([\s\S]*)\s*```$/)
+  const raw = asRecord(JSON.parse(match?.[1] ?? answer) as unknown, '부위 검토 답')
+  return asArray(raw.problems, '부위 검토 지적').map((value) => {
+    const item = asRecord(value, '부위 검토 지적')
+    const part = asString(item.part, '검토 부위')
+    const kind = asString(item.kind, '지적 종류')
+    const pose = asString(item.pose, '지적 자세')
+    const severity = item.severity
+    if (!group.includes(part) || !kinds.includes(kind) || !poses.includes(pose) || (severity !== 'visible' && severity !== 'minor')) {
+      throw new Error('검토 답에 범위 밖의 부위나 약속과 다른 지적 항목이 있습니다')
+    }
+    return { part, kind, pose, severity, note: asString(item.note, '지적 내용'), both: false }
+  })
+}
+
+export async function completeRigLook(
+  prepared: PreparedStageRun, dir: string, last: string | null, earlier: string | null | undefined, guard: () => void
+): Promise<null> {
+  const { asset, ctx, baseDocument } = prepared
+  const layer = baseDocument && rigLayer(baseDocument)
+  if (!baseDocument || !layer || !earlier || !last) throw new Error('부위 검토 답을 모두 받지 못했습니다')
+  const groups = await readJson(join(dir, 'look-groups.json')) as string[][]
+  const answers = [...asArray(JSON.parse(earlier) as unknown, '부위 검토 답'), last].map((value) => asString(value, '부위 검토 답'))
+  if (answers.length !== 2 * groups.length) throw new Error('부위 검토 답의 수가 맞지 않습니다')
+  const asks = groups.map((group, i) => ({ group, answers: [answers[2 * i], answers[2 * i + 1]] as [string, string] }))
+  const problems = asks.flatMap(({ group, answers: [a, b] }) => {
+    const first = new Map(parseAnswer(a, group).map((item) => [key(item), item]))
+    const second = new Map(parseAnswer(b, group).map((item) => [key(item), item]))
+    return [...new Set([...first.keys(), ...second.keys()])].flatMap((id) => {
+      const left = first.get(id), right = second.get(id)
+      const found = left?.severity === 'visible' ? left : right?.severity === 'visible' ? right : left ?? right
+      const both = !!left && !!right
+      return found && (found.severity === 'visible' || both) ? [{ ...found, both }] : []
+    })
+  })
+  const checks = readRigChecks(await readJson(join(dir, 'look-checks.json')))
+  await graphLock(asset, async () => {
+    guard()
+    await assertStageInputs(prepared)
+    const current = await readDraft(ctx)
+    if (!current || documentHash(current.document) !== documentHash(baseDocument)) throw new Error('검토하는 사이 부위 작업본이 바뀌었습니다')
+    const stageDir = store(ctx).dir
+    const accepted = await readAccepted(stageDir)
+    const known = new Set(accepted.map(key))
+    const shown = problems.filter((item) => !known.has(key(item)))
+    const look: RigLookJson = { rigHash: hashJson(layer), asks, problems: shown, accepted }
+    await writeJsonAtomic(join(stageDir, 'look.json'), look)
+    await saveStageArtifacts(ctx, baseDocument, { checks, proposals: [] })
+  })
+  return null
+}

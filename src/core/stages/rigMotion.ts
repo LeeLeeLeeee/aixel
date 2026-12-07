@@ -1,0 +1,152 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { MotionPlan } from '../../shared/motions'
+import type { RigMotionPlan } from '../../shared/rig'
+import type { RigBuilder } from '../ai/rigTools'
+import type { AssetHandle } from '../asset'
+import { applyValueChange, isValueChange } from '../edits'
+import { writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import { asArray, asBool, asRecord, asString } from '../json'
+import type { PixelDocument } from '../methods/pixel/document'
+import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/rigChanges'
+import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
+import { variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
+import { encodePng } from '../png'
+import { documentHash, StageStore } from '../stage'
+import { motionContext, motionReferenceImage, readMotion } from './motions'
+import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
+import { readPinned } from './state'
+
+export interface RigMotionBuild {
+  asset: AssetHandle
+  setup: PixelDocument
+  document: PixelDocument
+  plan: MotionPlan & { rig: RigMotionPlan }
+  cuts: string[]
+}
+
+type PythonOptions = Parameters<typeof runRigPython>[3]
+
+function hasRig(doc: PixelDocument) {
+  const layer = findRigLayer(doc)
+  if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  return layer
+}
+
+const sourceHash = ({ plan, setup, document }: RigMotionBuild) => hashJson({ plan, setup, document })
+
+async function setupRigFiles(asset: AssetHandle, setup: PixelDocument, document: PixelDocument, palette: string[]) {
+  const setupLayer = hasRig(setup)
+  const motionLayer = hasRig(document)
+  const parts = motionLayer.parts.flatMap(({ id }) => setupLayer.parts.filter((part) => part.id === id))
+  return writeRigFolder({ ...setup, palette }, { ...setupLayer, parts, skeleton: motionLayer.skeleton }, { blobs: asset.blobs }, {
+    char: asset.meta.name, frameId: setup.frames[0].id, moves: setupLayer.moves ?? []
+  })
+}
+
+async function writeMotionInputs(input: RigMotionBuild, folder: string) {
+  const { asset, setup, document, plan } = input
+  const ctx = { blobs: asset.blobs }
+  const motionLayer = hasRig(document)
+  const palette = [...new Set([...setup.palette, ...document.palette])]
+  const files = await setupRigFiles(asset, setup, document, palette)
+  const shapes = await writePartrig({ ...document, palette }, motionLayer, ctx, { char: asset.meta.name })
+  const poses = writePoses('motion', plan.rig, document.frames.map(({ id, durationMs }, i) => ({ id, ms: durationMs, note: plan.rows[i].pose })))
+  for (const pose of poses.poses) {
+    for (const [partId, id] of Object.entries(pose.attach ?? {})) {
+      if (id === null) continue
+      const shape = motionLayer.shapes.find((shape) => shape.partId === partId && (shape.id === id || variantOf(shape) === id))
+      if (!shape) throw new Error(`컷 ${pose.frame}의 ${partId} 부위에 ${id} 모양이 없습니다`)
+      pose.attach![partId] = variantOf(shape)
+    }
+  }
+  await mkdir(folder, { recursive: true })
+  await Promise.all([
+    writeFile(join(folder, 'base.png'), encodePng(await motionReferenceImage(asset, setup))),
+    writeRigInputs(folder, files), writeJsonAtomic(join(folder, 'poses.json'), poses),
+    writeJsonAtomic(join(folder, 'shapes', 'parts.json'), shapes.parts),
+    ...shapes.variants.map((shape) => writeJsonAtomic(join(folder, 'shapes', `${rigFileName(shape.part)}.${rigFileName(shape.variant)}.json`), shape))
+  ])
+}
+
+async function check(result: Awaited<ReturnType<typeof runRigPython>>) {
+  const report = asRecord(await result.json('check.json'), '리그 자세 검사')
+  if (!asBool(report.pass, '리그 자세 검사 결과')) {
+    throw new Error(asArray(report.fails, '리그 자세 검사 오류').map((entry) => asString(entry, '리그 자세 검사 항목')).join('\n'))
+  }
+}
+
+export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
+  await writeMotionInputs(input, folder)
+  const result = await runRigPython(folder, 'plan', sourceHash(input), options)
+  await check(result)
+  return [await result.path('sheet.png'), join(folder, 'base.png')]
+}
+
+/** Checks the whole plan. Only the requested placements and their new shapes are returned. */
+async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions): Promise<BuildOutput> {
+  await writeMotionInputs(input, folder)
+  const result = await runRigPython(folder, 'build', sourceHash(input), options, { cuts: input.cuts })
+  await check(result)
+  return {
+    parts: await result.json('parts/parts.json') as BuildOutput['parts'],
+    motion: await result.json('motions/motion.json') as BuildOutput['motion'],
+    variants: await Promise.all(result.files.filter((file) => /^parts\/(?!parts\.json$)[^/]+\.json$/.test(file))
+      .map(async (file) => await result.json(file) as PartrigVariantJson))
+  }
+}
+
+export async function buildRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
+  const layer = hasRig(input.document)
+  const built = await buildRigOutput(input, folder, options)
+  const changes = await rebuildCuts(input.document, { blobs: input.asset.blobs }, { layerId: layer.id, cuts: input.cuts, plan: input.plan.rig, built })
+  const document = changes.reduce((doc, change) => {
+    if (!isValueChange(change)) throw new Error('지원하지 않는 리그 변경입니다')
+    return applyValueChange(doc, change, 'forward')
+  }, input.document)
+  return { document, changes }
+}
+
+export async function renderRigTurns(
+  asset: AssetHandle, setup: PixelDocument, document: PixelDocument, layerId: string,
+  options: PythonOptions, { bone, degrees, rot }: { bone: string; degrees: number[]; rot: Record<string, number> }
+): Promise<Uint8Array[]> {
+  if (hasRig(document).id !== layerId) throw new Error('이 그림에 돌려 볼 리그 레이어가 없습니다')
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-turn-'))
+  try {
+    await writeRigInputs(folder, await setupRigFiles(asset, setup, document, setup.palette))
+    const result = await runRigPython(folder, 'turn', documentHash(document), options, {
+      bone, degrees: degrees.map(String), rot: JSON.stringify(rot)
+    })
+    return await Promise.all(degrees.map((_, i) => result.read(`turn/${i}.png`)))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+export function createRigBuilder(root: string, options: PythonOptions, aiDraft?: string): RigBuilder {
+  return async ({ assetId, stageId, document, layerId, cuts, poses }) => {
+    const { asset, stage } = await motionContext({ root, assetId, stageId })
+    const settings = await readMotion(stage)
+    const layer = hasRig(document)
+    const base = settings.plan.rig
+    if (layer.id !== layerId || !base) throw new Error('이 동작에 다시 지을 리그 자세 계획이 없습니다')
+    if (base.cuts.length !== document.frames.length) throw new Error('동작 계획의 컷 수와 작업본의 컷 수가 다릅니다')
+    const ref = await (aiDraft ? new StageStore<PixelDocument>(asset, aiDraft) : stage).readDraft()
+    const setup = (await readPinned(asset, ref.origin?.inputs[0] ?? settings.source)).document
+    const rig: RigMotionPlan = {
+      ...base,
+      poses: document.frames.map(({ id }, i) => poses[id] ?? layer.poses?.[id] ?? base.poses[i])
+    }
+    if (rig.poses.some((pose) => !pose)) throw new Error('컷을 지을 자세가 없습니다. 동작 계획을 확인해 주세요')
+    const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-build-'))
+    try {
+      const built = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options)
+      return { plan: rig, built }
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  }
+}

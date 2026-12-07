@@ -316,6 +316,7 @@ export interface AixelStagesApi {
   chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
+  passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
 }
 
 export const STAGE_IPC = {
@@ -326,3 +327,11 @@ export const STAGE_IPC = {
   chooseUpstream: 'stages:choose-upstream',
   changed: 'stages:changed'
 } as const
+
+export interface PassRigLookRequest {
+  documentHash: string
+  checkId: string
+  reason: string
+}
+
+export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'

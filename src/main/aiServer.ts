@@ -1,5 +1,7 @@
 import { KeyRing, type KeyGrant, type RunKey } from '../core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../core/ai/mcp'
+import { isMotionStage } from '../shared/motions'
+import { rigBuilderFor } from './rigBuilder'
 
 /**
  * The app's AI tool server (plan 4-6). It opens with the app on a free 127.0.0.1 port; the run launcher
@@ -10,7 +12,11 @@ let server: Promise<AiHttpServer> | null = null
 let toolErrors: ((key: RunKey, tool: string, message: string) => void) | null = null
 
 export function startAiServer(): Promise<AiHttpServer> {
-  server ??= startAiHttpServer(keys, { onToolError: (key, tool, message) => toolErrors?.(key, tool, message) }).then((s) => {
+  server ??= startAiHttpServer(keys, {
+    onToolError: (key, tool, message) => toolErrors?.(key, tool, message),
+    rigBuild: (key) => key.permission === 'edit' && key.aiDraft && isMotionStage(key.stageId)
+      ? rigBuilderFor(key.libraryRoot, key.aiDraft) : undefined
+  }).then((s) => {
     console.log(`aixel AI 도구 서버: ${s.url}`)
     return s
   })

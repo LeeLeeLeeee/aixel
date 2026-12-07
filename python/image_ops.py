@@ -50,3 +50,38 @@ def _component_groups(mask, connectivity, values=None, legacy_order=False):
                     pending.remove((yy, xx))
                     group.append((yy, xx))
         yield group
+
+
+def label_components(mask, connectivity=4):
+    """Return the component labels (-1 outside the mask) and their count."""
+    labels = np.full(mask.shape, -1)
+    count = 0
+    for group in _component_groups(mask, connectivity):
+        ys, xs = zip(*group)
+        labels[ys, xs] = count
+        count += 1
+    return labels, count
+
+
+def dilate(mask, radius=1, *, connectivity=8):
+    """Grow the mask within its original bounds by the given number of pixels."""
+    neighbors = _neighbors(connectivity)
+    h, w = mask.shape
+    out = mask.copy()
+    for _ in range(radius):
+        padded = np.pad(out, 1)
+        for dy, dx in neighbors:
+            out |= padded[1 - dy:1 - dy + h, 1 - dx:1 - dx + w]
+    return out
+
+
+def fill_holes(mask):
+    """Fill background regions that cannot reach the edge by cardinal steps."""
+    background = np.pad(~mask, 1, constant_values=True)
+    outside = np.zeros_like(background)
+    outside[0, :] = outside[-1, :] = outside[:, 0] = outside[:, -1] = True
+    while True:
+        grown = dilate(outside, connectivity=4) & background
+        if np.array_equal(grown, outside):
+            return ~outside[1:-1, 1:-1]
+        outside = grown

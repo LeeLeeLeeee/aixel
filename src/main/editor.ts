@@ -1,9 +1,11 @@
 import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { confirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
+import { RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
 import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { ConflictError, EditorSession } from './editorService'
+import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
@@ -19,6 +21,8 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   open?.close()
   sessions.delete(sender.id)
   const next = await EditorSession.open(target.root, target.assetId, stageId)
+  if (isMotionStage(stageId)) next.rigBuilder = rigBuilderFor(target.root)
+  if (stageId === RIG_STAGES[1] || isMotionStage(stageId)) next.rigTurner = rigTurnerFor(next)
   sessions.set(sender.id, next)
   next.watch(() => {
     if (sender.isDestroyed()) return
