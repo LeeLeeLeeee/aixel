@@ -64,7 +64,7 @@ export function registerEditorIpc(): void {
       return '밑그림을 맨 아래에 깔았습니다'
     })
   )
-  ipcMain.handle(EDITOR_IPC.commit, (e, target: EditorTarget) =>
+  ipcMain.handle(EDITOR_IPC.commit, (e, target: EditorTarget, docHash: string) =>
     run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)
       if (!win) throw new Error('창이 없습니다')
@@ -77,7 +77,7 @@ export function registerEditorIpc(): void {
         detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
       })
       if (answer.response !== 0) return null
-      return `v${await s.commit()}로 확정했습니다`
+      return `v${await s.commit(docHash)}로 확정했습니다`
     })
   )
   ipcMain.handle(EDITOR_IPC.close, (e) => {

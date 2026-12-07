@@ -93,29 +93,62 @@ describe('editor session', () => {
     expect(view.layers[0].cells[0]).toBe('#96a662')
   })
 
-  it('draws on a cel smaller than the canvas by widening it, and undo puts the small cel back', async () => {
+  it('widens a cut cel to hold its old picture and the new cell, keeping pixels outside the canvas', async () => {
     const { session, ai } = await setup()
     const draft = await ai.readDraft()
+    // A 2×2 cel hanging one cell off the left edge: DARK at canvas (-1, 1) is outside, RED at (0, 2) inside.
     const small = blankImage(2, 2)
     setPixel(small, 0, 0, DARK)
+    setPixel(small, 1, 1, RED)
     const ref = await ai.asset.blobs.put(encodePng(small), 'png')
-    const layers = draft.document.layers.map((l) => (l.kind === 'pixel' ? { ...l, cels: { f1: { image: ref, x: 3, y: 1, z: 0 } } } : l))
+    const layers = draft.document.layers.map((l) => (l.kind === 'pixel' ? { ...l, cels: { f1: { image: ref, x: -1, y: 1, z: 0 } } } : l))
     await ai.applyEdit({ author: 'tool:test', reason: '작은 셀', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers'], before: draft.document.layers as never, after: layers as never }] })
-    await session.act({ type: 'cells', layerId: 'body', cells: [{ x: 0, y: 3, before: null, after: RED }] })
+    await session.act({ type: 'cells', layerId: 'body', cells: [{ x: 3, y: 3, before: null, after: RED }] })
     const after = await ai.readDraft()
     const cel = after.document.layers[0].kind === 'pixel' ? after.document.layers[0].cels.f1 : undefined
-    expect(cel).toMatchObject({ x: 0, y: 0 })
+    expect(cel).toMatchObject({ x: -1, y: 1 })
     const image = decodePng(await ai.asset.blobs.get(cel?.image ?? ref))
-    expect([image.width, pixelAt(image, 3, 1), pixelAt(image, 0, 3)]).toEqual([6, DARK, RED])
+    expect([image.width, image.height, pixelAt(image, 0, 0), pixelAt(image, 1, 1), pixelAt(image, 4, 2)]).toEqual([5, 3, DARK, RED, RED])
     await session.undo()
     const undone = await ai.readDraft()
-    expect(undone.document.layers[0].kind === 'pixel' && undone.document.layers[0].cels.f1).toMatchObject({ x: 3, y: 1 })
+    expect(undone.document.layers[0].kind === 'pixel' && undone.document.layers[0].cels.f1).toMatchObject({ x: -1, y: 1, image: ref })
   })
 
-  it('confirms a version only when the draft differs from the last one', async () => {
+  it('undoes an added palette colour, also from behind later edits', async () => {
     const { session } = await setup()
-    expect((await session.view()).commitWhy).toBeNull()
-    expect(await session.commit()).toBe(1)
+    await session.act({ type: 'addColor', color: '#ffffff' })
+    await session.act({ type: 'cells', layerId: 'body', cells: [{ x: 0, y: 0, before: null, after: '#ffffff' }] })
+    expect(await session.undo()).toContain('사람')
+    expect(await session.undo()).toContain('팔레트에 색 추가')
+    expect((await session.view()).palette).toEqual([DARK, RED, GREEN])
+    await session.redo()
+    expect((await session.view()).palette).toEqual([DARK, RED, GREEN, '#ffffff'])
+  })
+
+  it('draws layers in the same order as the PNG when a cel z ties with the next layer', async () => {
+    const { session, ai } = await setup()
+    const draft = await ai.readDraft()
+    // Front layer index 1 with z −1 ties with the body (index 0, z 0) at key 0: the smaller z goes first.
+    const blue = blankImage(6, 4)
+    setPixel(blue, 4, 2, GREEN)
+    const ref = await ai.asset.blobs.put(encodePng(blue), 'png')
+    const front = { id: 'front', name: '앞', visible: true, kind: 'pixel', cels: { f1: { image: ref, x: 0, y: 0, z: -1 } } }
+    await ai.applyEdit({ author: 'tool:test', reason: '앞 레이어', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers'], before: draft.document.layers as never, after: [...draft.document.layers, front] as never }] })
+    await session.commit((await session.view()).docHash)
+    const view = await session.view()
+    expect(view.drawOrder).toEqual(['front', 'body'])
+    // The confirmed version is drawn by the PNG renderer: the body's red is on top there too.
+    expect(view.compare?.cells[2 * view.width + 4]).toBe(RED)
+  })
+
+  it('confirms a version only when the draft differs from the last one and is the draft the person saw', async () => {
+    const { session, ai } = await setup()
+    const seen = await session.view()
+    expect(seen.commitWhy).toBeNull()
+    await aiPaint(ai, 0, 0, null, RED)
+    await expect(session.commit(seen.docHash)).rejects.toBeInstanceOf(ConflictError)
+    expect(await ai.latestVersion()).toBeNull()
+    expect(await session.commit((await session.view()).docHash)).toBe(1)
     const view = await session.view()
     expect(view.commitWhy).toContain('v1')
     expect(view.compare?.label).toBe('확정한 판 v1')

@@ -19,8 +19,9 @@ const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이�
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
 const BEFORE_MISMATCH = '칸의 지금 색이 before와 달라'
+const CHANGED_BEFORE_COMMIT = '확정하려던 사이 작업본이 바뀌어'
 
-/** Edits refused because someone else changed the same cells first. */
+/** Edits refused because someone else changed the same cells first, or a confirm whose draft changed meanwhile. */
 export class ConflictError extends Error {}
 
 function whoLabel(author: Author): string {
@@ -117,10 +118,7 @@ export class EditorSession {
 
   /** Applies one action as one edit bundle by a person. Nothing is recorded when it changes nothing. */
   async act(action: EditorAction): Promise<void> {
-    const doc = await this.document()
-    const { changes, reason } = await this.changesFor(doc, action)
-    if (changes.length === 0) return
-    await this.applyHuman(changes, reason)
+    await this.applyHuman((doc) => this.changesFor(doc, action))
   }
 
   async addReference(pngPath: string): Promise<void> {
@@ -128,8 +126,7 @@ export class EditorSession {
     decodePng(bytes)
     const ref = await this.asset.blobs.put(bytes, 'png')
     const name = basename(pngPath, extname(pngPath)).normalize('NFC')
-    const { changes } = addReferenceLayer(await this.document(), ref, name)
-    await this.applyHuman(changes, `밑그림 깔기: ${name}`)
+    await this.applyHuman(async (doc) => ({ changes: addReferenceLayer(doc, ref, name).changes, reason: `밑그림 깔기: ${name}` }))
   }
 
   private async changesFor(doc: PixelDocument, action: EditorAction): Promise<{ changes: EditChange[]; reason?: string }> {
@@ -156,14 +153,18 @@ export class EditorSession {
   }
 
   /**
-   * People's edits go on the draft as it is now (fresh hash). If another writer saves in between, try once more;
-   * cells someone else changed first fail their `before` check and are refused as a conflict.
+   * People's edits are worked out on the draft as it is now and saved against that draft's hash. If another
+   * writer saves in between, they are worked out again on the new draft, once: layer and palette changes then
+   * point at the right layers and colours. Cell edits carry the `before` the person saw, so cells someone else
+   * changed first fail that check and are refused as a conflict.
    */
-  private async applyHuman(changes: EditChange[], reason?: string): Promise<void> {
+  private async applyHuman(build: (doc: PixelDocument) => Promise<{ changes: EditChange[]; reason?: string }>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
-      const baseHash = documentHash(await this.document())
+      const doc = await this.document()
+      const { changes, reason } = await build(doc)
+      if (changes.length === 0) return
       try {
-        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash, changes })
+        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes })
         if (bundle) this.lastHash = bundle.afterHash
         return
       } catch (error) {
@@ -187,9 +188,15 @@ export class EditorSession {
     return bundle ? `다시 함: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
   }
 
-  /** Only a person confirms; the caller asks first. */
-  async commit(): Promise<number> {
-    return (await this.stage.commitVersion('human')).version
+  /** Only a person confirms; the caller asks first. `seenHash` is the draft shown when they were asked. */
+  async commit(seenHash: string): Promise<number> {
+    try {
+      return (await this.stage.commitVersion('human', [], seenHash)).version
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes(CHANGED_BEFORE_COMMIT)) throw new ConflictError(message)
+      throw error
+    }
   }
 
   /** Calls `onOutside` when draft.json changes and the change did not come from this session's last view. */

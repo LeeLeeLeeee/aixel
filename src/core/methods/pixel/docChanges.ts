@@ -30,7 +30,8 @@ export function addPaletteColor(doc: PixelDocument, color: string): EditChange[]
   if (!isPaletteHex(color)) throw new Error(`색이 #rrggbb 꼴이 아닙니다: ${color}`)
   if (doc.palette.includes(color)) throw new Error(`${color}는 이미 팔레트에 있습니다`)
   if (doc.palette.length >= 256) throw new Error('팔레트는 256색까지입니다')
-  return [{ type: 'value', path: ['palette', doc.palette.length], before: null, after: color }]
+  // The whole list, so undo takes the colour away again instead of leaving a null at its place.
+  return [{ type: 'value', path: ['palette'], before: json(doc.palette), after: json([...doc.palette, color]) }]
 }
 
 /**

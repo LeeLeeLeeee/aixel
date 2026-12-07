@@ -10,6 +10,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
+import { layerGrid } from '../../src/core/methods/pixel/grid'
 import type { AixelEditorApi } from '../../src/shared/api'
 
 const DARK = '#14121a'
@@ -40,7 +41,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
         author: 'tool:test',
         reason: '시험 색',
         baseHash: documentHash(d.document),
-        changes: extra.map((c, i) => ({ type: 'value', path: ['palette', d.document.palette.length + i], before: null, after: c }))
+        changes: [{ type: 'value', path: ['palette'], before: d.document.palette, after: [...d.document.palette, ...extra] }]
       })
     }
 
@@ -117,6 +118,21 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '연필' }).click()
 
+    // A stroke keeps the cells it started on: an AI edit to one of them while the button is held is refused,
+    // not painted over, even though the window re-read the AI edit before the button came up.
+    d = await ai.readDraft()
+    const bodyLayer = d.document.layers.find((l) => l.id === 'body')
+    if (!bodyLayer) throw new Error('no body layer')
+    const was = (await layerGrid(d.document, { blobs: ai.asset.blobs }, bodyLayer, 'f1')).cells[6]
+    await page.mouse.move(...at(5, 0))
+    await page.mouse.down()
+    await page.mouse.move(...at(6, 0))
+    await ai.applyEdit({ author: 'run:r7-codex', reason: '획 도중', baseHash: documentHash(d.document), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 6, y: 0, before: was, after: was === GREEN ? DARK : GREEN }] } as never] })
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
+    await page.mouse.up()
+    await expect(page.locator('.ed-msg')).toContainText('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
+
     // Grid off, flip on (design 3-1e).
     await page.getByRole('button', { name: /격자/ }).click()
     await page.getByRole('button', { name: /좌우 뒤집어 보기/ }).click()
@@ -138,6 +154,21 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(page.locator('.ed-tag').last()).toContainText('칸 다름')
     if (shots) await page.screenshot({ path: join(shots, 'editor-compare.png') })
     await page.getByRole('button', { name: /전후 비교/ }).click()
+
+    // While comparing, arrows and Delete do not change cells, even with a selection made before.
+    await page.getByRole('button', { name: '사각형 선택' }).click()
+    await page.mouse.move(...at(0, 1))
+    await page.mouse.down()
+    await page.mouse.move(...at(3, 1))
+    await page.mouse.up()
+    const kept = await page.locator('.ed-history-row').count()
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Delete')
+    await expect(page.locator('.ed-msg')).toContainText('전후 비교 중에는 칸을 바꾸지 않습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(kept)
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+    await page.keyboard.press('Escape')
 
     // Add a colour that is not in the palette yet, then the picker refuses a reference colour and offers the nearest.
     await page.getByRole('button', { name: '색 추가' }).click()

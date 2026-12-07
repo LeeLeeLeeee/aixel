@@ -47,6 +47,8 @@ const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[]
   }
 ]
 
+const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
+
 interface Note {
   text: string
   refused: boolean
@@ -81,7 +83,11 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
   /** The stroke being drawn, shown before it is saved. */
   const [live, setLive] = useState<{ layerId: string; cells: CellEdit[] } | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-  const stroke = useRef<{ samples: Point[]; start: Point } | null>(null)
+  /**
+   * The drag in progress. A pencil or eraser stroke keeps the layer, colour and cells it started on: its `before`
+   * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
+   */
+  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
 
   const accept = useCallback((result: EditorResult) => {
@@ -135,7 +141,7 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
   /** Shows the cells at once, then saves them as one edit bundle. */
   const applyCells = (layer: EditorLayer, cells: CellEdit[]): void => {
     if (!view || cells.length === 0) return
-    const next = withEdits(gridOf(view, layer), cells)
+    const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
     setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
     act({ type: 'cells', layerId: layer.id, cells })
   }
@@ -182,21 +188,22 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
       return
     }
     if (tool === 'pencil' || tool === 'eraser') {
-      if (kind === 'down') stroke.current = { samples: [cell], start: cell }
+      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null }
       else stroke.current?.samples.push(cell)
-      const samples = stroke.current?.samples
-      if (!samples) return
-      const paint = tool === 'pencil' ? paintColor : null
+      const current = stroke.current
+      if (!current) return
+      const { samples, layer: from, paint = null } = current
+      const usable = from && !from.lockedWhy && (paint || tool === 'eraser')
       if (kind !== 'up') {
-        if (active && !active.lockedWhy && (paint || tool === 'eraser')) setLive({ layerId: active.id, cells: strokeEdits(gridOf(view, active), samples, paint) })
+        if (usable) setLive({ layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) })
         return
       }
       stroke.current = null
       setLive(null)
-      const layer = drawable()
-      if (!layer) return
-      if (tool === 'pencil' && !paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-      return applyCells(layer, strokeEdits(gridOf(view, layer), samples, paint))
+      if (!from) return void drawable()
+      if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
+      if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint))
     }
     if (kind !== 'down') return
     const layer = drawable()
@@ -252,10 +259,15 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
         return e.shiftKey ? redo() : undo()
       }
       if (mod && key === 'c') return copy()
+      const changesCells = (mod && key === 'v') || key in ARROWS || key === 'delete' || key === 'backspace'
+      if (compare && changesCells) {
+        // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
+        if (!(key in ARROWS)) setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })
+        return
+      }
       if (mod && key === 'v') return paste()
       if (mod) return
-      const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
-      const arrow = arrows[key]
+      const arrow = ARROWS[key]
       if (arrow) {
         e.preventDefault()
         return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
@@ -293,7 +305,7 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
     <div className="app ed-app">
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
         <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
-        <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target))}>
+        <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target, view.docHash))}>
           판 확정
         </button>
       </EditorHeader>

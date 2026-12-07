@@ -18,7 +18,7 @@ const editorApi: AixelEditorApi = {
   editorUndo: (target) => ipcRenderer.invoke(EDITOR_IPC.undo, target) as Promise<EditorResult>,
   editorRedo: (target) => ipcRenderer.invoke(EDITOR_IPC.redo, target) as Promise<EditorResult>,
   editorAddReference: (target) => ipcRenderer.invoke(EDITOR_IPC.addReference, target) as Promise<EditorResult>,
-  editorCommit: (target) => ipcRenderer.invoke(EDITOR_IPC.commit, target) as Promise<EditorResult>,
+  editorCommit: (target, docHash) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
   onEditorChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)

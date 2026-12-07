@@ -68,9 +68,11 @@ export async function applyCellsChange(
   let cel = current ?? { image: { hash: '', ext: 'png' }, x: 0, y: 0, z: 0 }
   let image = current ? decodePng(await ctx.blobs.get(current.image)) : blankImage(doc.width, doc.height)
   if (change.cells.some((c) => !insideCel(image, cel, c.x, c.y))) {
-    // A cel cut to its picture (as .aseprite stores them) grows to the whole canvas so any cell can be drawn.
-    image = widenToCanvas(image, cel, doc)
-    cel = { ...cel, x: 0, y: 0 }
+    // A cel cut to its picture (as .aseprite stores them) grows to hold both its old picture and the new cells,
+    // so pixels it had outside the canvas are kept.
+    const widened = widen(image, cel, change.cells)
+    image = widened.image
+    cel = { ...cel, x: widened.x, y: widened.y }
   }
   const mismatched: string[] = []
   for (const c of change.cells) {
@@ -93,10 +95,14 @@ function insideCel(image: Rgba, cel: Cel, x: number, y: number): boolean {
   return lx >= 0 && ly >= 0 && lx < image.width && ly < image.height
 }
 
-function widenToCanvas(image: Rgba, cel: Cel, doc: PixelDocument): Rgba {
-  const out = blankImage(doc.width, doc.height)
-  paste(out, image, cel.x, cel.y)
-  return out
+function widen(image: Rgba, cel: Cel, cells: CellEdit[]): { image: Rgba; x: number; y: number } {
+  const xs = [cel.x, cel.x + image.width - 1, ...cells.map((c) => c.x)]
+  const ys = [cel.y, cel.y + image.height - 1, ...cells.map((c) => c.y)]
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  const out = blankImage(Math.max(...xs) - x + 1, Math.max(...ys) - y + 1)
+  paste(out, image, cel.x - x, cel.y - y)
+  return { image: out, x, y }
 }
 
 function replay(

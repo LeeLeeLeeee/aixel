@@ -48,7 +48,8 @@ export interface AixelEditorApi {
   /** Asks for a PNG and lays it at the bottom as a reference layer. */
   editorAddReference(target: EditorTarget): Promise<EditorResult>
   /** Asks the person, then locks the draft as the next version. */
-  editorCommit(target: EditorTarget): Promise<EditorResult>
+  /** `docHash` is the draft the person looked at; a draft changed since is not confirmed. */
+  editorCommit(target: EditorTarget, docHash: string): Promise<EditorResult>
   editorClose(): Promise<void>
   /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
   onEditorChanged(listener: (result: EditorResult) => void): () => void

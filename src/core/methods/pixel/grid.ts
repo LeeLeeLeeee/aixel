@@ -1,7 +1,7 @@
 import type { MethodContext } from '../../method'
 import { pixelAt, type Rgba } from '../../png'
 import type { Layer, PixelDocument } from './document'
-import { renderFrame } from './render'
+import { celDrawOrder, compareDrawOrder, renderFrame } from './render'
 import type { Grid } from './tools/grid'
 
 export function gridFromRgba(image: Rgba): Grid {
@@ -18,16 +18,13 @@ export async function layerGrid(doc: PixelDocument, ctx: MethodContext, layer: L
   return gridFromRgba(await renderFrame(alone, ctx, frameId, [layer.kind]))
 }
 
-/**
- * Layer ids in the order they are drawn for one frame, bottom first. Same rule as `renderFrame`: layer order,
- * and inside a frame a cel's `z` moves it front or back.
- */
+/** Layer ids in the order they are drawn for one frame, bottom first, by the same key as `renderFrame`. */
 export function drawOrder(doc: PixelDocument, frameId: string): string[] {
   return doc.layers
     .map((layer, index) => {
       const cel = layer.kind === 'pixel' || layer.kind === 'fx' ? layer.cels[frameId] : undefined
-      return { id: layer.id, order: [index + (cel?.z ?? 0), index] as const }
+      return { id: layer.id, order: celDrawOrder(index, cel?.z ?? 0) }
     })
-    .sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1])
+    .sort((a, b) => compareDrawOrder(a.order, b.order))
     .map((d) => d.id)
 }

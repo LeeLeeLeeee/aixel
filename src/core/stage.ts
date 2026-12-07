@@ -231,11 +231,17 @@ export class StageStore<D = unknown> {
     return n === undefined ? null : this.readVersion(n)
   }
 
-  /** Locks the current draft as the next version. Only a person confirms (plan 3, step 4). */
-  async commitVersion(by: Author, inputs: InputRef[] = []): Promise<VersionFile<D>> {
+  /**
+   * Locks the current draft as the next version. Only a person confirms (plan 3, step 4). `seenHash` is the
+   * document hash the person looked at; if the draft changed since, nothing is confirmed.
+   */
+  async commitVersion(by: Author, inputs: InputRef[] = [], seenHash?: string): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
+      if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
+        throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
+      }
       const n = ((await this.listVersions()).at(-1) ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
       const version: VersionFile<D> = {
