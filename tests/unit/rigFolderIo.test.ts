@@ -204,7 +204,8 @@ describe('rig folder converters', () => {
     const setup = partrigSetup(read.layer, written.parts, 'setup')
     expect(setup.skeleton.bones).toMatchObject([{ id: 'torso', parent: null }, { id: 'arm', parent: 'torso' }])
     expect(setup.parts[1].anchor).toEqual({ x: 2, y: 2 })
-    const plan = partrigMotionPlan({ repeat: 0 }, read.layer, setup.skeleton)
+    const plan = partrigMotionPlan(false, read.layer, setup.skeleton)
+    expect(plan.loop).toBe(false)
     expect(plan.poses[1]).toMatchObject({ attach: { arm: 'arm.p090_0' }, move: { arm: { x: 1, y: 0 } }, order: { arm: -1 } })
   })
 

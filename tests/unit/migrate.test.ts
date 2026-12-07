@@ -121,6 +121,25 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     expect(await readLock(game, 'hero')).toBeNull()
   })
 
+  it('pins the library profile on migration and asks which one when there are several', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy()
+    const profile = {
+      schemaVersion: 1, gameId: 'game', version: 4, view: 'side', camera: 'side', tileSize: null,
+      palette: null, style: null, referenceHeight: 32, characters: [], items: []
+    }
+    const profiles = libraryPaths.profiles(lib.root)
+    await writeJsonAtomic(join(profiles, 'game.json'), profile)
+    await writeJsonAtomic(join(profiles, 'other.json'), { ...profile, gameId: 'other' })
+    await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('--profile')
+    expect(await listAssetIds(lib)).toEqual([])
+    const result = await migrateRegistered(lib, game, 'hero', { gameId: 'game' })
+    const asset = await openAsset(lib, result.assetId)
+    expect(asset.meta.profile).toEqual({ gameId: 'game', version: 4 })
+    expect((await readCharacterSpec(asset)).profile).toEqual(profile)
+    expect(JSON.parse(await readFile(join(libraryPaths.export(lib.root, result.assetId), 'export.json'), 'utf8')).profile).toEqual(asset.meta.profile)
+  })
+
   it('refuses a keyPoses the game import could not read, writing nothing', async () => {
     const lib = await tempLibrary()
     const { game, dir } = await gameCopy()

@@ -1,6 +1,6 @@
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { Point, RigPartLayer, RigPlacement, RigSkeleton } from './document'
-import type { PartrigMotionJson, PartrigPartsJson } from './rigFolder'
+import type { PartrigPartsJson } from './rigFolder'
 
 const origin: Point = { x: 0, y: 0 }
 const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
@@ -62,7 +62,7 @@ export function partrigSetup(layer: RigPartLayer, header: PartrigPartsJson, fram
 }
 
 /** Replay the existing drawings. A relative move is the offset from the parent's anchor; a fixed part keeps its canvas position. */
-export function partrigMotionPlan(motion: Pick<PartrigMotionJson, 'repeat'>, layer: RigPartLayer, setup: RigSkeleton): RigMotionPlan {
+export function partrigMotionPlan(loop: boolean, layer: RigPartLayer, setup: RigSkeleton): RigMotionPlan {
   const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape] as const))
   const base = new Map(layer.parts.map(({ id, baseShape }) => [id, baseShape]))
   const rest = new Map(setup.bones.map(({ id, pivot }) => [id, pivot]))
@@ -90,5 +90,5 @@ export function partrigMotionPlan(motion: Pick<PartrigMotionJson, 'repeat'>, lay
     }
     return pose
   })
-  return { poses, cuts: poses.map((pose) => ({ turn: Object.keys(pose.order).length > 0 })), ground: 'none', loop: motion.repeat !== 1, travel: 0, hit: null, reconstructed: true }
+  return { poses, cuts: poses.map((pose) => ({ turn: Object.keys(pose.order).length > 0 })), ground: 'none', loop, travel: 0, hit: null, reconstructed: true }
 }
