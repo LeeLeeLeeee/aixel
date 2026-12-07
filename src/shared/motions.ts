@@ -1,8 +1,10 @@
+import type { RigMotionPlan } from './rig'
 import type { StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 
-export type MotionKind = 'hold' | 'draw'
+/** `rig` (M5): poses of the part rig, built into cuts (rig characters whose pose changes, RUNBOOK 판단 원칙). */
+export type MotionKind = 'hold' | 'draw' | 'rig'
 
 export interface MotionRequest {
   name: string
@@ -23,6 +25,8 @@ export interface MotionPose {
 export interface MotionPlan {
   kind: MotionKind
   rows: MotionPose[]
+  /** Only with `kind: 'rig'`: one pose per row. */
+  rig?: RigMotionPlan
 }
 
 export interface MotionSummary {

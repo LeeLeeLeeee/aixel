@@ -1,6 +1,9 @@
 import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
+import type { RigPose } from '../../../shared/rig'
+
+export type { RigPose }
 
 export const PIXEL_SCHEMA_VERSION = 2
 
@@ -43,19 +46,62 @@ export interface ReferenceLayer extends LayerBase {
   y: number
 }
 
+/**
+ * One part (06 부위). The `parts` array is the default back-to-front draw order (game-workbench `slots` order);
+ * a placement's `z` moves a part in one frame only. Points are canvas cells in the setup pose (기준 자세).
+ */
 export interface RigPart {
   id: string
+  /** Korean name shown in the editor (`먼 쪽 아래팔`). The id keeps the skeleton name (`arm_far_lo`). */
   name: string
   parent: string | null
+  /** Where this part hangs on its parent, in the setup pose. The root part: where the whole rig stands. */
   anchor: Point
+  /** The cell this part turns around, in the setup pose. Usually the same as `anchor`; moving one of them and
+   * posing again is the 7절 check (부위 하나의 앵커를 고쳐 다시 움직여 보기). */
   pivot: Point
+  /** M5 (schema 3). The skeleton bone this part turns with (game-workbench `slots[].bone`). */
+  joint?: string
+  /** M5. Every bone cut into this part (`slots[].bones`: 목은 머리에, 골반과 어깨는 몸통에). */
+  bones?: string[]
+  /** M5. `body` parts are checked as body; `equip` (무기, 방패) and `fx` are not filled behind (partrig `kind`). */
+  role?: 'body' | 'equip' | 'fx'
+  /** M5. The shape this part shows in the setup pose (partrig `base_variant`). */
+  baseShape?: string
+  /** M5. Limb width measured when first cut (rig.json `thickness`), so filling again does not grow the part. */
+  thickness?: number
+  /** M5. Ramp names this part may use (partrig colors `parts`). */
+  ramps?: string[]
 }
 
+/** How a shape's hidden cells (부위 밑에 가려진 곳) were completed (plan 7절, CLAUDE.md 부위 리그 줄). */
+export interface HiddenFill {
+  /** `open`: not completed yet. `rule`: filled by the rule fill (`fill-hidden`). `drawn`: a picture AI drew it
+   * and only hidden cells were taken (`take-drawn`). `hand`: a person or an AI tool painted hidden cells. */
+  state: 'open' | 'rule' | 'drawn' | 'hand'
+  /** Hidden cells of this shape in the setup pose (cells covered by parts in front). */
+  hiddenCells: number
+  /** Hidden cells still empty (덜 채운 칸, `whole` check). */
+  emptyCells: number
+}
+
+/** One picture of a part (partrig variant, 부위 모양). The setup shape and each turned shape are shapes. */
 export interface RigShape {
   id: string
   partId: string
   name: string
   image: BlobRef
+  /** M5. Shape-image cell that sits on the part's anchor (partrig `ref`). */
+  pivot?: Point
+  /** M5. Shape-image cells where child parts hang, by child part id (partrig `anchors`). */
+  anchors?: Record<string, Point>
+  /** M5. Degrees the shape was turned from the setup shape (+ = counter-clockwise), null for the setup shape and
+   * hand-made shapes. A rebuild reuses a shape of the same part and angle instead of turning it again. */
+  angle?: number | null
+  /** M5. Changed by hand (or an AI tool) after it was built: a rebuild never replaces it. */
+  touched?: boolean
+  /** M5. Hidden-cell completion. Only on setup shapes of body parts. */
+  hidden?: HiddenFill
 }
 
 /** Where a part's shape sits in one frame, its front/back order and colour swaps. */
@@ -68,12 +114,51 @@ export interface RigPlacement {
   swap: Record<string, string>
 }
 
+/** A bone of the skeleton (05 관절). Ids keep the skeleton names (`arm_far_lo`, `hl_near_shin`). */
+export interface RigBone {
+  id: string
+  parent: string | null
+  /** The joint cell in the setup pose (어깨, 팔꿈치, 무릎…). */
+  pivot: Point
+  /** Half width of the limb this bone draws, from the skeleton template. */
+  radius: number
+  /** The part this bone is cut into. */
+  partId: string
+}
+
+/** Two bones that reach for one end (손목, 발목). `bend` 1 puts the middle joint on the + angle side. */
+export interface RigIkChain {
+  bones: [string, string]
+  end: Point
+  bend: 1 | -1
+}
+
+/** 05 관절: the skeleton fitted to the picture (game-workbench `05-joints/fit.json` applied to `skeleton.json`). */
+export interface RigSkeleton {
+  body: 'biped' | 'quadruped' | 'custom' | null
+  groundY: number
+  /** Character height in cells (키). */
+  height: number
+  /** Parents first. */
+  bones: RigBone[]
+  ik: Record<string, RigIkChain>
+  /** End cells of bones with no child and no IK end (무기 끝, 발끝, 정수리), by bone id. */
+  tips: Record<string, Point>
+  /** The template's rest pose (기본 자세 변환 점검); not a motion. */
+  rest: { pivots: Record<string, Point>; ends: Record<string, Point> } | null
+}
+
 /** Part tree, anchors and pivots, shape list, and per-frame placements (plan 4-3). */
 export interface RigPartLayer extends LayerBase {
   kind: 'rig-part'
   parts: RigPart[]
   shapes: RigShape[]
+  /** What is drawn: placements per cut. Rendering only pastes shapes; turning happens when shapes are built. */
   frames: Record<string, RigPlacement[]>
+  /** M5. 05 관절. Missing on rigs that came without a skeleton (partrig data). */
+  skeleton?: RigSkeleton
+  /** M5. The pose each cut was built from, by cut id. A cut without one was placed by hand. */
+  poses?: Record<string, RigPose>
 }
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
@@ -106,6 +191,14 @@ export interface PixelDocument {
   tags: FrameTag[]
   /** Bottom first. */
   layers: Layer[]
+  /** M5 (schema 3). Colour ramps (램프: 한 재질의 밝기 단계), dark to light. Every colour is in `palette`. */
+  ramps?: Ramp[]
+}
+
+/** One material's light steps (partrig `colors.json` `ramps`). Editing a step's colour recolours the document. */
+export interface Ramp {
+  name: string
+  colors: string[]
 }
 
 export function parsePixelDocument(value: unknown): PixelDocument {

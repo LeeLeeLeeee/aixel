@@ -22,7 +22,8 @@ export type PixelCharacterBaseStage = (typeof PIXEL_CHARACTER_BASE)[number]
  */
 export type StageId = string
 
-/** Which line of the graph a stage sits on (plan 4-5: the graph branches after 04). Only `base` exists in M2. */
+/** Which line of the graph a stage sits on (plan 4-5: the graph branches after 04). M5 adds `rig` (05, 06) and
+ * `directions` (07); ids and labels are in `./rig`. */
 export type StageBranch = 'base' | 'rig' | 'directions' | 'motion'
 
 /** Who produces a stage's result. A person always confirms; this is who fills the draft first. */
@@ -223,6 +224,9 @@ export interface Proposal {
   layerId: string
   frameId: string
   cells: { x: number; y: number; before: string | null; after: string | null }[]
+  /** M5: the cells are in this rig shape's own image (외곽선 정리 per shape, `rigoutline`), not on the canvas.
+   * Taking them changes the shape, so every cut that shows it changes. */
+  shapeId?: string
 }
 
 // ── 게임 프로필이 없을 때 ──────────────────────────────────
