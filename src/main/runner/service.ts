@@ -9,6 +9,7 @@ import {
   acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
   restoreMotionRun, runHoldMotion, serializeMotionRun, type PreparedMotionRun
 } from '../../core/stages/motionRuns'
+import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -48,9 +49,9 @@ export function stagesBridge(
     restorePreparedRun: (raw) => raw && typeof raw === 'object' && 'motion' in raw && raw.motion === true
       ? restoreMotionRun(raw as Parameters<typeof restoreMotionRun>[0])
       : stages.restorePreparedRun(raw),
-    prepareStageCli: async (prepared, runDir) => 'motion' in prepared ? prepareMotionCli(prepared, runDir) : null,
+    prepareStageCli: async (prepared, runDir) => 'motion' in prepared ? prepareMotionCli(prepared, runDir) : prepareRigStageCli(prepared, runDir),
     completeStageCli: async (prepared, runDir, message, guard, first) =>
-      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard, first) : null,
+      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard, first) : completeRigStageCli(prepared, runDir, message, guard, first),
     motionPreview,
     async prepareDesignRun(prepared, runDir) {
       if ('motion' in prepared) throw new Error('동작 단계에는 디자인 시안이 없습니다')

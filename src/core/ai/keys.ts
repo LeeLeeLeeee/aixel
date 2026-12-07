@@ -21,6 +21,11 @@ export interface KeyGrant {
    * Left out: every cut.
    */
   cuts?: string[]
+  /**
+   * M5: part ids the run may change (06 가려진 곳 그리기, 지적 고치기). Set: rig edit tools refuse other parts' shapes,
+   * placements and anchors. Left out: every part.
+   */
+  parts?: string[]
 }
 
 export interface RunKey extends KeyGrant {

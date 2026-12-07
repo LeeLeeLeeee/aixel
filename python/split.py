@@ -1,0 +1,234 @@
+"""Fit joints, split the base sprite, and inspect or complete its parts."""
+import shutil
+
+import numpy as np
+from PIL import Image
+
+import material
+import rig2d
+from pixel import darkest, load_rgba
+from rig_io import part_name, read_json, run_tool, write_json
+from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
+from split_pkg.geometry import fitted, on_canvas
+from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
+from split_pkg.joints import joint_checks, joints_image, propose
+from split_pkg.moves import stage_moves
+from split_pkg.segment import cut
+
+
+def inputs(request, root, rig=None):
+    base = load_rgba(root / request["base"])
+    base[base[..., 3] == 0] = 0
+    colors = request.get("colors")
+    if colors is None:
+        if rig is not None:
+            colors = [c for c in rig["symbols"].values() if c is not None]
+        else:
+            colors = ["#" + bytes(c).hex() for c in np.unique(base[base[..., 3] > 0, :3], axis=0)]
+    colors = list(dict.fromkeys(c.lower() for c in colors))
+    if not colors or not base[..., 3].any():
+        raise ValueError("기준 그림과 팔레트에 칠한 색이 있어야 합니다.")
+    if not np.isin(base[..., 3], (0, 255)).all():
+        raise ValueError("기준 그림의 투명도를 0 또는 255로 맞춰 주세요.")
+    line = darkest(colors) if request.get("outline", "darkest") == "darkest" else None
+    return base, colors, line, material.by_colour(colors, request.get("materials"))
+
+
+def joints_propose(request, root, out):
+    base, _, line, mats = inputs(request, root)
+    skeleton = read_json(root / request["skeleton"])
+    if list(base.shape[1::-1]) != skeleton["canvas"]:
+        raise ValueError("기준 그림과 관절의 캔버스가 다릅니다.")
+    write_json(out / "fit.json", propose(base, skeleton, line, mats))
+    return {"fit": "fit.json"}
+
+
+def joints_review(request, root, out):
+    base, _, line, mats = inputs(request, root)
+    skeleton = read_json(root / request["skeleton"])
+    if list(base.shape[1::-1]) != skeleton["canvas"]:
+        raise ValueError("기준 그림과 관절의 캔버스가 다릅니다.")
+    rig = fitted(skeleton, read_json(root / request["fit"]))
+    image = "joints-8x.png"
+    joints_image(base, rig, 8, grid=True).save(out / image)
+    checks = joint_checks(base, rig, skeleton, line, mats)
+    write_json(out / "checks.json", checks)
+    return {"image": image, "checks": checks}
+
+
+def layout(rig, parts):
+    slots = [s for s in rig["slots"] if s["part"] is not None and not s.get("fx")]
+    if not slots:
+        raise ValueError("리그에 몸체 부위가 없습니다.")
+    return slots, [on_canvas(parts[s["part"]], rig["canvas"]) for s in slots]
+
+
+def composite(rig, parts):
+    return rig2d.compose(rig, parts, rig2d.SETUP, cache={})[0]
+
+
+def assert_composite(a, b):
+    if a.shape != b.shape or not np.array_equal(a, b):
+        raise ValueError("부위가 바뀐 뒤 합친 그림이 기준과 다릅니다.")
+
+
+def save_base(base, out, rig):
+    Image.fromarray(base).save(out / "base.png")
+    write_json(out / "rig.json", {**rig, "base": "base.png"})
+
+
+def copy_parts(source, out):
+    (out / "parts").mkdir()
+    for path in (source / "parts").glob("*.json"):
+        shutil.copyfile(path, out / "parts" / path.name)
+
+
+def model_review_inputs(out, slots, images):
+    folder = out / "whole-review"
+    folder.mkdir()
+    entries = []
+    for slot, rgba in zip(slots, images):
+        img = Image.fromarray(rgba)
+        bounds = img.getchannel("A").getbbox()
+        if bounds is None:
+            continue
+        name = slot["part"]
+        file = f"{name}.png"
+        crop = img.crop(bounds)
+        crop.resize((crop.width * 4, crop.height * 4), Image.Resampling.NEAREST).save(folder / file)
+        entries.append({"part": name, "image": f"whole-review/{file}"})
+    write_json(out / "whole-review.json", entries)
+    return entries
+
+
+def parts_split(request, root, out):
+    skeleton = read_json(root / request["skeleton"])
+    base, colors, line, mats = inputs(request, root, skeleton if "symbols" in skeleton else None)
+    rig = fitted(skeleton, read_json(root / request["fit"])) if "fit" in request else skeleton
+    if list(base.shape[1::-1]) != rig["canvas"]:
+        raise ValueError("기준 그림과 리그의 캔버스가 다릅니다.")
+    if not any(s["part"] is not None and not s.get("fx") for s in rig["slots"]):
+        raise ValueError("기준 그림을 나눌 부위가 없습니다.")
+    edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
+    cut(base, out, rig, colors, line, mats, edits, "base.png")
+    source = root / "parts"
+    for path in sorted(source.glob("*.json")):
+        target = out / "parts" / path.name
+        if not target.exists():
+            shutil.copyfile(path, target)
+    for slot in rig["slots"]:
+        if slot.get("fx") and slot["part"] is not None:
+            target = out / "parts" / f'{part_name(slot["part"])}.json'
+            if not target.exists():
+                write_json(target, {"at": [0, 0], "rows": ["."]})
+    rig, parts = rig2d.load(out)
+    slots, images = layout(rig, parts)
+    rig["thickness"] = {slots[i]["part"]: round(half, 2) for i, (_, half) in
+                        limbs({**rig, "thickness": {}}, slots, images).items()}
+    write_json(out / "rig.json", rig)
+    if request.get("fill", True):
+        complete(rig, slots, images, line, out / "parts")
+        rig, parts = rig2d.load(out)
+    assert_composite(base, composite(rig, parts))
+    save_base(base, out, rig)
+    return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
+
+
+def parts_review(request, root, out):
+    rig, parts = rig2d.load(root / request["rig"])
+    base, _, line, mats = inputs(request, root, rig)
+    sent = read_json(root / request["skeleton"]) if "skeleton" in request else rig
+    checks = review_parts(out, sent, rig, parts, base, line, mats)
+    return {"checks": checks, "wholeReview": model_review_inputs(out, *layout(rig, parts))}
+
+
+def parts_prepare(request, root, out):
+    rig, parts = rig2d.load(root / request["rig"])
+    _, _, line, _ = inputs(request, root, rig)
+    slots, images = layout(rig, parts)
+    names = [s["part"] for s in slots]
+    layers = request.get("layers")
+    if layers is not None:
+        if set(layers) != set(names):
+            raise ValueError("내보낸 PNG 레이어와 리그 부위 목록이 다릅니다.")
+        for name, image in zip(names, images):
+            exported = load_rgba(root / layers[name])
+            exported[exported[..., 3] == 0] = 0
+            assert_composite(image, exported)
+    checks = read_json(root / request["checks"]) if "checks" in request else []
+    entry = next((c for c in checks if c["id"] == "crumbs"), None)
+    if entry is None:
+        entry = {"id": "crumbs"}
+        checks.append(entry)
+    entry["clusters"] = crumb_clusters(names, crumbs(images, line))
+    entry["ok"] = not entry["clusters"]
+    write_json(out / "checks.json", checks)
+    return {"checks": checks}
+
+
+def parts_fill(request, root, out):
+    source = root / request["rig"]
+    rig, parts = rig2d.load(source)
+    base, _, line, _ = inputs(request, root, rig)
+    before = composite(rig, parts)
+    copy_parts(source, out)
+    slots, images = layout(rig, parts)
+    if "thickness" not in rig:
+        rig["thickness"] = {slots[i]["part"]: round(half, 2) for i, (_, half) in limbs(rig, slots, images).items()}
+    save_base(base, out, rig)
+    changed = complete(rig, slots, images, line, out / "parts")
+    assert_composite(before, composite(*rig2d.load(out)))
+    return {"rig": "rig.json", "changed": changed}
+
+
+def parts_draw(request, root, out):
+    rig, parts = rig2d.load(root / request["rig"])
+    base, _, _, _ = inputs(request, root, rig)
+    only = request.get("parts")
+    slots, images = layout(rig, parts)
+    if only is not None and set(only) - {s["part"] for s in slots}:
+        raise ValueError("리그에 없는 부위는 채울 수 없습니다.")
+    return {"draw": draw_inputs(out, rig, slots, images, base, request.get("description", rig["char"]),
+                                request.get("minimum", DRAW_MIN) if only is None else 1, only)}
+
+
+def parts_take(request, root, out):
+    source = root / request["rig"]
+    rig, parts = rig2d.load(source)
+    base, _, line, _ = inputs(request, root, rig)
+    before = composite(rig, parts)
+    copy_parts(source, out)
+    save_base(base, out, rig)
+    draw = out / "draw"
+    draw.mkdir()
+    name = part_name(request["name"])
+    shutil.copyfile(root / request["metadata"], draw / f"{name}.in.json")
+    shutil.copyfile(root / request["candidate"], draw / f"{name}.png")
+    taken = take_drawn(out, rig, *layout(rig, parts), name, line)
+    assert_composite(before, composite(*rig2d.load(out)))
+    return {"rig": "rig.json", "take": taken}
+
+
+def parts_move(request, root, out):
+    source = root / request["rig"]
+    rig, parts = rig2d.load(source)
+    base, _, line, _ = inputs(request, root, rig)
+    moves = read_json(root / request["moves"])
+    mode = request.get("mode", "selected")
+    if mode not in ("selected", "preview", "together"):
+        raise ValueError(f"알 수 없는 부위 칸 이동 방식입니다: {mode}")
+    result = stage_moves(source, out, rig, parts, rig.get("edits", []), moves, line, mode)
+    if mode == "preview":
+        return {"suggested": result}
+    save_base(base, out, result[0])
+    return {"rig": "rig.json"}
+
+
+OPERATIONS = {
+    "joints-propose": joints_propose, "joints-review": joints_review, "split": parts_split,
+    "review": parts_review, "prepare-review": parts_prepare, "fill-hidden": parts_fill,
+    "draw-hidden": parts_draw, "take-drawn": parts_take, "move": parts_move,
+}
+
+if __name__ == "__main__":
+    raise SystemExit(run_tool(__doc__, OPERATIONS))

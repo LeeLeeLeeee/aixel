@@ -56,6 +56,8 @@ describe('stage words', () => {
   it('a picture brought straight to 04 opens at 04, not at the empty 01', () => {
     const stages = [view(DESIGN), view(PIXEL, { redoWhy: '앞 단계를 먼저 확정해 주세요.' }), view(CLEAN), view(TOUCH, { state: 'review', draft })]
     expect(assetStatus(stages, [])?.openStageId).toBe('04-touch')
+    expect(stageChip(stages[0], null, stages)).toBeNull()
+    expect(stageChip(stages[0], run({ state: 'queued', ahead: 1 }), stages)?.text).toBe('실행 기다림')
   })
 
   it('a picture brought in and confirmed at 04 is done, not waiting at 01', () => {

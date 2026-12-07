@@ -12,6 +12,7 @@ import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
+import { RIG_STAGES } from '../../shared/rig'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
@@ -37,13 +38,18 @@ export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFi
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
 export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
   const request = await readKindRequest(asset)
-  if (!request || !isM6aKind(asset.meta.kind)) return characterGraph(asset)
+  if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
 }
 
-/** The stage that is sent to the game and shown in the library list: the graph's, or the drawing method's (04 손질). */
+/** A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). */
+export function bundleStage(asset: AssetHandle): StageId {
+  return asset.meta.method === 'pixel' && asset.meta.partRig ? RIG_STAGES[1] : getMethod(asset.meta.method).exportStage
+}
+
+/** The stage that is sent to the game and shown in the library list: the kind graph's, or the character's bundle stage. */
 export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
-  return (await stageGraph(asset)).exportStage ?? getMethod(asset.meta.method).exportStage
+  return (await stageGraph(asset)).exportStage ?? bundleStage(asset)
 }
 
 export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {

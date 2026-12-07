@@ -5,6 +5,7 @@
  */
 
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
+import type { DirectionSetName } from './rig'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -24,7 +25,8 @@ export type PixelCharacterBaseStage = (typeof PIXEL_CHARACTER_BASE)[number]
  */
 export type StageId = string
 
-/** Which line of the graph a stage sits on (plan 4-5: the graph branches after 04). Only `base` exists in M2. */
+/** Which line of the graph a stage sits on (plan 4-5: the graph branches after 04). M5 adds `rig` (05, 06) and
+ * `directions` (07); ids and labels are in `./rig`. */
 export type StageBranch = 'base' | 'rig' | 'directions' | 'motion'
 
 /** Who produces a stage's result. A person always confirms; this is who fills the draft first. */
@@ -54,10 +56,14 @@ export interface StageGraph {
   method: string
   stages: StageDef[]
   /**
-   * M6a. The stage whose confirmed version is sent to the game and shown in the library list. Missing: the drawing
-   * method's `exportStage` (04 손질 for pixel characters).
+   * M6a. The stage whose confirmed version is sent to the game and shown in the library list: a kind's last stage, a
+   * character's bundle stage (06 부위 with a part rig, else 04 손질). Missing: the drawing method's `exportStage`.
    */
   exportStage?: StageId
+  /** The asset's direction set (07 is in the graph only then); null or absent without one. */
+  directionSet?: DirectionSetName | null
+  /** Sets 「방향 그림 더하기」 may add now; empty when the asset cannot take one (side view, already has one). */
+  directionSetsToAdd?: DirectionSetName[]
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -232,6 +238,9 @@ export interface Proposal {
   layerId: string
   frameId: string
   cells: { x: number; y: number; before: string | null; after: string | null }[]
+  /** M5: the cells are in this rig shape's own image (외곽선 정리 per shape, `rigoutline`), not on the canvas.
+   * Taking them changes the shape, so every cut that shows it changes. */
+  shapeId?: string
 }
 
 // ── 게임 프로필이 없을 때 ──────────────────────────────────
@@ -242,6 +251,7 @@ export interface StageDefaults {
   /** The profile's game, or null for `default`. */
   gameId: string | null
   view: 'side' | 'top'
+  camera?: 'side' | 'top-down' | 'quarter'
   canvas: { width: number; height: number }
   /** Character height in cells, from feet to the top of the head. */
   characterHeight: number
@@ -330,6 +340,9 @@ export interface AixelStagesApi {
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
+  passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
+  /** Gives the asset a direction set, which adds 07 to its stages. */
+  addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export const STAGE_IPC = {
@@ -341,3 +354,12 @@ export const STAGE_IPC = {
   setFinish: 'stages:set-finish',
   changed: 'stages:changed'
 } as const
+
+export interface PassRigLookRequest {
+  documentHash: string
+  checkId: string
+  reason: string
+}
+
+export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
+export const ADD_DIRECTIONS_IPC = 'stages:add-directions'

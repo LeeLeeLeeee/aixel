@@ -80,6 +80,7 @@ export interface AiHttpOptions {
   port?: number
   /** A tool call of a live key was refused; the run launcher keeps these in the run record. */
   onToolError?(key: RunKey, tool: string, message: string): void
+  rigBuild?(key: RunKey): ToolContext['rigBuild']
 }
 
 export async function startAiHttpServer(keys: KeyRing, opts: AiHttpOptions = {}): Promise<AiHttpServer> {
@@ -124,6 +125,7 @@ async function handle(keys: KeyRing, opts: AiHttpOptions, req: IncomingMessage, 
     key,
     isLive: () => keys.isLive(key.token),
     track: <T>(work: () => Promise<T>): Promise<T> => keys.track(key.token, work),
+    rigBuild: opts.rigBuild?.(key),
     onError: (tool, message) => opts.onToolError?.(key, tool, message)
   })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })

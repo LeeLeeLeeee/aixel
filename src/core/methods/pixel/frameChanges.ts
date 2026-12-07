@@ -3,7 +3,15 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
-import type { Cel, Frame, FrameTag, Layer, PixelDocument, RigPlacement } from './document'
+import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigPlacement, RigPose } from './document'
+
+/** A rig layer's share of one cut: its placements and the pose it was built from. */
+interface RigCut {
+  placements: RigPlacement[] | null
+  pose: RigPose | null
+  /** Whether the cut must be built again (`needsRebuild`); left out keeps the mark as it is. */
+  stale?: boolean
+}
 
 /**
  * Builders for frame (cut) and motion tag edits (plan 6-1). A frame's `id` is its cut ID: it never changes when
@@ -59,14 +67,25 @@ function tagsFrom(frames: Frame[], ranges: TagRange[]): FrameTag[] {
 }
 
 /** The `value` changes that turn `doc` into one with these lists; lists that stay the same are left out. */
-function listChanges(doc: PixelDocument, next: { frames?: Frame[]; tags?: FrameTag[]; layers?: Layer[] }): EditChange[] {
+function listChanges(doc: PixelDocument, next: { frames?: Frame[]; tags?: FrameTag[]; layers?: Layer[]; directions?: DirectionSet }): EditChange[] {
   const out: ValueChange[] = []
-  for (const key of ['frames', 'tags', 'layers'] as const) {
+  for (const key of ['frames', 'tags', 'layers', 'directions'] as const) {
     const after = next[key]
     if (after === undefined || same(doc[key], after)) continue
-    out.push({ type: 'value', path: [key], before: json(doc[key]), after: json(after) })
+    out.push({ type: 'value', path: [key], before: json(doc[key] ?? null), after: json(after) })
   }
   return out
+}
+
+/** Directions without a deleted cut: its direction is no longer drawn, and flips onto it go too. */
+function directionsWithout(doc: PixelDocument, frameId: string): DirectionSet | undefined {
+  const set = doc.directions
+  if (!set) return undefined
+  const gone = Object.entries(set.drawn).filter(([, cut]) => cut === frameId).map(([d]) => d)
+  if (gone.length === 0) return undefined
+  const drawn = Object.fromEntries(Object.entries(set.drawn).filter(([d]) => !gone.includes(d)))
+  const flip = Object.fromEntries(Object.entries(set.flip).filter(([, to]) => to === undefined || !gone.includes(to)))
+  return { ...set, drawn, flip }
 }
 
 /** Inserting at `at` joins the tags of the cut before it (a tag ending right before `at` grows). */
@@ -87,7 +106,7 @@ function rangesAfterDelete(ranges: TagRange[], at: number): TagRange[] {
   })
 }
 
-function withCut(layers: Layer[], frameId: string, cels: Map<string, Cel | null>, rig: Map<string, RigPlacement[] | null>): Layer[] {
+function withCut(layers: Layer[], frameId: string, cels: Map<string, Cel | null>, rig: Map<string, RigCut>): Layer[] {
   return layers.map((layer) => {
     if (layer.kind === 'pixel' || layer.kind === 'fx') {
       if (!cels.has(layer.id)) return layer
@@ -98,24 +117,34 @@ function withCut(layers: Layer[], frameId: string, cels: Map<string, Cel | null>
       return { ...layer, cels: next }
     }
     if (layer.kind === 'rig-part') {
-      if (!rig.has(layer.id)) return layer
+      const cut = rig.get(layer.id)
+      if (!cut) return layer
       const next = { ...layer.frames }
-      const placements = rig.get(layer.id) ?? null
-      if (placements === null) delete next[frameId]
-      else next[frameId] = placements
-      return { ...layer, frames: next }
+      if (cut.placements === null) delete next[frameId]
+      else next[frameId] = cut.placements
+      const out = { ...layer, frames: next }
+      const stale = cut.placements === null ? false : cut.stale
+      if (stale === false && out.needsRebuild?.includes(frameId)) out.needsRebuild = out.needsRebuild.filter((id) => id !== frameId)
+      if (stale === true && !out.needsRebuild?.includes(frameId)) out.needsRebuild = [...(out.needsRebuild ?? []), frameId]
+      if (!layer.poses && cut.pose === null) return out
+      const poses = { ...layer.poses }
+      if (cut.pose === null) delete poses[frameId]
+      else poses[frameId] = cut.pose
+      return { ...out, poses }
     }
     return layer
   })
 }
 
 /** What one cut holds in every layer: cels and rig placements by layer id (null where it has none). */
-function cutContent(doc: PixelDocument, frameId: string): { cels: Map<string, Cel | null>; rig: Map<string, RigPlacement[] | null> } {
+function cutContent(doc: PixelDocument, frameId: string): { cels: Map<string, Cel | null>; rig: Map<string, RigCut> } {
   const cels = new Map<string, Cel | null>()
-  const rig = new Map<string, RigPlacement[] | null>()
+  const rig = new Map<string, RigCut>()
   for (const layer of doc.layers) {
     if (layer.kind === 'pixel' || layer.kind === 'fx') cels.set(layer.id, layer.cels[frameId] ?? null)
-    if (layer.kind === 'rig-part') rig.set(layer.id, layer.frames[frameId] ?? null)
+    if (layer.kind === 'rig-part') {
+      rig.set(layer.id, { placements: layer.frames[frameId] ?? null, pose: layer.poses?.[frameId] ?? null, stale: layer.needsRebuild?.includes(frameId) ?? false })
+    }
   }
   return { cels, rig }
 }
@@ -151,7 +180,8 @@ export function addFrame(doc: PixelDocument, opts: { at?: number; durationMs?: n
   return { changes: listChanges(doc, { frames, tags, layers }), frameId }
 }
 
-/** A copy of a cut right after it (or at `at`): the same pictures, rig placements and time, a new cut ID. */
+/** A copy of a cut right after it (or at `at`): the same pictures, rig placements, pose and time, a new cut ID.
+ * The copy gets no direction: each direction is one cut. */
 export function duplicateFrame(doc: PixelDocument, frameId: string, at?: number): { changes: EditChange[]; frameId: string } {
   const source = cutIndex(doc, frameId)
   const place = at ?? source + 1
@@ -172,8 +202,8 @@ export function deleteFrame(doc: PixelDocument, frameId: string): EditChange[] {
   const tags = tagsFrom(frames, rangesAfterDelete(tagRanges(doc), at))
   const empty = cutContent(doc, frameId)
   const cels = new Map([...empty.cels.keys()].map((id) => [id, null]))
-  const rig = new Map([...empty.rig.keys()].map((id) => [id, null]))
-  return listChanges(doc, { frames, tags, layers: withCut(doc.layers, frameId, cels, rig) })
+  const rig = new Map([...empty.rig.keys()].map((id): [string, RigCut] => [id, { placements: null, pose: null }]))
+  return listChanges(doc, { frames, tags, layers: withCut(doc.layers, frameId, cels, rig), directions: directionsWithout(doc, frameId) })
 }
 
 /** Moves a cut to `toIndex` (its place after the move). Tags keep their places, so the cuts inside follow the order. */
@@ -280,10 +310,29 @@ export function restoreCut(doc: PixelDocument, source: PixelDocument, frameId: s
   const now = cutContent(doc, frameId)
   const then = cutContent(source, frameId)
   const cels = new Map([...now.cels.keys()].map((id) => [id, then.cels.get(id) ?? null]))
-  const rig = new Map([...now.rig.keys()].map((id) => [id, then.rig.get(id) ?? null]))
+  const rig = new Map([...now.rig.keys()].map((id): [string, RigCut] => {
+    const cut = then.rig.get(id)
+    if (!cut) return [id, { placements: null, pose: null }]
+    return [id, { ...cut, stale: cut.stale === true || builtOnOtherParts(doc, source, id, cut) }]
+  }))
   const changes = listChanges(doc, { layers: withCut(doc.layers, frameId, cels, rig) })
   if (doc.frames[at].durationMs !== was.durationMs) changes.push(...setFrameDuration(doc, frameId, was.durationMs))
   return changes
+}
+
+/** A posed cut from `source` shows a part whose anchor, pivot, parent or order is not the same in `doc` now. */
+function builtOnOtherParts(doc: PixelDocument, source: PixelDocument, layerId: string, cut: RigCut): boolean {
+  if (!cut.pose || !cut.placements) return false
+  const now = doc.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  const then = source.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  if (now?.kind !== 'rig-part' || then?.kind !== 'rig-part') return true
+  return cut.placements.some((p) => partFit(now, p.partId) !== partFit(then, p.partId))
+}
+
+function partFit(layer: RigPartLayer, partId: string): string {
+  const order = layer.parts.findIndex((p) => p.id === partId)
+  const part = layer.parts[order]
+  return part ? canonicalJson({ anchor: part.anchor, pivot: part.pivot, parent: part.parent, order } as unknown as JsonValue) : ''
 }
 
 /** What a cut is made of, comparable across documents: time, then every layer's cel and rig placements by id. */
@@ -291,7 +340,7 @@ function cutSignature(doc: PixelDocument, frameId: string): string {
   const frame = doc.frames.find((f) => f.id === frameId)
   const content = cutContent(doc, frameId)
   const cels = [...content.cels].filter(([, c]) => c !== null).sort(([a], [b]) => a.localeCompare(b))
-  const rig = [...content.rig].filter(([, p]) => p !== null).sort(([a], [b]) => a.localeCompare(b))
+  const rig = [...content.rig].filter(([, p]) => p.placements !== null || p.pose !== null).sort(([a], [b]) => a.localeCompare(b))
   return canonicalJson({ durationMs: frame?.durationMs ?? null, cels, rig } as unknown as JsonValue)
 }
 

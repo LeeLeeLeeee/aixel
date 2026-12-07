@@ -49,6 +49,7 @@ function Screens(): React.JSX.Element {
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
+    // 05, 06, 07: the editor opens that stage's draft (the part rig screen); other stages open 04.
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     return (
       <Editor

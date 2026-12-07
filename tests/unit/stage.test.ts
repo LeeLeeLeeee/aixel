@@ -154,7 +154,7 @@ describe('stage store', () => {
     await writeJsonAtomic(join(stage.dir, 'versions/v1.json'), { ...confirmed, document: legacy(after.document), documentHash: afterHash })
     await writeJsonAtomic(join(stage.dir, 'edits', `${change.id}.json`), { ...change, beforeHash, afterHash })
 
-    expect(await stage.readVersion(1)).toMatchObject({ documentHash: afterHash, document: { schemaVersion: 2, tags: [] } })
+    expect(await stage.readVersion(1)).toMatchObject({ documentHash: afterHash, document: { schemaVersion: 3, tags: [] } })
     expect((await summarizeAssets(lib))[0].stateText).toBe('v1 확정')
     expect((await stage.undo())?.id).toBe(change.id)
     expect(await cellColor(stage, 0, 0)).toBeNull()

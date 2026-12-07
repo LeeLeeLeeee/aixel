@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('aixel', api)
 
 // Pixel editor (M1).
 import { EDITOR_IPC, type AixelEditorApi } from '../shared/api'
-import type { EditorResult } from '../shared/editor'
+import type { EditorResult, EditorTurnResult } from '../shared/editor'
 
 const editorApi: AixelEditorApi = {
   openEditor: (target) => ipcRenderer.invoke(EDITOR_IPC.open, target) as Promise<EditorResult>,
@@ -20,6 +20,7 @@ const editorApi: AixelEditorApi = {
   editorAddReference: (target) => ipcRenderer.invoke(EDITOR_IPC.addReference, target) as Promise<EditorResult>,
   editorCommit: (target, docHash) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
+  editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
   onEditorChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
     ipcRenderer.on(EDITOR_IPC.changed, handler)
@@ -51,10 +52,12 @@ const runsApi: AixelRunsApi = {
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
 
 // Character stages (M2).
-import { STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 
 const stagesApi: AixelStagesApi = {
+  passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
+  addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),

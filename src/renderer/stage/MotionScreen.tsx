@@ -85,7 +85,7 @@ function NewMotion({ sourceVersion, onCreate }: { sourceVersion: number | null; 
   return (
     <form className="motion-card motion-request" onSubmit={(event) => { event.preventDefault(); void create() }}>
       <h1>새 동작</h1>
-      <p className="hint">{sourceVersion ? `04 손질 v${sourceVersion}에서 시작합니다.` : '04 손질에서 기준 그림을 먼저 확정해 주세요.'}</p>
+      <p className="hint">{sourceVersion ? `확정한 기준 그림 v${sourceVersion}에서 시작합니다.` : '동작에 쓸 기준 그림을 먼저 확정해 주세요.'}</p>
       <fieldset disabled={busy || sourceVersion === null}>
         <label>동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
         <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
@@ -106,6 +106,7 @@ function MotionDetail({
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
+  const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
@@ -147,6 +148,15 @@ function MotionDetail({
   }
   if (!view) return <p className={status ? 'motion-status' : 'hint'} role="status">{status ?? '동작을 읽는 중입니다…'}</p>
   const currentPlan = plan ?? view.plan
+  const planForSave = (): MotionPlan => {
+    if (currentPlan.kind !== 'rig' || rigText === null) return currentPlan
+    try {
+      return { ...currentPlan, rig: JSON.parse(rigText) as MotionPlan['rig'] }
+    } catch {
+      throw new Error('리그 자세의 JSON 형식을 확인해 주세요')
+    }
+  }
+  const sourceLabel = view.plan.kind === 'rig' ? '06 부위' : '04 손질'
   const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
   const runWhy = busy ? '보내는 중입니다…'
     : pending ? '지금 실행이 끝날 때까지 기다려 주세요.'
@@ -157,7 +167,7 @@ function MotionDetail({
       : !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
   const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
   const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
-  const drawWhy = planWhy ?? (currentPlan.kind === 'draw' ? pick.why : null)
+  const drawWhy = planWhy ?? (currentPlan.kind !== 'hold' ? pick.why : null)
   const chosen = frameIds?.length ? frameIds : null
   const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
@@ -181,7 +191,7 @@ function MotionDetail({
       <div className="motion-heading">
         <div>
           <h1>{view.name} {view.version !== null ? <span className="hint">v{view.version}</span> : null}</h1>
-          <p className="hint">04 손질 v{view.sourceVersion} 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
+          <p className="hint">{sourceLabel} v{view.sourceVersion} 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
         </div>
         {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId)}>편집기에서 손질</button> : null}
       </div>
@@ -189,7 +199,7 @@ function MotionDetail({
         <div className="motion-banner">
           <strong>앞이 바뀜</strong>
           <span>
-            04 손질 v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
+            {sourceLabel} v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
               ? '새 결과를 받아들이면 이전 손질본을 편집기의 참고 레이어에 남깁니다.'
               : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 v${view.sourceVersion} 기준으로 이어갑니다.`}
           </span>
@@ -197,6 +207,7 @@ function MotionDetail({
             <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
               setView(await window.aixelMotions.keep(target))
               setPlan(null)
+              setRigText(null)
             })}>옛 기준 그대로 쓰기</button>
           ) : null}
           {view.selectedSourceVersion !== view.latestSourceVersion ? (
@@ -257,28 +268,33 @@ function MotionDetail({
             <form className="motion-card" onSubmit={(event) => {
               event.preventDefault()
               void act(async () => {
-                const saved = await window.aixelMotions.plan(target, currentPlan)
+                const saved = await window.aixelMotions.plan(target, planForSave())
                 setView(saved)
                 setPlan(null)
+                setRigText(null)
                 await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : picked, saved)
               })
             }}>
               <h2>컷 계획</h2>
               <p className="motion-description">{view.request.description}</p>
               <fieldset disabled={planWhy !== null}>
-                <label>만드는 방법
+                {currentPlan.kind === 'rig' ? <p className="hint">06의 부위 모양과 뼈대로 컷을 만듭니다.</p> : <label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">틀을 따라 새로 그리기</option>
                     <option value="hold">기준 그림 한 장 움직이기</option>
                   </select>
-                </label>
+                </label>}
                 {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 <PlanTable plan={currentPlan} onChange={setPlan} />
-                {currentPlan.kind === 'draw' ? <RunChoiceFields pick={pick} /> : null}
+                {currentPlan.kind === 'rig' ? <label>리그 자세
+                  <textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} />
+                </label> : null}
+                {currentPlan.kind !== 'hold' ? <RunChoiceFields pick={pick} /> : null}
                 <div className="motion-actions">
                   <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
-                    setView(await window.aixelMotions.plan(target, currentPlan))
+                    setView(await window.aixelMotions.plan(target, planForSave()))
                     setPlan(null)
+                    setRigText(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
                   <button type="submit" className="btn" disabled={drawWhy !== null} aria-describedby="motion-plan-why">계획 승인하고 컷 만들기</button>

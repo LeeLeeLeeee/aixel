@@ -1,5 +1,5 @@
 // The argument lists a run spawns (never through a shell). The run reaches the app's AI tool server (MCP over
-// HTTP on 127.0.0.1) with its one-time key; it gets no shell and writes files only inside its run folder.
+// HTTP on 127.0.0.1) with its one-time key. A design run can also save PNGs inside its run folder.
 import type { RunChoice } from '../../shared/runs'
 
 export const MCP_NAME = 'aixel'
@@ -12,6 +12,7 @@ export interface LaunchSpec {
   cwd: string
   mcpUrl: string
   token: string
+  design: boolean
   /** Folders the CLI may write files in (01 design pictures). Empty: no file writes at all. */
   write: string[]
   /** Shell commands (argv) a Claude run may run, each exactly as given (01: the picture script). */
@@ -24,8 +25,9 @@ export interface LaunchSpec {
 
 const HEADLESS_HEAD = 'aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. '
 const HEADLESS_TAIL = ' 판 확정은 사람이 앱에서 합니다.'
-/** Told to every run on top of the stage guide. */
+/** Told to runs that work through the aixel MCP. */
 export const HEADLESS_PROMPT = `${HEADLESS_HEAD}그림은 aixel MCP 도구로만 읽고 고칩니다. 셸 명령은 없습니다.${HEADLESS_TAIL}`
+const CODEX_DESIGN_PROMPT = `${HEADLESS_HEAD}01 디자인 실행입니다. 내장 이미지 생성 도구 image_gen으로 시안을 그립니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다.${HEADLESS_TAIL}`
 /** Told instead to a run allowed its stage's one shell command. */
 const IMAGE_PROMPT = `${HEADLESS_HEAD}첨부한 그림을 보고 답합니다. 다른 자료를 읽거나 고치지 않습니다.`
 const DRAW_PROMPT = `${HEADLESS_HEAD}첨부한 참조로 그림을 생성해 실행 폴더에 저장합니다.${HEADLESS_TAIL}`
@@ -95,6 +97,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     'exec',
     '--json',
     '--skip-git-repo-check',
+    ...(spec.design ? ['--enable', 'image_generation'] : []),
     ...(model ? ['-m', model] : []),
     ...(effort ? ['-c', `model_reasoning_effort=${toml(effort)}`] : []),
     ...(spec.standalone ? ['--ignore-user-config'] : [
@@ -111,6 +114,6 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone ? DRAW_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }

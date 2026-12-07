@@ -1,13 +1,13 @@
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
-import { type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, pixelAt, type Rgba } from '../png'
 import type { CellPoint } from '../../shared/stages'
 
 export function pixelDocument(width: number, height: number, palette: string[], image?: BlobRef): PixelDocument {
   return {
-    schemaVersion: 2,
+    schemaVersion: PIXEL_SCHEMA_VERSION,
     width,
     height,
     palette,

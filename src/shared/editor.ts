@@ -70,6 +70,8 @@ export interface EditorView {
   timeline: boolean
   /** Why 「이 컷 되돌리기」 is off for the cut shown, or null when it can put the cut back. */
   restoreWhy: string | null
+  /** M5, 07: `기준 e · n(컷 2) · w는 e를 뒤집음`, from the document's directions; null when it has none. */
+  directionsText: string | null
   /** Bottom first, as stored. */
   layers: EditorLayer[]
   /** Layer ids in drawing order for the frame shown, bottom first. */
@@ -83,7 +85,82 @@ export interface EditorView {
   commitWhy: string | null
   /** The latest confirmed version's picture, for the before/after slider. */
   compare: { label: string; cells: (string | null)[] } | null
+  /** M5: the part rig, when the asset moves by parts (meta `partRig`) and the document has a rig layer. */
+  rig?: EditorRig | null
 }
+
+export interface EditorRigShape {
+  id: string
+  name: string
+  /** `+35.1°`, or null for the setup shape and hand-made shapes. */
+  angle: string | null
+  touched: boolean
+  /** `컷 3, 5`, or empty when no cut uses it. */
+  usedIn: string
+  deleteWhy: string | null
+}
+
+export interface EditorRigPart {
+  id: string
+  name: string
+  depth: number
+  parentName: string | null
+  anchor: { x: number; y: number }
+  pivot: { x: number; y: number }
+  /** Index in the back-to-front list. */
+  order: number
+  /** Where it sits in the shown cut, or null when the cut does not show it. */
+  placed: { shapeId: string; x: number; y: number; z: number } | null
+  /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
+  cells: (string | null)[]
+  shapes: EditorRigShape[]
+  /** `61칸 · 규칙으로 채움`, or null when not a setup shape with hidden cells. */
+  hiddenText: string | null
+  ramps: string[]
+}
+
+export interface EditorRigJoint {
+  kind: 'pivot' | 'end' | 'tip'
+  name: string
+  x: number
+  y: number
+}
+
+export interface EditorRig {
+  layerId: string
+  stage: 'joints' | 'parts' | 'directions' | 'motion' | 'other'
+  /** The asset's meta `partRig` (biped, quadruped, custom). */
+  partRig: string
+  /** Tree order: parents first, children right under them. */
+  parts: EditorRigPart[]
+  /** Canvas-sized: the part that shows each cell in the shown cut. */
+  owners: (string | null)[]
+  joints: EditorRigJoint[]
+  ramps: { name: string; colors: string[] }[]
+  /** The shown cut's pose (motion stages), or null. */
+  pose: { rot: Record<string, number> } | null
+  /** Bones a pose turns, in skeleton order. */
+  bones: string[]
+  /** `컷 2, 4`, or null. */
+  needsRebuild: string | null
+  /** Why 「이 자세로 다시 짓기」 is off, or null. */
+  rebuildWhy: string | null
+  /** M5. Why 「±15° 돌려 보기」 is off, or null. */
+  turnWhy: string | null
+  /** M5. Why cuts cannot be added, copied, deleted or moved here (rig motion: the plan follows cut order), or null. */
+  structureWhy: string | null
+}
+
+/** M5. One picture of 「±15° 돌려 보기」: the whole figure with the chosen part turned by `deg`. */
+export interface EditorTurnImage {
+  deg: number
+  /** `몸통 −15°`, `0° · 지금`. */
+  label: string
+  /** PNG data URL, canvas size, 1x. */
+  src: string
+}
+
+export type EditorTurnResult = { ok: true; images: EditorTurnImage[] } | { ok: false; error: string }
 
 export type EditorAction =
   | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string }
@@ -103,6 +180,15 @@ export type EditorAction =
   | { type: 'setLayerVisible'; layerId: string; visible: boolean }
   | { type: 'moveLayer'; layerId: string; delta: 1 | -1 }
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
+  | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot'; before: { x: number; y: number }; after: { x: number; y: number } }
+  | { type: 'rigOrder'; partId: string; before: number; after: number }
+  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[] }
+  | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
+  | { type: 'rigDuplicateShape'; shapeId: string; name: string }
+  | { type: 'rigDeleteShape'; shapeId: string }
+  | { type: 'rigJoint'; kind: 'pivot' | 'end' | 'tip'; name: string; before: { x: number; y: number }; after: { x: number; y: number } }
+  | { type: 'rigRamp'; name: string; before: string[] | null; after: string[] | null }
+  | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
 
 export type EditorResult =
   | { ok: true; view: EditorView; message: string | null }

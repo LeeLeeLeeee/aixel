@@ -2,10 +2,10 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
-import { pendingExport, writeExportBundle } from './exportBundle'
+import { bundleDirections, pendingExport, writeExportBundle } from './exportBundle'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
-import { libraryPaths, profileState, profileText, type Library } from './library'
+import { libraryPaths, assetProfileState, profileText, type Library } from './library'
 import { exportStageOf } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
@@ -34,6 +34,9 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
       ? pending.exportVersion : await exportedAs(motion, latest.version)
     if (marked !== sent) return null
   }
+  const directions = await bundleDirections(stage.asset, await stage.readVersion(version))
+  if (directions && pending?.motions?.[directions.stageId]?.version !== directions.version &&
+      await exportedAs(new StageStore(stage.asset, directions.stageId), directions.version) !== sent) return null
   return sent
 }
 
@@ -76,7 +79,7 @@ export async function lastExport(lib: Library, assetId: string): Promise<{ expor
 
 export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameState> {
   const asset = await openAsset(lib, assetId)
-  const state = await profileState(lib, asset.meta.profile)
+  const state = await assetProfileState(asset)
   const text = profileText(state)
   return { profile: text === null ? null : { text, changed: state.state !== 'same' }, exported: await lastExport(lib, assetId) }
 }

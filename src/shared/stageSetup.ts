@@ -1,3 +1,4 @@
+import type { DirectionSetName } from './rig'
 import type { RunChoice } from './runs'
 import type { StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
@@ -11,6 +12,7 @@ export interface CharacterSize {
 export const ACCOUNT_TOOLS = ['claude', 'codex'] as const
 export type AccountTool = (typeof ACCOUNT_TOOLS)[number]
 export type RunDefaults = Pick<RunChoice, 'account' | 'model'>
+export type RigBody = 'biped' | 'quadruped' | 'custom'
 
 export interface StageSettings {
   pythonPath: string
@@ -29,7 +31,7 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number }): Promise<
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; partRig?: RigBody; directionSet?: DirectionSetName }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */

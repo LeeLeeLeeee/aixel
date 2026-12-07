@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { createAsset, openAsset, type AssetHandle } from '../asset'
+import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
@@ -8,11 +8,13 @@ import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
 import { readKindRequest, stageGraph } from './kinds'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
+export const [JOINTS, PARTS] = RIG_STAGES
 
 const stages: StageDef[] = [
   { id: DESIGN, label: '01 디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
@@ -22,14 +24,54 @@ const stages: StageDef[] = [
 ]
 
 export function characterGraph(asset: AssetHandle): StageGraph {
-  const { kind, method } = asset.meta
-  return { kind, method, stages: kind === 'character' && method === 'pixel' ? structuredClone(stages) : [] }
+  const { kind, method, partRig, directionSet } = asset.meta
+  if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
+  const graph = structuredClone(stages)
+  if (partRig) graph.push(
+    { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: [TOUCH], candidates: false, editable: true, autoNext: null },
+    { id: PARTS, label: RIG_STAGE_LABELS[PARTS], branch: 'rig', runner: 'script', inputs: [JOINTS], candidates: false, editable: true, autoNext: null }
+  )
+  // 07 only for a character asked with a direction set (game-workbench status.py); otherwise 04 (or 06) is the last stage.
+  if (directionSet) graph.push({ id: DIRECTIONS_STAGE, label: RIG_STAGE_LABELS[DIRECTIONS_STAGE], branch: 'directions', runner: 'ai',
+    inputs: [partRig ? PARTS : TOUCH], candidates: false, editable: true, autoNext: null })
+  return { kind, method, stages: graph, directionSet: directionSet ?? null }
 }
+
+/**
+ * Why the asset cannot take this direction set (game-workbench `directionAttachmentProblem`): the set follows the
+ * game's view, so a side view takes none, and a quarter view does not go with parts. `view` is the request's.
+ */
+export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
+  if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 방향 그림을 더할 수 있습니다'
+  if (meta.directionSet) return '이미 방향 세트가 있습니다'
+  if (meta.assetFields?.directions !== undefined) return '게임에서 옮겨 온 방향 그림이 이미 있습니다'
+  if (defaults.view === 'side') return '옆모습 게임은 방향 세트를 쓰지 않습니다'
+  if (set === 'quarter' && defaults.camera !== undefined && defaults.camera !== 'quarter') return '쿼터뷰 게임에서만 쿼터뷰 방향 세트를 고를 수 있습니다'
+  if (set === 'quarter' && meta.partRig) return '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다'
+  return null
+}
+
+export function directionSetsToAdd(meta: DirectionMeta, defaults: DirectionDefaults): DirectionSetName[] {
+  return DIRECTION_SET_NAMES.filter((set) => directionSetProblem(meta, defaults, set) === null)
+}
+
+/** 「방향 그림 더하기」: gives the asset a direction set, so 07 joins its stages after 04 (or 06). */
+export async function addDirections(target: StageAssetTarget, set: DirectionSetName): Promise<void> {
+  const asset = await stageAsset(target)
+  const problem = directionSetProblem(asset.meta, (await readCharacterSpec(asset)).defaults, parseDirectionSet(set))
+  if (problem) throw new Error(problem)
+  asset.meta.directionSet = set
+  await saveAssetMeta(asset)
+}
+
+type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields'>
+type DirectionDefaults = Pick<StageDefaults, 'view' | 'camera'>
+const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
 
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | KindStageId
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | KindStageId
 }
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
@@ -42,7 +84,7 @@ export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle>
 export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
-  const id = [...PIXEL_CHARACTER_BASE, ...KIND_STAGE_IDS].find((stage) => stage === target.stageId)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
@@ -52,6 +94,9 @@ export interface CharacterRequest {
   request: string
   gameId: string | null
   size?: CharacterSize | null
+  partRig?: AssetMeta['partRig']
+  /** Draw extra directions in this set (07 방향); left out for none. */
+  directionSet?: DirectionSetName
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
 }
@@ -61,22 +106,39 @@ export interface CharacterSpec {
   profile: GameProfile | null
   defaults: StageDefaults
   references: { name: string; blob: BlobRef }[]
+  /** Colours identified in the reference request as part of the character's identity. */
+  keepColors?: string[]
   /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
   items?: { name: string; blob: BlobRef; grip: { x: number; y: number } }[]
+}
+
+export function keepColorsFromRequest(items: unknown): string[] {
+  if (!Array.isArray(items)) return []
+  const colors = items.flatMap((item: unknown) => {
+    if (typeof item !== 'object' || item === null || !('color' in item)) return []
+    return typeof item.color === 'string' && isHexColor(item.color) ? [item.color.toLowerCase()] : []
+  })
+  return [...new Set(colors)]
+}
+
+/** Requests can list exact colours on a line such as “꼭 남길 색: 눈 #e8c45a”. */
+export function characterKeepColors(spec: CharacterSpec): string[] {
+  const lines = spec.request.matchAll(/^[ \t]*(?:[-*][ \t]*)?꼭 (?:남길|보일) 색[ \t]*[:：]([^\r\n]*)/gm)
+  const requested = Array.from(lines).flatMap(([, line]) => line.match(/#[0-9a-f]{6}(?![0-9a-f])/gi) ?? [])
+  return [...new Set([...(spec.keepColors ?? []), ...requested].map((color) => color.toLowerCase()))]
 }
 
 export function defaultsFor(profile: GameProfile | null): StageDefaults {
   if (!profile) return structuredClone(NO_PROFILE_DEFAULTS)
   const characterHeight = profile.referenceHeight ?? NO_PROFILE_DEFAULTS.characterHeight
-  const canvas = {
-    width: Math.max(3, profile.tileSize?.width ?? NO_PROFILE_DEFAULTS.canvas.width),
-    height: Math.max(characterHeight + 2, profile.tileSize?.height ?? NO_PROFILE_DEFAULTS.canvas.height)
-  }
+  const side = Math.max(NO_PROFILE_DEFAULTS.canvas.width, Math.ceil((characterHeight + 2) / 8) * 8)
+  const canvas = { width: side, height: side }
   const palette = profile.palette ? [...new Set(profile.palette.map((color) => color.toLowerCase()))] : null
   if (palette && (!palette.length || palette.some((color) => !isHexColor(color)))) {
     throw new Error('게임 프로필의 팔레트에는 #rrggbb 꼴의 색을 한 개 이상 적어 주세요')
   }
-  return { source: 'profile', gameId: profile.gameId, view: profile.view, canvas, characterHeight, palette, maxColors: palette?.length ?? NO_PROFILE_DEFAULTS.maxColors }
+  return { source: 'profile', gameId: profile.gameId, view: profile.view, ...(profile.camera === undefined ? {} : { camera: profile.camera }),
+    canvas, characterHeight, palette, maxColors: palette?.length ?? NO_PROFILE_DEFAULTS.maxColors }
 }
 
 /** The size the person typed in the request replaces the profile's or the default one. */
@@ -102,7 +164,10 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
+  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig }, defaults, directionSet)
+  if (problem) throw new Error(problem)
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []

@@ -193,8 +193,11 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await page.getByRole('button', { name: '재생' }).click()
     await expect(page.getByRole('button', { name: '멈춤' })).toBeVisible()
     await expect(page.getByRole('button', { name: '재생' })).toBeVisible({ timeout: 3000 })
+    // The dialog starts at the chosen cut: wait until the click has chosen it before opening.
     await page.getByRole('button', { name: '컷 1', exact: true }).click()
+    await expect(page.locator('.ed-cut-chip')).toHaveText(/^컷 1 · /)
     await page.getByRole('button', { name: '동작 만들기' }).click()
+    await expect(dialog.getByRole('combobox', { name: '첫 컷' }).locator('option:checked')).toHaveText('컷 1')
     await expect(dialog.getByRole('button', { name: '만들기' })).toBeDisabled()
     await dialog.getByRole('textbox', { name: '이름' }).fill('서 있기')
     await dialog.getByRole('button', { name: '만들기' }).click()
@@ -206,7 +209,9 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
 
     // A second motion over the same cuts: both names stay on the bar, and the play list picks either.
     await page.getByRole('button', { name: '컷 2', exact: true }).click()
+    await expect(page.locator('.ed-cut-chip')).toHaveText(/^컷 2 · /)
     await page.getByRole('button', { name: '동작 만들기' }).click()
+    await expect(dialog.getByRole('combobox', { name: '첫 컷' }).locator('option:checked')).toHaveText('컷 2')
     await dialog.getByRole('textbox', { name: '이름' }).fill('뛰기')
     await dialog.getByRole('combobox', { name: '끝 컷' }).selectOption({ label: '컷 8' })
     await dialog.getByRole('button', { name: '만들기' }).click()

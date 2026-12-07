@@ -1,0 +1,262 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+from PIL import Image
+
+
+TOOLS = Path(__file__).resolve().parents[1]
+COLORS = {"a": (48, 48, 48, 255), "b": (167, 115, 85, 255), "c": (235, 153, 153, 255)}
+
+
+def run_rig(test, root, mode, *, requested=None, error=None, **args):
+    (root / "in.json").write_text(json.dumps({"mode": requested or mode, "sourceHash": "test-version", "args": args}),
+                                  encoding="utf-8")
+    process = subprocess.run([sys.executable, "-B", str(TOOLS / "rig.py"), mode, str(root)],
+                             capture_output=True, text=True, check=False)
+    result = json.loads((root / "out/result.json").read_text(encoding="utf-8"))
+    test.assertEqual(process.returncode, int(error is not None), (result, process.stderr))
+    test.assertEqual(result["ok"], error is None)
+    test.assertEqual(result["sourceHash"], "test-version")
+    test.assertEqual(result["error"], error)
+    files = sorted(p.relative_to(root / "out").as_posix() for p in (root / "out").rglob("*")
+                   if p.is_file() and p != root / "out/result.json")
+    test.assertEqual(result["files"], files)
+    return files
+
+
+class RigToolsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "parts").mkdir()
+        self.parts = {"torso": {"at": [2, 2], "rows": ["aaaaa", "abbbb", "abbbb", "aaaaa"]},
+                      "hand": {"at": [5, 3], "rows": ["ccc"]}}
+        self.rig = {
+            "version": 1, "char": "시험", "body": None, "canvas": [11, 9], "ground_y": 5,
+            "height": 4, "base": "base.png", "ik": {}, "tips": {},
+            "bones": [{"name": "torso", "parent": None, "pivot": [3, 3], "radius": 2, "part": "torso"},
+                      {"name": "hand", "parent": "torso", "pivot": [5, 3], "radius": 1, "part": "hand"}],
+            "slots": [{"name": n, "part": n, "bone": n} for n in self.parts],
+            "symbols": {".": None, **{key: "#" + bytes(rgb[:3]).hex() for key, rgb in COLORS.items()}},
+        }
+        self.write("rig.json", self.rig)
+        self.base = Image.new("RGBA", (11, 9))
+        for name, part in self.parts.items():
+            self.write(f"parts/{name}.json", part)
+            left, top = part["at"]
+            for y, row in enumerate(part["rows"], top):
+                for x, cell in enumerate(row, left):
+                    self.base.putpixel((x, y), COLORS[cell])
+        self.base.save(self.root / "base.png")
+
+    def write(self, name, data):
+        (self.root / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def read(self, name):
+        return json.loads((self.root / name).read_text(encoding="utf-8"))
+
+    def run_tool(self, tool, operation, output, *, success=True, **options):
+        self.write("request.json", options)
+        process = subprocess.run([sys.executable, "-B", str(TOOLS / f"{tool}.py"), operation,
+                                  str(self.root / "request.json"), str(self.root / output)],
+                                 capture_output=True, text=True, check=False)
+        if success:
+            self.assertEqual(process.returncode, 0, process.stderr)
+            return self.read(f"{output}/result.json")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertFalse((self.root / output).exists())
+
+    def test_build_keeps_timing_order_and_touched_anchors(self):
+        self.write("poses.json", {"tag": "attack", "poses": [
+            {"frame": 1, "ms": 75}, {"frame": 2, "ms": 145, "order": {"hand": -1}},
+        ]})
+        self.run_tool("rig_ops", "rigbuild", "build", rig=".", plan="poses.json")
+        self.assertEqual([f["ms"] for f in self.read("build/frames.json")], [75, 145])
+        for frame, visible in [(1, ["hand", "torso"]), (2, ["torso", "hand"])]:
+            found = self.run_tool("rig_ops", "rigwhere", f"where{frame}", build="build", frame=frame, x=5, y=3)
+            self.assertEqual([found["front"]["part"], found["under"][0]["part"]], visible)
+        with Image.open(self.root / "build/frames/0001.png") as image:
+            self.assertEqual(image.tobytes(), self.base.tobytes())
+        torso_path = "build/parts/torso.base.json"
+        torso = self.read(torso_path)
+        torso["anchors"]["hand"][0] += 2
+        self.write(torso_path, torso)
+        rebuilt = self.run_tool("rig_ops", "rigbuild", "rebuilt", rig=".", plan="poses.json", previous="build")
+        self.assertIn("torso.base", rebuilt["kept"])
+        self.assertEqual(self.read("rebuilt/parts/torso.base.json")["anchors"], torso["anchors"])
+        moved = self.run_tool("rig_ops", "rigwhere", "moved", build="rebuilt", frame=1, x=8, y=3)
+        self.assertEqual(moved["front"]["part"], "hand")
+        self.run_tool("rig_ops", "rigbuild", "invalid", success=False, rig=".", plan="poses.json", durations=[75])
+        self.assertEqual(self.read(torso_path), torso)
+
+    def test_hidden_draw_only_writes_painted_cells_under_another_part(self):
+        drawn = self.run_tool("split", "draw-hidden", "drawn", base="base.png", rig=".", parts=["torso"])
+        self.assertEqual(len(drawn["draw"]), 1)
+        name = drawn["draw"][0]["name"]
+        metadata = f"drawn/draw/{name}.in.json"
+        keyed = f"drawn/draw/{name}.in.png"
+        taken = self.run_tool("split", "take-drawn", "untouched", base="base.png", rig=".", name=name,
+                              metadata=metadata, candidate=keyed)
+        self.assertEqual(taken["take"]["cells"], 0)
+        with Image.open(self.root / keyed) as source:
+            cells = np.array(source)
+            key = next(p for p in cells.reshape(-1, 4) if p[3] and tuple(p) not in COLORS.values())
+            cells[(cells == key).all(-1)] = COLORS["a"]
+            Image.fromarray(cells).save(self.root / "painted.png")
+        taken = self.run_tool("split", "take-drawn", "taken", base="base.png", rig=".", name=name,
+                              metadata=metadata, candidate="painted.png")
+        self.assertEqual(taken["take"]["cells"], 2)
+        self.assertEqual(self.read("taken/parts/torso.json")["rows"][1], "abbaa")
+        self.assertEqual(self.read("parts/torso.json"), self.parts["torso"])
+        self.run_tool("split", "review", "reviewed", base="base.png", rig="taken")
+        with Image.open(self.root / "reviewed/recompose.png") as actual:
+            self.assertEqual(actual.tobytes(), self.base.tobytes())
+
+    def test_turn_starts_from_the_whole_cut_pose(self):
+        pose = {"move": {"torso": [1, 0]}, "rot": {"hand": 0}}
+        run_rig(self, self.root, "turn", bone="hand", degrees=["0", "90"], pose=json.dumps(pose))
+        moved = np.roll(np.array(self.base), 1, axis=1)
+        with Image.open(self.root / "out/turn/0.png") as still, Image.open(self.root / "out/turn/1.png") as turned:
+            self.assertTrue((np.array(still) == moved).all())
+            self.assertFalse((np.array(turned) == moved).all())
+        run_rig(self, self.root, "turn", error="미리보기 각도와 컷 자세를 확인해 주세요.",
+                bone="hand", degrees=["0"], pose=json.dumps({"rot": {"nope": 5}}))
+
+    def test_outline_uses_the_composite_and_respects_registered_drawing(self):
+        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "cut": "rest", "ms": 75}]})
+        self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
+        (self.root / "shapes").mkdir()
+        self.write("shapes/parts.json", {"layers": [
+            {"part": part, "base_variant": "base", "variants": ["base"]} for part in self.parts
+        ]})
+        for part in self.parts:
+            shutil.copyfile(self.root / f"native/parts/{part}.base.json", self.root / f"shapes/{part}.base.json")
+        run_rig(self, self.root, "outline")
+        self.assertEqual(self.read("out/proposals.json"), [])
+
+    def test_built_frame_can_fail_keep_and_outline_after_plan_passes(self):
+        self.write("poses.json", {"tag": "motion", "poses": [
+            {"frame": 1, "cut": "rest", "ms": 75},
+            {"frame": 2, "cut": "turn", "ms": 145, "rot": {"hand": 90}},
+        ]})
+        args = {"keep": ["#eb9999"]}
+        run_rig(self, self.root, "plan", **args)
+        self.assertTrue(self.read("out/check.json")["pass"])
+
+        self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
+        (self.root / "shapes").mkdir()
+        self.write("shapes/parts.json", {"layers": [
+            {"part": "hand", "base_variant": "base", "variants": ["base", "p090_0"]},
+        ]})
+        for variant in ("base", "p090_0"):
+            file = f"hand.{variant}.json"
+            shutil.copyfile(self.root / "native/parts" / file, self.root / "shapes" / file)
+        turned = "shapes/hand.p090_0.json"
+        original = self.read(turned)
+        self.write(turned, {**original, "rows": ["b..", *original["rows"][1:]]})
+        files = run_rig(self, self.root, "build", **args)
+        report = self.read("out/check.json")
+        self.assertFalse(report["pass"])
+        self.assertEqual(report["failRules"], ["keep", "outline"])
+        self.assertIn("drawn-check.json", files)
+        self.assertFalse(any(f.startswith("motions/") for f in files))
+
+        self.write(turned, original)
+        run_rig(self, self.root, "outline", shapes=["hand.p090_0"])
+        self.assertEqual(self.read("out/proposals.json"), [{
+            "shapeId": "hand.p090_0", "part": "hand", "variant": "p090_0",
+            "cells": [{"x": 0, "y": 0, "before": "#eb9999", "after": "#303030"}],
+        }])
+
+    def test_ground_check_keeps_contact_between_fixed_cuts(self):
+        self.write("poses.json", {"tag": "motion", "ground": "none", "poses": [
+            {"frame": 1, "cut": "fixed-a", "ms": 75},
+            {"frame": 2, "cut": "fixed-b", "ms": 75, "move": {"torso": [2, 0]}},
+            {"frame": 3, "cut": "change", "ms": 145},
+        ]})
+        run_rig(self, self.root, "plan")
+        self.assertNotIn("contact", self.read("out/check.json")["failRules"])
+        for mode in ("plan", "build"):
+            with self.subTest(mode=mode):
+                run_rig(self, self.root, mode, cuts=["change"])
+                report = self.read("out/check.json")
+                self.assertFalse(report["pass"])
+                self.assertIn([1, 2], [issue["transition"] for issue in report["failures"]
+                                       if issue["rule"] == "contact"])
+
+
+class MouseRigBoundaryTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        fixture = Path(__file__).resolve().parent / "fixtures/mouse_2"
+        self.root = Path(temporary.name) / "mouse_2"
+        ignore = shutil.ignore_patterns("expected.json", "README.md")
+        shutil.copytree(fixture, self.root, ignore=ignore)
+        self.expected = json.loads((fixture / "expected.json").read_text(encoding="utf-8"))
+
+    def read(self, name):
+        return json.loads((self.root / name).read_text(encoding="utf-8"))
+
+    def assert_checks(self, mode):
+        self.assertEqual({c["id"]: c["ok"] for c in self.read("out/checks.json")}, self.expected[mode]["checks"])
+
+    def assert_cells(self, mode):
+        counts = {p.stem: sum(cell != "." for row in self.read(f"out/parts/{p.name}")["rows"] for cell in row)
+                  for p in (self.root / "out/parts").glob("*.json") if p.name != "parts.json"}
+        self.assertEqual(counts, self.expected[mode]["cells"])
+
+    def assert_motion_report(self, mode):
+        report = self.read("out/check.json")
+        self.assertEqual(report["pass"], self.expected[mode]["pass"], report["fails"])
+        self.assertEqual([[w["frame"], w["rule"]] for w in report["warningDetails"]], self.expected[mode]["warnings"])
+
+    def test_joints_and_recut(self):
+        (self.root / "skeleton.json").replace(self.root / "rig.json")
+        files = run_rig(self, self.root, "joints")
+        self.assertEqual(files, ["checks.json", "review/joints-8x.png"])
+        self.assert_checks("joints")
+        files = run_rig(self, self.root, "recut")
+        self.assertIn("recompose.png", files)
+        self.assert_checks("recut")
+        self.assert_cells("recut")
+
+    def test_fill_hidden(self):
+        run_rig(self, self.root, "fill-hidden")
+        self.assert_checks("fill-hidden")
+        self.assert_cells("fill-hidden")
+
+    def test_plan_and_partial_build(self):
+        args = {"keep": ["#e8c45a", "#dde3ec"], "cuts": ["rest-b"]}
+        files = run_rig(self, self.root, "plan", **args)
+        self.assertEqual(files, ["check.json", "feedback.md", "sheet.png"])
+        self.assert_motion_report("plan")
+        feedback = (self.root / "out/feedback.md").read_text(encoding="utf-8")
+        self.assertIn("## 프레임별 계획", feedback)
+        for duration in self.expected["plan"]["ms"]:
+            self.assertIn(f"{duration}ms · 맨 위 {self.expected['plan']['top']}행, 바닥 닿는 곳", feedback)
+        files = run_rig(self, self.root, "build", **args)
+        self.assertIn("motions/motion.json", files)
+        self.assert_motion_report("build")
+        self.assert_cells("build")
+        self.assertEqual([f["keep"] for f in self.read("out/drawn-check.json")], self.expected["build"]["keep"])
+        frames = self.read("out/motions/motion.json")["frames"]
+        self.assertEqual([(f["label"], f["ms"]) for f in frames], [("rest-b", self.expected["plan"]["ms"][1])])
+
+    def test_wrong_mode_and_canvas_report_korean_error(self):
+        self.assertEqual(run_rig(self, self.root, "joints", requested="recut",
+                                 error="리그 작업 이름이 맞지 않습니다."), [])
+        self.assertEqual(run_rig(self, self.root, "unknown", error="리그 작업 이름이 맞지 않습니다."), [])
+        Image.new("RGBA", (1, 1), COLORS["a"]).save(self.root / "base.png")
+        self.assertEqual(run_rig(self, self.root, "joints", error="기준 그림과 관절의 캔버스가 다릅니다."), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
