@@ -1,0 +1,41 @@
+# aixel 진행 기록 (M1–M9)
+
+사용자 지시(2026-12-07): "쭉 진행. M9까지 진행하는데 진행하다 생긴 흠이나 이슈는 끝내고 다음으로 넘어가고 테스트도 M 넘어가기 전에 진행."
+
+기획: `/Users/yhlee/agent-lab/game-workbench/docs/design/ai-asset-tool/plan.md` 8절(판 구성), 3D는 `3d-structure.md`. 화면 시안: `game-workbench/docs/design/ai-asset-tool/screens/`(라이브러리, 단계, 편집기 손질·동작·리그).
+
+## 판마다 하는 순서
+
+1. 리드가 판을 겹치지 않는 조각으로 나눠 팀원에게 맡김(조각마다 aixel 워크트리 `~/agent-lab/aixel-wt-<이름>`, 브랜치 `m<N>/<이름>`).
+2. 팀원은 구현을 모은 뒤 바뀐 기능 시험을 한 번 돌림.
+3. 만들지 않은 다른 도구의 팀원이 리뷰 → 맞는 지적은 만든 사람이 고침.
+4. 판 끝: 리드가 aixel main에 합치고, 판 시험(typecheck, vitest 전체, e2e)과 「끝난 상태」 확인을 한 번. 흠은 고친 뒤 다음 판.
+5. game-workbench 쪽 변경은 브랜치에서 하고 판 끝에 main에 합침. push 안 함.
+
+## 판 상태
+
+| 판 | 상태 | 커밋 | 남긴 흠 |
+|---|---|---|---|
+| M0 | 끝 (2026-12-07) | 77e1821, 958eda8 | 없음 |
+| (game-workbench 흠) | 끝 (2026-12-07) | gw d2adccb3 | 보는 쪽 안내, 이름표 겹침 고침 |
+| M1 | 끝 (2026-12-07) | 0626ee2·966e904(aseprite), 4d24ee9·92438dd(editor), 2848b00·41368f7·34c452b(mcp), 합침 9e2f934 | 게임 쪽 앞으로 감기는 gw 17a76006(리뷰 P1 두 건 고침, 등록 시험 326개 통과). 같은 판에서 기록과 표식이 어긋나면 그대로 「이미 설치」(M0부터, M3 합치기에서) |
+| M2 | 끝 (2026-12-08) | 약속 f1f992e, run 324d115·b81985b, stages 36878b7·d64b630, screens 6fe90f8, 실제 확인 고침 65e0bc8, 닫기 8282677, Codex 01 01acb3d, 합침 8b06141 | 닫기를 막던 예외를 던진 코드는 못 찾음(다시 나면 `<userData>/logs/main-errors.log`) |
+| M3 | 진행 중 | aixel m3/aixel 7c0aadb(M2 합침), gw m3/integrate 1d5a92fd | 실제 끝까지 확인 중 |
+| M4 | 진행 중(앞당김) | aixel m4/motion b4e580b(M3 합침), gw m4/gw-cutids c53f7a1a | 실제 끝까지 확인 중, 동작 화면 배치 고치는 중 |
+| M5 | 진행 중(앞당김) | m5/rig, m5/tools(1fa02e4에서) | 약속 쓰는 중, Python 옮기는 중 |
+
+## M1 기록
+
+- 조각: aseprite(codex-a), editor(claude-b-2), mcp(claude-b-3). 리뷰는 다른 도구(codex-a ↔ claude)로, 맞는 지적은 모두 고침(편집기 7건, aseprite 낮음 5건, mcp 7건).
+- 판 시험(2026-12-07): typecheck, vitest 8파일 71개(claude-b-3, 합친 코드와 같은 트리), e2e 2개(library, editor) 통과.
+- 끝난 상태: 손으로 띄운 claude -p와 codex exec가 같은 생쥐 작업본을 번갈아 고치고 되돌림, 끼어든 사람 편집과 겹친 편집 거절. 실제 `.aseprite` 6개(프레임 20장, 부위 레이어 12장)가 Aseprite 출력과 RGBA까지 같음. slime_lava 손질본을 판으로 확정해 원본 PNG와 같음(이전 연습). 한 칸 고친 둘째 판을 게임 사본에 다시 넣어 (77,16) 한 칸만 바뀜.
+
+## M2 기록
+
+- 조각: run(claude-b-3), stages(codex-b), screens(claude-b-2). 리뷰는 다른 도구로, 맞는 지적은 모두 고침.
+- 실제 끝까지(claude-b-3, 실제 claude, codex, Python, 그림 생성): 빈 라이브러리에서 01→04 확정, 02를 고른 채 03만 다시, AI가 읽은 뒤 사람이 같은 칸을 고친 경우, 취소한 실행의 늦은 결과를 Claude와 Codex 양쪽에서 확인. 흠 10개를 찾아 모두 고침. 크게는 이렇게 셋: 실행 여러 번 뒤 앱이 안 닫힘(주 프로세스 오류 상자, 이제 로그로), Codex 01이 6번 중 4번 시안을 안 그림(01 전용 지시와 내장 생성 켜기, 고친 뒤 5/5), 겹친 칸을 받아들인 직후 다시 요청이 거절됨(받아들이기 응답이 새 단계 상태를 돌려줌).
+- 판 시험(2026-12-08, main 8b06141): typecheck, vitest 12파일 121개(실제 Python), build, e2e 5개(editor, library, quit, redo-after-accept, m2-screens) 통과. e2e는 저장소 안 자료만으로 돎.
+
+## 뒤 판으로 넘긴 것
+
+- 앱 묶음(패키징) 설정이 아직 없음. 만들 때 `resources/stages/gen.sh`와 `python/`을 asar 밖으로 풀어야 실행됨(2026-12-08 claude-b-3 발견).
