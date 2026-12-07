@@ -9,6 +9,7 @@ import type { BlobStore } from '../blobs'
 import { applyValueChange, isValueChange, type EditChange } from '../edits'
 import { exists, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
+import { sheetColumns as columnsFor, writeDrawSheet } from '../kinds/draw'
 import { pixelMethod } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
 import { changedCuts, newCutId, restoreCut } from '../methods/pixel/frameChanges'
@@ -48,7 +49,6 @@ export interface PreparedMotionRun extends MotionRunSnapshot {
 
 const runProcess = promisify(execFile)
 const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : []
-const columnsFor = (count: number): number => Math.ceil(Math.sqrt(count))
 const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
 
@@ -159,11 +159,15 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   await mkdir(folder, { recursive: true })
-  await writeFile(join(folder, 'reference-01.png'), encodePng(await motionReferenceImage(prepared.asset, source)))
-  if (prepared.task.kind !== 'check') {
-    const rows = prepared.selectedRows ?? prepared.settings.plan.rows
-    await writeJsonAtomic(join(folder, 'motion.json'), { palette: source.palette, rows, columns: columnsFor(rows.length) })
+  const reference = encodePng(await motionReferenceImage(prepared.asset, source))
+  if (prepared.task.kind === 'check') {
+    await writeFile(join(folder, 'reference-01.png'), reference)
+    return
   }
+  const { plan, request } = prepared.settings
+  await writeDrawSheet(folder, reference, source.palette, {
+    source: prepared.inputs[0], firstCut: 'draw', rows: plan.rows, maxCuts: 24, request
+  }, prepared.selectedRows ?? plan.rows)
 }
 
 async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' | 'guide' | 'import' | 'look' | 'review', signal?: AbortSignal) {

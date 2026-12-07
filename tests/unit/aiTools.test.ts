@@ -191,8 +191,12 @@ describe('AI tool promises (plan 6-4)', () => {
       'pixel_set_durations',
       'pixel_undo',
       'pixel_checks',
-      'pixel_preview'
+      'pixel_preview',
+      'finish_read',
+      'finish_set'
     ])
+    expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_set')
+    expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_read')
     await expect(callTool(s.ctx, 'run_shell', { command: 'ls' })).rejects.toThrow('없는 도구')
     // Another asset in the same library is outside this key.
     const other = await importPicture(s.lib, await writeSamplePng(await tempDir()), { name: '다른 것', palette: [DARK, RED] })

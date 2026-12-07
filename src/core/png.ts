@@ -57,7 +57,7 @@ export function parseHex(color: string): [number, number, number] {
 }
 
 /** Draws `src` onto `dst` at (dx, dy). Pixel art has only alpha 0 and 255, so opaque pixels replace. */
-export function paste(dst: Rgba, src: Rgba, dx: number, dy: number, swap?: Record<string, string>): void {
+export function paste(dst: Rgba, src: Rgba, dx: number, dy: number, swap?: Record<string, string>, preserveAlpha = false): void {
   for (let y = 0; y < src.height; y++) {
     const ty = y + dy
     if (ty < 0 || ty >= dst.height) continue
@@ -68,6 +68,7 @@ export function paste(dst: Rgba, src: Rgba, dx: number, dy: number, swap?: Recor
       if (color === null) continue
       const base = color.slice(0, 7)
       setPixel(dst, tx, ty, swap?.[base] ?? base)
+      if (preserveAlpha) dst.data[(ty * dst.width + tx) * 4 + 3] = src.data[(y * src.width + x) * 4 + 3]
     }
   }
 }

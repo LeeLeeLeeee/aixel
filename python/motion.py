@@ -103,6 +103,28 @@ def fit(frames, source, palette):
     return output
 
 
+def fit_effect(frames, source, palette):
+    # Use the sheet cells, not the opaque bounds, so an effect can grow, shrink or move.
+    width = max(frame.width for frame in frames)
+    height = max(frame.height for frame in frames)
+    if not width or not height or any(not frame.width or not frame.height for frame in frames):
+        raise ValueError("생성 시트에 비어 있는 칸이 있습니다.")
+    scale = min(source.width / width, source.height / height)
+    output = []
+    for frame in frames:
+        w = max(1, round(frame.width * scale))
+        h = max(1, round(frame.height * scale))
+        array = np.array(frame.resize((w, h), Image.Resampling.NEAREST))
+        array[array[..., 3] < 128] = 0
+        array[..., 3] = np.where(array[..., 3], 255, 0)
+        if palette:
+            array = to_palette(array, palette)
+        out = Image.new("RGBA", source.size)
+        out.paste(Image.fromarray(array), ((source.width - w) // 2, (source.height - h) // 2))
+        output.append(out)
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["hold", "guide", "import", "look", "review"])
@@ -157,7 +179,8 @@ def main():
         frames = [picture.crop((xs[i % columns], ys[i // columns], xs[i % columns + 1], ys[i // columns + 1]))
                   for i in range(len(rows))]
         if args.fit:
-            frames = fit(frames, source, spec["palette"])
+            fitter = fit_effect if spec.get("firstCut") == "source" else fit
+            frames = fitter(frames, source, spec["palette"])
         elif any(frame.size != source.size for frame in frames):
             raise ValueError("시트의 한 컷 크기가 기준 그림과 다릅니다.")
     for i, frame in enumerate(frames, 1):

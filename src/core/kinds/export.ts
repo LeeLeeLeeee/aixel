@@ -1,0 +1,132 @@
+import {
+  ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, WEAPON_POSES, WEAPON_POSE_ANGLES,
+  type EffectJson, type ItemJson, type KindAssetJson, type KindExportFields, type M6aKind, type PropJson
+} from '../../shared/kinds'
+import type { CellPoint } from '../../shared/stages'
+import { openAsset, type AssetHandle } from '../asset'
+import type { MethodExport } from '../method'
+import type { PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { blankImage, encodePng, paste, type Rgba } from '../png'
+import { StageStore, type VersionFile } from '../stage'
+import { readKindRequest } from '../stages/kinds'
+import { checkEffect, insidePoint } from './effectChecks'
+import { isM6aKind, KIND_STAGES, type KindEntry } from './registry'
+
+type Files = MethodExport['files']
+
+const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
+const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) })
+
+function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: KindExportFields = {}) {
+  const assetJson: KindAssetJson = { version: 1, kind, palette: { file: null, colors: doc.palette } }
+  return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
+}
+
+async function picture(asset: AssetHandle, doc: PixelDocument, frameId = doc.frames[0].id) {
+  return renderFrame(doc, { blobs: asset.blobs }, frameId, doc.finish?.kind === 'effect' ? PREVIEW_KINDS : BODY_KINDS, true)
+}
+
+function opaque(image: Rgba, point: CellPoint): boolean {
+  return insidePoint(point, image.width, image.height) && image.data[(point.y * image.width + point.x) * 4 + 3] === 255
+}
+
+const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
+  const request = await readKindRequest(asset)
+  if (request?.settings.kind !== 'item') throw new Error('아이템 제작 설정을 읽을 수 없습니다.')
+  const { size, madeFor, held } = request.settings.item
+  let iconVersion: VersionFile<PixelDocument> = version
+  if (madeFor) {
+    const pin = version.inputs.find(({ assetId, stageId }) => assetId === asset.meta.assetId && stageId === ITEM_FINISH_STAGE)
+    if (!pin) throw new Error('06 자세가 사용한 05 마무리 판을 찾을 수 없습니다.')
+    const latest = await new StageStore<PixelDocument>(asset, ITEM_FINISH_STAGE).latestVersion()
+    if (!latest || latest.version !== pin.version || latest.documentHash !== pin.hash) {
+      throw new Error(`06 자세가 05 마무리 v${pin.version}에서 만들어졌습니다. 06을 다시 확정한 뒤 보내 주세요.`)
+    }
+    iconVersion = latest
+  }
+  const names = KIND_BUNDLE_FILES.item
+  const icon = await picture(asset, iconVersion.document)
+  const iconFinish = iconVersion.document.finish
+  if (icon.width !== size || icon.height !== size || iconFinish?.kind !== 'item' ||
+    (held ? !iconFinish.grip || !opaque(icon, iconFinish.grip) : iconFinish.grip !== null)) {
+    throw new Error('05 마무리의 아이콘 크기와 잡는 점을 확인해 주세요.')
+  }
+  const item: ItemJson = { size, grip: iconFinish.grip ? xy(iconFinish.grip) : null }
+  const files: Files = [{ path: names.picture, bytes: encodePng(icon) }]
+  const exportFields: KindExportFields = {}
+  if (madeFor) {
+    const { document: doc } = version
+    const finish = doc.finish
+    if (finish?.kind !== 'poses' || doc.width !== size || doc.height !== size || doc.frames.length !== WEAPON_POSES.length) {
+      throw new Error('06 자세 문서의 크기와 자세 수를 확인해 주세요.')
+    }
+    const sheet = blankImage(size * WEAPON_POSES.length, size)
+    const seen = new Set<string>()
+    const poses = {} as NonNullable<ItemJson['poseSet']>['poses']
+    for (const [cell, pose] of WEAPON_POSES.entries()) {
+      const { frameId, grip, tip } = finish.poses[pose]
+      if (!grip || !tip || (grip.x === tip.x && grip.y === tip.y) || seen.has(frameId) || !doc.frames.some(({ id }) => id === frameId)) {
+        throw new Error(`06 자세에서 ${pose}의 컷과 두 점을 확인해 주세요.`)
+      }
+      const image = await picture(asset, doc, frameId)
+      if (!opaque(image, grip) || !opaque(image, tip)) throw new Error(`06 자세에서 ${pose}의 두 점을 그림 위에 놓아 주세요.`)
+      seen.add(frameId)
+      paste(sheet, image, cell * size, 0)
+      poses[pose] = { cell, grip: xy(grip), tip: xy(tip), angle: WEAPON_POSE_ANGLES[pose] }
+    }
+    const holder = await openAsset(asset.lib, madeFor)
+    if (holder.meta.kind !== 'character') throw new Error('이 아이템을 쥘 캐릭터를 찾을 수 없습니다.')
+    exportFields.madeFor = { assetId: holder.meta.assetId, name: holder.meta.name }
+    item.poseSet = { version: 1, sheet: names.poses, poses }
+    files.push({ path: names.poses, bytes: encodePng(sheet) })
+  }
+  files.push(json(names.json, item))
+  return bundle(iconVersion.document, 'item', files, exportFields)
+}
+
+const exportProp: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
+  const request = await readKindRequest(asset)
+  if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
+  const finish = doc.finish
+  if (finish?.kind !== 'prop') throw new Error('05 마무리의 소품 기준점과 영역을 확인해 주세요.')
+  const { prop } = request.settings
+  const value: PropJson = {
+    footprint: [prop.footprint.cols, prop.footprint.rows],
+    tileSize: prop.tileSize,
+    anchor: xy(finish.anchor),
+    collision: finish.collision,
+    ...(finish.light && { light: { ...finish.light, at: xy(finish.light.at) } }),
+    ...(prop.exitFrame && { exitFrame: true })
+  }
+  const names = KIND_BUNDLE_FILES.prop
+  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)])
+}
+
+const exportEffect: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
+  const finish = doc.finish
+  if (finish?.kind !== 'effect') throw new Error('05 마무리의 이펙트 기준점과 반복 설정을 확인해 주세요.')
+  const failed = (await checkEffect(doc, { blobs: asset.blobs }, finish)).find((row) => !row.ok)
+  if (failed) throw new Error(failed.text)
+  const names = KIND_BUNDLE_FILES.effect
+  const { width, height, frames } = doc
+  const sheet = blankImage(width * frames.length, height)
+  for (const [i, frame] of frames.entries()) paste(sheet, await picture(asset, doc, frame.id), i * width, 0)
+  const value: EffectJson = {
+    sheet: {
+      file: names.sheet, frameWidth: width, frameHeight: height, frameCount: frames.length,
+      durations: frames.map(({ durationMs }) => durationMs), loop: finish.loop, anchor: finish.anchor
+    }
+  }
+  return bundle(doc, 'effect', [{ path: names.sheet, bytes: encodePng(sheet) }, json(names.json, value)])
+}
+
+const KIND_EXPORTS: Readonly<Record<M6aKind, KindEntry>> = {
+  item: { ...KIND_STAGES.item, exportFiles: exportItem },
+  prop: { ...KIND_STAGES.prop, exportFiles: exportProp },
+  effect: { ...KIND_STAGES.effect, exportFiles: exportEffect }
+}
+
+export function kindExporter(asset: AssetHandle): KindEntry['exportFiles'] | null {
+  return asset.meta.method === 'pixel' && isM6aKind(asset.meta.kind) ? KIND_EXPORTS[asset.meta.kind].exportFiles : null
+}

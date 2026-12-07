@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -11,6 +12,9 @@ import { parsePixelDocument, type PixelDocument } from '../methods/pixel/documen
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
 import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { readKindRequest, type KindArtifacts } from './kinds'
+import { posesForFrames, runKindFinishing } from '../kinds/run'
+import { prepareKindDraft } from '../kinds/draw'
 import { body, pixelDocument } from './pictures'
 import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
@@ -32,6 +36,9 @@ export interface PreparedStageRun {
   design: { count: number; fromCandidate: string | null } | null
   worker: RunStartRequest['worker']
   pythonPath?: string
+  scope?: RunScope
+  editableCuts?: string[]
+  workerOverride?: RunStartRequest['worker']
 }
 
 type PreparedStageSnapshot = Omit<PreparedStageRun, 'asset' | 'ctx'>
@@ -74,15 +81,24 @@ function validatePainted(cells: CellPoint[], source: { width: number; height: nu
 }
 
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
-  const { task, worker } = request
-  if (task.kind === 'redo' && task.redo.kind === 'cuts') throw new Error('정한 컷만 다시 요청하기는 동작 단계에서 할 수 있습니다')
+  const { task } = request
+  let { worker } = request
   const ctx = await stageContext(request.target)
+  const kindRequest = await readKindRequest(ctx.asset)
+  const kindDraw = ctx.id === '06-poses' || ctx.id === '04-frames'
+  if (task.kind === 'redo' && task.redo.kind === 'cuts' && !kindDraw) throw new Error('이 단계에는 정한 컷만 다시 요청할 수 없습니다')
+  const judged = KIND_JUDGED_STAGES.includes(ctx.id)
+  const singleEffect = ctx.id === '04-frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
+  const makeEffect = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
+  const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
+    ? { type: 'app', job: 'script', name: '확정 그림 가져오기' } : undefined
+  worker = workerOverride ?? worker
   // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
-  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN
+  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH || judged : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script') || !!workerOverride
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
-  if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN)) {
+  if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script'))) {
     throw new Error('이 단계는 앱의 Python 작업으로 실행합니다')
   }
   if (worker.type === 'cli' && ctx.id === DESIGN && worker.choice.tool === 'agy' && !options.agyDesign) {
@@ -91,7 +107,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   await ensureTouch(ctx)
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${ctx.id}.md`), 'utf8')
+  const guideName = ctx.id === DESIGN && kindRequest ? `01-${kindRequest.settings.kind}` : ctx.id
+  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
   return graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     const old = draft?.origin
@@ -143,7 +160,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
       baseDocument = draft.document
     } else {
-      const usesDraft = redo?.kind === 'reason' || redo?.kind === 'painted' || (ctx.id === TOUCH && redo?.kind !== 'restart')
+      const usesDraft = redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
+        ((ctx.id === TOUCH || ctx.id === '05-item' || ctx.id === '06-poses') && redo?.kind !== 'restart' && !!draft) ||
+        (ctx.id === TOUCH && redo?.kind !== 'restart')
       if (usesDraft) {
         if (!draft || draft.origin?.pending) throw new Error('다시 요청할 작업본이 없습니다')
         if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
@@ -155,13 +174,35 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         aiDraft = { from: 'document', document: baseDocument, inputs }
       }
     }
+    if (kindDraw && task.kind !== 'check' && baseDocument && kindRequest) {
+      const drawingBase = ctx.id === '04-frames' ? await inputDraft(ctx, inputs) : baseDocument
+      const drawing = prepareKindDraft(ctx.id, kindRequest.settings, drawingBase, draft?.document ?? null, task)
+      if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
+    }
+    let runScope: RunScope | undefined
+    if (ctx.id === '05-item') runScope = { cells: false, finish: { kind: 'grip' } }
+    if (ctx.id === '06-poses' && baseDocument) {
+      const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
+      runScope = {
+        cells: aiDraft?.from === 'document',
+        finish: aiDraft?.from === 'draft' || cuts ? { kind: 'poses', poses: posesForFrames(baseDocument, cuts) } : null
+      }
+    }
+    let editableCuts: string[] | undefined
+    if (ctx.id === '04-frames') {
+      runScope = { cells: true, finish: null }
+      if (aiDraft?.from === 'draft' && baseDocument) {
+        editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
+        if (!editableCuts.length) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
+      }
+    }
     const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
     const scope = redo?.kind === 'painted' ? `고칠 곳 (x, y)\n${redo.cells.map(({ x, y }) => `(${x}, ${y})`).join(' ')}`
       : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
     const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
       `기준\n${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · ${spec.defaults.canvas.width}×${spec.defaults.canvas.height} · 키 ${spec.defaults.characterHeight}칸`,
       spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope].filter(Boolean).join('\n\n')
-    return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath }
+    return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
   })
 }
 
@@ -202,6 +243,7 @@ export interface PixelStageResult {
   document: PixelDocument
   checks: StageCheck[]
   proposals: Proposal[]
+  kind?: KindArtifacts
 }
 
 export function parseScriptResult(raw: unknown): PixelStageResult {
@@ -209,7 +251,8 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
   return {
     document: parsePixelDocument(data.document),
     checks: asArray(data.checks, '저장한 픽셀 실행의 검사') as StageCheck[],
-    proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[]
+    proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
+    ...(data.kind ? { kind: data.kind as KindArtifacts } : {})
   }
 }
 
@@ -223,11 +266,11 @@ async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocume
 }
 
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
-  if (prepared.ctx.id !== TOUCH || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 손질본을 만들지 않습니다')
+  if (![TOUCH, '05-item', '06-poses', '04-frames'].includes(prepared.ctx.id) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 손질본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
-    const next = await withOldTouch(prepared.ctx, document, prepared.draft?.document)
+    const next = prepared.ctx.id === TOUCH ? await withOldTouch(prepared.ctx, document, prepared.draft?.document) : document
     await replaceRunDraft(prepared, next, runId, guard)
   })
 }
@@ -262,6 +305,14 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (KIND_JUDGED_STAGES.includes(ctx.id)) {
+    await assertStageInputs(prepared)
+    return runKindFinishing(prepared, dir, options)
+  }
+  if (ctx.id === '04-frames' && prepared.aiDraft?.from === 'document' && prepared.aiDraft.document.frames.length === 1) {
+    await assertStageInputs(prepared)
+    return { document: prepared.aiDraft.document, checks: [], proposals: [] }
+  }
   if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
@@ -290,7 +341,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
-    inputs: prepared.inputs
+    inputs: prepared.inputs, fit: (await readKindRequest(ctx.asset))?.fit
   })
   const failurePath = join(runDir, 'failure.json')
   await rm(failurePath, { force: true })
@@ -354,9 +405,9 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     guard?.()
     await assertStageInputs(prepared)
     const { ctx } = prepared
-    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals })
+    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind })
     await replaceRunDraft(prepared, result.document, runId, guard)
-    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document') await recordCanvas(ctx, result.document)
+    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document' && !(await readKindRequest(ctx.asset))) await recordCanvas(ctx, result.document)
   })
 }
 

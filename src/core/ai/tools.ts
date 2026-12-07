@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { openAsset, type AssetHandle } from '../asset'
-import type { Author } from '../edits'
+import { isValueChange, type Author } from '../edits'
 import { openLibrary } from '../library'
 import type { MethodContext } from '../method'
 import type { CellEdit, CellsChange } from '../methods/pixel/cells'
@@ -13,6 +13,7 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import type { RunKey } from './keys'
+import { finishTools } from './finishTools'
 import { autoScale, boundsAround, clampRect, crop, enlarge, layerFrameImage, sideBySide, textGrid, type Backdrop } from './view'
 
 /**
@@ -125,6 +126,7 @@ function frameOf(doc: PixelDocument, frameId: string | undefined): string {
 
 /** The cut an edit tool changes: it must exist and, when the key names cuts, be one of them. */
 function editFrame(ctx: ToolContext, doc: PixelDocument, frameId: string | undefined): string {
+  if (ctx.key.scope?.cells === false) throw new Error('이 실행은 그림 칸을 바꿀 수 없습니다.')
   const cuts = ctx.key.cuts
   const id = frameOf(doc, frameId ?? (cuts ? doc.frames.find((f) => cuts.includes(f.id))?.id : undefined))
   assertCut(ctx, doc, id)
@@ -439,6 +441,9 @@ const undoTool = defineTool({
     if (!lastId) throw new Error('되돌릴 편집이 없습니다')
     const last = await t.stage.readEdit(lastId)
     if (last.author !== author(ctx.key)) throw new Error(`가장 최근 편집은 ${last.author}의 「${last.reason}」입니다. 이 실행의 편집만 되돌립니다`)
+    if (ctx.key.scope?.cells === false && last.changes.some((c) => !isValueChange(c) || c.path.length !== 1 || c.path[0] !== 'finish')) {
+      throw new Error('이 실행은 그림 편집을 되돌릴 수 없습니다.')
+    }
     // Checked again under the stage lock: the same bundle, by this run, on the draft read here.
     const expect = { id: lastId, author: author(ctx.key), baseHash: args.baseHash, guard: () => assertLive(ctx) }
     const undone = await save(ctx, () => t.stage.undoEdit(expect))
@@ -474,6 +479,7 @@ const durationsTool = defineTool({
   },
   async run(ctx, args) {
     requireEdit(ctx)
+    if (ctx.key.scope?.cells === false) throw new Error('이 실행은 컷 시간을 바꿀 수 없습니다.')
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const ids = Object.keys(args.durations)
@@ -544,12 +550,24 @@ const previewTool = defineTool({
   }
 })
 
+export interface FinishToolAccess {
+  defineTool: typeof defineTool
+  target: typeof target
+  assertLive: typeof assertLive
+  save: typeof save
+  withPictures: typeof withPictures
+}
+
 /** The fixed tool set (promise 8). Nothing runs scripts or shell commands. */
-export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool]
+export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool, ...finishTools({ defineTool, target, assertLive, save, withPictures })]
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
-  return AI_TOOLS.filter((t) => t.readOnly || key.permission === 'edit')
+  return AI_TOOLS.filter((t) => {
+    if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
+    if (t.name === 'finish_set') return key.permission === 'edit' && !!key.aiDraft && !!key.scope?.finish
+    return t.readOnly || key.permission === 'edit'
+  })
 }
 
 export async function callTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolOutput> {
