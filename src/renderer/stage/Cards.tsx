@@ -42,6 +42,8 @@ export interface Recheck {
   onRun: () => void
 }
 
+export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
+
 export function ChecksCard({ stage, selected, onSelect, recheck }: {
   stage: StageView
   selected: string | null
@@ -50,8 +52,8 @@ export function ChecksCard({ stage, selected, onSelect, recheck }: {
 }): React.JSX.Element {
   const { failing, passing, notices } = numberChecks(stage.checks)
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
-    <li key={check.id}>
-      <button type="button" className="check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
+    <li key={checkKey(check)}>
+      <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
         <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
         <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
         <span className="check-amount">{check.amount}</span>

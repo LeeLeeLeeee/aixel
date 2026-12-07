@@ -43,9 +43,9 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
       referenceHeight: 44, characters: [], items: []
     }
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), profile)
-    // 고블린 was made with game-1 v1; the game wrote v2 since.
+    // 고블린 was made with game-1 v1; the game changed the tile size in v2.
     await createCharacter(lib.root, { name: '고블린', request: '횃불을 든 고블린', gameId: 'game-1' })
-    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 2 })
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 2, tileSize: { width: 24, height: 24 } })
     // 기사: a picture at 04, confirmed in the app. 바위: confirmed already, never sent.
     const knight = await importPicture(lib, await picture(temp, 'knight'), { name: '기사', palette: [DARK, RED] })
     const rock = await importPicture(lib, await picture(temp, 'rock'), { name: '바위', palette: [DARK, RED] })
@@ -58,7 +58,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     // 새 에셋 요청: the profile list names the version, and the hint says it is copied and watched.
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v2 · 팔레트 2색 · 캐릭터 키 44칸')
     await expect(page.locator('.lib-side')).toContainText('기본 캔버스는 64×64칸, 캐릭터 키는 44칸입니다.')
-    await expect(page.locator('.lib-side')).toContainText('프로필(v2)은 에셋 안에 복사해 두고, 라이브러리의 프로필이 바뀌면 에셋 화면에 알립니다.')
+    await expect(page.locator('.lib-side')).toContainText('프로필(v2)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
     await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
     await expect(row(page, '기사')).toContainText('프로필 없음')
     await expect(row(page, '기사')).toContainText('아직 안 보냄')
@@ -109,10 +109,10 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     const exportText = await page.locator('.asset-line .asset-export').boundingBox()
     expect(line && exportText && Math.abs(line.x + line.width - 24 - (exportText.x + exportText.width))).toBeLessThan(2)
 
-    // The game writes v3 while the screen is open: coming back to the window reads the profile again.
-    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 3 })
+    // The game restores its original rules and adds a reference; coming back reads the profile again.
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 3, characters: [{ name: '견본', file: 'sample.png' }] })
     await page.evaluate(() => (globalThis as unknown as EventTarget).dispatchEvent(new Event('focus')))
-    await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
+    await expect(page.locator('.asset-line .hint-warn')).toHaveCount(0)
 
     // The request screen showed v3; the game writes v4 before 만들기. Nothing is made and the list shows v4.
     await page.getByRole('button', { name: '라이브러리' }).click()
