@@ -146,7 +146,16 @@ function MotionDetail({
   if (!view) return <p className={status ? 'motion-status' : 'hint'} role="status">{status ?? '동작을 읽는 중입니다…'}</p>
   const currentPlan = plan ?? view.plan
   const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
-  const canRun = !busy && !pending && !waiting
+  const runWhy = busy ? '보내는 중입니다…'
+    : pending ? '지금 실행이 끝날 때까지 기다려 주세요.'
+      : waiting ? '먼저 실행 결과를 받아들이거나 버려 주세요.' : null
+  const canRun = runWhy === null
+  const cutsWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
+    : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.'
+      : !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+  const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
+  const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
+  const drawWhy = planWhy ?? (currentPlan.kind === 'draw' ? pick.why : null)
   const chosen = frameIds?.length ? frameIds : null
   const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
@@ -232,13 +241,14 @@ function MotionDetail({
               <h2>정한 컷만 다시</h2>
               <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
               <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              <RunChoiceFields pick={pick} />
               <div className="motion-actions">
-                <ToolPicker pick={pick} />
-                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice || needsFrames || !reason.trim() || pick.why !== null} onClick={() => void act(() =>
+                <button type="button" className="btn" disabled={cutsWhy !== null} aria-describedby="motion-cuts-why" onClick={() => void act(() =>
                   start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, picked, view)
                 )}>고른 컷 다시 요청</button>
                 <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
               </div>
+              <p id="motion-cuts-why" className="hint hint-warn why-slot">{cutsWhy ?? ''}</p>
             </section>
           ) : null}
           {needsFrames ? (
@@ -253,7 +263,7 @@ function MotionDetail({
             }}>
               <h2>컷 계획</h2>
               <p className="motion-description">{view.request.description}</p>
-              <fieldset disabled={!canRun || view.selectedSourceVersion !== view.latestSourceVersion}>
+              <fieldset disabled={planWhy !== null}>
                 <label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">틀을 따라 새로 그리기</option>
@@ -262,16 +272,17 @@ function MotionDetail({
                 </label>
                 {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 <PlanTable plan={currentPlan} onChange={setPlan} />
+                {currentPlan.kind === 'draw' ? <RunChoiceFields pick={pick} /> : null}
                 <div className="motion-actions">
-                  {currentPlan.kind === 'draw' ? <ToolPicker pick={pick} /> : null}
-                  <button type="button" className="btn" onClick={() => void act(async () => {
+                  <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
                     setView(await window.aixelMotions.plan(target, currentPlan))
                     setPlan(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
-                  <button type="submit" className="btn" disabled={currentPlan.kind === 'draw' && pick.why !== null}>계획 승인하고 컷 만들기</button>
+                  <button type="submit" className="btn" disabled={drawWhy !== null} aria-describedby="motion-plan-why">계획 승인하고 컷 만들기</button>
                 </div>
               </fieldset>
+              <p id="motion-plan-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
             </form>
           ) : null}
           {view.canRetryDraw && !chosen ? (
@@ -279,12 +290,13 @@ function MotionDetail({
               <h2>동작 전체 다시 받기</h2>
               <p className="hint">동작이 틀렸을 때 한 번 다시 받을 수 있습니다. 두 결과를 보고 어느 쪽을 쓸지 고릅니다.</p>
               <label>동작이 틀린 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              <RunChoiceFields pick={pick} />
               <div className="motion-actions">
-                <ToolPicker pick={pick} />
-                <button type="button" className="btn" disabled={!canRun || !reason.trim() || pick.why !== null} onClick={() => void act(() =>
+                <button type="button" className="btn" disabled={restartWhy !== null} aria-describedby="motion-restart-why" onClick={() => void act(() =>
                   start({ kind: 'redo', redo: { kind: 'restart', reason } }, picked, view)
                 )}>전체 컷 다시 요청</button>
               </div>
+              <p id="motion-restart-why" className="hint hint-warn why-slot">{restartWhy ?? ''}</p>
             </section>
           ) : null}
           {view.draftHash && !needsFrames ? (
@@ -333,15 +345,6 @@ function MotionDetail({
         </div>
       </div>
     </>
-  )
-}
-
-function ToolPicker({ pick }: { pick: ReturnType<typeof useRunChoice> }) {
-  return (
-    <div>
-      <RunChoiceFields pick={pick} />
-      {pick.why ? <p className="hint hint-warn">{pick.why}</p> : null}
-    </div>
   )
 }
 
