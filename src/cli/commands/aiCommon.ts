@@ -3,7 +3,7 @@ import { openAsset, type AssetHandle } from '../../core/asset'
 import { KeyRing, type KeyPermission, type RunKey } from '../../core/ai/keys'
 import type { ToolOutput } from '../../core/ai/tools'
 import { openLibrary } from '../../core/library'
-import { getMethod } from '../../core/method'
+import { exportStageOf } from '../../core/stages/kinds'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { StageStore } from '../../core/stage'
 
@@ -38,7 +38,7 @@ export function rectOption(options: Record<string, string>, name: string): { x: 
 export async function openStage(args: CommandArgs): Promise<{ asset: AssetHandle; stage: StageStore<PixelDocument> }> {
   const lib = await openLibrary(need(args.positional, 0, '라이브러리 폴더'))
   const asset = await openAsset(lib, need(args.positional, 1, 'assetId'))
-  const stageId = args.options.stage ?? getMethod(asset.meta.method).exportStage
+  const stageId = args.options.stage ?? await exportStageOf(asset)
   return { asset, stage: new StageStore<PixelDocument>(asset, stageId) }
 }
 

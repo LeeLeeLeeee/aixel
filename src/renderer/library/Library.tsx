@@ -3,7 +3,9 @@ import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import type { CharacterSize } from '../../shared/stageSetup'
+import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
@@ -116,7 +118,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset root={library.root} onMade={(t) => {
+            <NewAsset root={library.root} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
@@ -273,7 +275,6 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
-const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
 const METHODS = ['픽셀', '2D 그림', '3D']
 
 function profileText(p: StageDefaults): string {
@@ -291,7 +292,11 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+const CLOSED_KINDS = KIND_CARDS.filter((card) => card.closedWhy)
+
+function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+  const [kind, setKind] = useState<KindId>('character')
+  const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
@@ -317,16 +322,19 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : pick.why
+  const other = kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen)
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' :
+    other?.why ?? (busy ? '만드는 중입니다…' : pick.why)
 
   const make = async (): Promise<void> => {
     if (why) return
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelStageSetup.createCharacter({
-        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed, profileVersion: chosen?.profileVersion
-      })
+      const asked = { root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
+      const made = other
+        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings })
+        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -352,13 +360,17 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       <h2>새 에셋 만들기</h2>
       <div className="field-label">종류</div>
       <div className="pill-row">
-        {KINDS.map((k) => (
-          <button key={k} type="button" className="pill" aria-pressed={k === '캐릭터'} disabled={k !== '캐릭터'}>
-            {k}
+        {KIND_CARDS.map((card) => (
+          <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={card.closedWhy !== null}
+            title={card.closedWhy ?? card.examples} onClick={() => setKind(card.id)}>
+            {card.label}
           </button>
         ))}
       </div>
-      <p className="hint">지금은 캐릭터만 만들 수 있습니다. 다른 종류는 다음 판에서 엽니다.</p>
+      <p className="hint">
+        {`${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것. `}
+        {CLOSED_KINDS.length ? `${CLOSED_KINDS.map((card) => card.label).join(', ')}는 다음 판(M6b)에서 엽니다.` : ''}
+      </p>
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
         {METHODS.map((m) => (
@@ -393,27 +405,35 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
         ))}
         <option value="">고르지 않음</option>
       </select>
-      <p className="hint">
-        {chosen
-          ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 프로필이 바뀌면 에셋 화면에 알립니다.`
-          : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+      <p className="hint profile-hint">
+        {kind !== 'character'
+          ? chosen ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색` : '색 수'}을 따릅니다. 크기는 아래 칸에서 정합니다.` : '프로필 없이 만듭니다. 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 크기는 아래 칸에서 정합니다.'
+          : chosen
+            ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 프로필이 바뀌면 에셋 화면에 알립니다.`
+            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
-      <div className="field-label">크기 (비우면 위 기준)</div>
-      <div className="size-row">
-        {SIZE_FIELDS.map(([key, label]) => (
-          <label key={key} className="size-field">
-            <span className="hint">{label}</span>
-            <input
-              className="input input-sm"
-              inputMode="numeric"
-              aria-label={`크기 ${label}`}
-              value={size[key]}
-              onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
-            />
-          </label>
-        ))}
-      </div>
-      <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+      {kind !== 'character' ? (
+        <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} />
+      ) : (
+        <div className="kind-fields">
+          <div className="field-label">크기 (비우면 위 기준)</div>
+          <div className="size-row">
+            {SIZE_FIELDS.map(([key, label]) => (
+              <label key={key} className="size-field">
+                <span className="hint">{label}</span>
+                <input
+                  className="input input-sm"
+                  inputMode="numeric"
+                  aria-label={`크기 ${label}`}
+                  value={size[key]}
+                  onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+        </div>
+      )}
       <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
       <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
         에셋 만들기

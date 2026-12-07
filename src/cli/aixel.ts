@@ -5,7 +5,7 @@ import { writeExportBundle } from '../core/exportBundle'
 import { exists } from '../core/fsx'
 import { importPicture } from '../core/importPicture'
 import { createLibrary, openLibrary } from '../core/library'
-import { getMethod } from '../core/method'
+import { exportStageOf } from '../core/stages/kinds'
 import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { StageStore } from '../core/stage'
@@ -96,7 +96,7 @@ async function run(argv: string[]): Promise<void> {
     case 'confirm': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const asset = await openAsset(lib, need(positional, 1, 'assetId'))
-      const stage = new StageStore(asset, getMethod(asset.meta.method).exportStage)
+      const stage = new StageStore(asset, await exportStageOf(asset))
       const version = await stage.commitVersion('human')
       console.log(`${asset.meta.name}: ${stage.stageId} v${version.version}로 확정했습니다`)
       return

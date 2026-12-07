@@ -439,3 +439,9 @@ h1 {
   max-height: 160px;
   overflow: auto;
 }
+
+/* M6a: 새 에셋의 종류별 칸. One height for every kind so picking a kind moves nothing below. */
+.profile-hint { min-height: 4.6em; }
+.kind-fields { display: flex; flex-direction: column; gap: 8px; min-height: 330px; }
+.kind-fields .check-line { margin-top: 0; }
+.kind-range { width: auto; height: 30px; }

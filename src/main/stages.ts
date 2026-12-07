@@ -10,6 +10,8 @@ import {
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { listAccounts } from './runner/executable'
+import { createKindAsset } from '../core/stages/kinds'
+import type { KindAssetRequest } from '../shared/kinds'
 import { STAGE_IPC, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -196,9 +198,17 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_SETUP_IPC.createAsset, async (_event, input: KindAssetRequest) => {
+    try {
+      const { asset, defaults } = await createKindAsset(input)
+      return { ok: true, assetId: asset.meta.assetId, defaults }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {
     try {
-      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version })) }
+      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version, tileSize: profile.tileSize })) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

@@ -259,3 +259,59 @@ export interface KindAssetRequest {
   profileVersion?: number
   settings: KindSettings
 }
+
+// ── M6a-core ──────────────────────────────────────────────
+
+/** Every stage id the M6a kinds add; the stage context accepts these besides the character base. */
+export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE] as const
+export type KindStageId = (typeof KIND_STAGE_IDS)[number]
+
+/**
+ * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
+ * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
+ */
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE]
+
+/** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE]
+
+const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
+
+/** Why these item settings cannot be made, or null. Shown beside 에셋 만들기 and refused again by the main process. */
+export function itemSettingsProblem(item: ItemSettings): string | null {
+  if (!ITEM_SIZES.some((size) => size === item.size)) return `아이템 크기는 ${ITEM_SIZES.join(', ')} 가운데 하나로 골라 주세요.`
+  if (item.madeFor !== null && !item.held) return '들 캐릭터는 손에 드는 물건일 때만 고를 수 있습니다.'
+  return null
+}
+
+export function propSettingsProblem(prop: PropSettings): string | null {
+  const { cols, rows } = prop.footprint
+  if (!whole(cols, 1, 8) || !whole(rows, 1, 8)) return '차지하는 칸은 가로와 세로 1부터 8까지로 적어 주세요.'
+  if (!whole(prop.heightAllowance, 0, 8)) return '위쪽 여유는 0부터 8칸까지로 적어 주세요.'
+  if (!whole(prop.tileSize, 8, 64)) return '한 칸 크기는 8부터 64px까지로 적어 주세요.'
+  if (prop.view === 'quarter' && prop.tileSize % 2) return '쿼터뷰 소품의 한 칸 크기는 짝수로 적어 주세요.'
+  if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '문틀은 1×1칸 소품만 쓸 수 있습니다.'
+  return null
+}
+
+export function effectSettingsProblem(effect: EffectSettings): string | null {
+  if (!whole(effect.frameWidth, 8, 256) || !whole(effect.frameHeight, 8, 256)) return '프레임 가로와 세로는 8부터 256칸까지로 적어 주세요.'
+  if (!whole(effect.frameCount, 1, 64)) return '프레임 수는 1부터 64장까지로 적어 주세요.'
+  if (!whole(effect.durationMs, 20, 60000)) return '프레임 시간은 20부터 60000ms까지로 적어 주세요.'
+  return null
+}
+
+export function kindSettingsProblem(settings: KindSettings): string | null {
+  if (settings.kind === 'item') return itemSettingsProblem(settings.item)
+  if (settings.kind === 'prop') return propSettingsProblem(settings.prop)
+  return effectSettingsProblem(settings.effect)
+}
+
+/** game-workbench `propCanvas`: the picture size for a prop's footprint, view and height allowance. */
+export function propCanvas(prop: PropSettings): { width: number; height: number } {
+  const { cols, rows } = prop.footprint
+  if (prop.view === 'quarter') {
+    return { width: Math.ceil((cols + rows) * prop.tileSize / 2), height: Math.ceil((cols + rows) * prop.tileSize / 4 + prop.heightAllowance * prop.tileSize) }
+  }
+  return { width: cols * prop.tileSize, height: (rows + prop.heightAllowance) * prop.tileSize }
+}

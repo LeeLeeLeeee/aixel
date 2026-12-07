@@ -11,6 +11,7 @@ import { BASE_PICTURE, motionFrames } from './methods/pixel'
 import { parsePixelDocument } from './methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste } from './png'
+import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
@@ -91,10 +92,11 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
 async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
-  const stage = new StageStore(asset, method.exportStage)
+  const exportStage = await exportStageOf(asset)
+  const stage = new StageStore(asset, exportStage)
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
-  if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${method.exportStage} 단계). 먼저 확정해 주세요`)
+  if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${exportStage} 단계). 먼저 확정해 주세요`)
   const ctx = { blobs: asset.blobs }
   const out = await method.exportFiles(version.document, ctx, asset.meta)
 

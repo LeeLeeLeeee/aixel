@@ -3,7 +3,7 @@ import { KeyRing, type KeyGrant } from '../../core/ai/keys'
 import { serveStdio, startAiHttpServer } from '../../core/ai/mcp'
 import { openAsset } from '../../core/asset'
 import { openLibrary } from '../../core/library'
-import { getMethod } from '../../core/method'
+import { exportStageOf } from '../../core/stages/kinds'
 import { need, type CommandArgs, type Command } from './aiCommon'
 
 async function grant(args: CommandArgs): Promise<KeyGrant> {
@@ -17,7 +17,7 @@ async function grant(args: CommandArgs): Promise<KeyGrant> {
     runId: need([args.options.run], 0, '--run(실행 ID)'),
     libraryRoot: lib.root,
     assets,
-    stageId: args.options.stage ?? getMethod(first.meta.method).exportStage,
+    stageId: args.options.stage ?? await exportStageOf(first),
     permission
   }
 }

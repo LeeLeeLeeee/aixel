@@ -13,6 +13,7 @@ import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
 import { josa } from '../shared/korean'
+import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorTag, EditorView } from '../shared/editor'
 
@@ -21,7 +22,7 @@ const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
 const MOTION_STAGE = /^motion-/
 
 function stageLabel(stageId: string): string {
-  return STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
+  return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
 }
 
 /** What an action adds to the edit: its reason and the cut to show after it is saved. */

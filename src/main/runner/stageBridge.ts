@@ -4,6 +4,7 @@
 // (04 손질, and 이유만/칠한 곳 redo on any stage with a draft).
 import type { RunStartRequest, RunTarget, RunTask } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
+import { KIND_STAGE_LABELS } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import type { BlobStore } from '../../core/blobs'
@@ -88,7 +89,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
 
 // ---------- the bridge used without the stages module ----------
 
-const STAGE_LABELS: Record<string, string> = { '01-design': '01 디자인', '02-pixel': '02 픽셀', '03-clean': '03 정리', '04-touch': '04 손질' }
+const STAGE_LABELS: Record<string, string> = { '01-design': '01 디자인', '02-pixel': '02 픽셀', '03-clean': '03 정리', '04-touch': '04 손질', ...KIND_STAGE_LABELS }
 
 /** Painted cells as rows: `y 12: x 3–7, 10`. */
 export function paintedText(cells: CellPoint[]): string {

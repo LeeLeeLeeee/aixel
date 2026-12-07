@@ -17,6 +17,8 @@ export interface AssetRow {
   exportVersion?: number | null
   /** The game profile the asset was made with, in words; `changed` when the library's copy is not that version. */
   profile?: { text: string; changed: boolean } | null
+  /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
+  kind?: string
 }
 
 export interface LibraryView {

@@ -1,0 +1,99 @@
+/**
+ * M6a-core: the stages of items, props and effects. The graph comes from the kind registry
+ * (`src/core/kinds/registry.ts`) and the request file the asset was made with; characters keep `characterGraph`.
+ * Explained in docs/contracts/m6a-kinds.md 1–2절.
+ */
+
+import { join } from 'node:path'
+import { createAsset, openAsset, type AssetHandle } from '../asset'
+import type { BlobRef } from '../blobs'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
+import { openLibrary, readProfile } from '../library'
+import { getMethod } from '../method'
+import { ro } from '../../shared/korean'
+import { KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
+import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
+import { characterGraph, profilePicture } from './character'
+import { pngUrl } from './pictures'
+
+/** What the finishing script left beside its checks (`saveStageArtifacts`, under the judged document's hash). */
+export interface KindArtifacts {
+  /** 05 소품: the box from the lowest three opaque rows. */
+  suggestedCollision: EdgeBox | null
+  /** Review pictures with the label the screen shows. */
+  review: { label: string; blob: BlobRef }[]
+}
+
+const requestPath = (asset: AssetHandle): string => join(asset.dir, 'kind-request.json')
+
+/** The request file of an item, prop or effect, or null for characters and for pictures brought in without one. */
+export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFile | null> {
+  if (!isM6aKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
+  const path = requestPath(asset)
+  return await exists(path) ? await readJson(path) as KindRequestFile : null
+}
+
+/** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
+export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
+  const request = await readKindRequest(asset)
+  if (!request || !isM6aKind(asset.meta.kind)) return characterGraph(asset)
+  return KIND_STAGES[asset.meta.kind].graph(asset, request)
+}
+
+/** The stage that is sent to the game and shown in the library list: the graph's, or the drawing method's (04 손질). */
+export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
+  return (await stageGraph(asset)).exportStage ?? getMethod(asset.meta.method).exportStage
+}
+
+export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
+  const name = input.name.trim()
+  const request = input.request.trim()
+  const kind = input.settings.kind
+  if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!isM6aKind(kind)) throw new Error('만들 수 없는 종류입니다')
+  if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
+    throw new Error('게임 프로필 ID가 올바르지 않습니다')
+  }
+  const lib = await openLibrary(input.root)
+  const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
+  if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
+    throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+  }
+  const { place, ...defaults } = KIND_STAGES[kind].defaults(input.settings, profile)
+  const madeFor = input.settings.kind === 'item' ? input.settings.item.madeFor : null
+  if (madeFor) {
+    const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
+    if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
+  }
+  const asset = await createAsset(lib, { name, kind, method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+    const references: KindRequestFile['references'] = []
+    const pictures = kind === 'item' ? profile?.items ?? [] : []
+    for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
+    const file: KindRequestFile = { schemaVersion: 1, request, settings: input.settings, defaults, place, profile, references }
+    await writeJsonAtomic(requestPath(staged), file)
+  })
+  return { asset, defaults }
+}
+
+/** Blocks confirming a finishing stage until its script has judged this very draft (`judged`: checks saved for its hash). */
+export function finishRunCheck(def: StageDef, judged: boolean, frameId: string): StageCheck[] {
+  if (!KIND_JUDGED_STAGES.includes(def.id)) return []
+  return [{
+    id: 'finish-run', label: '마무리 검사', level: 'block', ok: judged,
+    text: judged ? '이 작업본을 검사했습니다.' : `${def.label}를 실행하거나 다시 검사해 주세요.`,
+    amount: judged ? '검사함' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/** What the kind panel beside the picture shows. `finish` stays null until the document carries it (1-3절, after M5). */
+export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined): Promise<KindPanelView | undefined> {
+  if (!def.kindPanel) return
+  const request = await readKindRequest(asset)
+  return {
+    panel: def.kindPanel, finish: null,
+    suggestedCollision: saved?.suggestedCollision ?? null,
+    tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
+    review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))
+  }
+}

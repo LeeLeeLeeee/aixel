@@ -255,6 +255,8 @@ export interface StageDefaults {
   widenedFrom?: { width: number; height: number }
   /** The profile's own version (listProfiles), copied into the asset with it. */
   profileVersion?: number
+  /** M6a. The profile's tile (listProfiles), for a prop's default tile size. */
+  tileSize?: { width: number; height: number } | null
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */

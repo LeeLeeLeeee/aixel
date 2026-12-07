@@ -11,7 +11,9 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { KIND_DRAFT_FROM_INPUT } from '../../shared/kinds'
+import { finishRunCheck, kindPanelView, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { blockingChecks, staleChecks } from './recheck'
 
@@ -22,6 +24,8 @@ type CandidateRecord = Omit<DesignCandidate, 'preview'>
 interface StageArtifacts {
   checks: StageCheck[]
   proposals: StageView['proposals']
+  /** M6a. Left by a finishing script beside its checks. */
+  kind?: KindArtifacts
 }
 
 export function store(ctx: StageContext): StageStore<PixelDocument> {
@@ -165,7 +169,7 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
 }
 
 export async function ensureTouch(ctx: StageContext): Promise<void> {
-  if (ctx.id !== TOUCH || await readDraft(ctx)) return
+  if ((ctx.id !== TOUCH && !KIND_DRAFT_FROM_INPUT.includes(ctx.id)) || await readDraft(ctx)) return
   await graphLock(ctx.asset, async () => {
     if (await readDraft(ctx)) return
     const inputs = await newestInputs(ctx)
@@ -239,7 +243,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       amount: occupied ? '1장' : '0장', cells: [], cellCount: 0, frameId: doc.frames[0].id, candidateId: null, proposalId: null
     })
   }
-  return { checks: [...saved.checks, ...checks], proposals: saved.proposals }
+  checks.push(...finishRunCheck(ctx.def, own, doc.frames[0].id))
+  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
@@ -312,7 +317,8 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
           sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
-      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null
+      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null,
+    kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined)
   }
 }
 
@@ -324,7 +330,7 @@ export async function openStage(target: StageTarget): Promise<StageView> {
 
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
   const asset = await stageAsset(target)
-  const graph = characterGraph(asset)
+  const graph = await stageGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   return { graph, stages }
 }

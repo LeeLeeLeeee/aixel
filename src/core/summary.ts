@@ -3,6 +3,8 @@ import { listAssetIds, profileState, profileText, type Library } from './library
 import { getMethod } from './method'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
+import { exportStageOf } from './stages/kinds'
+import { KIND_STAGE_LABELS } from '../shared/kinds'
 
 /** Stage names people read. Kinds and methods add theirs as stages are built (M2). */
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
@@ -38,7 +40,8 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
   try {
     const asset = await openAsset(lib, assetId)
     const method = getMethod(asset.meta.method)
-    const stage = new StageStore(asset, method.exportStage)
+    const exportStage = await exportStageOf(asset)
+    const stage = new StageStore(asset, exportStage)
     const hasDraft = await stage.hasDraft()
     const draft = hasDraft ? await stage.readDraft() : null
     const latest = await stage.latestVersion()
@@ -52,7 +55,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       kind: asset.meta.kind,
       method: method.id,
       methodLabel: method.label,
-      stageLabel: STAGE_LABELS[method.exportStage] ?? method.exportStage,
+      stageLabel: STAGE_LABELS[exportStage] ?? KIND_STAGE_LABELS[exportStage] ?? exportStage,
       stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
       exportText: exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
       exportDate: exported?.at ?? null,
