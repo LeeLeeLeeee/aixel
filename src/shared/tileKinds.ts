@@ -1,0 +1,340 @@
+/**
+ * M6b 약속: 재질, 타일셋, 벽 세트. Plain data only: the window, the main process, the CLI and the Python run folder
+ * use these shapes. Explained in docs/contracts/m6b-kinds.md.
+ *
+ * These three kinds join the M6a kind registry (src/shared/kinds.ts, src/core/kinds/registry.ts). The M6a lines that
+ * still name only item, prop and effect (`KindSettings`, `KindFinish`, `KindPanel`, `KindAssetJson.kind`,
+ * `KindEntry.kind`, `KIND_CARDS.closedWhy`) are widened with the types here after M6a is merged (m6b-kinds.md 1-2절).
+ */
+
+import type { AssetInputChoice } from './assetInputs'
+
+// ── 종류 ───────────────────────────────────────────────────
+
+/** The kinds M6b makes. Same ids as core `ASSET_KINDS` and shared `KindId`. */
+export type TileKind = 'material' | 'tileset' | 'wall'
+
+/** Same three views as props (`PropView`). A profile's `side` is `side`, `top` is `top-down`; `quarter` is picked by hand. */
+export type TileView = 'side' | 'top-down' | 'quarter'
+
+// ── 단계 이름 ──────────────────────────────────────────────
+
+/** All three kinds run the character base line (01–04) first, then their own finishing stage. */
+export const MATERIAL_FINISH_STAGE = '05-material'
+export const TILESET_FINISH_STAGE = '05-tileset'
+export const WALL_FINISH_STAGE = '05-wall'
+
+export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE] as const
+export type TileKindStageId = (typeof TILE_KIND_STAGE_IDS)[number]
+
+export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> = {
+  [MATERIAL_FINISH_STAGE]: '05 마무리',
+  [TILESET_FINISH_STAGE]: '05 마무리',
+  [WALL_FINISH_STAGE]: '05 마무리'
+}
+
+/**
+ * The kind panel each finishing stage shows beside the picture (`StageDef.kindPanel`).
+ * - `material`: the tile repeated by its direction (모두 3×3, 가로 3×1, 세로 1×3), variants mixed or side by side,
+ *   the edge strips of the middle tile with their seam state in words.
+ * - `tileset`: the assembled island (default) or the tile sheet; tile number, mask in words and neighbour state.
+ * - `wall`: the sample room (high back wall, low front wall, a standing character) and the seam list.
+ */
+export type TileKindPanel = 'material' | 'tileset' | 'wall'
+
+// ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
+
+export type RepeatDirection = 'horizontal' | 'vertical' | 'both'
+export const REPEAT_LABELS: Readonly<Record<RepeatDirection, string>> = { horizontal: '가로', vertical: '세로', both: '모두' }
+
+export type MaterialEdge = 'left' | 'right' | 'top' | 'bottom'
+export const MATERIAL_EDGE_LABELS: Readonly<Record<MaterialEdge, string>> = { left: '왼쪽', right: '오른쪽', top: '위쪽', bottom: '아래쪽' }
+
+export interface MaterialSettings {
+  /** One tile in pixels, 8–64. From the profile's tile size (width = height), or 16. Locked once the asset is made. */
+  tileSize: number
+  view: TileView
+  repeat: RepeatDirection
+  /** Tiles that repeat the same edges with different insides, 1–4. Cut from the 02 swatch in 05. */
+  variants: number
+}
+
+export type TilesetLayout = 16 | 47
+
+/**
+ * One side of a tileset. `asset`: a material of this library whose confirmed 05 version the tileset reads (its first
+ * tile is the 01 reference, its colours join the palette and decide the mask check). The slot is `upper` or `lower`
+ * (assetInputs.ts); the version is pinned in the 01 version's inputs and 앞이 바뀜 shows when the material moves.
+ */
+export type TilesetMaterialChoice =
+  | { source: 'words'; description: string }
+  | { source: 'asset'; assetId: string }
+
+export interface TilesetSettings {
+  /** 8–64; even for `quarter` (diamonds meet at half tiles). */
+  tileSize: number
+  view: TileView
+  /** 16: corner masks on a half-tile shifted layer (dual grid). 47: eight-neighbour masks for per-cell terrain. */
+  layout: TilesetLayout
+  /** 위 재질(땅) and 아래 재질(빈 곳). Not the same material, not the same words. Words are 1–200 characters. */
+  upper: TilesetMaterialChoice
+  lower: TilesetMaterialChoice
+}
+
+export type WallLayout = 6 | 10
+
+export interface WallSettings {
+  /** Walls are quarter view only (the game's room editor joins them on the diamond grid). */
+  view: 'quarter'
+  /** 8–64, even. */
+  tileSize: number
+  /** Wall height in tiles, 1–4. */
+  height: number
+  /** 6 pieces (straights, corners, ends) or 10 (also start ends and side corners). */
+  layout: WallLayout
+  /**
+   * A character asset of this library stood in the 05 sample room, or null for a plain silhouette. Read at its latest
+   * confirmed export version each run; not an input (no 앞이 바뀜), like M6a's 들 캐릭터.
+   */
+  actor: string | null
+}
+
+export type TileKindSettings =
+  | { kind: 'material'; material: MaterialSettings }
+  | { kind: 'tileset'; tileset: TilesetSettings }
+  | { kind: 'wall'; wall: WallSettings }
+
+// ── 마무리 값 (문서의 `finish`) ──────────────────────────────
+
+/** A blob in the asset's `blobs/` (core `BlobRef`). */
+export interface TileBlobRef {
+  hash: string
+  ext: 'png'
+}
+
+/**
+ * The finishing values a stage's version locks with its picture (`PixelDocument.finish`, M6a 1-3절).
+ *
+ * - `material`: the variants are the document's cuts in order (cut 1 = 변형 1). Nothing else is chosen by hand.
+ *   `swatch` says where 05 cut each variant from the 02 swatch (null for variants made from palette swaps or drawn).
+ * - `tileset`: which cut holds which tile. `tiles[i]` is the cut of sheet index i (16 or 47 entries); `lower` is the
+ *   47-tile plain lower cut (null for 16: the game uses tile 0); `variants` are extra plain-inside cuts per side and
+ *   `weights` how often each shows (index 0 = the plain tile). `harmonized`: edge pixels 05's first run evened out.
+ * - `wall`: the high and low pieces 05 cut from the confirmed picture, as two strips in blobs. The picture itself is
+ *   never edited in 05 (wall fixes go back to 04), so the strips always match the cells; null before the first run.
+ */
+export type TileKindFinish =
+  | { kind: 'material'; swatch: { cut: string; x: number; y: number }[] | null }
+  | {
+      kind: 'tileset'
+      tiles: string[]
+      lower: string | null
+      variants: { upper: string[]; lower: string[] }
+      weights: { upper: number[]; lower: number[] } | null
+      harmonized: { changedPixels: number } | null
+    }
+  | { kind: 'wall'; pieces: { high: TileBlobRef; low: TileBlobRef } | null }
+
+// ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
+
+/** Bundle file names. The game already installs these kinds under fixed names, so no renaming is needed. */
+export const TILE_KIND_BUNDLE_FILES = {
+  material: { tiles: 'tiles.png', json: 'material.json' },
+  tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', json: 'tileset.json' },
+  wall: { high: 'walls.png', low: 'walls-low.png', json: 'wall.json' }
+} as const
+
+/** `asset.json` of a tile-kind bundle: the kind and the production palette. The game writes its own motions. */
+export interface TileKindAssetJson {
+  version: 1
+  kind: TileKind
+  palette?: { file: null; colors: string[] }
+}
+
+export interface SeamEdgeJson {
+  edge: MaterialEdge
+  difference: number
+  inside: number
+  threshold: number
+  score: number
+  ok: boolean
+  severity: 'pass' | 'warning' | 'fail'
+  detail?: string
+}
+
+/** game-workbench `material.json` (`MaterialOutput`). All fields are aixel's. */
+export interface MaterialJson {
+  version: 1
+  tileSize: number
+  repeat: RepeatDirection
+  variants: number
+  /** One row per variant, one entry per repeated edge (`left right` / `top bottom` / all four). */
+  seams: SeamEdgeJson[][]
+  /** Variant pairs across each repeated axis, when there are 2–4 variants. */
+  mixedSeams?: { axis: 'horizontal' | 'vertical'; from: number; to: number; score: number; severity: 'pass' | 'warning' | 'fail' }[]
+}
+
+/** game-workbench `tileset.json` v1 as `tools/make/tileset.py` writes it. All fields are aixel's. */
+export interface TilesetJson {
+  version: 1
+  layout: TilesetLayout
+  tileSize: number
+  view: TileView
+  tileWidth: number
+  /** `tileSize` for square views, `tileSize / 2` for quarter. */
+  tileHeight: number
+  columns: 8
+  tiles: { index: number; bitmask: number; atlas: [number, number]; source: [number, number] }[]
+  mismatches: { a: number; b: number; direction: 'right' | 'bottom'; pixels: number }[]
+  pairs: number
+  /** `lower.png` for 47 tiles, null for 16 (tile 0 is the lower ground). `lower.png` is in the bundle either way. */
+  lower: 'lower.png' | null
+  /** Godot connection names (tilesetRules.json), as tileset.py writes them. */
+  godot: Record<string, unknown>
+  variants?: { file: 'variants.png'; upper: number; lower: number; weights: { upper: number[]; lower: number[] } }
+  harmonized?: { changedPixels: number }
+}
+
+/** game-workbench `wall.json` v1 (`wallOutputSizes` reads it). All fields are aixel's. */
+export interface WallJson {
+  version: 1
+  view: 'quarter'
+  tileSize: number
+  tileWidth: number
+  tileHeight: number
+  columns: WallLayout
+  high: { file: 'walls.png'; height: number }
+  low: { file: 'walls-low.png'; height: number }
+  /** In wallRules.json order: role and neighbour mask per piece, `atlas: [index, 0]`. */
+  pieces: { index: number; role: string; mask: number; atlas: [number, 0] }[]
+  /** wallRules.json `fallback`. */
+  fallback: number
+}
+
+/**
+ * Fields `export.json` gains for a tileset (bundle version stays 2). The game installs materials under its own folder
+ * names, so a side made from a material names it by aixel ids; the game turns it into its map terrain identity.
+ */
+export interface TilesetExportFields {
+  materials: {
+    upper: { source: 'words'; description: string } | { source: 'asset'; assetId: string; name: string }
+    lower: { source: 'words'; description: string } | { source: 'asset'; assetId: string; name: string }
+  }
+}
+
+// ── 새 에셋 만들기 ────────────────────────────────────────
+
+/** `createAsset` (stageSetup.ts) for the tile kinds. Same fields as M6a's `KindAssetRequest`, with tile settings. */
+export interface TileKindAssetRequest {
+  root: string
+  name: string
+  request: string
+  gameId: string | null
+  profileVersion?: number
+  settings: TileKindSettings
+  /** Other assets this one starts from (a tileset's materials, a design source); validated by the main process. */
+  assetInputs: AssetInputChoice[]
+}
+
+// ── 값 범위 ────────────────────────────────────────────────
+
+const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
+const TILE_SIZE_TEXT = '한 칸 크기는 8부터 64px까지로 적어 주세요.'
+const EVEN_TEXT = '쿼터뷰는 반 칸씩 맞물려 한 칸 크기가 짝수여야 합니다.'
+export const TILESET_WORDS_LIMIT = 200
+
+export function materialSettingsProblem(material: MaterialSettings): string | null {
+  if (!whole(material.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (!whole(material.variants, 1, 4)) return '변형은 1부터 4종까지로 골라 주세요.'
+  return null
+}
+
+function wordsProblem(choice: TilesetMaterialChoice): string | null {
+  if (choice.source === 'asset') return null
+  const length = [...choice.description.trim()].length
+  if (length === 0) return '재질을 고르거나 말로 설명해 주세요.'
+  if (length > TILESET_WORDS_LIMIT) return `재질 설명은 ${TILESET_WORDS_LIMIT}자까지 적을 수 있습니다.`
+  return null
+}
+
+function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boolean {
+  if (a.source === 'asset' && b.source === 'asset') return a.assetId === b.assetId
+  if (a.source === 'words' && b.source === 'words') return a.description.trim() === b.description.trim()
+  return false
+}
+
+/** Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core. */
+export function tilesetSettingsProblem(tileset: TilesetSettings): string | null {
+  if (!whole(tileset.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (tileset.view === 'quarter' && tileset.tileSize % 2) return EVEN_TEXT
+  const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
+  if (words) return words
+  if (sameMaterial(tileset.upper, tileset.lower)) return '위와 아래에 서로 다른 재질을 고르거나 설명해 주세요.'
+  return null
+}
+
+export function wallSettingsProblem(wall: WallSettings): string | null {
+  if (!whole(wall.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (wall.tileSize % 2) return EVEN_TEXT
+  if (!whole(wall.height, 1, 4)) return '벽 높이는 1부터 4칸까지로 골라 주세요.'
+  return null
+}
+
+export function tileKindSettingsProblem(settings: TileKindSettings): string | null {
+  if (settings.kind === 'material') return materialSettingsProblem(settings.material)
+  if (settings.kind === 'tileset') return tilesetSettingsProblem(settings.tileset)
+  return wallSettingsProblem(settings.wall)
+}
+
+// ── 02 캔버스 ──────────────────────────────────────────────
+
+/** 02–04 of a material work on one tile. 05 adds the other variants as cuts of the same size. */
+export function materialCanvas(material: MaterialSettings): { width: number; height: number } {
+  return { width: material.tileSize, height: material.tileSize }
+}
+
+/**
+ * Side of the reference island in tiles (game-workbench `tilesetRules.json` `island`: 14 rows of 14). 16 tiles use the
+ * corner grid, a tile smaller each way.
+ */
+export const TILESET_ISLAND_SIDE = 14
+
+/** game-workbench `tileDimensions`: one tile's picture size. */
+export function tilesetTileSize(tileset: TilesetSettings): { width: number; height: number } {
+  return { width: tileset.tileSize, height: tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize }
+}
+
+/** game-workbench `tilesetCanvas`: 02–04 of a tileset work on the whole island. */
+export function tilesetCanvas(tileset: TilesetSettings): { width: number; height: number } {
+  const side = TILESET_ISLAND_SIDE - (tileset.layout === 16 ? 1 : 0)
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  if (tileset.view === 'quarter') return { width: Math.ceil(side * w), height: Math.ceil(side * h) }
+  return { width: side * w, height: side * h }
+}
+
+/** game-workbench `wallSlots`: 02–04 of a wall set work on the reference frame with one slot per piece. */
+export function wallSlots(wall: WallSettings): { width: number; height: number; boxes: [number, number][] } {
+  const size = wall.tileSize
+  const cols = wall.layout / 2
+  const pieceHeight = wall.height * size + size / 2
+  const top = Math.floor(size * 7 / 8)
+  const stride = pieceHeight + 3 * size - 2 * top
+  return {
+    width: (cols * 5 + 1) * size / 2,
+    height: 2 * pieceHeight + 3 * size,
+    boxes: Array.from({ length: wall.layout }, (_, i): [number, number] => [size + i % cols * (5 * size / 2), top + Math.floor(i / cols) * stride])
+  }
+}
+
+// ── 확정의 까닭 (이음새와 이웃만 실패할 때) ─────────────────
+
+/**
+ * Checks a person may confirm past with a written reason (game-workbench: material seams, tileset neighbours). Any
+ * other failing block check still refuses confirming. Reason: 1–200 characters after trimming.
+ */
+export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonly string[]>> = {
+  [MATERIAL_FINISH_STAGE]: ['seams'],
+  [TILESET_FINISH_STAGE]: ['neighbours'],
+  [WALL_FINISH_STAGE]: []
+}
+export const CONFIRM_REASON_LIMIT = 200
