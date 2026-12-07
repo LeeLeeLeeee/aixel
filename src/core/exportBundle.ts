@@ -1,3 +1,4 @@
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -5,25 +6,40 @@ import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
+import { kindExporter } from './kinds/export'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
-import { parsePixelDocument } from './methods/pixel/document'
-import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste } from './png'
 import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
-import { StageStore } from './stage'
+import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
+import type { KindExportFields } from '../shared/kinds'
+import type { TilesetExportFields } from '../shared/tileKinds'
 
 export const EXPORT_BUNDLE_VERSION = 2
+const PARTS = RIG_STAGES[1]
 
-/** `exports/<assetId>/export.json` (export bundle spec v1 or v2). */
-export interface ExportJson {
+/** The stage a character's bundle is made from (06 부위 with a part rig). Kinds use `exportStageOf`, which calls this. */
+export { bundleStage } from './stages/kinds'
+
+export async function bundleDirections(asset: AssetHandle, source: VersionFile<unknown>) {
+  if (asset.meta.method !== 'pixel') return null
+  const latest = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+  const input = latest?.inputs[0]
+  return input?.stageId === source.stageId && sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash }) ? latest : null
+}
+
+/** `exports/<assetId>/export.json` (export bundle spec v1–v2). */
+export interface ExportJson extends KindExportFields {
   version: 1 | 2
   libraryId: string
   assetId: string
   exportVersion: number
+  exportedAt: string
   kind: AssetKind
   name: string
   motions: Record<string, { motionId: string; cutIds?: string[] }>
@@ -31,10 +47,14 @@ export interface ExportJson {
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
   rig: MethodExport['rig']
+  /** M6b: a tileset's upper and lower materials (tileKinds.ts `TilesetExportFields`), from the kind's `exportFields`. */
+  materials?: TilesetExportFields['materials']
 }
 
-/** Test seams: before the bundle is published, and right after (a crash there leaves only the pending note). */
-export interface ExportHooks {
+export interface ExportOptions {
+  resourceRoot?: string
+  pythonPath?: string
+  /** Test hooks around bundle publication. */
   beforePublish?: (tmpDir: string) => void | Promise<void>
   afterPublish?: () => void | Promise<void>
 }
@@ -61,7 +81,7 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
     exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
     documentHash: asString(raw.documentHash, 'pending.json documentHash'),
     ...(raw.motions !== undefined && { motions: Object.fromEntries(Object.entries(asRecord(raw.motions, 'pending.json motions')).map(([id, value]) => {
-      if (!/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
+      if (id !== DIRECTIONS_STAGE && !/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
       const motion = asRecord(value, 'pending.json motion')
       return [id, { version: asInt(motion.version, 'pending.json motion version', 1), documentHash: asString(motion.documentHash, 'pending.json motion documentHash') }]
     })) })
@@ -84,30 +104,76 @@ export async function pendingExport(lib: Library, assetId: string, stageDir: str
  * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
  * take the same export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
-  return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, hooks, version))
+  return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, options, version))
 }
 
-async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
+  const layer = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
+  if (layer?.kind !== 'rig-part') throw new Error('확정한 06 판에 부위 리그가 없습니다')
+  const baseFile = out.files.find(({ path }) => path === `${BASE_PICTURE}.png`)
+  if (!baseFile) throw new Error('내보낼 기준 그림을 찾을 수 없습니다')
+  const picture = await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
+  if (!picture.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('06 부위를 합친 기준 그림이 비어 있습니다')
+  baseFile.bytes = encodePng(picture)
+  out.rig = {
+    body: layer.skeleton?.body ?? asset.meta.partRig ?? null,
+    weaponPart: layer.parts.some(({ id, name, role }) => role !== 'fx' &&
+      /weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|shield|무기/i.test(`${id} ${name}`)),
+    hasPartRig: true
+  }
+}
+
+async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument): Promise<void> {
+  if (!doc.directions) return
+  const { set, base, drawn, flip } = doc.directions
+  out.assetJson.directions = { set, base, drawn: [base, ...Object.keys(drawn)], flip }
+  const ctx = { blobs: asset.blobs }
+  for (const [name, frameId] of Object.entries(drawn)) {
+    const path = `${BASE_PICTURE}-${name}.png`
+    const previous = out.files.findIndex((file) => file.path === path)
+    const file = { path, bytes: encodePng(await renderFrame(doc, ctx, frameId, BODY_KINDS)) }
+    if (previous < 0) out.files.push(file)
+    else out.files[previous] = file
+  }
+}
+
+async function writeLocked(lib: Library, assetId: string, options: ExportOptions | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
-  const exportStage = await exportStageOf(asset)
-  const stage = new StageStore(asset, exportStage)
+  const stage = new StageStore(asset, await exportStageOf(asset))
+  if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
-  if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${exportStage} 단계). 먼저 확정해 주세요`)
+  if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
   const ctx = { blobs: asset.blobs }
-  const out = await method.exportFiles(version.document, ctx, asset.meta)
+  const isRig = stage.stageId === PARTS
+  let baseSource = version
+  if (isRig) {
+    const joints = version.inputs.find(({ stageId }) => stageId === RIG_STAGES[0])
+    const jointVersion = joints && await new StageStore(asset, joints.stageId).readVersion(joints.version)
+    const input = jointVersion?.inputs.find(({ stageId }) => stageId === method.exportStage)
+    if (!joints || jointVersion?.documentHash !== joints.hash || !input) throw new Error('06 판이 사용한 04 기준 그림을 찾을 수 없습니다')
+    baseSource = await new StageStore(asset, input.stageId).readVersion(input.version)
+    if (baseSource.documentHash !== input.hash) throw new Error('06 판이 사용한 04 기준 그림의 해시가 다릅니다')
+  }
+  const exportKind = kindExporter(asset, options)
+  const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
+  const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
+  if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
+  const directions = kindOut ? null : await bundleDirections(asset, version)
+  if (directions) await writeDirections(asset, out, directions.document)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
   const motionVersions: NonNullable<PendingExport['motions']> = {}
+  if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
   const olderSourceMotions: string[] = []
-  if (asset.meta.method === 'pixel') {
-    const doc = parsePixelDocument(version.document)
+  if (!kindOut && asset.meta.method === 'pixel') {
+    const doc = parsePixelDocument(baseSource.document)
     const tagged = motionFrames(doc)
-    const baseId = tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
+    const baseId = isRig ? parsePixelDocument(version.document).frames[0].id : tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
     for (const { name, frames } of tagged) {
       motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
     }
@@ -117,7 +183,8 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     for (const { stage, settings, latest } of await findMotions(asset)) {
       if (!latest) continue
       const { name, loop } = settings.request
-      if (!sameSource(latest.inputs[0], { version: version.version, hash: version.documentHash })) {
+      const source = settings.plan.kind === 'rig' ? version : baseSource
+      if (latest.inputs[0]?.stageId !== source.stageId || !sameSource(latest.inputs[0], { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) {
         olderSourceMotions.push(name)
       }
       if (names.has(name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${name}`)
@@ -135,7 +202,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
     }
-  } else {
+  } else if (!kindOut) {
     for (const name of out.motions.map((name) => name.normalize('NFC'))) {
       motions[name] = { motionId: motionIdFor(asset.meta, name) }
     }
@@ -166,16 +233,18 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,
+      exportedAt: new Date().toISOString(),
       kind: asset.meta.kind,
       name: asset.meta.name,
       motions,
       files: hashes,
       profile: asset.meta.profile,
-      // A migrated character's part rig stays in the game until M5 moves it; keep telling the game about it.
+      ...kindOut?.exportFields,
+      // Old migrations can still carry game-owned rig metadata without local rig files.
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
-    await hooks?.beforePublish?.(tmpDir)
+    await options?.beforePublish?.(tmpDir)
     const pending: PendingExport = {
       version: version.version, exportVersion, documentHash: version.documentHash,
       ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
@@ -183,7 +252,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
     published = true
-    await hooks?.afterPublish?.()
+    await options?.afterPublish?.()
     await markExported(asset, stage.dir, pending)
     return { dir: finalDir, exportJson, olderSourceMotions }
   } catch (error) {

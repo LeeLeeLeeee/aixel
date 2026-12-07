@@ -12,9 +12,6 @@
 .motion-card fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .motion-card label { display: grid; gap: 5px; }
 .motion-card label.check-line { display: flex; align-items: center; }
-.motion-card .run-choice { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.motion-card .run-choice .input { height: 32px; }
-.motion-card .why-slot { min-height: 2lh; }
 .motion-request { max-width: 520px; }
 .motion-plan { width: 100%; border-collapse: collapse; font-size: 12px; }
 .motion-plan th, .motion-plan td { padding: 4px 3px; text-align: left; }
@@ -33,4 +30,20 @@
 @media (max-width: 760px) {
   .motion-layout { grid-template-columns: minmax(0, 1fr); }
   .motion-page { padding-inline: 12px; }
+}
+
+.motion-rig-issues {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.motion-rig-issues li + li {
+  margin-top: 4px;
+}
+
+.motion-rig-issues .btn {
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
 }

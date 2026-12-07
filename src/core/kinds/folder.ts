@@ -63,6 +63,8 @@ export interface KindPyRequest {
   args: {
     /** item: the grip to check (pixel cell), or null for 손에 들지 않음 or 아직 고르지 않음. */
     grip?: [number, number] | null
+    /** item: test the pose length even if the chosen character has no confirmed picture. */
+    madeFor?: true
     /** prop: values already chosen (pixel edges). Missing ones get the default placement. */
     anchor?: [number, number]
     collision?: { x: number; y: number; width: number; height: number }

@@ -1,163 +1,51 @@
 import { z } from 'zod'
-import { openAsset, type AssetHandle } from '../asset'
-import type { Author } from '../edits'
-import { openLibrary } from '../library'
+import { isValueChange } from '../edits'
 import type { MethodContext } from '../method'
 import type { CellEdit, CellsChange } from '../methods/pixel/cells'
 import { checkPixelDocument } from '../methods/pixel/checks'
 import type { FxLayer, PixelDocument, PixelLayer } from '../methods/pixel/document'
-import { setFrameDurations, tagsOf } from '../methods/pixel/frameChanges'
+import { setFrameDurations } from '../methods/pixel/frameChanges'
 import { gridFromRgba } from '../methods/pixel/grid'
 import { copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng, type Rgba } from '../png'
+import type { Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
+import { finishTools } from './finishTools'
 import type { RunKey } from './keys'
 import { autoScale, boundsAround, clampRect, crop, enlarge, layerFrameImage, sideBySide, textGrid, type Backdrop } from './view'
+import {
+  assertBase,
+  assertCut,
+  assertLive,
+  assetArg,
+  author,
+  baseHashArg,
+  colorOrClear,
+  defineTool,
+  describeCuts,
+  editFrame,
+  frameArg,
+  frameOf,
+  int,
+  MAX_GRID_CELLS,
+  png,
+  reasonArg,
+  rectArg,
+  requireEdit,
+  save,
+  target,
+  versionDoc,
+  withPictures,
+  type AiTool,
+  type Target,
+  type ToolContext,
+  type ToolImage,
+  type ToolOutput
+} from './toolBase'
+import { RIG_AI_TOOLS } from './rigTools'
 
-/**
- * Who is calling: the run key and whether it is still live. A cut key stops the call before it writes: the
- * check runs again under the stage lock, just before the draft is written. `track` wraps each save so cutting
- * the key off can wait for a save already under way.
- */
-export interface ToolContext {
-  key: RunKey
-  isLive(): boolean
-  track?<T>(work: () => Promise<T>): Promise<T>
-  /** Told about each refused call (the run record lists them: 열쇠 밖 에셋, 팔레트 밖 색, …). */
-  onError?(tool: string, message: string): void
-}
+export type { AiTool, ToolContext, ToolImage, ToolOutput }
 
-export interface ToolImage {
-  label: string
-  png: Buffer
-}
-
-export interface ToolOutput {
-  text: string
-  images: ToolImage[]
-  /** Set by pixel_checks: a check that stops confirming failed. */
-  blocking?: boolean
-}
-
-export interface AiTool {
-  name: string
-  title: string
-  description: string
-  readOnly: boolean
-  input: z.ZodRawShape
-  run(ctx: ToolContext, args: unknown): Promise<ToolOutput>
-}
-
-function defineTool<S extends z.ZodRawShape>(tool: {
-  name: string
-  title: string
-  description: string
-  readOnly: boolean
-  input: S
-  run(ctx: ToolContext, args: z.infer<z.ZodObject<S>>): Promise<ToolOutput>
-}): AiTool {
-  const schema = z.object(tool.input).strict()
-  return { ...tool, run: (ctx, args) => tool.run(ctx, schema.parse(args ?? {})) }
-}
-
-// ---------- shared arguments ----------
-
-const hex = z
-  .string()
-  .transform((s) => s.trim().toLowerCase())
-  .refine((s) => /^#[0-9a-f]{6}$/.test(s), '색은 #rrggbb 꼴입니다')
-const colorOrClear = z.union([hex, z.null()])
-const int = z.number().int()
-const rectArg = z.object({ x: int.min(0), y: int.min(0), width: int.min(1), height: int.min(1) }).strict()
-const assetArg = z.string().optional().describe('에셋 ID. 열쇠에 에셋이 하나면 비워도 됩니다')
-const frameArg = z.string().optional().describe('컷 ID(프레임 ID). 비우면 첫 컷')
-const baseHashArg = z.string().min(1).describe('pixel_read나 직전 편집 결과가 준 문서 해시. 그사이 문서가 바뀌었으면 거절됩니다')
-const reasonArg = z.string().trim().min(1).describe('고치는 이유(한국어 한 줄). 기록에 남습니다')
-
-const MAX_GRID_CELLS = 128 * 128
-
-// ---------- access ----------
-
-interface Target {
-  asset: AssetHandle
-  /** The draft the key may touch: the run's AI draft when the key names one, else the stage draft. */
-  stage: StageStore<PixelDocument>
-  /** The stage itself, for its confirmed versions (read only). */
-  versions: StageStore<PixelDocument>
-  ctx: MethodContext
-}
-
-function author(key: RunKey): Author {
-  return `run:${key.runId}`
-}
-
-function assertLive(ctx: ToolContext): void {
-  if (!ctx.isLive()) throw new Error('끊긴 열쇠입니다. 이 실행은 더 고칠 수 없습니다')
-}
-
-/** Opens an asset the key allows (promise 8). Anything outside the key is refused before any file is read. */
-async function target(ctx: ToolContext, assetId: string | undefined): Promise<Target> {
-  assertLive(ctx)
-  const { key } = ctx
-  const id = assetId ?? (key.assets.length === 1 ? key.assets[0] : undefined)
-  if (!id) throw new Error(`에셋 ID를 적어 주세요. 이 열쇠의 에셋: ${key.assets.join(', ')}`)
-  if (!key.assets.includes(id)) throw new Error(`열쇠 밖 에셋입니다: ${id}`)
-  const asset = await openAsset(await openLibrary(key.libraryRoot), id)
-  if (asset.meta.method !== 'pixel') throw new Error(`픽셀 에셋이 아닙니다(${asset.meta.method})`)
-  const versions = new StageStore<PixelDocument>(asset, key.stageId)
-  const stage = key.aiDraft ? new StageStore<PixelDocument>(asset, key.aiDraft) : versions
-  if (!(await stage.hasDraft())) {
-    throw new Error(key.aiDraft ? `${asset.meta.name}: 이 실행의 AI 작업본이 없습니다(버렸거나 받아들인 실행)` : `${asset.meta.name}: ${key.stageId} 단계에 작업본이 없습니다`)
-  }
-  return { asset, stage, versions, ctx: { blobs: asset.blobs } }
-}
-
-function requireEdit(ctx: ToolContext): void {
-  if (ctx.key.permission !== 'edit') throw new Error('이 열쇠는 읽기만 됩니다')
-}
-
-function frameOf(doc: PixelDocument, frameId: string | undefined): string {
-  const id = frameId ?? doc.frames[0].id
-  if (!doc.frames.some((f) => f.id === id)) throw new Error(`없는 프레임: ${id}. 있는 프레임: ${doc.frames.map((f) => f.id).join(', ')}`)
-  return id
-}
-
-/** The cut an edit tool changes: it must exist and, when the key names cuts, be one of them. */
-function editFrame(ctx: ToolContext, doc: PixelDocument, frameId: string | undefined): string {
-  const cuts = ctx.key.cuts
-  const id = frameOf(doc, frameId ?? (cuts ? doc.frames.find((f) => cuts.includes(f.id))?.id : undefined))
-  assertCut(ctx, doc, id)
-  return id
-}
-
-function assertCut(ctx: ToolContext, doc: PixelDocument, frameId: string): void {
-  const cuts = ctx.key.cuts
-  if (!cuts || cuts.includes(frameId)) return
-  const allowed = cuts.map((id) => `${doc.frames.findIndex((f) => f.id === id) + 1}번(${id})`).join(', ')
-  throw new Error(`이 실행은 컷 ${allowed}만 고칩니다. ${doc.frames.findIndex((f) => f.id === frameId) + 1}번 컷(${frameId})은 잠겨 있습니다`)
-}
-
-/** Cut list for reading: place, cut ID, time and the motions it belongs to. */
-function describeCuts(doc: PixelDocument): string {
-  return doc.frames
-    .map((f, i) => {
-      const tags = tagsOf(doc, f.id)
-      return `${i + 1}. ${f.id} · ${f.durationMs}ms${tags.length > 0 ? ` · 동작 ${tags.join(', ')}` : ''}`
-    })
-    .join('\n')
-}
-
-/** A confirmed version, read only. Versions are never written by any tool (promise 7). */
-async function versionDoc(t: Target, version: number): Promise<PixelDocument> {
-  const versions = await t.versions.listVersions()
-  if (!versions.includes(version)) throw new Error(`${t.versions.stageId}에 v${version}이 없습니다. 있는 판: ${versions.map((v) => `v${v}`).join(', ') || '없음'}`)
-  return (await t.versions.readVersion(version)).document
-}
-
-function png(image: Rgba): Buffer {
-  return encodePng(image)
-}
 
 function describeLayers(doc: PixelDocument): string {
   return doc.layers
@@ -199,6 +87,10 @@ async function applyCells(
   scale: number | undefined
 ): Promise<ToolOutput> {
   if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
+  if (ctx.key.scope?.painted) {
+    const allowed = new Set(ctx.key.scope.painted.map(({ x, y }) => x + ',' + y))
+    if (cells.some(({ x, y }) => !allowed.has(x + ',' + y))) throw new Error('이 실행은 칠한 칸만 고칠 수 있습니다.')
+  }
   const change: CellsChange = { type: 'cells', layerId: args.layer, frameId: args.frameId, cells }
   const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes: [change], guard: () => assertLive(ctx) }))
   if (!saved) return { text: `모든 칸이 이미 그 색이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
@@ -218,28 +110,6 @@ async function applyCells(
   })
 }
 
-/** Every save goes through the key's tracker (when there is one) so a cut-off can wait for it. */
-function save<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> {
-  return ctx.track ? ctx.track(work) : work()
-}
-
-/** The baseHash must be the document the cells were worked out on, even when they turn out to change nothing. */
-function assertBase(doc: PixelDocument, baseHash: string): void {
-  if (documentHash(doc) !== baseHash) throw new Error('그사이 작업본이 바뀌었습니다. pixel_read로 다시 읽어 주세요')
-}
-
-/**
- * The edit is saved by now, so a failure while drawing the pictures must not read as a failed edit: the text
- * (edit ID, new hash) still goes back, with a note that the pictures are missing.
- */
-async function withPictures(text: string[], caption: string, draw: () => Promise<ToolImage[]>): Promise<ToolOutput> {
-  try {
-    return { text: [...text, caption].join('\n'), images: await draw() }
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error)
-    return { text: [...text, `편집은 저장했지만 전후 그림을 만들지 못했습니다(${why}). pixel_preview로 확인해 주세요.`].join('\n'), images: [] }
-  }
-}
 
 /** When the change is small next to the canvas, a close-up of the changed place before and after too. */
 function closeUp(before: Rgba, after: Rgba, cells: CellEdit[]): ToolImage[] {
@@ -439,6 +309,9 @@ const undoTool = defineTool({
     if (!lastId) throw new Error('되돌릴 편집이 없습니다')
     const last = await t.stage.readEdit(lastId)
     if (last.author !== author(ctx.key)) throw new Error(`가장 최근 편집은 ${last.author}의 「${last.reason}」입니다. 이 실행의 편집만 되돌립니다`)
+    if (ctx.key.scope?.cells === false && last.changes.some((c) => !isValueChange(c) || c.path.length !== 1 || c.path[0] !== 'finish')) {
+      throw new Error('이 실행은 그림 편집을 되돌릴 수 없습니다.')
+    }
     // Checked again under the stage lock: the same bundle, by this run, on the draft read here.
     const expect = { id: lastId, author: author(ctx.key), baseHash: args.baseHash, guard: () => assertLive(ctx) }
     const undone = await save(ctx, () => t.stage.undoEdit(expect))
@@ -474,12 +347,16 @@ const durationsTool = defineTool({
   },
   async run(ctx, args) {
     requireEdit(ctx)
+    if (ctx.key.scope?.cells === false || ctx.key.scope?.durations === false) throw new Error('이 실행은 컷 시간을 바꿀 수 없습니다.')
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const ids = Object.keys(args.durations)
     if (ids.length === 0) throw new Error('바꿀 컷 시간이 없습니다')
     for (const id of ids) assertCut(ctx, doc, frameOf(doc, id))
     assertBase(doc, args.baseHash)
+    if (ctx.key.stageId === '04-frames' && t.asset.meta.kind === 'effect' && Object.values(args.durations).some((ms) => ms < 20)) {
+      throw new Error('이펙트의 컷 시간은 20–60000ms로 맞춰 주세요.')
+    }
     const changes = setFrameDurations(doc, args.durations)
     if (changes.length === 0) return { text: `모든 컷이 이미 그 시간이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
     const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes, guard: () => assertLive(ctx) }))
@@ -544,12 +421,25 @@ const previewTool = defineTool({
   }
 })
 
+export interface FinishToolAccess {
+  defineTool: typeof defineTool
+  target: typeof target
+  assertLive: typeof assertLive
+  save: typeof save
+  withPictures: typeof withPictures
+}
+
 /** The fixed tool set (promise 8). Nothing runs scripts or shell commands. */
-export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool]
+export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool, ...RIG_AI_TOOLS, ...finishTools({ defineTool, target, assertLive, save, withPictures })]
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
-  return AI_TOOLS.filter((t) => t.readOnly || key.permission === 'edit')
+  return AI_TOOLS.filter((t) => {
+    if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
+    if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
+    if (t.name === 'finish_set') return key.permission === 'edit' && !!key.aiDraft && !!key.scope?.finish
+    return t.readOnly || key.permission === 'edit'
+  })
 }
 
 export async function callTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolOutput> {

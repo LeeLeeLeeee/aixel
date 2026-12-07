@@ -6,13 +6,19 @@
 
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
+import { framePng } from '../kinds/run'
+import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
+import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
+import type { TileKindRequestFile } from '../kinds/tileRegistry'
+import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
-import { KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
+import { RIG_STAGES } from '../../shared/rig'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
 import { pngUrl } from './pictures'
@@ -21,6 +27,8 @@ import { pngUrl } from './pictures'
 export interface KindArtifacts {
   /** 05 소품: the box from the lowest three opaque rows. */
   suggestedCollision: EdgeBox | null
+  found?: number
+  tileSourceHash?: string
   /** Review pictures with the label the screen shows. */
   review: { label: string; blob: BlobRef }[]
 }
@@ -34,16 +42,31 @@ export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFi
   return await exists(path) ? await readJson(path) as KindRequestFile : null
 }
 
+export async function readTileRequest(asset: AssetHandle): Promise<TileKindRequestFile | null> {
+  if (!isTileKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
+  const path = requestPath(asset)
+  return await exists(path) ? await readJson(path) as TileKindRequestFile : null
+}
+
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
 export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
+  const method = getMethod(asset.meta.method)
+  if (method.graph) return method.graph(asset)
+  const tile = await readTileRequest(asset)
+  if (tile) return TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
   const request = await readKindRequest(asset)
-  if (!request || !isM6aKind(asset.meta.kind)) return characterGraph(asset)
+  if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
 }
 
-/** The stage that is sent to the game and shown in the library list: the graph's, or the drawing method's (04 손질). */
+/** A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). */
+export function bundleStage(asset: AssetHandle): StageId {
+  return asset.meta.method === 'pixel' && asset.meta.partRig ? RIG_STAGES[1] : getMethod(asset.meta.method).exportStage
+}
+
+/** The stage that is sent to the game and shown in the library list: the kind graph's, or the character's bundle stage. */
 export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
-  return (await stageGraph(asset)).exportStage ?? getMethod(asset.meta.method).exportStage
+  return (await stageGraph(asset)).exportStage ?? bundleStage(asset)
 }
 
 export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
@@ -51,7 +74,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const request = input.request.trim()
   const kind = input.settings.kind
   if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
-  if (!isM6aKind(kind)) throw new Error('만들 수 없는 종류입니다')
+  if (!isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -60,8 +83,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
-  const { fit, ...defaults } = KIND_STAGES[kind].defaults(input.settings, profile)
-  const madeFor = input.settings.kind === 'item' ? input.settings.item.madeFor : null
+  const { settings } = input
+  const { fit, ...defaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
+    ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
+    : KIND_STAGES[settings.kind].defaults(settings, profile)
+  const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
   if (madeFor) {
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
@@ -70,28 +96,78 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file: KindRequestFile = { schemaVersion: 1, request, settings: input.settings, defaults, fit, profile, references }
+    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references }
     await writeJsonAtomic(requestPath(staged), file)
+    await writeAssetInputs(staged, input.assetInputs ?? [])
   })
   return { asset, defaults }
 }
 
-/** Blocks confirming a finishing stage until its script has judged this very draft (`judged`: checks saved for its hash). */
-export function finishRunCheck(def: StageDef, judged: boolean, frameId: string): StageCheck[] {
+/**
+ * Blocks confirming a finishing stage until its script has judged this very draft (`judged`: checks saved for its hash).
+ * `judgedBefore`: it judged an earlier draft, so the row reads 「다시 검사 필요」 and the stage screen's 다시 검사 turns on.
+ */
+export function finishRunCheck(def: StageDef, judged: boolean, judgedBefore: boolean, frameId: string): StageCheck[] {
   if (!KIND_JUDGED_STAGES.includes(def.id)) return []
+  const text = judged ? '이 작업본을 검사했습니다.'
+    : judgedBefore ? '검사한 뒤 작업본이 바뀌었습니다. 다시 검사해 주세요.' : `${def.label}${wordJosa(def.label, '을', '를')} 실행해 주세요.`
   return [{
     id: 'finish-run', label: '마무리 검사', level: 'block', ok: judged,
-    text: judged ? '이 작업본을 검사했습니다.' : `${def.label}${wordJosa(def.label, '을', '를')} 실행하거나 다시 검사해 주세요.`,
-    amount: judged ? '검사함' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+    text, amount: judged ? '검사함' : judgedBefore ? '다시 검사 필요' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }]
 }
 
-/** What the kind panel beside the picture shows. `finish` stays null until the document carries it (1-3절, after M5). */
-export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined): Promise<KindPanelView | undefined> {
+/** The cut count an effect's 04 프레임 must reach before it can be confirmed (the request's `frameCount`), or null. */
+export async function effectFrameCount(asset: AssetHandle, def: StageDef): Promise<number | null> {
+  if (def.id !== EFFECT_FRAMES_STAGE) return null
+  const request = await readKindRequest(asset)
+  return request?.settings.kind === 'effect' ? request.settings.effect.frameCount : null
+}
+
+/** 04 프레임 holds as many cuts as the request asked for. */
+export function effectFramesCheck(wanted: number | null, frames: number, frameId: string): StageCheck[] {
+  if (wanted === null) return []
+  const ok = frames === wanted
+  return [{
+    id: 'frame-count', label: '프레임 수', level: 'block', ok,
+    text: ok ? '요청한 장 수만큼 있습니다.' : frames < wanted ? `요청한 ${wanted}장 가운데 ${frames}장만 있습니다. 04 프레임을 실행해 나머지를 그려 주세요.` : `요청한 ${wanted}장보다 ${frames - wanted}장 많습니다.`,
+    amount: `${frames}/${wanted}장`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/** 06 자세 is confirmed only with all eight points marked on four different cuts, and no other cut (2-4절). */
+export function posesPointsCheck(def: StageDef, finish: KindFinish | null | undefined, frames: number, frameId: string): StageCheck[] {
+  if (def.kindPanel !== 'poses') return []
+  const cells = finish?.kind === 'poses' ? WEAPON_POSES.map((pose) => finish.poses[pose]) : []
+  const marked = cells.reduce((n, cell) => n + (cell.grip ? 1 : 0) + (cell.tip ? 1 : 0), 0)
+  const distinct = new Set(cells.map((cell) => cell.frameId)).size === WEAPON_POSES.length
+  const four = frames === WEAPON_POSES.length
+  const ok = marked === WEAPON_POSES.length * 2 && distinct && four
+  const text = cells.length === 0 ? '06 자세를 실행해 네 자세를 그려 주세요.'
+    : !distinct ? '네 자세가 서로 다른 컷을 가리켜야 합니다.'
+      : !four ? `06 자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「처음부터 다시」로 네 자세를 다시 그려 주세요.`
+      : ok ? '네 자세에 잡는 점과 끝점이 모두 있습니다.' : '네 자세에 잡는 점과 끝점을 찍어 주세요.'
+  return [{
+    id: 'pose-points', label: '자세의 점', level: 'block', ok, text,
+    amount: `${marked}/${WEAPON_POSES.length * 2}점`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
+export async function kindPanelView(
+  asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>, document?: PixelDocument
+): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
+  const tile = await readTileRequest(asset)
   return {
-    panel: def.kindPanel, finish: null,
+    panel: def.kindPanel, firstRun, finish, ...more,
+    ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
+    ...(tile && { tileSettings: tile.settings, found: saved?.found }),
+    ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
+      tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
+    }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))

@@ -104,12 +104,15 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   }
   const toggle = (id: string): void => onChecked(checked.includes(id) ? checked.filter((c) => c !== id) : view.frames.map((f) => f.id).filter((f) => f === id || checked.includes(f)))
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
-  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요' : null
-  const deleteWhy = view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null
-  const moveWhy = view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null
+  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 06 자세, 04 프레임 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요'
+    : view.firstCutWhy && checked.includes(view.frames[0]?.id) ? view.firstCutWhy : null
+  const structureWhy = view.rig?.structureWhy ?? view.cutsWhy ?? null
+  const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null)
+  const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null)
   /** Each row of buttons has its own line of reasons under it, so no reason is cut off behind another. */
   const rowWhy = [deleteWhy, view.restoreWhy].filter((w): w is string => w !== null).join(' · ')
-  const redoLine = `${checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : (redoWhy ?? '')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
+  const picked = checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : ''
+  const redoLine = `${[picked, redoWhy].filter(Boolean).join(' · ')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
 
   const openTag = (tag: EditorTag | null): void => {
     if (tag) return setTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
@@ -205,7 +208,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
       <div className="ed-tl-cut">
         <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}</strong>
         <div className="ed-tl-actions">
-          <button type="button" className="btn btn-sm" onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
+          <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
             복제
           </button>
           <button type="button" className="btn btn-sm" disabled={deleteWhy !== null} title={deleteWhy ?? undefined} onClick={() => act({ type: 'deleteFrame', frameId: view.frameId })}>
@@ -219,19 +222,19 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           {rowWhy}
         </span>
         <div className="ed-tl-actions">
-          <button type="button" className="btn btn-sm" disabled={current === 0} title={current === 0 ? '첫 컷입니다' : undefined} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
+          <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷입니다' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
             ← 앞으로
           </button>
           <button
             type="button"
             className="btn btn-sm"
-            disabled={current === view.frames.length - 1}
-            title={current === view.frames.length - 1 ? '끝 컷입니다' : undefined}
+            disabled={structureWhy !== null || current === view.frames.length - 1}
+            title={structureWhy ?? (current === view.frames.length - 1 ? '끝 컷입니다' : undefined)}
             onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current + 1 })}
           >
             뒤로 →
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => act({ type: 'addFrame', after: view.frameId })}>
+          <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'addFrame', after: view.frameId })}>
             빈 컷 추가
           </button>
         </div>

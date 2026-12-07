@@ -381,3 +381,151 @@ function hex(color: ArrayLike<number>): string {
 function frameId(index: number): string {
   return `f${index + 1}`
 }
+
+/** Migration compares partrig's embedded tiles as ordinary image cels, with their layer order and timing intact. */
+export function parseAsepriteForComparison(bytes: Buffer): ReturnType<typeof parseAseprite> {
+  const input = new Reader(bytes)
+  const header = Buffer.from(input.take(128))
+  if (header.readUInt32LE(0) !== bytes.length || header.readUInt16LE(4) !== 0xa5e0) return parseAseprite(bytes)
+  const stride = header.readUInt16LE(12) / 8
+  if (![1, 2, 4].includes(stride)) return parseAseprite(bytes)
+  const canvasWidth = header.readUInt16LE(8)
+  const canvasHeight = header.readUInt16LE(10)
+  const transparent = header[28]
+  const countPixels = celPixelBudget()
+  const tilesets = new Map<number, ComparisonTileset>()
+  const layerTilesets: (number | undefined)[] = []
+  const frames: Buffer[] = []
+  for (let frameIndex = 0; frameIndex < header.readUInt16LE(6); frameIndex++) {
+    const frame = new Reader(input.take(input.u32() - 4))
+    const frameHeader = Buffer.from(frame.take(12))
+    const chunks: { kind: number; data: Buffer }[] = []
+    const count = frameHeader.readUInt32LE(8) || frameHeader.readUInt16LE(2)
+    for (let i = 0; i < count; i++) {
+      const chunk = new Reader(frame.take(frame.u32() - 4))
+      const kind = chunk.u16()
+      const data = chunk.take(chunk.remaining)
+      chunks.push({ kind, data })
+      if (kind === 0x2023) {
+        const [id, tileset] = comparisonTileset(new Reader(data), stride, countPixels)
+        if (tileset) tilesets.set(id, tileset)
+      }
+    }
+    const expanded = chunks.map(({ kind, data }) => {
+      if (kind === 0x2004) {
+        const layer = new Reader(data)
+        layer.u16()
+        if (layer.u16() === 2) {
+          layer.take(12)
+          layer.text()
+          layerTilesets.push(layer.u32())
+          data = Buffer.from(data)
+          data.writeUInt16LE(0, 2)
+        } else {
+          layerTilesets.push(undefined)
+        }
+      }
+      if (kind === 0x2005 && data.length >= 16 && data.readUInt16LE(7) === 3) {
+        const tileId = layerTilesets[data.readUInt16LE(0)]
+        const tiles = tileId === undefined ? undefined : tilesets.get(tileId)
+        if (!tiles) throw new Error('Aseprite 비교에 필요한 내장 타일셋을 찾지 못했습니다')
+        data = expandComparisonTiles(data, tiles, stride, transparent, canvasWidth, canvasHeight, countPixels)
+      }
+      const chunkHeader = Buffer.alloc(6)
+      chunkHeader.writeUInt32LE(data.length + 6)
+      chunkHeader.writeUInt16LE(kind, 4)
+      return Buffer.concat([chunkHeader, data])
+    })
+    if (frame.remaining) throw new Error('Aseprite 프레임의 청크 수와 데이터 크기가 다릅니다')
+    const frameSize = Buffer.alloc(4)
+    frameSize.writeUInt32LE(16 + expanded.reduce((length, chunk) => length + chunk.length, 0))
+    frames.push(Buffer.concat([frameSize, frameHeader, ...expanded]))
+  }
+  if (input.remaining) throw new Error('Aseprite 마지막 프레임 뒤에 읽을 수 없는 데이터가 있습니다')
+  header.writeUInt32LE(header.length + frames.reduce((length, frame) => length + frame.length, 0))
+  return parseAseprite(Buffer.concat([header, ...frames]))
+}
+
+interface ComparisonTileset {
+  flags: number
+  count: number
+  width: number
+  height: number
+  data: Buffer
+}
+
+function comparisonTileset(chunk: Reader, stride: number, countPixels: (pixels: number) => void): [number, ComparisonTileset | null] {
+  const id = chunk.u32()
+  const flags = chunk.u32()
+  const count = chunk.u32()
+  const width = chunk.u16()
+  const height = chunk.u16()
+  chunk.take(16)
+  chunk.text()
+  if (flags & 1) chunk.take(8)
+  if (!(flags & 2)) return [id, null]
+  checkImageSize(width, height)
+  if (!count) throw new Error('Aseprite 내장 타일셋에 타일이 없습니다')
+  countPixels(width * height * count)
+  const size = chunk.u32()
+  const data = inflateComparison(chunk.take(size), count * width * height * stride)
+  return [id, { flags, count, width, height, data }]
+}
+
+function inflateComparison(compressed: Buffer, expected: number): Buffer {
+  let data: Buffer
+  try {
+    data = inflateSync(compressed, { maxOutputLength: expected })
+  } catch (cause) {
+    throw new Error('Aseprite 타일맵의 압축 데이터를 풀 수 없습니다', { cause })
+  }
+  if (data.length !== expected) throw new Error('Aseprite 타일맵의 크기와 데이터가 다릅니다')
+  return data
+}
+
+function expandComparisonTiles(
+  data: Buffer, tiles: ComparisonTileset, stride: number, transparent: number,
+  canvasWidth: number, canvasHeight: number, countPixels: (pixels: number) => void
+): Buffer {
+  const chunk = new Reader(data.subarray(16))
+  const columns = chunk.u16()
+  const rows = chunk.u16()
+  const bits = chunk.u16()
+  const idMask = chunk.u32()
+  const xMask = chunk.u32()
+  const yMask = chunk.u32()
+  const diagonalMask = chunk.u32()
+  chunk.take(10)
+  const width = columns * tiles.width
+  const height = rows * tiles.height
+  if (bits !== 32 || !width || !height || width > canvasWidth || height > canvasHeight) {
+    throw new Error('비교할 Aseprite 타일맵의 크기나 형식을 지원하지 않습니다')
+  }
+  countPixels(width * height)
+  const indices = inflateComparison(chunk.take(chunk.remaining), columns * rows * 4)
+  const raw = Buffer.alloc(20 + width * height * stride, stride === 1 ? transparent : 0)
+  data.copy(raw, 0, 0, 16)
+  raw.writeUInt16LE(0, 7)
+  raw.writeUInt16LE(width, 16)
+  raw.writeUInt16LE(height, 18)
+  for (let i = 0; i < columns * rows; i++) {
+    const word = indices.readUInt32LE(i * 4)
+    const id = (word & idMask) >>> 0
+    if ((tiles.flags & 4) ? id === 0 : word === 0xffffffff) continue
+    if (id >= tiles.count) throw new Error(`Aseprite 타일셋에 타일 ${id}가 없습니다`)
+    const diagonal = (word & diagonalMask) !== 0
+    if (diagonal && tiles.width !== tiles.height) throw new Error('직사각형 타일의 대각선 뒤집기를 비교할 수 없습니다')
+    const flipX = (word & xMask) !== 0
+    const flipY = (word & yMask) !== 0
+    for (let y = 0; y < tiles.height; y++) {
+      for (let x = 0; x < tiles.width; x++) {
+        const sx = flipX ? tiles.width - x - 1 : x
+        const sy = flipY ? tiles.height - y - 1 : y
+        const source = ((id * tiles.height + (diagonal ? sx : sy)) * tiles.width + (diagonal ? sy : sx)) * stride
+        const dest = 20 + (((Math.floor(i / columns) * tiles.height + y) * width) + (i % columns) * tiles.width + x) * stride
+        tiles.data.copy(raw, dest, source, source + stride)
+      }
+    }
+  }
+  return raw
+}

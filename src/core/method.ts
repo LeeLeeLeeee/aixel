@@ -3,6 +3,7 @@ import type { KeyPermission } from './ai/keys'
 import type { AiTool } from './ai/tools'
 import type { AssetMeta } from './asset'
 import type { BlobStore } from './blobs'
+import type { MethodGraph, MethodOutput } from './kinds/tileRegistry'
 import type { EditBundle, EditChange } from './edits'
 import type { InputRef } from './stage'
 
@@ -79,10 +80,12 @@ export interface DrawingMethod<D = unknown> {
   label: string
   /** Stage whose confirmed version is exported (pixel: 04 손질). */
   exportStage: string
+  output?: MethodOutput<D>['output']
+  graph?: MethodGraph['graph']
   /** Open: check and type a stored document. Save is plain JSON of the returned value. */
   parseDocument(value: unknown): D
-  /** Hash used by old edit records for the same document, if applicable. */
-  legacyDocumentHash?(document: D): string | undefined
+  /** Hashes old edit records used for the same document (one per older schema it could have been saved as). */
+  legacyDocumentHashes?(document: D): string[]
   /** Snapshot used both for confirmed versions and for comparing the draft with a confirmed version. */
   versionDocument?(doc: D): D
   /** Method-owned tasks. Existing pixel runs use the stage bridge. */

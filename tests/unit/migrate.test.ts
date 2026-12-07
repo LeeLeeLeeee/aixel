@@ -8,6 +8,8 @@ import { libraryPaths, listAssetIds, profileState, profileText } from '../../src
 import { parseAseprite } from '../../src/core/methods/pixel/aseprite'
 import { LOCK_FILE, MigrationDeferred, migrateRegistered, readLock } from '../../src/core/migrate'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { assetGameState } from '../../src/core/sendToGame'
+import { openStage } from '../../src/core/stages'
 import { createCharacter, readCharacterSpec } from '../../src/core/stages/character'
 import { summarizeAssets } from '../../src/core/summary'
 import { tempDir, tempLibrary } from './helpers'
@@ -99,6 +101,11 @@ describe('migrate: one registered character into the library (plan 7)', () => {
 
     const asset = await openAsset(lib, result.assetId)
     expect(asset.meta.motionFields).toEqual({ walk: { keyPoses } })
+    const stage = await openStage({ root: lib.root, assetId: result.assetId, stageId: '04-touch' })
+    expect(stage.checks?.checks.map(({ label }) => label)).toEqual(expect.arrayContaining([
+      '팔레트 · 기준그림 1번 컷', '팔레트 · walk 1번 컷', '팔레트 · walk 2번 컷',
+      '떨어진 점 · 기준그림 1번 컷', '떨어진 점 · walk 1번 컷', '떨어진 점 · walk 2번 컷'
+    ]))
     await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('이미 aixel로 옮긴 에셋')
   })
 
@@ -112,6 +119,25 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     ])
     expect(await listAssetIds(lib)).toEqual([])
     expect(await readLock(game, 'hero')).toBeNull()
+  })
+
+  it('pins the library profile on migration and asks which one when there are several', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy()
+    const profile = {
+      schemaVersion: 1, gameId: 'game', version: 4, view: 'side', camera: 'side', tileSize: null,
+      palette: null, style: null, referenceHeight: 32, characters: [], items: []
+    }
+    const profiles = libraryPaths.profiles(lib.root)
+    await writeJsonAtomic(join(profiles, 'game.json'), profile)
+    await writeJsonAtomic(join(profiles, 'other.json'), { ...profile, gameId: 'other' })
+    await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('--profile')
+    expect(await listAssetIds(lib)).toEqual([])
+    const result = await migrateRegistered(lib, game, 'hero', { gameId: 'game' })
+    const asset = await openAsset(lib, result.assetId)
+    expect(asset.meta.profile).toEqual({ gameId: 'game', version: 4 })
+    expect((await readCharacterSpec(asset)).profile).toEqual(profile)
+    expect(JSON.parse(await readFile(join(libraryPaths.export(lib.root, result.assetId), 'export.json'), 'utf8')).profile).toEqual(asset.meta.profile)
   })
 
   it('refuses a keyPoses the game import could not read, writing nothing', async () => {
@@ -264,13 +290,30 @@ describe('game profile read (plan 5-5)', () => {
     expect(await asset.blobs.has(spec.items?.[0].blob ?? { hash: '', ext: 'png' })).toBe(true)
     expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 v1')
 
-    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3 })
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
+      ...profile, version: 2, camera: 'side', items: [{ name: '검', file: 'game-1/v2/items/sword.png', grip: { x: 1, y: 2 } }]
+    })
+    expect((await summarizeAssets(lib))[0].profileText).toBe('게임 프로필 game-1 v1')
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3, referenceHeight: 56 })
     expect(await profileState(lib, asset.meta.profile)).toEqual({ state: 'changed', gameId: 'game-1', from: 1, to: 3 })
     const [row] = await summarizeAssets(lib)
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: true })
     expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
 
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
     expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')
     expect(await profileState(lib, null)).toEqual({ state: 'none' })
+  })
+
+  it('warns when the camera changes within the same broad view', async () => {
+    const lib = await tempLibrary()
+    const path = join(lib.root, 'profiles', 'game-1.json')
+    const quarter = { ...profile, view: 'top', camera: 'quarter', items: [] }
+    await writeJsonAtomic(path, quarter)
+    const { asset } = await createCharacter(lib.root, { name: '검사', request: '검을 든 검사', gameId: 'game-1' })
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
+    await writeJsonAtomic(path, { ...quarter, version: 2, camera: 'top-down' })
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: true })
   })
 })

@@ -5,6 +5,8 @@
  * (`src/core/kinds/export.ts`). Explained in docs/contracts/m6a-kinds.md.
  */
 
+import type { TileKind } from '../../shared/tileKinds'
+import type { TilePictureFit } from './tileFolder'
 import type { AssetHandle, AssetKind } from '../asset'
 import type { BlobRef } from '../blobs'
 import type { MethodExport } from '../method'
@@ -27,7 +29,7 @@ export const KIND_IDS_MATCH: Same<AssetKind, KindId> = true
 export interface KindRequestFile {
   schemaVersion: 1
   request: string
-  settings: KindSettings
+  settings: Extract<KindSettings, { kind: M6aKind }>
   /** Canvas, drawing height (`characterHeight`), palette and view for 02, from the settings and the profile. */
   defaults: StageDefaults
   /** How 02 fits the converted picture and what 02–04 check about its place (`input.json.fit`, 2-2절). */
@@ -86,7 +88,7 @@ export interface DrawFramesInput {
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 
-function base(kind: M6aKind): StageDef[] {
+export function base(kind: M6aKind | TileKind): StageDef[] {
   return [
     { id: DESIGN, label: '01 디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
     { id: PIXEL, label: '02 픽셀', branch: 'base', runner: 'script', inputs: [DESIGN], candidates: false, editable: false, autoNext: kind === 'effect' ? null : CLEAN },
@@ -120,7 +122,7 @@ const itemExportStage = (request: KindRequestFile): StageId => itemSettings(requ
  * The profile's palette and view; canvas and drawing height come from the kind. `personSize` keeps 02 from widening
  * the canvas: the kind's settings fix it, as a size the person typed does for a character.
  */
-function withCanvas(profile: GameProfile | null, canvas: { width: number; height: number }, characterHeight: number, fit: PictureFit): StageDefaults & { fit: PictureFit } {
+export function withCanvas<F extends PictureFit | TilePictureFit>(profile: GameProfile | null, canvas: { width: number; height: number }, characterHeight: number, fit: F): StageDefaults & { fit: F } {
   const { source, gameId, view, palette, maxColors } = defaultsFor(profile)
   return { source, gameId, view, canvas, characterHeight, palette, maxColors, personSize: true, fit }
 }

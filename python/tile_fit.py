@@ -1,0 +1,488 @@
+"""02 for the tile kinds (M6b): restore a material swatch, a tileset island or a wall sheet on its known grid.
+
+Ported from game-workbench tools/make/pixel.py (`material_grid`, `tileset_grid`, `inspect_tileset_diamond`, the material
+and tileset branches of `convert`, `material_pixels`) without its status files. `python/stage.py` calls `fit` for
+`fit: tile | island | wall` and judges the result with the kind's own checks; there are no outline checks for these kinds.
+"""
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
+from material_geometry import contrast, fits_check as material_fits, seam_scores
+from pixel import ALPHA, block_index, block_mode, off_palette, to_palette
+
+SQUARE_TOL = 0.05     # same as pixel.SQUARE_TOL: x and y block sizes further apart are not one square grid
+MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircase, not a misplaced picture
+# game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
+MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 01에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
+
+
+def material_grid(source, settings):
+    """Prefer the requested grid, then look for an aligned, sharply defined swatch."""
+    size = settings["tileSize"]
+    h, w = source.shape[:2]
+    requested = size * 2
+    exact = (h, w) in ((size, size), (requested, requested), (size, size * settings["variants"]))
+    if exact:
+        logical, fit, sx, sy = source, 1.0, 1.0, 1.0
+    else:
+        sx, sy = w / requested, h / requested
+        logical, fit = block_mode(source, sx, 0, sy, 0)
+    problem = None
+    notice = None
+    best_attempt = None
+    grid_contrast = 0.0
+    expected = f"{size}px 타일용 {requested}×{requested}칸 격자"
+    if sx < 1 or sy < 1:
+        problem = f"{expected}를 담기에는 견본({w}×{h}px)이 작습니다. 견본을 더 크게 그려 다시 요청하세요."
+    elif abs(sx - sy) > min(sx, sy) * SQUARE_TOL:
+        problem = f"{expected}의 가로세로 비율에 맞지 않습니다. 정사각형 견본으로 다시 요청하세요."
+    elif fit < 0.85:
+        best_n, best_fit = requested, fit
+        matches = []
+        for n in range(size, min(size * 4, min(w, h) // 4) + 1):
+            if n == requested:
+                continue
+            bx, by = w / n, h / n
+            sample, score = block_mode(source, bx, 0, by, 0)
+            if score > best_fit:
+                best_n, best_fit = n, score
+            if score >= 0.85:
+                _, shifted = block_mode(source, bx, bx / 2, by, by / 2)
+                if score - shifted >= 0.03:
+                    matches.append((n, score, score - shifted, sample))
+        if matches:
+            cutoff = max(score for _, score, _, _ in matches) - 0.03
+            n, fit, grid_contrast, logical = next(match for match in matches if match[1] >= cutoff)
+            sx, sy = w / n, h / n
+            notice = f"견본이 {n}×{n}칸으로 그려져 그 격자로 읽었습니다."
+        else:
+            best_attempt = {"logicalSize": [best_n, best_n], "fitScore": round(best_fit, 4)}
+            problem = (f"가장 잘 맞은 격자는 {best_n}×{best_n}칸이고 칸 안 색 일치는 {best_fit:.2%}입니다. "
+                       "픽셀 칸이 또렷하지 않습니다. 칸이 또렷한 견본으로 다시 요청하세요.")
+    grid = {"blockSize": [sx, sy], "squareSearch": notice is not None, "fitScore": round(fit, 4),
+            "gridContrast": round(grid_contrast, 4), "logicalSize": [logical.shape[1], logical.shape[0]],
+            "ok": problem is None, "problem": problem}
+    if notice:
+        grid["notice"] = notice
+    if best_attempt:
+        grid["bestAttempt"] = best_attempt
+    return logical, grid
+
+
+def reduce_material_sample(figure, size):
+    """Use the palette colour covering most of each output cell, then the largest single overlap."""
+    drawn = figure.shape[0]
+    # On a shared integer grid, input cells are size units wide and output cells are drawn units wide.
+    spans = []
+    for start in range(0, size * drawn, drawn):
+        end = start + drawn
+        spans.append([(cell, min(end, (cell + 1) * size) - max(start, cell * size))
+                      for cell in range(start // size, (end - 1) // size + 1)])
+    reduced = np.empty((size, size, 4), dtype=figure.dtype)
+    for y, rows in enumerate(spans):
+        for x, columns in enumerate(spans):
+            scores = {}
+            for row, height in rows:
+                for column, width in columns:
+                    colour = tuple(figure[row, column])
+                    area = height * width
+                    total, largest = scores.get(colour, (0, 0))
+                    scores[colour] = total + area, max(largest, area)
+            reduced[y, x] = max(scores, key=scores.__getitem__)
+    return reduced
+
+
+def sample_foreground(source):
+    """Ignore transparent margins or a flat border colour, shared by tileset and map samples."""
+    foreground = source[..., 3] > 127
+    if not foreground.all():
+        return foreground, True
+    ring = np.concatenate((source[0], source[-1], source[:, 0], source[:, -1]))
+    colours, counts = np.unique(ring, axis=0, return_counts=True)
+    background = colours[counts.argmax()]
+    foreground = np.max(np.abs(source.astype(int) - background.astype(int)), axis=2) > 12
+    flat = (np.max(np.abs(ring.astype(int) - background.astype(int)), axis=1) <= 12).mean() >= .7
+    return foreground, bool(flat)
+
+
+def tileset_grid(source, settings):
+    from tileset_geometry import sample_canvas, sample_has_transparent_sky, sample_mask
+    w, h = sample_canvas(settings)
+    source_h, source_w = source.shape[:2]
+    bounds = [0, 0, source_w, source_h]
+    problem = None
+    foreground = source[..., 3] > 127
+    same_ratio = abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL
+    # A correctly framed sky can be empty even at the edge of the canvas.
+    if not same_ratio or (not foreground.all() and (
+            not foreground.any() or not sample_has_transparent_sky(source[..., 3], settings))):
+        if foreground.all():
+            foreground, _ = sample_foreground(source)
+            source = source.copy()
+            source[~foreground] = 0
+        ys, xs = np.nonzero(foreground)
+        if not len(xs):
+            problem = "견본 영역을 찾지 못했습니다. 참조 섬 전체를 그리고 바깥은 투명하거나 한 가지 배경색으로 비워 다시 요청하세요."
+        else:
+            # Diamond tips may leave a logical column empty; recover the whole known frame.
+            my, mx = np.nonzero(sample_mask(settings))
+            scale_x, scale_y = (xs.max() - xs.min() + 1) / (mx.max() - mx.min() + 1), (ys.max() - ys.min() + 1) / (my.max() - my.min() + 1)
+            bounds = [max(0, round(xs.min() - mx.min() * scale_x)), max(0, round(ys.min() - my.min() * scale_y)),
+                      min(source_w, round(xs.max() + 1 + (w - mx.max() - 1) * scale_x)), min(source_h, round(ys.max() + 1 + (h - my.max() - 1) * scale_y))]
+            x1, y1, x2, y2 = bounds
+            source = source[y1:y2, x1:x2]
+            if abs(source.shape[1] / source.shape[0] - w / h) > (w / h) * .1:
+                problem = "찾은 견본 영역의 가로세로 비율이 참조와 다릅니다. 참조 프레임 전체를 빠짐없이 그리고 바깥을 비워 다시 요청하세요."
+    sx, sy = source.shape[1] / w, source.shape[0] / h
+    if sx == 1 and sy == 1:
+        logical, fit = source, 1.0
+    else:
+        logical, fit = block_mode(source, sx, 0, sy, 0)
+    if problem is None and (sx < 1 or sy < 1):
+        problem = "견본 영역이 필요한 칸 수보다 작습니다. 더 큰 표준 캔버스에 참조 섬 전체를 그려 다시 요청하세요."
+    if problem is None and fit < .85:
+        problem = "견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다. 참조의 칸 배치를 지키고 번짐 없는 픽셀로 다시 요청하세요."
+    ok = problem is None and logical.shape[:2] == (h, w)
+    return logical, {"blockSize": [sx, sy], "squareSearch": False, "fitScore": round(fit, 4), "gridContrast": 0,
+                     "logicalSize": [logical.shape[1], logical.shape[0]], "sourceBounds": bounds, "ok": ok, "problem": problem}
+
+
+def tileset_source_holes(alpha, mask, inner):
+    """Find cutouts at source resolution, then map them to logical cells for the tile diagnostics."""
+    expected = np.asarray(mask.resize(alpha.size, Image.Resampling.NEAREST)) > 0
+    missing = expected & (np.asarray(alpha) == 0)
+    if not missing.any():
+        return None
+    # A cut into the interior is a defect even if the channel reaches the transparent margin.
+    interior = np.asarray(inner.resize(alpha.size, Image.Resampling.NEAREST)) > 0
+    # Enclosed holes also count in the edge band where an open contour may be adjusted.
+    outside = ImageOps.expand(alpha, border=1)
+    ImageDraw.floodfill(outside, (0, 0), 128)
+    defects = missing & (interior | (np.asarray(outside)[1:-1, 1:-1] == 0))
+    if not defects.any():
+        return None
+    w, h = mask.size
+    ys, xs = np.nonzero(defects)
+    cells = np.zeros((h, w), dtype=bool)
+    cells[block_index(alpha.height, alpha.height / h, 0)[ys], block_index(alpha.width, alpha.width / w, 0)[xs]] = True
+    return cells
+
+
+def fill_tileset_edge(pixels, frame, mask, painted):
+    """Fill missing edge cells with opaque samples from their own block or the nearest painted face cell."""
+    holes = mask & ~painted
+    if not holes.any():
+        return holes
+    h, w = mask.shape
+    rgba = np.asarray(frame)
+    by = block_index(frame.height, frame.height / h, 0)
+    bx = block_index(frame.width, frame.width / w, 0)
+    ys, xs = np.nonzero((rgba[..., 3] == 255) & holes[by[:, None], bx])
+    ids = by[ys] * w + bx[xs]
+    counts = np.bincount(ids, minlength=h * w).reshape(h, w)
+    sampled = counts > 0
+    for channel in range(3):
+        sums = np.bincount(ids, weights=rgba[ys, xs, channel], minlength=h * w).reshape(h, w)
+        pixels[sampled, channel] = np.floor(sums[sampled] / counts[sampled] + 0.5).astype(np.uint8)
+
+    available = painted & mask
+    for y, x in zip(*np.nonzero(holes & ~sampled)):
+        for radius in range(1, max(w, h)):
+            y0, x0 = max(0, y - radius), max(0, x - radius)
+            yy, xx = np.nonzero(available[y0:y + radius + 1, x0:x + radius + 1])
+            if yy.size:
+                nearest = ((yy + y0 - y) ** 2 + (xx + x0 - x) ** 2).argmin()
+                pixels[y, x, :3] = pixels[yy[nearest] + y0, xx[nearest] + x0, :3]
+                break
+    return holes
+
+
+def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha):
+    """Check the quarter-view face, and normalize nonstandard frames with edge-only differences. logical_alpha is the
+    sample read on the reference grid, for telling a misplaced picture from a hole."""
+    from tileset_geometry import sample_canvas, sample_mask
+
+    w, h = sample_canvas(settings)
+    height, width = source.shape[:2]
+    if needs_alignment and width % w == height % h == 0 and width // w == height // h:
+        return None, None
+    foreground, flat = sample_foreground(source)
+    if not flat:
+        return None, None
+    rgba = source.copy()
+    rgba[..., 3] = foreground.astype(np.uint8) * 255
+    picture = Image.fromarray(rgba)
+    bounds = tuple(recovered_bounds)
+    full = (0, 0, width, height)
+    # A matching canvas aspect already describes the original frame. Square outputs need the recovered crop.
+    frames = [bounds]
+    if needs_alignment and bounds != full and abs(width / w - height / h) <= min(width / w, height / h) * SQUARE_TOL:
+        frames.insert(0, full)
+    mask = sample_mask(settings)
+    mask_image = Image.fromarray(mask.astype(np.uint8) * 255)
+    one_cell_inner = np.asarray(mask_image.filter(ImageFilter.MinFilter(3))) > 0
+    one_cell_budget = math.ceil(math.hypot(w / 2, h / 2))
+    edges = [(ys, xs) for ys in (slice(None, h // 2), slice(h // 2, None))
+             for xs in (slice(None, w // 2), slice(w // 2, None))]
+    # A displaced diagonal on a fractional grid can move by two logical pixels including stair steps.
+    inner_image = mask_image.filter(ImageFilter.MinFilter(5))
+    inner = np.asarray(inner_image) > 0
+    outer = np.asarray(mask_image.filter(ImageFilter.MaxFilter(5))) > 0
+    for bounds in frames:
+        frame = picture.crop(bounds)
+        scale = min(frame.width // w, frame.height // h)
+        if needs_alignment and (not scale or frame.size == (w * scale, h * scale)):
+            continue
+        if needs_alignment:
+            pixels = np.array(frame.resize((w, h), Image.Resampling.NEAREST))
+            painted = pixels[..., 3] == 255
+            if np.any(painted & ~outer):
+                continue
+            missing = mask & ~painted
+            # A raster staircase can use more cells while staying within the one-cell band.
+            # Check each diagonal separately so a cut on one side cannot use another's allowance.
+            excessive = np.zeros_like(mask)
+            sides = []
+            for edge, side in zip(edges, ("왼쪽 위", "오른쪽 위", "왼쪽 아래", "오른쪽 아래")):
+                if missing[edge].sum() > one_cell_budget and np.any(missing[edge] & one_cell_inner[edge]):
+                    excessive[edge] = missing[edge]
+                    sides.append(side)
+            if excessive.any():
+                detail = (f"원본 견본의 {', '.join(sides)} 가장자리가 한 칸 넘게 비었습니다(빈 칸 {int(excessive.sum())}개). "
+                          "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
+                return None, tileset_alpha_failure(excessive, settings, detail)
+            if np.any(inner & ~painted):
+                continue
+        defects = tileset_source_holes(frame.getchannel("A"), mask_image, inner_image)
+        if defects is not None:
+            # The holes are counted at the source's resolution: a few pixels in a cell vanish on the logical grid.
+            detail = quarter_misfit_detail(logical_alpha, settings) or (
+                f"원본 견본의 면 안에 빈 곳이 있습니다(빈 곳이 있는 칸 {int(defects.sum())}개). "
+                "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
+            return None, tileset_alpha_failure(defects, settings, detail)
+        if not needs_alignment:
+            return None, None
+        holes = fill_tileset_edge(pixels, frame, mask, painted)
+        pixels[~mask] = 0
+        pixels[..., 3] = np.asarray(mask_image)
+        normalized = Image.fromarray(pixels).resize((w * scale, h * scale), Image.Resampling.NEAREST)
+        return (normalized, {"bounds": list(bounds), "filledCells": int(holes.sum()),
+                             "clippedCells": int((painted & ~mask).sum())}), None
+    return None, None
+
+
+def quarter_misfit(alpha, settings):
+    """Where the painted island and variant patch sit against the reference, in logical cells, as words; None when both
+    match. Medians over rows and columns, so a hole inside a face does not read as a shift (1차 쿼터뷰: a narrower
+    island drawn left of the frame failed as empty cells and was taken for an alpha problem)."""
+    from tileset_geometry import canvas, sample_mask
+    mask, painted = sample_mask(settings), alpha > 0
+    split = canvas(settings)[0]
+
+    def span(line):
+        return np.argmax(line), len(line) - 1 - np.argmax(line[::-1])
+
+    def long_lines(m, p):
+        # Lines near the tips are a few cells long; one cell there would swing a ratio.
+        widths = m.sum(1)
+        return [i for i in range(m.shape[0]) if widths[i] * 2 >= widths.max() and p[i].any()]
+
+    def shift(m, p):
+        """Median offset of the line centres: the move along the lines, whatever the shape did across them."""
+        offsets = [(sum(span(p[i])) - sum(span(m[i]))) / 2 for i in long_lines(m, p)]
+        return round(np.median(offsets)) if offsets else None
+
+    def size(m, p, across):
+        """Painted span against the reference span, scaled to the whole shape. The move across the lines is undone
+        first: a diamond moved down has its widest row lower, so rows at one height differ without any size change."""
+        back = np.zeros_like(p)
+        if across > 0:
+            back[:-across] = p[across:]
+        elif across < 0:
+            back[-across:] = p[:across]
+        else:
+            back = p
+        ratios = [(span(back[i])[1] - span(back[i])[0] + 1) / (span(m[i])[1] - span(m[i])[0] + 1) - 1
+                  for i in long_lines(m, back)]
+        extent = np.flatnonzero(m.any(0))
+        return round(np.median(ratios) * (extent[-1] - extent[0] + 1)) if ratios else 0
+
+    notes = []
+    for name, cols in (("섬", slice(0, split)), ("오른쪽 견본", slice(split, None))):
+        m, p = mask[:, cols], painted[:, cols]
+        across, down = shift(m, p), shift(m.T, p.T)
+        if across is None or down is None:
+            continue
+        wide, tall = size(m, p, down), size(m.T, p.T, across)
+        words = [f"{way[move > 0]} {abs(move)}칸 밀림"
+                 for move, way in ((across, ("왼쪽으로", "오른쪽으로")), (down, ("위로", "아래로"))) if abs(move) >= MISFIT_CELLS]
+        words += [f"{axis} {abs(diff)}칸 {'넓음' if diff > 0 else '좁음'}"
+                  for diff, axis in ((wide, "가로"), (tall, "세로")) if abs(diff) >= MISFIT_CELLS]
+        if words:
+            notes.append(f"{name}이 참조보다 " + ", ".join(words))
+    return " · ".join(notes) or None
+
+
+def quarter_counts(alpha, settings):
+    from tileset_geometry import sample_mask
+    mask = sample_mask(settings)
+    return f"면 안 빈 칸 {int((mask & (alpha == 0)).sum())}개, 마름모 밖 색 {int((~mask & (alpha > 0)).sum())}개"
+
+
+def quarter_misfit_detail(alpha, settings):
+    """The quarter-view face failure as a misplaced picture with what to do instead, or None when it is not one."""
+    from tileset_geometry import sample_mask
+    # A picture off the frame both leaves face cells empty and paints outside; a trimmed edge or a hole only empties.
+    misfit = quarter_misfit(alpha, settings) if (~sample_mask(settings) & (alpha > 0)).any() else None
+    if misfit is None:
+        return None
+    return (f"섬이나 견본이 참조 틀과 어긋났습니다: {misfit} ({quarter_counts(alpha, settings)}). 투명도 문제가 아닙니다. "
+            + MISFIT_ACTION)
+
+
+def tileset_alpha_failure(missing, settings, detail):
+    return {"id": "alpha", "ok": False, "detail": detail, "issues": tileset_alpha_issues(missing, settings)}
+
+
+def tileset_alpha_issues(missing, settings):
+    from tileset_geometry import RULES, island_size, mask_at, position, tile_mask, tile_size
+
+    w, h = tile_size(settings)
+    cols, rows = island_size(settings)
+    tile = tile_mask(settings)
+    indexes = {mask: i for i, mask in enumerate(RULES["layouts"][str(settings["layout"])])}
+    affected = set()
+    for y in range(rows):
+        for x in range(cols):
+            px, py = position(settings, x, y)
+            if np.any(tile & missing[py:py + h, px:px + w]):
+                affected.add(indexes.get(mask_at(settings["layout"], x, y), -1))
+    return [{"tile": index} for index in sorted(affected)]
+
+
+def material_tile(fig, settings):
+    """game-workbench `material_pixels` without `--offset`: the tile window with the lowest seam score (blank corners
+    skipped), or the picture itself when it already is one tile or a row of the variants."""
+    size = settings["tileSize"]
+    h, w = fig.shape[:2]
+    if h == size and w in (size, size * settings["variants"]):
+        return fig, None
+    if h < size or w < size:
+        return None, "재질 무늬가 한 칸보다 작습니다. 디자인을 다시 요청하세요."
+    target = contrast(fig)
+    candidates = [fig[y:y + size, x:x + size] for y in range(h - size + 1) for x in range(w - size + 1)]
+    # A blank corner is not representative of a textured swatch, even with a perfect wrap score.
+    detailed = [tile for tile in candidates if contrast(tile) >= target * 0.5]
+
+    def score(tile):
+        seam = max(edge["score"] for edge in seam_scores(tile, settings["repeat"]))
+        return round(seam, 6), abs(contrast(tile) - target)
+
+    return min(detailed or candidates, key=score).copy(), None
+
+
+def fit(kind, source, settings, colors):
+    """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
+
+    Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
+    plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`).
+    Checks are game-workbench rows ({"id", "ok", "detail"}); stage.py turns them into aixel check rows.
+    """
+    if kind == "wall":
+        from kinds_wall import normalize
+        return normalize(source, settings, colors)
+    material, tileset = kind == "material", kind == "tileset"
+    # image_gen leaves 252-253 on opaque pixels: the same threshold as the grid, so only real holes stay empty.
+    source = source.copy()
+    source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
+    logical, grid = tileset_grid(source, settings) if tileset else material_grid(source, settings)
+    postprocess = alpha_failure = None
+    if tileset and settings["view"] == "quarter" and grid["ok"]:
+        from tileset_geometry import alpha_check
+        needs_alignment = not alpha_check(logical, settings)["ok"]
+        postprocess, alpha_failure = inspect_tileset_diamond(source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3])
+        if postprocess:
+            logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
+    result = {"grid": grid, "logical": logical, "failure": None}
+
+    def failed(message, cause, checks=()):
+        return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks)}}
+
+    if tileset and not grid["ok"]:
+        detail = grid["problem"] or "견본의 칸 수가 참조와 다릅니다. 참조 섬 전체를 그려 디자인을 다시 요청하세요."
+        return failed(detail, "design", [{"id": "grid", "ok": False, "detail": detail}])
+    if alpha_failure is not None:
+        return failed(alpha_failure["detail"], "design", [alpha_failure])
+    if material and not grid["ok"]:
+        return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}])
+    fig = to_palette(logical, colors)
+    if material:
+        requested = settings["tileSize"] * 2
+        width, height = grid["logicalSize"]
+        if width == height and width > requested:
+            fig = reduce_material_sample(fig, requested)
+            result["logical"] = fig
+            grid.update(logicalSize=[requested, requested], drawnSize=[width, height],
+                        notice=f"견본이 {width}×{height}칸으로 그려져 {requested}×{requested}칸으로 줄였습니다")
+        placed, problem = material_tile(fig, settings)
+        if problem:
+            return failed(problem, "design")
+        shape_check = material_fits(placed, settings)
+        size = settings["tileSize"]
+        if placed.shape[:2] == (size, size) and min(fig.shape[:2]) >= size * 2:
+            result["swatch"] = fig
+    else:
+        from tileset_geometry import fits_check as tileset_fits
+        placed, shape_check = fig, tileset_fits(fig, settings)
+    semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
+    tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
+    if tileset:
+        from tileset_geometry import alpha_check
+        alpha = alpha_check(placed, settings)
+        tile_alpha, alpha_detail = alpha["ok"], alpha["detail"]
+        if not alpha["ok"]:
+            alpha_detail = (quarter_misfit_detail(placed[..., 3], settings) or "견본 면에 빈 칸이 있거나 마름모 밖에 색이 있습니다. "
+                            f"참조의 면만 불투명하게 채워 주세요. ({quarter_counts(placed[..., 3], settings)})"
+                            if settings["view"] == "quarter" else "견본 면에 빈 칸이 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요.")
+        elif postprocess:
+            adjustments = postprocess[1]
+            alpha_detail += f" (가장자리 {adjustments['filledCells']}칸 채움, {adjustments['clippedCells']}칸 잘라냄)"
+    sb = grid["blockSize"]
+    grid_detail = grid.get("notice") if material and "notice" in grid else f"격자 {sb[0]}×{sb[1]}px, 맞음 {grid['fitScore']}"
+    bad = off_palette(placed, colors)
+    checks = [
+        {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"},
+        {"id": "alpha", "ok": bool((placed[..., 3] == 255).all() and (source[..., 3] == 255).all()) if material else tile_alpha,
+         "detail": alpha_detail},
+        shape_check,
+        {"id": "grid", "ok": grid["ok"], "detail": grid_detail},
+    ]
+    ok = all(c["ok"] for c in checks)
+    message = cause = None
+    if not ok:
+        first = next(c["detail"] for c in checks if not c["ok"]) if tileset else "검사를 통과하지 못했습니다."
+        message = first + ("" if first.endswith(MISFIT_ACTION) else " 디자인을 다시 요청하세요.")
+        bad_ids = {c["id"] for c in checks if not c["ok"]}
+        # A material or tileset sample has its size from the design's grid: its fits failing is the design's.
+        cause = "design" if bad_ids & {"grid", "alpha", "fits"} else "tool"
+    return {**result, "placed": placed, "checks": checks, "ok": ok, "message": message, "cause": cause}
+
+
+LABELS = {
+    "fits": "크기", "palette": "팔레트", "alpha": "투명 칸", "grid": "칸 맞춤", "variants": "변형 차이",
+    "edges": "가장자리", "seams": "이음새", "selfSeams": "반복 이음새", "mixedSeams": "섞은 이음새",
+    "swatchVariants": "견본 변형", "masks": "마스크", "neighbours": "이웃 경계", "size": "크기", "weights": "변형 비율",
+    "variants-upper": "위 변형", "variants-lower": "아래 변형",
+}
+SEAM_CHECKS = {"seams", "selfSeams", "mixedSeams"}
+
+
+def as_check(row, amount=None):
+    """A game-workbench check row (`id`, `ok`, `detail`, `severity`) as an aixel StageCheck. Seam warnings are notices."""
+    from stage import check
+    warning = row["id"] in SEAM_CHECKS and row.get("severity") == "warning"
+    ok = row["ok"] and not warning
+    return check(row["id"], LABELS.get(row["id"], row["id"]), ok, row["detail"],
+                 amount or ("맞음" if ok else "알림" if warning else "확인 필요"), level="notice" if warning else "block")

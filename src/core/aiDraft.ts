@@ -1,15 +1,20 @@
 import { rm, rmdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import type { FinishChange } from '../shared/kinds'
 import type { CellPoint } from '../shared/stages'
 import type { OverlapCell, OverlapPick, RunCell } from '../shared/runs'
 import type { AssetHandle } from './asset'
-import type { EditBundle } from './edits'
+import type { EditBundle, EditChange } from './edits'
+import { canonicalJson } from './hash'
+import type { JsonValue } from './json'
 import { readJson, writeJsonAtomic } from './fsx'
 import type { MethodContext } from './method'
 import type { CellEdit, CellsChange } from './methods/pixel/cells'
 import { parsePixelDocument, type Cel, type FxLayer, type PixelDocument, type PixelLayer } from './methods/pixel/document'
 import { layerGrid } from './methods/pixel/grid'
+import { cutNumbers, rigScope } from './methods/pixel/rigChanges'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { compareFinish, finishTake, readFinish } from './kinds/finishChanges'
 import { encodePng } from './png'
 import { documentHash, StageStore } from './stage'
 
@@ -65,6 +70,37 @@ export interface RunComparison {
   overlaps: OverlapCell[]
   /** Why the AI draft cannot be taken into the stage draft as cells (a layer the person removed, a resized canvas). */
   problems: string[]
+  /** M5: what the AI changed in the rig (rig layers, ramps, palette). Taken whole, and only when the person's rig is
+   * still as the run found it (no merging of rig edits in M5). */
+  rig: RigComparison
+  /** M6a: what the AI changed in the finishing values (m6a-kinds.md 2-5), or null. Taken whole with the cells, and
+   * only when the person's values are still as the run found them. */
+  finish: FinishChange | null
+}
+
+export interface RigComparison {
+  changed: boolean
+  /** One plain line: 「부위 2개, 컷 3개가 바뀜」. */
+  summary: string
+  parts: string[]
+  cuts: string[]
+  /** Why the rig change cannot go in now (the person changed the rig meanwhile), or null. */
+  blocked: string | null
+}
+
+/** The rig share of a document: what the rig tools change. */
+function rigState(doc: PixelDocument): string {
+  return canonicalJson({ rig: doc.layers.filter((l) => l.kind === 'rig-part'), ramps: doc.ramps ?? null, palette: doc.palette })
+}
+
+export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDocument): RigComparison {
+  if (rigState(base) === rigState(ai)) return { changed: false, summary: '', parts: [], cuts: [], blocked: null }
+  const scope = rigScope(base, ai)
+  const parts = [...scope.parts]
+  const cuts = [...scope.cuts]
+  const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : ''].filter(Boolean)
+  const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
+  return { changed: true, summary: `${words.join(', ') || '리그'}가 바뀜`, parts, cuts, blocked }
 }
 
 type CelLayer = PixelLayer | FxLayer
@@ -83,7 +119,10 @@ function sameCel(a: Cel | undefined, b: Cel | undefined): boolean {
  * `base` is the copy's start, `ai` the AI draft now, `mine` the stage draft now.
  */
 export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: PixelDocument, ctx: MethodContext): Promise<RunComparison> {
-  const out: RunComparison = { aiCells: [], mineCount: 0, overlaps: [], problems: [] }
+  const out: RunComparison = {
+    aiCells: [], mineCount: 0, overlaps: [], problems: [], rig: compareRig(base, ai, mine),
+    finish: compareFinish(readFinish(base), readFinish(ai), readFinish(mine))
+  }
   if (ai.width !== base.width || ai.height !== base.height || mine.width !== base.width || mine.height !== base.height) {
     out.problems.push(`캔버스 크기가 달라 칸으로 견줄 수 없습니다(처음 ${base.width}×${base.height}, AI ${ai.width}×${ai.height}, 지금 ${mine.width}×${mine.height})`)
     return out
@@ -166,14 +205,17 @@ export interface TakeRunInput {
   reason: string
   /** Runs under the stage lock before anything is written (the run must still be acceptable). */
   guard?: () => void
+  /** Take the cells and drop the AI's rig edit and finishing values (the person changed them meanwhile, promise 7, 2-5). */
+  cellsOnly?: boolean
 }
 
 /**
  * Puts the AI's cells into the stage draft as one edit bundle by the run: every AI-only cell, and each overlap
- * the person picked `ai` for. The person's own cells stay. Missing picks refuse it; so does a stage draft that
- * changed since `draftHash` (the core checks it under the lock, with each cell's colour as `before`).
+ * the person picked `ai` for, with the AI's rig edit and finishing values when the person left those alone. The
+ * person's own cells stay. Missing picks refuse it; so does a stage draft that changed since `draftHash` (the core
+ * checks it under the lock, with each cell's colour and the finishing values as `before`).
  */
-export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number }> {
+export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number; rig: boolean; finish: boolean; skipped: number }> {
   const draft = await input.stage.readDraft()
   const mine = draft.document
   if (documentHash(mine) !== input.draftHash) throw new Error('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요')
@@ -186,11 +228,20 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     throw new Error(`겹친 칸 ${missing.length}개를 아직 고르지 않았습니다: ${shown}${missing.length > 5 ? ' …' : ''}. 칸마다 내 것이나 AI 것을 골라 주세요`)
   }
   // `before` is the stage draft's colour now: the base colour where the person did not touch the cell.
-  const take = [
+  const wanted = [
     ...cmp.aiCells.map((c) => ({ ...c, before: c.base })),
     ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({ ...o, before: o.mine }))
   ]
-  if (take.length === 0) return { bundle: null, taken: 0 }
+  const withRig = cmp.rig.changed && !input.cellsOnly
+  if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
+  // Without the AI's palette edit, a cell in a colour only that edit added cannot go in.
+  const take = withRig ? wanted : wanted.filter((c) => c.ai === null || mine.palette.includes(c.ai))
+  const skipped = wanted.length - take.length
+  const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
+  if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
+  const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
+  const valueChanges = finishChange ? [...rigChanges, finishChange] : rigChanges
+  if (take.length === 0 && valueChanges.length === 0) return { bundle: null, taken: 0, rig: false, finish: false, skipped }
   const groups = new Map<string, CellsChange>()
   for (const c of take) {
     const key = `${c.layerId}|${c.frameId}`
@@ -202,10 +253,28 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     author: `run:${input.runId}`,
     reason: input.reason,
     baseHash: input.draftHash,
-    changes: [...groups.values()],
+    // Palette first, so cells in a colour the AI's ramp edit added are inside the palette when they go in.
+    changes: [...valueChanges, ...groups.values()],
     guard: input.guard
   })
-  return { bundle: saved?.bundle ?? null, taken: take.length }
+  return { bundle: saved?.bundle ?? null, taken: take.length, rig: rigChanges.length > 0, finish: finishChange !== null, skipped }
+}
+
+const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
+
+/** The AI's rig layers, ramps and palette put over the person's (which still equal the run's start). */
+function rigTakeChanges(mine: PixelDocument, ai: PixelDocument): EditChange[] {
+  const out: EditChange[] = []
+  if (canonicalJson(mine.palette) !== canonicalJson(ai.palette)) out.push({ type: 'value', path: ['palette'], before: json(mine.palette), after: json(ai.palette) })
+  if (canonicalJson(mine.ramps ?? null) !== canonicalJson(ai.ramps ?? null)) out.push({ type: 'value', path: ['ramps'], before: json(mine.ramps ?? null), after: json(ai.ramps ?? null) })
+  for (const layer of ai.layers) {
+    if (layer.kind !== 'rig-part') continue
+    const index = mine.layers.findIndex((l) => l.id === layer.id)
+    if (index < 0) throw new Error(`그사이 부위 레이어 ${layer.name}을(를) 지워 AI의 리그 편집을 넣을 곳이 없습니다`)
+    if (canonicalJson(mine.layers[index]) === canonicalJson(layer)) continue
+    out.push({ type: 'value', path: ['layers', index], before: json(mine.layers[index]), after: json(layer) })
+  }
+  return out
 }
 
 /** The first frame drawn as a PNG data URL, for the before/after slider. */

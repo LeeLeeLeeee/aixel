@@ -42,10 +42,16 @@
   list-style: none;
 }
 .strip-item {
+  flex: 0 1 196px;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
+.strip-item:first-child {
+  flex-basis: 172px;
+}
 .strip-arrow {
+  flex: none;
   width: 24px;
   text-align: center;
   color: #525252;
@@ -54,7 +60,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: 172px;
+  flex: 1;
+  min-width: 0;
+  max-width: 172px;
   height: 50px;
   padding: 6px 12px;
   border: 1px solid #262626;
@@ -66,12 +74,17 @@
   cursor: pointer;
 }
 .strip-box[aria-current='step'] {
-  width: 192px;
   background: #262626;
   border-color: #404040;
 }
+.strip-box > .strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .strip-sub {
   display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 6px;
   color: #a3a3a3;
@@ -404,6 +417,24 @@
   gap: 6px;
   padding: 10px 14px;
 }
+
+.rig-actions {
+  display: grid;
+  gap: 8px;
+}
+.rig-actions label {
+  font-size: 12px;
+}
+.rig-actions input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #404040;
+  border-radius: 4px;
+  background: #171717;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
 /* 확정 stays in view at the bottom while the cards above scroll. */
 .stage-side .confirm-card {
   position: sticky;
@@ -544,6 +575,9 @@
 .why-slot {
   min-height: 16px;
 }
+.confirm-card .why-slot {
+  min-height: 2lh;
+}
 .tabs {
   display: grid;
   grid-auto-flow: column;
@@ -574,6 +608,9 @@
   display: flex;
   gap: 16px;
   min-height: 0;
+}
+.pick-row-kept {
+  min-height: 30px;
 }
 .overlap-row {
   display: flex;
@@ -643,6 +680,72 @@
 .kind-rows { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0; }
 .kind-row { display: grid; grid-template-columns: 96px 1fr; gap: 8px; }
 .kind-row dd { margin: 0; }
+.kind-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 10px; }
+.kind-form .run-actions, .kind-form .why-slot, .asset-input-actions { grid-column: 1 / -1; }
+.asset-input-actions { min-height: 57px; }
+.kind-field { display: flex; flex-direction: column; gap: 2px; }
+.kind-field-row { display: flex; gap: 4px; align-items: center; }
+.kind-field-row .input { flex: 1; min-width: 0; }
 .kind-review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .kind-figure { margin: 0; display: flex; flex-direction: column; gap: 2px; }
 .kind-figure img { width: 100%; image-rendering: pixelated; background: #1b1b1b; }
+
+.tile-repeat { background-size: 48px 48px; image-rendering: pixelated; margin: 8px 0; }
+.tile-sheet { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.tile-sheet:empty { display: none; }
+.tile-cut { display: inline-flex; align-items: center; gap: 4px; }
+.tile-cut[aria-pressed="true"] { outline: 1px solid currentColor; }
+.tile-cut img { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+.tile-island { display: block; max-width: 100%; max-height: 210px; object-fit: contain; image-rendering: pixelated; }
+.tile-orientation img { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
+.kind-card figure { margin: 8px 0; }
+.kind-card fieldset { min-width: 0; }
+
+.dir-strip {
+  position: absolute;
+  inset: 48px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.dir-strip-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.dir-strip-label {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #000000b3;
+  color: #fff;
+  font-size: 13px;
+}
+.mini-frame {
+  position: relative;
+  display: block;
+}
+.mini-frame .px {
+  display: block;
+}
+.dir-pic {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.dir-pic .mini {
+  background: transparent;
+}
+.dir-pic figcaption {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #000000b3;
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}

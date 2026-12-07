@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
-import { isMotionStage } from '../shared/motions'
+import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
+import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
@@ -9,10 +10,13 @@ import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
 import { useFocusCount } from './useFocus'
 
+/** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
+const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
+
 type Screen =
   | { kind: 'library' }
-  | { kind: 'stage'; assetId: string; stageId: string; note: string | null }
-  | { kind: 'editor'; assetId: string; stageId: string | null }
+  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[] }
+  | { kind: 'editor'; assetId: string; stageId: string | null; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
@@ -50,12 +54,14 @@ function Screens(): React.JSX.Element {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
+    // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
-        target={{ root: library.root, assetId, ...(motionStageId ? { stageId: motionStageId } : {}) }}
+        target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
-        onRedoCuts={motionStageId ? motion : undefined}
+        onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
+        issueCell={screen.issueCell}
       />
     )
   }
@@ -72,7 +78,7 @@ function Screens(): React.JSX.Element {
         onLibrary={toLibrary}
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
-        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
+        onEditor={(stageId, issueCell) => setScreen({ kind: 'editor', assetId, stageId, issueCell })}
       />
     )
   }
@@ -85,6 +91,7 @@ function Screens(): React.JSX.Element {
         assetName={nameOf(assetId)}
         stageId={screen.stageId}
         note={screen.note}
+        cuts={screen.cuts}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
         onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}

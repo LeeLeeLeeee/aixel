@@ -73,6 +73,24 @@ export interface PictureSetPick {
   loop: boolean
 }
 
+export function pickPictureSet(set: PictureSet, pick: PictureSetPick): PictureSetPick {
+  const frameAt = (id: PictureSet['baseDirection'], frame: number) => {
+    const picture = Number.isSafeInteger(frame) && frame >= 0 ? set.directions.find((row) => row.id === id)?.frames[frame] : undefined
+    if (!picture) throw new Error(`새 판에 ${id} ${frame + 1}번째 컷이 없습니다. 방향과 컷을 다시 골라 주세요.`)
+    return picture
+  }
+  frameAt(pick.design.direction, pick.design.frame)
+  if (pick.design.direction !== set.baseDirection) throw new Error('기준 방향에서 시작 그림을 다시 골라 주세요.')
+  if (!pick.directions.length || new Set(pick.directions.map(({ id }) => id)).size !== pick.directions.length) {
+    throw new Error('쓸 방향을 중복 없이 골라 주세요')
+  }
+  const directions = pick.directions.map(({ id, frames }) => {
+    if (!frames.length || new Set(frames.map(({ frame }) => frame)).size !== frames.length) throw new Error('쓸 컷을 중복 없이 골라 주세요')
+    return { id, frames: frames.map(({ frame }) => ({ frame, durationMs: frameAt(id, frame).durationMs })) }
+  })
+  return { design: pick.design, directions, loop: set.loop }
+}
+
 // ── 넘기는 것 ──────────────────────────────────────────────
 
 /** What a source asset's confirmed version gives another asset. The source's drawing method makes it. */
@@ -99,12 +117,40 @@ export interface AssetInputSlot {
   required: boolean
 }
 
-/** What 새 에셋 chose for a slot. Stored in the request file; the version is pinned when the stage first uses it. */
+export interface AssetOutputChoice {
+  assetId: string
+  name: string
+  kind: string
+  version: InputVersionRef | null
+  output: AssetOutput | null
+}
+
+/**
+ * What 새 에셋 chose for a slot, for any pixel asset (characters too). Stored in `assets/<assetId>/asset-inputs.json`
+ * (`AssetInputsFile`), not in the request files. The receiving stage pins `version` (not the newest) when it first
+ * uses the source, so a pick made on v1 is used with v1; a newer version shows as 앞이 바뀜 from the start (3-2절).
+ */
 export interface AssetInputChoice {
   slot: string
   assetId: string
-  /** Only for `picture-set` slots. */
+  /** The source version the person saw when choosing (its export stage's newest confirmed version then). */
+  version: InputVersionRef
+  /** Only for `picture-set` slots: chosen from `version`. */
   pick?: PictureSetPick
+}
+
+/** `assets/<assetId>/asset-inputs.json`: written once at 새 에셋 when the person chose any input; missing = none. */
+export interface AssetInputsFile {
+  schemaVersion: 1
+  choices: AssetInputChoice[]
+}
+
+/** An other-asset input a 01 candidate was made from, shown under the candidate (「위 재질 돌바닥 v1」). */
+export interface CandidateAssetInput {
+  slot: string
+  label: string
+  source: { assetId: string; name: string }
+  version: number
 }
 
 /** One slot as the stage screen shows it (`StageView.assetInputs`). */

@@ -5,6 +5,8 @@
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
 import { josa, wordJosa } from '../../shared/korean'
+import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
+import { DIRECTION_WORDS } from '../../shared/rig'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -42,14 +44,19 @@ export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | nul
   return newest
 }
 
-export function stageChip(stage: StageView, run: RunView | null): Chip | null {
+export function stageWasSkipped(stage: StageView, stages: StageView[]): boolean {
+  const index = stages.findIndex(({ def }) => def.id === stage.def.id)
+  return stage.state === 'empty' && index >= 0 && stages.slice(index + 1).some(({ state }) => state !== 'empty')
+}
+
+export function stageChip(stage: StageView, run: RunView | null, stages: StageView[] = []): Chip | null {
   if (stage.state === 'upstream-changed') return chip('changed')
   if (run?.state === 'queued') return chip('wait')
   if (run && !isEnded(run)) return chip('work')
   if (run?.state === 'done' && run.decision === 'waiting') return chip('mine')
   if (stage.state === 'working') return chip('work')
   if (stage.state === 'review') return stage.blocked > 0 ? chip('blocked') : chip('mine')
-  if (stage.state === 'empty' && stage.redoWhy === null) return chip('mine')
+  if (stage.state === 'empty' && stage.redoWhy === null && !stageWasSkipped(stage, stages)) return chip('mine')
   return null
 }
 
@@ -82,7 +89,8 @@ export function workerScope(worker: RunWorker): string {
   const label = workerLabel(worker)
   if (worker.type === 'app' || worker.choice.tool === 'agy') return label
   const { account, model } = worker.choice
-  return `${label} · 계정 ${account ?? 'CLI 기본값'} · 모델 ${model ?? 'CLI 기본값'}`
+  // The same words as the 실행 칸: 기본 계정 and 기본 모델 when nothing is picked.
+  return `${label} · ${account ? `계정 ${account}` : '기본 계정'} · ${model ? `모델 ${model}` : '기본 모델'}`
 }
 
 /** One sentence: what the person should do next on this stage, or what is going on. */
@@ -125,7 +133,7 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const current = stages.find((stage, i) => stage.state !== 'confirmed' && !(stage.state === 'empty' && i < lastWorked))
+  const current = stages.find((stage) => stage.state !== 'confirmed' && !stageWasSkipped(stage, stages))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
@@ -151,7 +159,7 @@ export function todoOrder(a: { name: string; status: AssetStatus | null }, b: { 
 
 // ── 다시 요청 ──────────────────────────────────────────────
 
-export type RedoKind = 'reason' | 'painted' | 'restart'
+export type RedoKind = 'reason' | 'painted' | 'cuts' | 'restart'
 
 export interface RedoForm {
   kind: RedoKind
@@ -161,6 +169,26 @@ export interface RedoForm {
   count: number
   /** Restart / first run of 02·03·04: the input stage's confirmed version, or null for the newest. */
   inputVersion: number | null
+  /** 정한 컷만 다시 (06 자세, 04 프레임): the cuts to draw again, picked here or in the editor's timeline. */
+  cuts: string[]
+}
+
+/** Stages whose redo can name cuts: 06 자세 (a cut per pose) and an effect's 04 프레임. */
+export function takesCuts(stage: StageView): boolean {
+  return stage.kindPanel?.panel === 'poses' || stage.kindPanel?.panel === 'effect-frames'
+}
+
+/** 06 자세 with points still empty: the plain redo marks them, and needs no reason. */
+export function marksPoints(stage: StageView, form: RedoForm): boolean {
+  const finish = stage.kindPanel?.finish
+  return form.kind === 'reason' && finish?.kind === 'poses' && WEAPON_POSES.some((pose) => !finish.poses[pose].grip || !finish.poses[pose].tip)
+}
+
+/** 06 자세: the pose each cut shows, in pose order. Empty before the poses are drawn. */
+export function poseCuts(stage: StageView): { frameId: string; label: string }[] {
+  const finish = stage.kindPanel?.finish
+  if (finish?.kind !== 'poses') return []
+  return WEAPON_POSES.map((pose) => ({ frameId: finish.poses[pose].frameId, label: WEAPON_POSE_LABELS[pose] }))
 }
 
 /** Why the redo cannot be sent yet (shown beside the button), or null. */
@@ -168,17 +196,26 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
   if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'
   if (stage.redoWhy) return stage.redoWhy
-  if (form.kind !== 'restart' && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
+  if (form.kind !== 'restart' && !marksPoints(stage, form) && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
   if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
+  if (form.kind === 'cuts' && form.cuts.length === 0) {
+    return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
+  }
+  const firstCut = stage.kindPanel?.firstCut
+  if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
   return null
 }
 
 export function redoTask(stage: StageView, form: RedoForm): RunTask {
   const reason = form.reason.trim()
+  // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo, which marks
+  // the points again with that reason (it never draws).
+  if (marksPoints(stage, form) && !reason) return { kind: 'stage' }
   const redo: RedoRequest =
     form.kind === 'reason' ? { kind: 'reason', reason }
       : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted }
-        : { kind: 'restart', reason: reason || null }
+        : form.kind === 'cuts' ? { kind: 'cuts', reason, frameIds: form.cuts }
+          : { kind: 'restart', reason: reason || null }
   if (!stage.def.candidates) return { kind: 'redo', redo }
   return { kind: 'redo', redo, design: { count: form.count, fromCandidate: form.kind === 'restart' ? null : stage.design?.pickedId ?? null } }
 }
@@ -201,12 +238,28 @@ export function takesInputVersion(stage: StageView, task: RunTask): boolean {
   return task.kind === 'stage' && stage.def.runner === 'script'
 }
 
+/**
+ * What an AI run on a kind stage changes (m6a-kinds.md 4절), or null for a picture run. 06's first run draws the four
+ * poses and leaves their points empty; once the draft has them, a run marks the points and leaves the picture.
+ */
+function finishTarget(stage: StageView, first: boolean): string | null {
+  if (stage.def.runner !== 'ai') return null
+  if (stage.kindPanel?.panel === 'item') return '잡는 점'
+  if (stage.kindPanel?.panel !== 'poses') return null
+  if (stage.kindPanel.finish?.kind !== 'poses') return '네 자세 그림 · 점은 비워 둠'
+  return first ? '네 자세의 점 · 그림은 그대로' : '네 자세의 점'
+}
+
 /** 범위: … line under the redo text box. */
 export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
+    if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'}`
+      const finish = finishTarget(stage, true)
+      if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
     }
     // Method-owned tasks get their scope text from their own screen.
@@ -216,8 +269,11 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
       return redo.kind === 'restart' ? `새 시안 ${count}장 · 요청 글에서` : `새 시안 ${count}장 · 같은 요청과 이유로`
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`
+    if (redo.kind === 'cuts') {
+      return stage.kindPanel?.panel === 'poses' ? `고른 컷 ${redo.frameIds.length}장의 그림과 점 · 지금 작업본에서` : `고른 컷 ${redo.frameIds.length}장 · 지금 작업본에서`
+    }
     if (redo.kind === 'restart') return `그림 전체 · ${inputText ?? '앞 단계 최신 판'}에서 새로`
-    return '그림 전체 · 지금 작업본에서'
+    return `${finishTarget(stage, false) ?? '그림 전체'} · 지금 작업본에서`
   })()
   return `${where} · ${tool}`
 }

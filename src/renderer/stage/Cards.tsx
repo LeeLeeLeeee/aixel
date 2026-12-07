@@ -3,7 +3,7 @@ import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../s
 import { wordJosa } from '../../shared/korean'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import { cellKey, CHIP_WORDS, elapsedText, josa, ro, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -43,6 +43,8 @@ export interface Recheck {
   onRun: () => void
 }
 
+export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
+
 export function ChecksCard({ stage, selected, onSelect, recheck }: {
   stage: StageView
   selected: string | null
@@ -51,8 +53,8 @@ export function ChecksCard({ stage, selected, onSelect, recheck }: {
 }): React.JSX.Element {
   const { failing, passing, notices } = numberChecks(stage.checks)
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
-    <li key={check.id}>
-      <button type="button" className="check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
+    <li key={checkKey(check)}>
+      <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
         <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
         <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
         <span className="check-amount">{check.amount}</span>
@@ -152,7 +154,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted, directionCount = null }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -164,21 +166,31 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   onKeepAll: (choice: 'mine' | 'ai') => void
   picksMissing: number
   busy: boolean
-  onAccept: () => void
+  /** `cellsOnly`: the person changed the rig or the finishing values meanwhile, so only the AI's cells go in. */
+  onAccept: (cellsOnly: boolean) => void
   onDiscard: () => void
   painted: boolean
+  /** 07 방향: the directions the result has besides the base; cells say nothing there (each direction is a new cut). */
+  directionCount?: number | null
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
-  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
-  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+  const rigBlocked = result?.rig?.blocked ?? null
+  const finishBlocked = result?.finish && !result.finish.takeable ? result.finish.why : null
+  const blocked = rigBlocked ?? finishBlocked
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : blocked && changed === 0 ? `${blocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
+    : directionCount !== null ? '받아들이면 이 방향 그림들이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+    : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
+      : finishBlocked ? '칸만 받으면 AI가 정한 마무리 값은 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
       <div className="card-head">
         <h3>
           실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
         </h3>
-        {!script && result ? (
+        {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
+        {!script && result && directionCount === null ? (
           <span className="hint">
             바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
           </span>
@@ -236,15 +248,17 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {!script && result && result.overlaps.length === 0 ? (
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
+      {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값: {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ' · 받아들이면 함께 들어갑니다'}</p> : null}
+      {!script && result && result.overlaps.length === 0 && directionCount === null ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
       <div className="two-btn">
         <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
           버리기
         </button>
-        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={onAccept}>
-          받아들이기
+        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(blocked !== null)}>
+          {blocked ? '칸만 받기' : '받아들이기'}
         </button>
       </div>
       <p className="hint">{acceptWhy ?? acceptText}</p>
@@ -293,6 +307,7 @@ export interface InputChoice {
 const REDO_TABS: { kind: RedoKind; label: string }[] = [
   { kind: 'reason', label: '이유만 적고 다시' },
   { kind: 'painted', label: '칠한 곳만 다시' },
+  { kind: 'cuts', label: '정한 컷만 다시' },
   { kind: 'restart', label: '처음부터 다시' }
 ]
 
@@ -303,8 +318,15 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       : `같은 요청에 이유를 붙여 시안 ${form.count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
   }
   if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
+  if (form.kind === 'cuts') {
+    return stage.kindPanel?.panel === 'poses'
+      ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
+      : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
+  }
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
+  if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
+  if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return 'AI가 적은 이유대로 네 자세의 잡는 점과 끝점을 다시 찍습니다. 그림은 그대로입니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
 }
 
@@ -340,13 +362,17 @@ function CountPick({ value, onChange }: { value: number; onChange: (n: number) =
   )
 }
 
-export function StartCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend, before = null }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
+  /** The run starts fresh from an input version the person may pick (02, 03); otherwise it works on the draft. */
+  pickInput: boolean
   scope: string
   pick: React.ReactNode
+  /** A choice of its own row above the AI picker (07: the directions to draw). */
+  before?: React.ReactNode
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
@@ -356,13 +382,16 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
       <p className="hint">
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
-          : `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`}
+          : pickInput
+            ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
+            : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
       </p>
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
-      {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
-      <p className="strong">범위: {scope}</p>
-      <div className="act-row">
-        {pick}
+      {pickInput && input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
+      <p className="strong scope-line">범위: {scope}</p>
+      {before}
+      {pick}
+      <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
           {stage.def.candidates ? '시안 요청' : '실행'}
         </button>
@@ -372,17 +401,21 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
   )
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
   scope: string
   pick: React.ReactNode
+  /** A choice of its own row above the AI picker (07: the directions to draw). */
+  before?: React.ReactNode
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
-  const tabs = stage.def.candidates ? REDO_TABS.filter((t) => t.kind !== 'painted') : REDO_TABS
+  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture.
+  const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage)))
+  const poses = poseCuts(stage)
   return (
     <section className="card">
       <h3>다시 요청</h3>
@@ -396,19 +429,34 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <p className="hint tab-text">{tabText(stage, form, input)}</p>
       <textarea
         className="input textarea textarea-sm"
-        placeholder={form.kind === 'restart' ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
+        placeholder={form.kind === 'restart' || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
-      <div className="pick-row">
+      {/* Keeps the version row's height on every tab, so switching tabs moves nothing below it. */}
+      <div className={stage.def.candidates || (input && input.versions.length > 0) || poses.length > 0 ? 'pick-row pick-row-kept' : 'pick-row'}>
         {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+        {form.kind === 'cuts' && poses.length > 0 ? (
+          <span className="seg" role="group" aria-label="다시 그릴 자세">
+            {poses.map(({ frameId, label }) => {
+              const on = form.cuts.includes(frameId)
+              return (
+                <button key={frameId} type="button" aria-pressed={on}
+                  onClick={() => setForm({ ...form, cuts: on ? form.cuts.filter((id) => id !== frameId) : [...form.cuts, frameId] })}>
+                  {label}
+                </button>
+              )
+            })}
+          </span>
+        ) : null}
         {form.kind === 'restart' && input && input.versions.length > 0 && !stage.def.candidates ? (
           <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} />
         ) : null}
       </div>
-      <p className="strong">범위: {scope}</p>
-      <div className="act-row">
-        {pick}
+      <p className="strong scope-line">범위: {scope}</p>
+      {before}
+      {pick}
+      <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
           다시 요청
         </button>
@@ -442,7 +490,7 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null }: {
   stage: StageView
   text: string
   label: string
@@ -450,13 +498,15 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }
   busy: boolean
   onConfirm: () => void
   onEdit: (() => void) | null
+  /** Why 직접 고치기 is off (the stage has no draft of its own yet). */
+  editWhy?: string | null
 }): React.JSX.Element {
   return (
     <section className="card confirm-card">
       <p className="confirm-text">{why ?? text}</p>
       <div className={onEdit ? 'two-btn' : 'one-btn'}>
         {onEdit ? (
-          <button type="button" className="btn" onClick={onEdit}>
+          <button type="button" className="btn" disabled={editWhy !== null} aria-describedby="confirm-edit-why" onClick={onEdit}>
             직접 고치기
           </button>
         ) : null}
@@ -464,6 +514,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }
           {label}
         </button>
       </div>
+      {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
     </section>
   )
 }

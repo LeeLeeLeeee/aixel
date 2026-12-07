@@ -1,3 +1,6 @@
+import type { KindId } from './kinds'
+import type { AssetInputChoice, AssetOutputChoice } from './assetInputs'
+import type { DirectionSetName } from './rig'
 import type { RunChoice } from './runs'
 import type { StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
@@ -11,6 +14,7 @@ export interface CharacterSize {
 export const ACCOUNT_TOOLS = ['claude', 'codex'] as const
 export type AccountTool = (typeof ACCOUNT_TOOLS)[number]
 export type RunDefaults = Pick<RunChoice, 'account' | 'model'>
+export type RigBody = 'biped' | 'quadruped' | 'custom'
 
 export interface StageSettings {
   pythonPath: string
@@ -29,11 +33,14 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number }): Promise<
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; partRig?: RigBody; directionSet?: DirectionSetName; assetInputs?: AssetInputChoice[] }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
+  listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
+  choosePictureSet(folder: boolean): Promise<string | null>
+  importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>
   getSettings(): Promise<StageSettingsView>
   setSettings(settings: StageSettings): Promise<StageSettingsView>
@@ -44,6 +51,9 @@ export const STAGE_SETUP_IPC = {
   createCharacter: 'stage-setup:create-character',
   createAsset: 'stage-setup:create-asset',
   listProfiles: 'stage-setup:list-profiles',
+  listAssetOutputs: 'stage-setup:list-asset-outputs',
+  choosePictureSet: 'stage-setup:choose-picture-set',
+  importPictureSet: 'stage-setup:import-picture-set',
   settings: 'stage-setup:settings',
   saveSettings: 'stage-setup:save-settings',
   python: 'stage-setup:python'

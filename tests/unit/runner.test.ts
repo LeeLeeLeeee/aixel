@@ -14,6 +14,7 @@ import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -284,6 +285,43 @@ describe('runner: the stage functions it calls', () => {
     expect((await runner.result(started.run.runId))?.candidateIds).toEqual(['n1', 'n2'])
   })
 
+  it('01 design: Codex gets image generation and the run workspace; checks keep the MCP prompt and read-only sandbox', () => {
+    const spec: LaunchSpec = {
+      prompt: '단계 지침', cwd: '/run/work', mcpUrl: 'http://localhost', token: 'token', design: false, write: [], commands: [],
+      choice: { tool: 'codex', model: null, effort: null, account: null }
+    }
+    const drawing = codexArgs({ ...spec, design: true, write: [spec.cwd] })
+    expect(drawing.slice(drawing.indexOf('--enable'), drawing.indexOf('--enable') + 2)).toEqual(['--enable', 'image_generation'])
+    expect(drawing.slice(drawing.indexOf('-s'), drawing.indexOf('-s') + 4)).toEqual(['-s', 'workspace-write', '-C', spec.cwd])
+    expect(drawing).not.toContain('--add-dir')
+    expect(drawing.at(-1)).toContain('내장 이미지 생성 도구 image_gen')
+
+    const check = codexArgs(spec)
+    expect(check).not.toContain('image_generation')
+    expect(check).toContain('read-only')
+    expect(check.at(-1)).toContain('그림은 aixel MCP 도구로만 읽고 고칩니다.')
+  })
+
+  it('01 design: Codex finishing without PNGs reports its reason and attaches no candidates', async () => {
+    const s = await setup()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareDesignRun: async () => ({ prompt: '시안을 그립니다', count: 2 }),
+      readDesignOutputs: async () => [],
+      appendDesignCandidates: async () => { throw new Error('시안이 없으면 부르지 않습니다') }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const message = '내장 이미지 생성 도구를 호출할 수 없었습니다.'
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [], message })
+    const started = await runner.start({ ...request(s, 'codex', null, { kind: 'stage' }), target: { root: s.lib.root, assetId: s.assetId, stageId: '01-design' } })
+    if (!started.ok) throw new Error(started.error)
+    expect(await runner.settled(started.run.runId)).toMatchObject({
+      state: 'failed', failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다.', detail: message }
+    })
+    expect(await runner.result(started.run.runId)).toBeNull()
+  })
+
   it('a stage script runs in the same queue; its result is accepted through the stage after a restart', async () => {
     const s = await setup()
     const accepted: string[] = []
@@ -335,8 +373,9 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     const bridge: StageBridge = {
       ...defaultBridge,
       prepareStageCli: async () => ({ prompt: '시트를 그려 주세요', write: true }),
-      completeStageCli: async (_p, _dir, _message, guard) => {
+      completeStageCli: async (_p, _dir, _message, guard, _first, _id, note) => {
         guard()
+        note?.('3번 컷이 비었습니다.')
         return document
       }
     }
@@ -345,6 +384,7 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     if (!started.ok) throw new Error(started.error)
     const ended = await runner.settled(started.run.runId)
     expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'waiting' })
+    expect(ended?.message).toContain('3번 컷이 비었습니다.')
     const result = await runner.result(started.run.runId)
     if (!result) throw new Error('no result')
     const done = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
@@ -366,6 +406,51 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     if (!started.ok) throw new Error(started.error)
     const ended = await runner.settled(started.run.runId)
     expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'accepted' })
+  })
+})
+
+describe('runner: picture-only reviews must see their pictures', () => {
+  const lookRun = async (tool: 'claude' | 'codex', plan: Record<string, unknown>) => {
+    const s = await setup()
+    const picture = await writeSamplePng(await tempDir())
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareStageCli: async () => ({ prompt: '그림만 보고 답해 주세요', imagesOnly: true, images: [picture] }),
+      completeStageCli: async () => null
+    }
+    process.env.FAKE_PLAN = JSON.stringify(plan)
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, tool, null, { kind: 'check', question: '자연스러운가' }))
+    if (!started.ok) throw new Error(started.error)
+    return runner.settled(started.run.runId)
+  }
+
+  it('claude that opened every picture ends as usual', async () => {
+    expect(await lookRun('claude', {})).toMatchObject({ failure: null, state: 'done' })
+  })
+
+  it('claude that never opened a picture fails with the picture named, not as a finding', async () => {
+    const ended = await lookRun('claude', { skipRead: true, message: '{"ok":false,"note":"첨부된 그림이 없습니다"}' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '검토 모델이 그림을 보지 못해 판단하지 않았습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/^열지 않은 그림 1장: .+\.png$/)
+  })
+
+  it('a review that says it could not see the pictures fails with its reason (codex too)', async () => {
+    const ended = await lookRun('codex', { message: '그림을 볼 수 없음: 첨부가 비어 있습니다' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', detail: '첨부가 비어 있습니다' } })
+  })
+
+  it('a Read error that was never undone stays in the detail when claude then stops for another reason', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/^최대 턴 수에 도달해 멈췄습니다\. · 열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
+  })
+
+  it('a Read error stays in the detail when claude exits 0 without an end report', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.', noEnd: true })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '프로그램이 끝 보고 없이 끝났습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
   })
 })
 
@@ -489,13 +574,25 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
 describe('launch: the one command a Claude 01 run may call', () => {
   it('allows the picture script exactly, plainly and quoted, and nothing else', async () => {
     const { claudeArgs, claudeRuleProblem } = await import('../../src/main/runner/launch')
-    const spec = { prompt: 'p', cwd: '/w', mcpUrl: 'http://127.0.0.1:1/mcp', token: 't', write: ['/w'], commands: [['/r/gen.sh', '/w', '2']], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+    const spec = { prompt: 'p', cwd: '/w', mcpUrl: 'http://127.0.0.1:1/mcp', token: 't', design: true, write: ['/w'], commands: [['/r/gen.sh', '/w', '2']], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
     const args = claudeArgs(spec)
     expect(args).toEqual(expect.arrayContaining(['Bash(/r/gen.sh /w 2)', 'Bash("/r/gen.sh" "/w" 2)']))
     expect(args.filter((a) => a.startsWith('Bash('))).toHaveLength(2)
     expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('지시에 적힌 명령 하나만')
     expect(claudeRuleProblem(spec)).toBeNull()
     expect(claudeRuleProblem({ ...spec, commands: [['/r/gen.sh', '/w"; rm', '2']] })).toContain('명령에')
-    expect(claudeArgs({ ...spec, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
+    expect(claudeArgs({ ...spec, design: false, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
+  })
+
+  it('a picture-only review lists its pictures in the prompt and may read only them', async () => {
+    const { claudeArgs } = await import('../../src/main/runner/launch')
+    const spec = { prompt: '자세를 보세요', cwd: '/w', mcpUrl: '', token: '', design: false, write: [], commands: [], standalone: true, imagesOnly: true,
+      images: ['/w/a.png', '/w/b.png'], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+    const args = claudeArgs(spec)
+    const prompt = args[args.indexOf('-p') + 1]
+    expect(prompt).toContain('자세를 보세요')
+    expect(prompt).toContain('- /w/a.png\n- /w/b.png')
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('Read 도구로 모두 열어')
+    expect(args.filter((a) => a.startsWith('Read('))).toEqual(['Read(//w/a.png)', 'Read(//w/b.png)'])
   })
 })

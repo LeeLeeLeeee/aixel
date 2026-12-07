@@ -3,24 +3,29 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { MotionKind, MotionMeasurement, MotionPose } from '../../shared/motions'
+import type { RigPose } from '../../shared/rig'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { BlobStore } from '../blobs'
 import { applyValueChange, isValueChange, type EditChange } from '../edits'
 import { exists, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
+import { sheetColumns as columnsFor, writeDrawSheet } from '../kinds/draw'
 import { pixelMethod } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
 import { changedCuts, newCutId, restoreCut } from '../methods/pixel/frameChanges'
+import { findRigLayer, rigScope, scopeProblem } from '../methods/pixel/rigChanges'
+import type { JsonValue } from '../json'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste } from '../png'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
-  latestReference, motionContext, motionGeneration, motionProducer, motionReferenceImage, producerPath, readMotion,
-  recordMotionReview, retryPath, sameSource, validatePlan,
+  latestReference, motionContext, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
+  recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
   type MotionSettings, type MotionTool
 } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
+import { buildRigMotion, inspectRigMotion, planRigMotion } from './rigMotion'
 import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -48,7 +53,6 @@ export interface PreparedMotionRun extends MotionRunSnapshot {
 
 const runProcess = promisify(execFile)
 const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : []
-const columnsFor = (count: number): number => Math.ceil(Math.sqrt(count))
 const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
 
@@ -83,10 +87,10 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const latest = await latestReference(asset)
+    const latest = await latestReference(asset, settings.plan.kind)
     const tool = workerTool(worker)
     const resourceRoot = options.resourceRoot ?? process.cwd()
-    if (!latest) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요.')
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
     const used = draft?.origin?.inputs[0] ?? settings.source
     const inputs = [task.kind === 'stage' ? settings.source : used]
@@ -114,8 +118,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (task.kind === 'redo' && task.redo.kind === 'cuts') {
       if (!draft || !tool) throw new Error('동작 편집기에서 컷을 골라 다시 요청해 주세요.')
       const { frameIds, reason } = task.redo
-      if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || !reason.trim()) {
-        throw new Error('고칠 컷과 이유를 지정해 주세요.')
+      if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || (generationKind !== 'rig' && !reason.trim())) {
+        throw new Error(generationKind === 'rig' ? '다시 지을 컷을 골라 주세요.' : '고칠 컷과 이유를 지정해 주세요.')
       }
       await protectHumanCuts(stage, asset, draft, frameIds)
       const selectedRows = generationKind === 'draw' ? draft.document.frames.flatMap(({ id, durationMs }, i) => {
@@ -138,8 +142,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     } else if (draft && sameSource(used, settings.source)) {
       throw new Error('이미 만든 동작입니다. 편집기에서 손질하거나 필요한 컷만 다시 요청해 주세요.')
     }
-    if (plan.kind === 'hold' && worker.type !== 'app' || plan.kind === 'draw' && !tool) {
-      throw new Error('한 장 움직이기는 앱 스크립트, 새로 그리기는 그림 생성 모델로 실행해 주세요.')
+    if (plan.kind === 'hold' && worker.type !== 'app' || plan.kind !== 'hold' && !tool) {
+      throw new Error('한 장 움직이기는 앱 스크립트, 리그 계획 검토와 새로 그리기는 모델을 골라 실행해 주세요.')
     }
     const source = (await readPinned(asset, settings.source)).document
     const document = pixelDocument(source.width, source.height, source.palette)
@@ -147,7 +151,16 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       draft.document.frames.length === plan.rows.length &&
       draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&
       plan.rows.every(({ pose }, i) => pose === generation.poses?.[i])
-    document.frames = plan.rows.map(({ durationMs }, i) => ({ id: sameOrder ? draft.document.frames[i].id : newCutId(), durationMs }))
+    document.frames = plan.rows.map(({ durationMs }, i) => ({
+      id: (sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId()),
+      durationMs
+    }))
+    if (plan.kind === 'rig') {
+      const layer = findRigLayer(source)
+      if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에서 리그 그림을 확정해 주세요.')
+      document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
+      document.ramps = source.ramps
+    }
     document.tags = [{
       name: settings.request.name, from: document.frames[0].id, to: document.frames.at(-1)!.id,
       direction: 'forward', repeat: settings.request.loop ? 0 : 1
@@ -156,14 +169,56 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   })
 }
 
+async function rigBuildInput(prepared: PreparedMotionRun) {
+  const { asset, settings } = prepared
+  const plan = validatePlan(settings, settings.plan)
+  const document = prepared.aiDraft?.document
+  if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
+  const cuts = cutIds(prepared.task)
+  return {
+    asset, setup: (await readPinned(asset, prepared.inputs[0])).document,
+    plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id)
+  }
+}
+
+async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocument, folder: string) {
+  const { asset, settings, stage, draft } = prepared
+  const generation = await motionGeneration(stage, draft)
+  const { rows } = settings.plan
+  const rig = generation?.rig ?? settings.plan.rig
+  const layer = findRigLayer(document)
+  if (!rig || !layer) throw new Error('검사할 리그 자세와 그림이 없습니다.')
+  const originalIds = generation?.frameIds ?? rows.map((_, i) => `cut-${i + 1}`)
+  const cuts = document.frames.map(({ id }) => id)
+  const indices = cuts.map((id) => originalIds.indexOf(id))
+  const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+  const hit = rig.hit && cuts.includes(rig.hit.cutId) ? rig.hit : null
+  return inspectRigMotion({
+    asset, setup: (await readPinned(asset, prepared.inputs[0])).document, document, cuts,
+    plan: {
+      ...settings.plan,
+      rows: document.frames.map(({ durationMs }, i) => ({ pose: generation?.poses?.[indices[i]] ?? rows[indices[i]]?.pose ?? '', durationMs, x: 0, y: 0 })),
+      rig: {
+        ...rig, hit,
+        cuts: indices.map((index) => rig.cuts[index] ?? {}),
+        poses: cuts.map((id, i) => layer.poses?.[id] ?? rig.poses[indices[i]] ?? neutral)
+      }
+    }
+  }, folder, prepared, (await stage.latestVersion())?.document)
+}
+
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   await mkdir(folder, { recursive: true })
-  await writeFile(join(folder, 'reference-01.png'), encodePng(await motionReferenceImage(prepared.asset, source)))
-  if (prepared.task.kind !== 'check') {
-    const rows = prepared.selectedRows ?? prepared.settings.plan.rows
-    await writeJsonAtomic(join(folder, 'motion.json'), { palette: source.palette, rows, columns: columnsFor(rows.length) })
+  const reference = encodePng(await motionReferenceImage(prepared.asset, source))
+  if (prepared.task.kind === 'check') {
+    await writeFile(join(folder, 'reference-01.png'), reference)
+    return
   }
+  const { plan, request } = prepared.settings
+  await writeDrawSheet(folder, reference, source.palette, {
+    source: prepared.inputs[0], firstCut: 'draw', rows: plan.rows, maxCuts: 24, request
+  }, prepared.selectedRows ?? plan.rows)
 }
 
 async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' | 'guide' | 'import' | 'look' | 'review', signal?: AbortSignal) {
@@ -210,6 +265,16 @@ export async function runHoldMotion(prepared: PreparedMotionRun, folder: string,
 }
 
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
+  if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
+    const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
+    return {
+      images, imagesOnly: true,
+      // The pictures first: the reviewer says what each cut shows before it reads what was asked (흠 24).
+      prompt: `먼저 자세 그림(sheet.png)과 기준 그림(base.png)을 열어, 요청을 읽기 전에 컷마다 무엇이 보이는지 판단하세요. 팔다리와 실루엣이 읽히는지, 기준 그림의 부위 모양이 그대로인지 봅니다.
+그다음 요청한 동작과 맞는지 견줍니다. 요청: 「${prepared.settings.request.name}」 ${prepared.settings.request.description}
+JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림에서 본 것과 판단한 이유"}입니다.`
+    }
+  }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
   await preparePngs(prepared, folder)
   if (prepared.task.kind === 'check') {
@@ -226,7 +291,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
       repeatOnce: true,
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
-방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : '틀을 따라 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
+방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? '부위 리그 자세' : '틀을 따라 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "몸통, 앞팔, 전체 등", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
@@ -260,6 +325,18 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
 export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null
 ) {
+  if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
+    const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
+    if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
+    await writeJsonAtomic(join(folder, 'rig-plan-review.json'), answer)
+    if (!answer.ok) throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
+    await assertMotionStart(prepared)
+    guard()
+    const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+    guard()
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
+    return document
+  }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
   if (prepared.task.kind !== 'check') {
     await python(prepared, folder, 'import')
@@ -275,13 +352,16 @@ export async function completeMotionCli(
     }
     return document
   }
-  const count = prepared.draft!.document.frames.length
+  const document = prepared.draft!.document
+  const count = document.frames.length
   const report = compareReviews(parseReview(first, count), parseReview(message, count))
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
+  const rigFailures = prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
-    await recordMotionReview(prepared.stage, documentHash(prepared.draft!.document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
+    if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures)
+    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
   })
   return null
 }
@@ -326,7 +406,7 @@ function compareReviews(first: Review, second: Review): string {
 
 async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
   const { asset, stage, settings } = prepared
-  const latest = await latestReference(asset)
+  const latest = await latestReference(asset, settings.plan.kind)
   if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) ||
       hashJson(await readMotion(stage)) !== hashJson(settings)) {
     throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')
@@ -345,6 +425,22 @@ export async function acceptMotion(
     const { stage, draft } = prepared
     if (selected.length) {
       if (!draft) throw new Error('고칠 작업본을 찾을 수 없습니다.')
+      if (prepared.generationKind === 'rig') {
+        const layer = findRigLayer(draft.document)
+        const index = draft.document.layers.findIndex(({ id }) => id === layer?.id)
+        const replacement = document.layers[index]
+        if (!layer || replacement?.kind !== 'rig-part' || replacement.id !== layer.id) throw new Error('다시 지을 리그 레이어가 없습니다.')
+        const problem = scopeProblem(document, rigScope(draft.document, document), { cuts: selected })
+        if (problem) throw new Error(problem)
+        const change: EditChange = { type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: replacement as unknown as JsonValue }
+        if (!isValueChange(change) || documentHash(applyValueChange(draft.document, change, 'forward')) !== documentHash(document)) {
+          throw new Error('리그 레이어 밖의 작업본이 바뀌어 결과를 넣지 않았습니다.')
+        }
+        if (documentHash(draft.document) === documentHash(document)) return
+        await writeJsonAtomic(producerPath(stage, runId), { ...await motionGeneration(stage, draft), tool: workerTool(prepared.worker), kind: 'rig' })
+        await stage.saveEdit({ author: `run:${runId}`, reason: '고른 리그 컷 다시 짓기', baseHash: documentHash(draft.document), changes: [change], guard })
+        return
+      }
       const diff = changedCuts(draft.document, document)
       if (diff.added.length || diff.removed.length || diff.reordered || diff.changed.some((id) => !selected.includes(id))) {
         throw new Error('고른 컷 밖의 그림이나 시간이 바뀌어 결과를 넣지 않았습니다.')
@@ -369,8 +465,8 @@ export async function acceptMotion(
     // Both launchers generate the fitted sheet with Codex image generation.
     const kind = prepared.settings.plan.kind
     await writeJsonAtomic(producerPath(stage, runId), {
-      tool: kind === 'draw' ? 'codex' : null, kind, frameIds: document.frames.map(({ id }) => id),
-      poses: prepared.settings.plan.rows.map(({ pose }) => pose)
+      tool: kind === 'draw' ? 'codex' : kind === 'rig' ? workerTool(prepared.worker) : null, kind, frameIds: document.frames.map(({ id }) => id),
+      poses: prepared.settings.plan.rows.map(({ pose }) => pose), rig: prepared.settings.plan.rig
     })
     const replacement = structuredClone(document)
     if (draft) {

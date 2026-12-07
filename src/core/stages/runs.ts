@@ -2,6 +2,13 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { REPEAT_LABELS } from '../../shared/tileKinds'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
+import { tileStageSpec } from '../kinds/tileRun'
+import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
+import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
+import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -10,9 +17,15 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
-import { body, pixelDocument } from './pictures'
-import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { runTileFinishing } from './tileFinish'
+import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
+import { posesForFrames, runKindFinishing } from '../kinds/run'
+import { prepareKindDraft } from '../kinds/draw'
+import { body, pixelDocument, reference } from './pictures'
+import { readRigLook } from './rigLook'
+import { rigLayer, runRigStage } from './rigStages'
+import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -32,6 +45,9 @@ export interface PreparedStageRun {
   design: { count: number; fromCandidate: string | null } | null
   worker: RunStartRequest['worker']
   pythonPath?: string
+  scope?: RunScope
+  editableCuts?: string[]
+  workerOverride?: RunStartRequest['worker']
 }
 
 type PreparedStageSnapshot = Omit<PreparedStageRun, 'asset' | 'ctx'>
@@ -74,31 +90,62 @@ function validatePainted(cells: CellPoint[], source: { width: number; height: nu
 }
 
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
-  const { task, worker } = request
-  if (task.kind === 'redo' && task.redo.kind === 'cuts') throw new Error('정한 컷만 다시 요청하기는 동작 단계에서 할 수 있습니다')
+  const { task } = request
+  let { worker } = request
   const ctx = await stageContext(request.target)
+  const rigJob = task.kind === 'stage' ? task.rig : undefined
+  if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
+  if (task.kind === 'redo') {
+    // 「이유만 적고 다시」 on drawn poses marks their points again with the reason (m6a-kinds.md 2-1, 4절).
+    if (ctx.id === '06-poses' && task.redo.kind === 'painted') {
+      throw new Error('06 자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요.')
+    }
+    if (ctx.id === '05-item' && task.redo.kind === 'painted') {
+      throw new Error('05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요.')
+    }
+  }
+  const tile = await readTileRequest(ctx.asset)
+  const tileFinish = !!tile && ctx.def.kindPanel === tile.settings.kind
+  const aiTileRedo = !!ctx.def.redoRunner && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
+  if (task.kind === 'stage' && task.material && (!tileFinish || tile?.settings.kind !== 'material')) throw new Error('재질 마무리에서만 변형 수를 고를 수 있습니다.')
+  const kindRequest = await readKindRequest(ctx.asset)
+  const kindDraw = ctx.id === '06-poses' || ctx.id === '04-frames'
+  if (task.kind === 'redo' && task.redo.kind === 'cuts' && !kindDraw) {
+    throw new Error('정한 컷만 다시 요청하기는 동작 단계, 06 자세, 04 프레임에서 할 수 있습니다')
+  }
+  const judged = KIND_JUDGED_STAGES.includes(ctx.id)
+  const singleEffect = ctx.id === '04-frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
+  const makeEffect = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
+  const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
+    ? { type: 'app', job: 'script', name: '확정 그림 가져오기' } : undefined
+  worker = workerOverride ?? worker
   // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
-  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN
+  const rigScript = ctx.id === JOINTS || ctx.id === PARTS
+  const directions = ctx.id === DIRECTIONS_STAGE
+  const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH || judged : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo) || !!workerOverride)
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
-  if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN)) {
+  if (worker.type === 'cli' && ctx.id === '05-wall') throw new Error('벽 세트는 앱의 Python 작업으로 실행합니다.')
+  if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo))) {
     throw new Error('이 단계는 앱의 Python 작업으로 실행합니다')
   }
   if (worker.type === 'cli' && ctx.id === DESIGN && worker.choice.tool === 'agy' && !options.agyDesign) {
     throw new Error('설정에서 agy 디자인을 켠 뒤 다시 실행해 주세요')
   }
+  await ensureDesign(ctx)
   await ensureTouch(ctx)
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${ctx.id}.md`), 'utf8')
+  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : ctx.id
+  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
   return graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     const old = draft?.origin
     const latestAtStart = await newestInputs(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const upstreamStage = ctx.def.inputs[0]
-    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN) && task.kind === 'stage') || redo?.kind === 'restart'
+    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN || (tileFinish && !draft?.origin) || ((rigScript || directions) && !draft)) && task.kind === 'stage') || redo?.kind === 'restart'
     const inputVersion = request.inputVersion ?? options.inputVersion
     let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
     if (inputVersion !== undefined) {
@@ -109,12 +156,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
       inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion))]
     }
-    for (const input of inputs) await readPinned(ctx.asset, input)
-    if (!freshInput) {
+    if (!freshInput && ctx.id !== DESIGN) {
       const restart = await selectedRestartInput(ctx, old, latestAtStart)
       if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')
       if (!restart && old?.inputs.some((input) => {
-        const latest = latestAtStart.find(({ stageId }) => stageId === input.stageId)
+        const latest = latestAtStart.find((latest) => inputKey(latest) === inputKey(input))
         return latest && latest.version > input.version && !old.kept?.some((kept) => hashJson(kept) === hashJson(latest))
       })) throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
     }
@@ -122,6 +168,27 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
       throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
+    }
+    let rigScope = ''
+    if (rigJob) {
+      const layer = draft && !draft.origin?.pending && rigLayer(draft.document)
+      if (!layer || request.seenDraftHash === null) throw new Error('06 부위 작업본을 먼저 열어 주세요')
+      const { job, parts } = rigJob
+      if (!Array.isArray(parts) || parts.length < 1 || new Set(parts).size !== parts.length ||
+          parts.some((id) => !layer.parts.some((part) => part.id === id && part.role !== 'fx'))) {
+        throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
+      }
+      rigScope = `고칠 부위 ID · ${parts.join(', ')}`
+      if (job === 'fix-look') {
+        const look = await readRigLook(store(ctx).dir)
+        const findings = look?.problems.filter(({ part }) => parts.includes(part)) ?? []
+        if (!look || look.rigHash !== hashJson(layer) || parts.some((id) => !findings.some(({ part }) => part === id))) {
+          throw new Error('지금 작업본의 부위 검토에서 지적받은 부위를 골라 주세요')
+        }
+        rigScope += `\n지적\n${findings.map(({ part, pose, kind, note }) => `${part} · ${pose} · ${kind} · ${note}`).join('\n')}\n지적받은 부위만 손질하고, 기준 자세에서 합친 그림을 보존하세요. 고치기 전후를 확인하세요.`
+      } else if (job !== 'draw-hidden' || parts.length > 9) {
+        throw new Error('가려진 곳은 한 번에 부위 1개부터 9개까지 그릴 수 있습니다')
+      }
     }
     let design: PreparedStageRun['design'] = null
     let baseDocument: PixelDocument | null = null
@@ -138,44 +205,89 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         if (!candidate) throw new Error('고칠 곳을 칠할 시안을 골라 주세요')
         validatePainted(redo.cells, candidate)
       }
+      inputs = await designRunInputs(ctx, candidate?.inputs ?? old?.inputs, latestAtStart)
       design = { count, fromCandidate }
     } else if (task.kind === 'check') {
       if (!task.question.trim()) throw new Error('확인할 내용을 적어 주세요')
       if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
       baseDocument = draft.document
     } else {
-      const usesDraft = redo?.kind === 'reason' || redo?.kind === 'painted' || (ctx.id === TOUCH && redo?.kind !== 'restart')
+      const continuesDraft = ctx.id === TOUCH || (!!draft &&
+        (ctx.id === '05-item' || ctx.id === '06-poses' || ((rigScript || directions) && !draft.origin?.pending)))
+      const usesDraft = !(tileFinish && worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
+        (redo?.kind !== 'restart' && continuesDraft))
       if (usesDraft) {
         if (!draft || draft.origin?.pending) throw new Error('다시 요청할 작업본이 없습니다')
         if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
         if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
         baseDocument = draft.document
-        aiDraft = { from: 'draft' }
+        aiDraft = directions ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
       } else {
         baseDocument = await inputDraft(ctx, inputs)
         aiDraft = { from: 'document', document: baseDocument, inputs }
+      }
+    }
+    await assertPinned(ctx.asset, inputs)
+    if (kindDraw && task.kind !== 'check' && baseDocument && kindRequest) {
+      const drawingBase = ctx.id === '04-frames' ? await inputDraft(ctx, inputs) : baseDocument
+      const drawing = prepareKindDraft(ctx.id, kindRequest.settings, drawingBase, draft?.document ?? null, task)
+      if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
+    }
+    let runScope: RunScope | undefined
+    let editableCuts: string[] | undefined
+    if (ctx.id === '05-item') runScope = { cells: false, finish: { kind: 'grip' } }
+    if (ctx.id === '06-poses' && baseDocument) {
+      const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
+      runScope = {
+        cells: aiDraft?.from === 'document' || !!cuts,
+        finish: aiDraft?.from === 'draft' || cuts ? { kind: 'poses', poses: posesForFrames(baseDocument, cuts) } : null
+      }
+      if (cuts) editableCuts = cuts
+    }
+    if (ctx.id === '04-frames') {
+      runScope = { cells: true, finish: null }
+      if (aiDraft?.from === 'draft' && baseDocument) {
+        editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
+        if (!editableCuts.length) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
+      }
+    }
+    if (tileFinish && worker.type === 'cli' && task.kind === 'redo') {
+      if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
+      runScope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
+      if (ctx.id === '05-tileset' || task.tileCut) {
+        if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
+        editableCuts = [task.tileCut]
       }
     }
     const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
     const scope = redo?.kind === 'painted' ? `고칠 곳 (x, y)\n${redo.cells.map(({ x, y }) => `(${x}, ${y})`).join(' ')}`
       : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
     const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-      `기준\n${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · ${spec.defaults.canvas.width}×${spec.defaults.canvas.height} · 키 ${spec.defaults.characterHeight}칸`,
-      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope].filter(Boolean).join('\n\n')
-    return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath }
+      `기준 캔버스 ${spec.defaults.canvas.width}×${spec.defaults.canvas.height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}`,
+      ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
+        spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
+    return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
   })
 }
 
+async function assertPinned(asset: PreparedStageRun['asset'], inputs: InputRef[]): Promise<void> {
+  for (const input of inputs) {
+    if (isAssetInputRef(input)) await readAssetOutput(asset.lib.root, input)
+    else await readPinned(asset, input)
+  }
+}
+
 export async function assertStageInputs(prepared: PreparedStageRun): Promise<void> {
-  for (const input of prepared.inputs) await readPinned(prepared.asset, input)
+  await assertPinned(prepared.asset, prepared.inputs)
   const newest = await newestInputs(prepared.ctx)
-  if (hashJson(newest) !== hashJson(prepared.latestAtStart)) {
+  if (hashJson(newest) !== hashJson(prepared.latestAtStart) ||
+      (prepared.design && hashJson(await designRunInputs(prepared.ctx, prepared.inputs, newest)) !== hashJson(prepared.inputs))) {
     throw new Error('실행하는 사이 앞 판이 바뀌었습니다. 사용할 앞 판을 확인하고 다시 실행해 주세요')
   }
 }
 
 function acceptedOrigin(prepared: PreparedStageRun, runId: string): DraftOrigin {
-  const kept = prepared.latestAtStart.filter((latest) => prepared.inputs.some((input) => input.stageId === latest.stageId && input.version < latest.version))
+  const kept = prepared.latestAtStart.filter((latest) => prepared.inputs.some((input) => inputKey(input) === inputKey(latest) && input.version < latest.version))
   return {
     inputs: prepared.inputs,
     startedFrom: prepared.aiDraft?.from === 'draft' ? prepared.draft?.origin?.startedFrom ?? null : prepared.inputs[0] ?? null,
@@ -200,9 +312,11 @@ export async function withStageAcceptance<T>(prepared: PreparedStageRun, runId: 
 }
 
 export interface PixelStageResult {
+  keptDraft?: boolean
   document: PixelDocument
   checks: StageCheck[]
   proposals: Proposal[]
+  kind?: KindArtifacts
 }
 
 export function parseScriptResult(raw: unknown): PixelStageResult {
@@ -210,7 +324,8 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
   return {
     document: parsePixelDocument(data.document),
     checks: asArray(data.checks, '저장한 픽셀 실행의 검사') as StageCheck[],
-    proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[]
+    proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
+    ...(data.kind ? { kind: data.kind as KindArtifacts } : {})
   }
 }
 
@@ -224,11 +339,11 @@ async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocume
 }
 
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
-  if (prepared.ctx.id !== TOUCH || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 손질본을 만들지 않습니다')
+  if (![TOUCH, DIRECTIONS_STAGE, '05-item', '06-poses', '04-frames'].includes(prepared.ctx.id) || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 작업본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
-    const next = await withOldTouch(prepared.ctx, document, prepared.draft?.document)
+    const next = prepared.ctx.id === TOUCH ? await withOldTouch(prepared.ctx, document, prepared.draft?.document) : document
     await replaceRunDraft(prepared, next, runId, guard)
   })
 }
@@ -263,6 +378,21 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (ctx.id === JOINTS || ctx.id === PARTS) {
+    await assertStageInputs(prepared)
+    options.signal?.throwIfAborted()
+    return runRigStage(prepared, dir, options)
+  }
+  if (KIND_JUDGED_STAGES.includes(ctx.id)) {
+    await assertStageInputs(prepared)
+    const tile = await readTileRequest(ctx.asset)
+    if (tile && ctx.def.kindPanel === tile.settings.kind) return runTileFinishing(prepared, dir, options)
+    return runKindFinishing(prepared, dir, options)
+  }
+  if (ctx.id === '04-frames' && prepared.aiDraft?.from === 'document' && prepared.aiDraft.document.frames.length === 1) {
+    await assertStageInputs(prepared)
+    return { document: prepared.aiDraft.document, checks: [], proposals: [] }
+  }
   if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
@@ -284,17 +414,26 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
-  const inputPalette = fromDesign ? palette : baseDocument.palette
-  const widen = fromDesign && canWiden(prepared.spec)
+  const tile = await readTileRequest(ctx.asset)
+  const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
+  const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
+  const requiredColors = [...new Set(colorsFromMaterials)]
+  const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
+  if ((fixedPalette?.length ?? requiredColors.length) > 64 && tile) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+  const inputPalette = fromDesign ? fixedPalette : baseDocument.palette
+  const widen = fromDesign && !tile && canWiden(prepared.spec)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
-    inputs: prepared.inputs
+    inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
+    ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })
   })
   const failurePath = join(runDir, 'failure.json')
+  const swatchPath = join(runDir, 'swatch.png')
   await rm(failurePath, { force: true })
+  if (tile?.settings.kind === 'material' && fromDesign) await rm(swatchPath, { force: true })
   options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
   try {
     const { stdout } = await runProcess(python, ['-B', join(prepared.resourceRoot, 'python', 'stage.py'), runDir], { cwd: runDir, signal: options.signal })
@@ -323,7 +462,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const image = decodePng(bytes)
   const colors = new Set(report.palette)
   if ((inputPalette && hashJson(report.palette) !== hashJson(inputPalette)) ||
-      (!inputPalette && colors.size > maxColors) ||
+      (!inputPalette && colors.size > (requiredColors.length ? 64 : maxColors)) ||
       image.height !== baseDocument.height || !(image.width === baseDocument.width ||
         (widen && image.width > baseDocument.width && image.width % 8 === 0))) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
@@ -347,6 +486,13 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await assertStageInputs(prepared)
   const document = pixelDocument(image.width, image.height, report.palette, await ctx.asset.blobs.put(bytes, 'png'))
+  if (tile?.settings.kind === 'material') {
+    if (fromDesign && await exists(swatchPath)) {
+      document.layers.push(reference('swatch', 'swatch', await ctx.asset.blobs.put(await readFile(swatchPath), 'png'), false))
+    } else if (ctx.id === CLEAN) {
+      document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
+    }
+  }
   return { document, checks: report.checks, proposals: report.proposals }
 }
 
@@ -355,15 +501,15 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     guard?.()
     await assertStageInputs(prepared)
     const { ctx } = prepared
-    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals })
+    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind })
     await replaceRunDraft(prepared, result.document, runId, guard)
-    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document') await recordCanvas(ctx, result.document)
+    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document' && !(await readKindRequest(ctx.asset)) && !(await readTileRequest(ctx.asset))) await recordCanvas(ctx, result.document)
   })
 }
 
-/** Only the default size grows: a profile's size and one the person typed stay as they are. */
+/** 02 can grow an automatic canvas, including one based on a game profile. */
 function canWiden(spec: CharacterSpec): boolean {
-  return spec.defaults.source === 'default' && !spec.defaults.personSize
+  return !spec.defaults.personSize
 }
 
 /** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
@@ -379,17 +525,74 @@ async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise
   await writeCharacterSpec(ctx.asset, { ...spec, defaults })
 }
 
+export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>): Promise<Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>>> {
+  const materials: Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>> = {}
+  for (const pin of await pinnedAssetInputs(prepared.asset, prepared)) {
+    if (pin.slot !== 'upper' && pin.slot !== 'lower') continue
+    const { source, output } = await readAssetOutput(prepared.asset.lib.root, pin)
+    if (output.shape !== 'picture') throw new Error('고른 재질 판에 첫 타일이 없습니다.')
+    materials[pin.slot] = { bytes: await source.blobs.get(output.picture), palette: output.palette }
+  }
+  return materials
+}
+
 export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number }> {
   const { asset, design, spec } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const dirPath = resolve(dir)
   const out = join(dirPath, 'out')
   await mkdir(out, { recursive: true })
-  const refs = []
-  for (const [i, { name, blob }] of spec.references.entries()) {
-    const file = join(dirPath, `reference-${i + 1}.png`)
+  const refs: { name: string; file: string }[] = []
+  const addReference = async (name: string, filename: string, bytes: Uint8Array): Promise<void> => {
+    const order = String(refs.length + 1).padStart(3, '0')
+    const file = join(dirPath, `reference-auto-${order}-${filename}`)
+    await writeFile(file, bytes)
+    refs.push({ name, file })
+  }
+  for (const [index, { name, blob }] of spec.references.entries()) {
+    const file = join(dirPath, `reference-${index + 1}.png`)
     await writeFile(file, await asset.blobs.get(blob))
     refs.push({ name, file })
+  }
+  const tile = await readTileRequest(asset)
+  const settings = tile?.settings
+  const viewLabel = (view: 'side' | 'top-down' | 'quarter') => ({ side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' })[view]
+  const rules: string[] = []
+  if (settings?.kind === 'material') {
+    const { tileSize, view, repeat, variants } = settings.material
+    rules.push(`${viewLabel(view)} · 한 칸 ${tileSize}px · 논리 견본 ${tileSize * 2}×${tileSize * 2}칸 · ${REPEAT_LABELS[repeat]} 반복 · 변형 ${variants}장`)
+  } else if (settings?.kind === 'tileset') {
+    const shape = settings.tileset
+    rules.push(`${viewLabel(shape.view)} · 한 칸 ${shape.tileSize}px · 경계 타일 ${shape.layout}장`)
+    if (shape.layout === 47) rules.push('섬 오른쪽에 위 재질 변형 견본을 4×4칸으로 그립니다.')
+    await addReference('섬 본보기', 'tileset-ref.png', tilesetReferencePng(shape))
+    const materials = await tileMaterialPictures(prepared)
+    const palette = new Set([...(spec.defaults.palette ?? []), ...Object.values(materials).flatMap(({ palette }) => palette)])
+    if (palette.size > 64) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+    if (palette.size) {
+      rules.push(spec.defaults.palette ? `합친 팔레트 ${[...palette].join(' ')}` : `재질에서 유지할 색 ${[...palette].join(' ')}`)
+    }
+    for (const side of ['upper', 'lower'] as const) {
+      const label = side === 'upper' ? '위 재질' : '아래 재질'
+      const choice = shape[side]
+      const material = materials[side]
+      if (choice.source === 'words') rules.push(`${label} · ${choice.description}`)
+      if (material) await addReference(`${label} 첫 타일`, `material-${side}.png`, material.bytes)
+    }
+  } else if (settings?.kind === 'wall') {
+    const { tileSize, height, layout } = settings.wall
+    rules.push(`쿼터뷰 · 한 칸 ${tileSize}px · 벽 높이 ${height}칸 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
+    const { frame, room } = wallReferencePngs(settings.wall)
+    await addReference('벽 조각 틀', 'wall-ref.png', frame)
+    await addReference('이은 방 본보기', 'wall-ref-room.png', room)
+  }
+  for (const pin of prepared.inputs) {
+    if (!isAssetInputRef(pin) || pin.slot !== 'design' || !pin.pick) continue
+    const { source, output } = await readAssetOutput(asset.lib.root, pin)
+    const { direction, frame } = pin.pick.design
+    const picture = output.shape === 'picture-set' && output.set.directions.find(({ id }) => id === direction)?.frames[frame]
+    if (!picture) throw new Error('고른 디자인 입력에 시작 그림이 없습니다.')
+    await addReference('디자인 입력 시작 그림', 'design-input.png', await source.blobs.get(picture.blob))
   }
   if (design.fromCandidate) {
     const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)
@@ -410,18 +613,25 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const references = refs.length
     ? refs.map(({ name, file }) => `${name} — ${file}`).join('\n')
     : '참조 없음: 요청 글만으로 그립니다.'
-  const drawingPrompt = [prepared.prompt, references].join('\n\n')
+  const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
-  const command = claude
-    ? `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    : `내장 이미지 생성에 ${promptFile}의 전체 글${refs.length ? '과 위 참조 PNG를' : '을'} 전달하세요. 시안 PNG를 ${out}/candidate-1.png부터 candidate-${design.count}.png까지 각각 저장하세요.`
-  return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
+  if (claude) {
+    const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
+  }
+  const steps = [
+    `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${refs.length ? '아래에 적힌 참조 PNG를 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
+    '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
+    `3. 파일 보기 도구로 생성한 PNG를 열어 아래 기준을 확인합니다. 통과한 PNG는 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+    '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
+  ]
+  return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
 }
 
-export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string }[]> {
+export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; inputs: InputRef[] }[]> {
   const { design, task, worker } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const runDir = resolve(dir)
@@ -430,7 +640,7 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
   const redo = task.kind === 'redo' ? task.redo : null
   const original = redo?.kind === 'painted' ? decodePng(await readFile(join(runDir, 'source-candidate.png'))) : null
   const names = await readdir(out)
-  const files: { file: string; note?: string; fromCandidate?: string }[] = []
+  const files: Awaited<ReturnType<typeof readDesignOutputs>> = []
   for (let n = 1; n <= design.count; n++) {
     const stem = `candidate-${n}`
     const file = join(out, `${stem}.png`)
@@ -456,8 +666,7 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
     await writeFile(join(out, `${stem}.prompt.txt`), prompt, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error
     })
-    files.push({ file, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}) })
+    files.push({ file, inputs: prepared.inputs, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}) })
   }
-  if (!files.length) throw new Error('실행 폴더의 out에 시안 PNG가 없습니다')
   return files
 }

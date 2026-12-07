@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -17,8 +17,8 @@ import { STAGE_IPC } from '../../src/shared/stages'
 // The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
 // Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
 // and 03 again from the chosen 02 v1. A stand-in `codex` (tests/fixtures/fake-cli.mjs) makes the AI edits.
-// AIXEL_M2_SRC: folder with cand1-3.png (design pictures) and the `codex` wrapper. AIXEL_E2E_SHOTS: save screenshots.
-const SRC = process.env.AIXEL_M2_SRC ?? ''
+// The design pictures are tests/fixtures/m2-design/cand1-3.png. AIXEL_E2E_SHOTS: save screenshots.
+const SRC = resolve('tests/fixtures/m2-design')
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.AIXEL_E2E_SHOTS
@@ -36,9 +36,13 @@ async function shownColor(page: Page, cell: { x: number; y: number }): Promise<s
 
 test('M2: a new character through 01–04, runs, overlap, cancel, upstream change', async () => {
   test.setTimeout(600_000)
-  await access(join(SRC, 'codex'))
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m2-'))
+  // Stand-in `codex` on PATH: the fake CLI with the plan file of the moment.
+  const bin = join(temp, 'bin')
+  await mkdir(bin)
+  await writeFile(join(bin, 'codex'), '#!/bin/sh\nFAKE_PLAN="$(cat "$AIXEL_FAKE_PLAN_FILE")" exec node "$AIXEL_FAKE_CLI" "$@"\n')
+  await chmod(join(bin, 'codex'), 0o755)
   const plan = join(temp, 'plan.json')
   const account = join(temp, 'codex-account')
   const settingsDir = join(temp, 'settings')
@@ -48,7 +52,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${settingsDir}`],
-      env: { ...process.env, CODEX_HOME: account, AIXEL_LIBRARY: lib.root, PATH: `${SRC}:${process.env.PATH ?? ''}`, AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs') }
+      env: { ...process.env, CODEX_HOME: account, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}`, AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs') }
     })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -186,13 +190,43 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const before = grid.cells[filled]
     const others = doc.palette.filter((c) => c !== before)
     await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before, after: others[0] }]], waitAfterFirstMs: 6000 }))
+    // Every run form: AI, 계정 and 모델 on one line, the button under them, and the why slot keeps the button in place.
+    const redoButton = page.getByRole('button', { name: '다시 요청', exact: true })
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('')
+    await expect(page.getByText('무엇이 아쉬운지 적어야 보낼 수 있습니다.')).toBeVisible()
+    const toolBox = (await page.getByRole('combobox', { name: '실행할 AI', exact: true }).boundingBox())!
+    const accountBox = (await page.getByRole('combobox', { name: '계정', exact: true }).boundingBox())!
+    const modelBox = (await page.getByLabel('모델', { exact: true }).boundingBox())!
+    const redoBox = (await redoButton.boundingBox())!
+    expect(accountBox.y).toBe(toolBox.y)
+    expect(modelBox.y).toBe(toolBox.y)
+    expect(redoBox.y).toBeGreaterThan(modelBox.y + modelBox.height)
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('눈을 한 칸 넓혀 주세요')
+    await expect(redoButton).toBeEnabled()
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    // Another AI or a long model name changes only the 범위 line's words; the fields and the button stay put.
+    const tool = page.getByRole('combobox', { name: '실행할 AI', exact: true })
+    const firstTool = await tool.inputValue()
+    const tools = await tool.locator('option').evaluateAll((options) => options.map((o) => o.getAttribute('value') ?? ''))
+    const otherTool = tools.find((v) => v !== firstTool) ?? firstTool
+    await tool.selectOption(otherTool)
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    await tool.selectOption(firstTool)
+    await page.getByRole('tab', { name: '처음부터 다시' }).click()
+    await expect(page.getByText(/^쓸 .+ 판$/)).toBeVisible()
+    expect((await tool.boundingBox())?.y).toBe(toolBox.y)
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+    await page.getByLabel('모델', { exact: true }).fill('a-very-long-model-name-that-keeps-going-past-the-field-width-2026-12')
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    expect((await page.getByLabel('모델', { exact: true }).boundingBox())?.y).toBe(modelBox.y)
+    await page.getByLabel('모델', { exact: true }).fill('test-default-model')
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-default-model')
     await page.getByRole('combobox', { name: '계정', exact: true }).selectOption('')
     await page.getByLabel('모델', { exact: true }).fill('test-redo-model')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('계정 CLI 기본값 · 모델 test-redo-model')
+    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('기본 계정 · 모델 test-redo-model')
     expect((await workers('04-touch'))[0]).toEqual(chosenWorker(null, 'test-redo-model'))
     const now = await touch.readDraft()
     const mine: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ ...cell, before, after: others[1] }] }

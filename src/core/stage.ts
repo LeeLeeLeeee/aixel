@@ -1,3 +1,4 @@
+import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -56,6 +57,7 @@ export interface VersionFile<D> {
   document: D
   candidateId?: string
   candidateCount?: number
+  confirmNote?: ConfirmNote
   runId?: string
 }
 
@@ -259,6 +261,8 @@ export class StageStore<D = unknown> {
       if (!this.matchesDocumentHash(draft.document, bundle.afterHash)) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
       let doc = draft.document
       for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+      // Read back as saved, like saveEdit: a value edit that started from a missing field leaves null, which saving drops.
+      doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.beforeHash)) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
       expect?.guard?.()
       await this.writeDraft({
@@ -279,6 +283,7 @@ export class StageStore<D = unknown> {
       if (!this.matchesDocumentHash(draft.document, bundle.beforeHash)) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
       let doc = draft.document
       for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
+      doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.afterHash)) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
       await this.writeDraft({
         ...draft,
@@ -309,6 +314,7 @@ export class StageStore<D = unknown> {
     const document = this.method.parseDocument(raw.document)
     const hash = asString(raw.documentHash, `v${n}.json documentHash`)
     if (!this.matchesDocumentHash(document, hash)) throw new Error(`v${n}.json: 문서가 기록한 해시와 다릅니다`)
+    const confirmNote = raw.confirmNote === undefined ? undefined : asRecord(raw.confirmNote, `v${n}.json confirmNote`)
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -319,6 +325,10 @@ export class StageStore<D = unknown> {
       documentHash: hash,
       inputs: asArray(raw.inputs, `v${n}.json inputs`) as InputRef[],
       document,
+      ...(confirmNote && { confirmNote: {
+        reason: asString(confirmNote.reason, 'confirmNote.reason'),
+        checks: asArray(confirmNote.checks, 'confirmNote.checks').map((id) => asString(id, 'confirmNote.checks'))
+      } }),
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {})
@@ -336,7 +346,7 @@ export class StageStore<D = unknown> {
    * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
   async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void,
-    candidateCount?: number): Promise<VersionFile<D>> {
+    candidateCount?: number, confirmNote?: ConfirmNote): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
@@ -364,6 +374,7 @@ export class StageStore<D = unknown> {
         document: draft.document,
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
         ...(candidateCount === undefined ? {} : { candidateCount }),
+        ...(confirmNote && { confirmNote }),
         ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
       }
       await writeJsonAtomic(this.versionPath(n), version)
@@ -376,7 +387,7 @@ export class StageStore<D = unknown> {
   }
 
   private matchesDocumentHash(document: D, hash: string): boolean {
-    return documentHash(document) === hash || this.method.legacyDocumentHash?.(document) === hash
+    return documentHash(document) === hash || (this.method.legacyDocumentHashes?.(document) ?? []).includes(hash)
   }
 
   private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }> {
