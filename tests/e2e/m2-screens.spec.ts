@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -17,8 +17,8 @@ import { STAGE_IPC } from '../../src/shared/stages'
 // The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
 // Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
 // and 03 again from the chosen 02 v1. A stand-in `codex` (tests/fixtures/fake-cli.mjs) makes the AI edits.
-// AIXEL_M2_SRC: folder with cand1-3.png (design pictures) and the `codex` wrapper. AIXEL_E2E_SHOTS: save screenshots.
-const SRC = process.env.AIXEL_M2_SRC ?? ''
+// The design pictures are tests/fixtures/m2-design/cand1-3.png. AIXEL_E2E_SHOTS: save screenshots.
+const SRC = resolve('tests/fixtures/m2-design')
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.AIXEL_E2E_SHOTS
@@ -36,9 +36,13 @@ async function shownColor(page: Page, cell: { x: number; y: number }): Promise<s
 
 test('M2: a new character through 01–04, runs, overlap, cancel, upstream change', async () => {
   test.setTimeout(600_000)
-  await access(join(SRC, 'codex'))
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m2-'))
+  // Stand-in `codex` on PATH: the fake CLI with the plan file of the moment.
+  const bin = join(temp, 'bin')
+  await mkdir(bin)
+  await writeFile(join(bin, 'codex'), '#!/bin/sh\nFAKE_PLAN="$(cat "$AIXEL_FAKE_PLAN_FILE")" exec node "$AIXEL_FAKE_CLI" "$@"\n')
+  await chmod(join(bin, 'codex'), 0o755)
   const plan = join(temp, 'plan.json')
   const account = join(temp, 'codex-account')
   const settingsDir = join(temp, 'settings')
@@ -48,7 +52,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${settingsDir}`],
-      env: { ...process.env, CODEX_HOME: account, AIXEL_LIBRARY: lib.root, PATH: `${SRC}:${process.env.PATH ?? ''}`, AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs') }
+      env: { ...process.env, CODEX_HOME: account, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}`, AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs') }
     })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

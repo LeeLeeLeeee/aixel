@@ -14,6 +14,7 @@ import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -284,6 +285,43 @@ describe('runner: the stage functions it calls', () => {
     expect((await runner.result(started.run.runId))?.candidateIds).toEqual(['n1', 'n2'])
   })
 
+  it('01 design: Codex gets image generation and the run workspace; checks keep the MCP prompt and read-only sandbox', () => {
+    const spec: LaunchSpec = {
+      prompt: '단계 지침', cwd: '/run/work', mcpUrl: 'http://localhost', token: 'token', design: false, write: [], commands: [],
+      choice: { tool: 'codex', model: null, effort: null, account: null }
+    }
+    const drawing = codexArgs({ ...spec, design: true, write: [spec.cwd] })
+    expect(drawing.slice(drawing.indexOf('--enable'), drawing.indexOf('--enable') + 2)).toEqual(['--enable', 'image_generation'])
+    expect(drawing.slice(drawing.indexOf('-s'), drawing.indexOf('-s') + 4)).toEqual(['-s', 'workspace-write', '-C', spec.cwd])
+    expect(drawing).not.toContain('--add-dir')
+    expect(drawing.at(-1)).toContain('내장 이미지 생성 도구 image_gen')
+
+    const check = codexArgs(spec)
+    expect(check).not.toContain('image_generation')
+    expect(check).toContain('read-only')
+    expect(check.at(-1)).toContain('그림은 aixel MCP 도구로만 읽고 고칩니다.')
+  })
+
+  it('01 design: Codex finishing without PNGs reports its reason and attaches no candidates', async () => {
+    const s = await setup()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareDesignRun: async () => ({ prompt: '시안을 그립니다', count: 2 }),
+      readDesignOutputs: async () => [],
+      appendDesignCandidates: async () => { throw new Error('시안이 없으면 부르지 않습니다') }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const message = '내장 이미지 생성 도구를 호출할 수 없었습니다.'
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [], message })
+    const started = await runner.start({ ...request(s, 'codex', null, { kind: 'stage' }), target: { root: s.lib.root, assetId: s.assetId, stageId: '01-design' } })
+    if (!started.ok) throw new Error(started.error)
+    expect(await runner.settled(started.run.runId)).toMatchObject({
+      state: 'failed', failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다.', detail: message }
+    })
+    expect(await runner.result(started.run.runId)).toBeNull()
+  })
+
   it('a stage script runs in the same queue; its result is accepted through the stage after a restart', async () => {
     const s = await setup()
     const accepted: string[] = []
@@ -443,13 +481,13 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
 describe('launch: the one command a Claude 01 run may call', () => {
   it('allows the picture script exactly, plainly and quoted, and nothing else', async () => {
     const { claudeArgs, claudeRuleProblem } = await import('../../src/main/runner/launch')
-    const spec = { prompt: 'p', cwd: '/w', mcpUrl: 'http://127.0.0.1:1/mcp', token: 't', write: ['/w'], commands: [['/r/gen.sh', '/w', '2']], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+    const spec = { prompt: 'p', cwd: '/w', mcpUrl: 'http://127.0.0.1:1/mcp', token: 't', design: true, write: ['/w'], commands: [['/r/gen.sh', '/w', '2']], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
     const args = claudeArgs(spec)
     expect(args).toEqual(expect.arrayContaining(['Bash(/r/gen.sh /w 2)', 'Bash("/r/gen.sh" "/w" 2)']))
     expect(args.filter((a) => a.startsWith('Bash('))).toHaveLength(2)
     expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('지시에 적힌 명령 하나만')
     expect(claudeRuleProblem(spec)).toBeNull()
     expect(claudeRuleProblem({ ...spec, commands: [['/r/gen.sh', '/w"; rm', '2']] })).toContain('명령에')
-    expect(claudeArgs({ ...spec, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
+    expect(claudeArgs({ ...spec, design: false, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
   })
 })
