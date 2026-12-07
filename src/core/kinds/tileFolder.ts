@@ -12,11 +12,13 @@
  * <run folder>/
  *   in.json                  TilePyRequest
  *   picture.png              material-start, tileset-start, wall: the confirmed 04 picture (body layers merged, 1×)
+ *   island.png               tileset-check: the confirmed 04 island (body layers merged), for the mask colours
  *   swatch.png               material-start: the 02 swatch (the 04 document's reference layer `swatch`), when there is one
  *   tiles/<n>.png            material-check: variant n (1-based) as the 05 draft has it now
  *   sheet/<index>.png        tileset-check: tile `index` as the 05 draft has it now; `sheet/lower.png` for 47
  *   variants/<side>-<n>.png  tileset-check: extra plain tiles per side (`upper`, `lower`), 1-based
- *   materials/<side>.png     tileset-*: first tile of a side's pinned material (side made from a material only)
+ *   materials/<side>.png     tileset-*: first tile of a side's pinned material (side made from a material only), copied
+ *                            into the tileset's own blobs when 01 pinned it
  *   actor.png                wall: the chosen actor's confirmed picture, when there is one
  *   out/
  *     result.json            TilePyResult (written last)
@@ -31,6 +33,13 @@
  */
 
 import type { RepeatDirection, TileView, TilesetLayout, WallLayout } from '../../shared/tileKinds'
+
+/**
+ * 02 of a material also writes `out/swatch.png` (only when the restored swatch is at least 2×2 tiles). The core puts it
+ * in the asset's blobs as the 02 document's reference layer `swatch`. Taking a 03 script result, the core copies these
+ * reference layers, same blob, from the 02 version 03 used; 04 inherits them from its 03 version (2-1절).
+ */
+export const CARRIED_REFERENCE_LAYERS = ['swatch'] as const
 
 /**
  * How 02 fits the design for the tile kinds, and which place checks 02, 03 and 04 run (joins M6a `PictureFit`).
@@ -50,19 +59,24 @@ export type TilePictureFit = 'tile' | 'island' | 'wall'
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =
   | { kind: 'material'; material: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView } }
-  | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout } }
+  | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean } }
   | { kind: 'wall'; wall: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout } }
 
 /**
- * - `material-start`: ports the first half of `material_tile.py`. Cuts the variants from `swatch.png` (windows at least
- *   half a tile apart, same edges on the repeated axes); without enough windows makes palette-swap drafts
- *   (`make_variants`) and says so in a notice check. Returns `out/tiles/<n>.png` and where each was cut.
- * - `material-check`: ports the checks of `material_tile.py`. Size, palette, opaque, variants differ, edges equal,
- *   seams (75th percentile rule), mixed seams; `result.material` is `material.json` without file names.
+ * - `material-start`: ports the first half of `material_tile.py`, with its two routes. `swatch` (2–4 variants and a
+ *   `swatch.png`): cuts the variants from the swatch (windows at least half a tile apart, every self and mixed seam
+ *   passing); when fewer than `args.variants` fit together it fails (`failure`, block check `swatchVariants` naming the
+ *   count found and the worst mixed seam) and returns no tiles. `drafts` (one variant or no swatch): palette-swap drafts
+ *   (`make_variants`). Returns `out/tiles/<n>.png` and where each was cut.
+ * - `material-check`: ports the checks of `material_tile.py`. Both routes: size, palette, opaque, variants differ.
+ *   `swatch` route (`args.swatch` set): `selfSeams` and `mixedSeams`. `drafts` route: `edges` equal and `seams`
+ *   (75th percentile rule). `result.material` is `material.json` without file names.
  * - `tileset-start`: ports the first run of `tileset.py`. Cuts each mask at its first place in the island, evens out
  *   shared edges (union-find, most common colour), finds plain-inside variants. Returns `out/sheet/`, `out/variants/`.
- * - `tileset-check`: ports the checks of `tileset.py`. Size, alpha, palette, masks (against the pinned materials'
- *   colours or the island's plain tiles), every realizable neighbour pair; `result.tileset` is `tileset.json`.
+ * - `tileset-check`: ports the checks of `tileset.py`. Size, alpha, palette, masks, every realizable neighbour pair,
+ *   variants (same transparent area and border as the side's base tile, different enough inside); `result.tileset` is
+ *   `tileset.json`. Mask colours as `material_colours`: the plain upper and lower tiles of `island.png`, plus the colours
+ *   of `materials/<side>.png` not seen in the island. A side made from words has no file and uses the island only.
  * - `wall`: ports `wall.py` without Aseprite. Picture checks, cuts the high and low pieces, seams, the sample room.
  */
 export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'wall'
@@ -72,7 +86,8 @@ export interface TilePySpec {
   /** File stem the ported code writes (`tiles`, `walls`). */
   char: 'tiles' | 'walls'
   material?: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView }
-  tileset?: { tileSize: number; view: TileView; layout: TilesetLayout }
+  /** `variantPatch`: true for every 47-tile tileset (the core sets it), false for 16 (game-workbench `extra_tiles`). */
+  tileset?: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean }
   wall?: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout }
   criteria: {
     palette: { colors: string[] }
@@ -85,10 +100,10 @@ export interface TilePyRequest {
   sourceHash: string
   spec: TilePySpec
   args: {
-    /** material-check: where each variant was cut from the swatch (decides the mixed-seam rule), or null. */
+    /** material-start: how many variants to cut (the request's count, or fewer after 「찾은 2장으로 만들기」). */
+    variants?: number
+    /** material-check: where each variant was cut from the swatch (the `swatch` route), or null (the `drafts` route). */
     swatch?: { cut: number; x: number; y: number }[] | null
-    /** tileset-*: per side, the pinned material's colours when that side is made from a material; null for words. */
-    materials?: { upper: { colors: string[] } | null; lower: { colors: string[] } | null }
     /** tileset-check: also judge the masks of these tiles as if turned or mirrored (the 타일 보기 preview). */
     transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]
     /** tileset-check: weights per side (index 0 = the plain tile), or null for the defaults. */

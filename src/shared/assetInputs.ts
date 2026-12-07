@@ -99,12 +99,32 @@ export interface AssetInputSlot {
   required: boolean
 }
 
-/** What 새 에셋 chose for a slot. Stored in the request file; the version is pinned when the stage first uses it. */
+/**
+ * What 새 에셋 chose for a slot, for any pixel asset (characters too). Stored in `assets/<assetId>/asset-inputs.json`
+ * (`AssetInputsFile`), not in the request files. The receiving stage pins `version` (not the newest) when it first
+ * uses the source, so a pick made on v1 is used with v1; a newer version shows as 앞이 바뀜 from the start (3-2절).
+ */
 export interface AssetInputChoice {
   slot: string
   assetId: string
-  /** Only for `picture-set` slots. */
+  /** The source version the person saw when choosing (its export stage's newest confirmed version then). */
+  version: InputVersionRef
+  /** Only for `picture-set` slots: chosen from `version`. */
   pick?: PictureSetPick
+}
+
+/** `assets/<assetId>/asset-inputs.json`: written once at 새 에셋 when the person chose any input; missing = none. */
+export interface AssetInputsFile {
+  schemaVersion: 1
+  choices: AssetInputChoice[]
+}
+
+/** An other-asset input a 01 candidate was made from, shown under the candidate (「위 재질 돌바닥 v1」). */
+export interface CandidateAssetInput {
+  slot: string
+  label: string
+  source: { assetId: string; name: string }
+  version: number
 }
 
 /** One slot as the stage screen shows it (`StageView.assetInputs`). */

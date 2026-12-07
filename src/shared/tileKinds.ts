@@ -124,7 +124,16 @@ export interface TileBlobRef {
  *   never edited in 05 (wall fixes go back to 04), so the strips always match the cells; null before the first run.
  */
 export type TileKindFinish =
-  | { kind: 'material'; swatch: { cut: string; x: number; y: number }[] | null }
+  | {
+      kind: 'material'
+      /**
+       * Which game-workbench `material_tile.py` route 05 took (2-1, 2-4절). `swatch`: 2–4 variants cut from the 02
+       * swatch; self and mixed seams must both pass, never confirmable with a reason. `drafts`: one variant, or no usable
+       * swatch; the other variants start as palette-swap drafts, edges must match, seams alone may be confirmed with a reason.
+       */
+      route: 'swatch' | 'drafts'
+      swatch: { cut: string; x: number; y: number }[] | null
+    }
   | {
       kind: 'tileset'
       tiles: string[]
@@ -360,9 +369,19 @@ export function wallSlots(wall: WallSettings): { width: number; height: number; 
  * Checks a person may confirm past with a written reason (game-workbench: material seams, tileset neighbours). Any
  * other failing block check still refuses confirming. Reason: 1–200 characters after trimming.
  */
+/**
+ * Material `seams` exists only on the `drafts` route; the `swatch` route checks `selfSeams` and `mixedSeams`, which are
+ * not listed, so a swatch material cannot be confirmed past them.
+ */
 export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonly string[]>> = {
   [MATERIAL_FINISH_STAGE]: ['seams'],
   [TILESET_FINISH_STAGE]: ['neighbours'],
   [WALL_FINISH_STAGE]: []
 }
 export const CONFIRM_REASON_LIMIT = 200
+
+// ── 타일셋 변형 더하기 (2-1절) ─────────────────────────────
+
+/** Extra plain-inside variants per side (game-workbench `tilesetRules.json` `variants.limit`). */
+export const TILESET_VARIANT_LIMIT = 4
+export type TileVariantSide = 'upper' | 'lower'

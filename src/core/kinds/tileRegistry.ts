@@ -11,9 +11,10 @@ import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
 import type { InputRef, VersionFile } from '../stage'
 import type { KindId } from '../../shared/kinds'
-import type { AssetInputChoice, AssetInputSlot, AssetOutput, ConfirmNote, PictureSetPick } from '../../shared/assetInputs'
+import type { AssetInputSlot, AssetOutput, ConfirmNote, PictureSetPick } from '../../shared/assetInputs'
 import type { StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import type { TileKind, TileKindSettings, TilesetExportFields } from '../../shared/tileKinds'
+import type { PictureFit } from './registry'
 import type { TilePictureFit } from './tileFolder'
 
 type Includes<Wide, Narrow> = [Narrow] extends [Wide] ? true : false
@@ -22,7 +23,8 @@ export const TILE_KINDS_KNOWN: Includes<KindId, TileKind> = true
 
 /**
  * `assets/<assetId>/kind-request.json` of a tile kind. Same file and fields as M6a's `KindRequestFile`; `settings` and
- * `fit` take the tile shapes, and `assetInputs` is new. After M6a is merged the two types become one (1-2절).
+ * `fit` take the tile shapes. Chosen inputs live in `asset-inputs.json` for every pixel asset (3-1절), not here.
+ * After M6a is merged the two types become one (1-2절).
  */
 export interface TileKindRequestFile {
   schemaVersion: 1
@@ -32,8 +34,6 @@ export interface TileKindRequestFile {
   fit: TilePictureFit
   profile: GameProfile | null
   references: { name: string; blob: BlobRef }[]
-  /** Other assets chosen at 새 에셋 (a tileset's materials, a design source). Pinned when the slot's stage first uses them. */
-  assetInputs: AssetInputChoice[]
 }
 
 /** One tile kind in the registry. Same members as M6a's `KindEntry` plus `assetInputs`. */
@@ -89,4 +89,47 @@ export interface MethodGraph {
 export interface ConfirmWithNote {
   seenHash: string
   note: ConfirmNote | null
+}
+
+/**
+ * The key that pairs a used input with its newest version, the 앞이 바뀜 entry, the keep/restart answer and the next
+ * run's input (3-2절): the stage id for an input of the same asset, `slot:<slot>` for another asset's. So a tileset whose
+ * upper and lower sides are the same material still has two inputs. `UpstreamChange.key` and the second argument of
+ * `chooseUpstream` carry it.
+ */
+export function inputKey(input: InputRef): string {
+  return isAssetInputRef(input) ? `slot:${input.slot}` : input.stageId
+}
+
+/** `assets/<assetId>/asset-inputs.json` (`AssetInputsFile`, assetInputs.ts). */
+export const ASSET_INPUTS_FILE = 'asset-inputs.json'
+
+/**
+ * Opens another asset's pinned version (3-2절). `readPinned` keeps opening the same asset's pixel versions only. This
+ * opens the source in the same library, reads the version with the source's own drawing method (`meta.method`), checks
+ * the hash and returns that method's `output`. Blob hashes in the output are the source's; a receiving asset copies a
+ * PNG into its own `blobs/` before a document, candidate or version refers to it.
+ */
+export type ReadAssetOutput = (libraryRoot: string, ref: AssetInputRef) => Promise<{ source: AssetHandle; output: AssetOutput }>
+
+/**
+ * What a 01 candidate records beside its picture (`CandidateRecord.inputs`, state.ts, 3-2절): the inputs it was made
+ * from. A run's candidates take the run's pinned inputs; a design-input candidate its `AssetInputRef`; a hand-added one
+ * the draft's inputs at that moment. Picking a candidate puts the candidate and these inputs into the draft together.
+ * Old candidates without the field read as `[]`.
+ */
+export interface CandidateInputs {
+  inputs: InputRef[]
+}
+
+/**
+ * Which 01 candidate PNGs are taken (3-4절). Now every candidate needs a fully transparent pixel; that stays for drawn
+ * candidates of kinds placed on a transparent canvas. Candidates from a design input (`tool: 'asset'`) and those of
+ * materials and tilesets need only one pixel with alpha 128 or more, and are kept as they are: 02 splits opaque at 128.
+ */
+export type CandidateAlphaRule = 'transparent-background' | 'some-opaque'
+
+export function candidateAlphaRule(fit: PictureFit | TilePictureFit, tool: string): CandidateAlphaRule {
+  if (tool === 'asset' || fit === 'tile' || fit === 'island') return 'some-opaque'
+  return 'transparent-background'
 }
