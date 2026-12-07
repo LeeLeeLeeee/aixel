@@ -51,6 +51,7 @@ export interface RunStartRequest {
   target: RunTarget
   task: RunTask
   worker: RunWorker
+  inputVersion?: number
   /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
    * it shows up as an overlap or a plain human change when the result comes back). */
   seenDraftHash: string | null

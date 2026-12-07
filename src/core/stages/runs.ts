@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
@@ -9,10 +9,10 @@ import { hashJson } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
-import { documentHash, StageStore, type DraftOrigin, type InputRef } from '../stage'
+import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
 import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, type CharacterSpec, type StageContext } from './character'
 import { body, pixelDocument } from './pictures'
-import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, store, versionRef, withOldTouch, type PixelDraft } from './state'
+import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -91,25 +91,31 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const spec = await readCharacterSpec(ctx.asset)
   const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${ctx.id}.md`), 'utf8')
   return graphLock(ctx.asset, async () => {
-    let draft = await readDraft(ctx)
+    const draft = await readDraft(ctx)
     const old = draft?.origin
     const latestAtStart = await newestInputs(ctx)
-    const { inputVersion } = options
-    const newPixelInput = ctx.id === CLEAN && task.kind === 'stage'
-    let inputs = newPixelInput ? latestAtStart : old?.inputs ?? latestAtStart
+    const redo = task.kind === 'redo' ? task.redo : null
+    const upstreamStage = ctx.def.inputs[0]
+    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN) && task.kind === 'stage') || redo?.kind === 'restart'
+    const inputVersion = request.inputVersion ?? options.inputVersion
+    let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
     if (inputVersion !== undefined) {
-      if (ctx.id !== CLEAN || !Number.isInteger(inputVersion) || inputVersion < 1 ||
-          (task.kind === 'redo' && task.redo.kind !== 'restart') || task.kind === 'check') {
-        throw new Error('03 정리에서 사용할 02 픽셀 판 번호를 골라 주세요')
+      if (!freshInput || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
+        throw new Error('새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요')
       }
-      inputs = [versionRef(ctx.asset, await new StageStore<PixelDocument>(ctx.asset, PIXEL).readVersion(inputVersion))]
+      const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
+      if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion))]
     }
     for (const input of inputs) await readPinned(ctx.asset, input)
-    if (inputVersion === undefined && !newPixelInput && old?.inputs.some((input) => {
-      const latest = latestAtStart.find(({ stageId }) => stageId === input.stageId)
-      return latest && latest.version > input.version && !old.kept?.some((kept) => hashJson(kept) === hashJson(latest))
-    })) throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
-    const redo = task.kind === 'redo' ? task.redo : null
+    if (!freshInput) {
+      const restart = await selectedRestartInput(ctx, old, latestAtStart)
+      if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')
+      if (!restart && old?.inputs.some((input) => {
+        const latest = latestAtStart.find(({ stageId }) => stageId === input.stageId)
+        return latest && latest.version > input.version && !old.kept?.some((kept) => hashJson(kept) === hashJson(latest))
+      })) throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
+    }
     const reason = redo?.reason?.trim() ?? ''
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
@@ -144,9 +150,6 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         aiDraft = { from: 'draft' }
       } else {
         baseDocument = await inputDraft(ctx, inputs)
-        if (!draft) {
-          draft = await store(ctx).createDraft(baseDocument, 'tool:stage', { inputs, startedFrom: inputs[0] ?? null, pending: true })
-        }
         aiDraft = { from: 'document', document: baseDocument, inputs }
       }
     }
@@ -186,6 +189,7 @@ export async function withStageAcceptance<T>(prepared: PreparedStageRun, runId: 
     if (hashJson(before?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) {
       throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 실행해 주세요')
     }
+    // The callback may take the draft lock, but must never take the graph lock again.
     const result = await accept()
     await store(prepared.ctx).updateOrigin(before?.origin, acceptedOrigin(prepared, runId))
     return result
@@ -207,13 +211,22 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
   }
 }
 
+async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
+  try {
+    await store(prepared.ctx).replaceDraft(document, `run:${runId}`, acceptedOrigin(prepared, runId), prepared.draft, guard)
+  } catch (error) {
+    if (!(error instanceof StaleStageDraftError)) throw error
+    throw new Error('실행 중 작업본이 바뀌어 결과를 작업본에 넣지 않았습니다. 현재 작업본을 확인하고 다시 실행해 주세요.', { cause: error })
+  }
+}
+
 export async function acceptFreshDocument(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
   if (prepared.ctx.id !== TOUCH || prepared.aiDraft?.from !== 'document') throw new Error('이 실행은 새 손질본을 만들지 않습니다')
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
     const next = await withOldTouch(prepared.ctx, document, prepared.draft?.document)
-    await store(prepared.ctx).replaceDraft(next, `run:${runId}`, acceptedOrigin(prepared, runId), prepared.draft, guard)
+    await replaceRunDraft(prepared, next, runId, guard)
   })
 }
 
@@ -234,13 +247,24 @@ export async function checkPython(pythonPath: string): Promise<{ ok: true; versi
   }
 }
 
+function pixelFailure(reason: string, error?: unknown, report?: unknown): Error {
+  const fields = report as Record<string, unknown> | undefined
+  if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool') &&
+      typeof fields.result === 'string' && typeof fields.reason === 'string' &&
+      typeof fields.judgment === 'string' && typeof fields.next === 'string') {
+    return new Error(`결과 ${fields.result} · 원인 [${fields.cause}] ${fields.reason} · 판단 ${fields.judgment} · 다음 작업 ${fields.next}`, { cause: error })
+  }
+  return new Error(`결과 픽셀 결과를 만들지 못했습니다. · 원인 [tool] ${reason} · 판단 확인할 변환 결과가 없습니다. · 다음 작업 Python 설정과 실행 기록을 확인하고 다시 실행해 주세요.`, { cause: error })
+}
+
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   if ((ctx.id !== PIXEL && ctx.id !== CLEAN) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
+  options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
   const probe = await checkPython(python)
-  if (!probe.ok) throw new Error(probe.error)
+  if (!probe.ok) throw pixelFailure(probe.error)
   options.signal?.throwIfAborted()
   const runDir = resolve(dir)
   await mkdir(runDir, { recursive: true })
@@ -248,18 +272,24 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   let source = encodePng(await body(ctx.asset, baseDocument))
   if (fromDesign) {
     const design = (await readPinned(ctx.asset, prepared.inputs[0])).document.layers.find((layer) => layer.kind === 'reference')
-    if (!design) throw new Error('확정한 디자인 판에 시안 PNG가 없습니다')
+    if (!design) throw pixelFailure('확정한 디자인 판에 시안 PNG가 없습니다', undefined, {
+      cause: 'design', result: '02 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
+      judgment: '읽을 원본이 없습니다.', next: '01에서 시안 PNG를 확인하고 입력 판을 다시 골라 주세요.'
+    })
     source = await ctx.asset.blobs.get(design.image)
   }
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
+  const inputPalette = fromDesign ? palette : baseDocument.palette
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors,
-    palette: fromDesign ? palette : baseDocument.palette,
+    palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs
   })
+  const failurePath = join(runDir, 'failure.json')
+  await rm(failurePath, { force: true })
   options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
   try {
     const { stdout } = await runProcess(python, ['-B', join(prepared.resourceRoot, 'python', 'stage.py'), runDir], { cwd: runDir, signal: options.signal })
@@ -267,23 +297,30 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   } catch (error) {
     if (options.signal?.aborted) options.signal.throwIfAborted()
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim().split('\n').at(-1) : null
-    throw new Error(detail || '픽셀 스크립트가 결과를 만들지 못했습니다', { cause: error })
+    const report = await readJson(failurePath).catch(() => undefined)
+    throw pixelFailure(detail || '픽셀 스크립트가 실패했습니다.', error, report)
   }
-  const report = await readJson(join(runDir, 'checks.json')) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[] }
-  if (!report.palette?.length || !report.palette.every(isHexColor) || !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
-    throw new Error('픽셀 스크립트의 검사 결과를 읽을 수 없습니다')
+  const report = await readJson(join(runDir, 'checks.json')).catch((error: unknown) => {
+    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[] }
+  if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
+      !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
+    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
   }
-  const bytes = await readFile(join(runDir, 'result.png'))
+  const bytes = await readFile(join(runDir, 'result.png')).catch((error: unknown) => {
+    throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
+  })
   const image = decodePng(bytes)
   const colors = new Set(report.palette)
-  if ((palette && hashJson(report.palette) !== hashJson(palette)) ||
+  if ((inputPalette && hashJson(report.palette) !== hashJson(inputPalette)) ||
+      (!inputPalette && colors.size > maxColors) ||
       image.width !== baseDocument.width || image.height !== baseDocument.height) {
-    throw new Error('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다')
+    throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
       const color = pixelAt(image, x, y)
-      if (color !== null && !colors.has(color)) throw new Error('픽셀 스크립트가 팔레트 밖 색 또는 반투명 칸을 만들었습니다')
+      if (color !== null && !colors.has(color)) throw pixelFailure('픽셀 스크립트가 팔레트 밖 색 또는 반투명 칸을 만들었습니다.')
     }
   }
   if (redo?.kind === 'painted') {
@@ -292,7 +329,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {
         if (!marked.has(`${x},${y}`) && pixelAt(image, x, y) !== pixelAt(original, x, y)) {
-          throw new Error('픽셀 스크립트가 칠한 영역 밖을 바꿨습니다')
+          throw pixelFailure('픽셀 스크립트가 칠한 영역 밖을 바꿨습니다.')
         }
       }
     }
@@ -308,7 +345,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     await assertStageInputs(prepared)
     const { ctx } = prepared
     await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals })
-    await store(ctx).replaceDraft(result.document, `run:${runId}`, acceptedOrigin(prepared, runId), prepared.draft, guard)
+    await replaceRunDraft(prepared, result.document, runId, guard)
   })
 }
 

@@ -81,9 +81,9 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)
     await publish(tmpDir, finalDir)
-    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
     asset.meta.lastExportVersion = exportVersion
     await saveAssetMeta(asset)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
     return { dir: finalDir, exportJson }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })

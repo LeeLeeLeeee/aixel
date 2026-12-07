@@ -42,8 +42,8 @@ function probePython(path: string): Promise<StagePythonStatus> {
   return pythonProbe.result
 }
 
-export async function getStageRunOptions(): Promise<PrepareStageOptions> {
-  return { ...await getSettings(), resourceRoot: app.getAppPath() }
+export async function getStageRunOptions(request?: RunStartRequest): Promise<PrepareStageOptions> {
+  return { ...await getSettings(), resourceRoot: app.getAppPath(), inputVersion: request?.inputVersion }
 }
 
 function withRun(root: string, stage: StageView): StageView {
@@ -78,7 +78,7 @@ function observeAsset(sender: WebContents, target: AssetTarget): void {
       }, 80)
     }
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
-      if (file && /^stages[/\\][^/\\]+[/\\](draft\.json|candidates\.json|versions[/\\]v\d+\.json|exported[/\\]v\d+\.json)$/.test(file)) schedule()
+      if (file && /^stages[/\\][^/\\]+[/\\](draft\.json|next-input\.json|candidates\.json|versions[/\\]v\d+\.json|exported[/\\]v\d+\.json)$/.test(file)) schedule()
     })
     watcher.on('error', (error) => {
       watcher.close()
