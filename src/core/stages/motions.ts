@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { isMotionStage, type MotionKind, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
+import { isMotionStage, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -9,6 +9,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
+import { pinnedAssetInputs } from './assetInputs'
 import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { graphLock, readPinned, versionRef } from './state'
@@ -87,7 +88,7 @@ export async function findMotions(asset: AssetHandle) {
   return items.flatMap((item) => item ? [item] : [])
 }
 
-export async function listMotions(target: AssetTarget): Promise<{ motions: MotionSummary[]; sourceVersion: number | null }> {
+export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const asset = await stageAsset(target)
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
   const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
@@ -98,7 +99,8 @@ export async function listMotions(target: AssetTarget): Promise<{ motions: Motio
       upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream))
     }
   }))
-  return { motions, sourceVersion: latest?.version ?? null }
+  const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick
+  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }) }
 }
 
 export async function openMotion(target: StageTarget): Promise<MotionView> {
@@ -157,7 +159,13 @@ export async function createMotion(target: AssetTarget, input: MotionRequest): P
     }
     const id = motionStageId(motionIdFor(asset.meta, name))
     const stage = new StageStore<PixelDocument>(asset, id)
-    const rows = Array.from({ length: frameCount }, () => ({ pose: '', durationMs: 100, x: 0, y: 0 }))
+    const design = input.pictureSetDirection === undefined ? null
+      : (await pinnedAssetInputs(asset, source)).find(({ slot }) => slot === 'design')?.pick
+    const frames = design?.directions.find(({ id }) => id === input.pictureSetDirection)?.frames
+    if (input.pictureSetDirection !== undefined && (!frames || frames.length !== frameCount || design?.loop !== loop)) {
+      throw new Error('기준 그림의 디자인 입력이 바뀌었습니다. 방향과 컷 시간을 다시 골라 주세요.')
+    }
+    const rows = Array.from({ length: frameCount }, (_, index) => ({ pose: '', durationMs: frames?.[index].durationMs ?? 100, x: 0, y: 0 }))
     const plan: MotionPlan = { kind, rows }
     if (kind === 'rig') plan.rig = {
       poses: rows.map(() => ({ rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} })),

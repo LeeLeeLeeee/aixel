@@ -5,6 +5,7 @@ import { parsePixelDocument, type PixelDocument } from '../methods/pixel/documen
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash } from '../stage'
+import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
@@ -71,8 +72,26 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const setupPath = join(dir, 'reference-02.png')
   images.push(setupPath)
   await writeFile(setupPath, base)
+  const guides: string[] = []
+  const design = (await pinnedAssetInputs(asset, prepared)).find(({ slot }) => slot === 'design')
+  if (design?.pick) {
+    const { output, source } = await readAssetOutput(asset.lib.root, design)
+    if (output.shape === 'picture-set') {
+      for (const name of selected) {
+        const cut = design.pick.directions.find(({ id }) => id === name)?.frames[0]
+        const guide = cut && output.set.directions.find(({ id }) => id === name)?.frames[cut.frame]
+        if (!guide) continue
+        const filename = `reference-${name}.png`
+        const path = join(dir, filename)
+        await writeFile(path, await source.blobs.get(guide.blob))
+        images.push(path)
+        guides.push(`${filename} — ${directionNames[name]} 방향 참고 그림`)
+      }
+    }
+  }
   const prompt = [
     prepared.prompt,
+    ...guides,
     reference ? '첫 그림은 방향을 참고하는 데 쓰고, 둘째 그림이 실제 캐릭터입니다.' : '첨부된 확정 그림의 캐릭터를 사용하세요.',
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',

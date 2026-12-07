@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { sentText } from '../../shared/api'
-import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
+import type { PictureSetPick } from '../../shared/assetInputs'
+import type { MotionList, MotionPlan, MotionPose, MotionRequest, MotionView } from '../../shared/motions'
 import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -30,7 +31,7 @@ interface Props {
 
 export function MotionScreen(props: Props): React.JSX.Element {
   const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen } = props
-  const [list, setList] = useState<{ motions: MotionSummary[]; sourceVersion: number | null } | null>(null)
+  const [list, setList] = useState<MotionList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   const focus = useFocusCount()
@@ -61,7 +62,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
         {stageId ? (
           <MotionDetail key={stageId} {...props} stageId={stageId} onSummaryChange={refresh} />
         ) : list ? (
-          <NewMotion sourceVersion={list.sourceVersion} onCreate={async (request) => {
+          <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} onCreate={async (request) => {
             const created = await window.aixelMotions.create({ root, assetId }, request)
             onOpen(created.stageId)
           }} />
@@ -71,8 +72,11 @@ export function MotionScreen(props: Props): React.JSX.Element {
   )
 }
 
-function NewMotion({ sourceVersion, onCreate }: { sourceVersion: number | null; onCreate: (request: MotionRequest) => Promise<void> }) {
+function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; onCreate: (request: MotionRequest) => Promise<void> }) {
   const [request, setRequest] = useState(NEW_REQUEST)
+  const [direction, setDirection] = useState(design?.design.direction ?? '')
+  const choices = design?.directions.filter(({ frames }) => frames.length <= 24) ?? []
+  const selected = choices.find(({ id }) => id === direction) ?? choices[0]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const create = async (): Promise<void> => {
@@ -90,9 +94,22 @@ function NewMotion({ sourceVersion, onCreate }: { sourceVersion: number | null; 
         <label>동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
         <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
         <div className="motion-actions">
-          <label>컷 수<input className="input motion-number" type="number" min={1} max={24} required value={Number.isFinite(request.frameCount) ? request.frameCount : ''} onChange={(e) => setRequest({ ...request, frameCount: e.target.valueAsNumber })} /></label>
-          <label className="check-line"><input type="checkbox" checked={request.loop} onChange={(e) => setRequest({ ...request, loop: e.target.checked })} /> 반복 재생</label>
+          <label>컷 수<input className="input motion-number" type="number" min={1} max={24} required value={Number.isFinite(request.frameCount) ? request.frameCount : ''} onChange={(e) => setRequest({ ...request, frameCount: e.target.valueAsNumber, pictureSetDirection: undefined })} /></label>
+          <label className="check-line"><input type="checkbox" checked={request.loop} onChange={(e) => setRequest({ ...request, loop: e.target.checked, pictureSetDirection: undefined })} /> 반복 재생</label>
         </div>
+        {design ? <>
+          <div className="motion-actions">
+            <label>그림 세트 방향<select className="input" value={selected?.id ?? ''} disabled={!selected}
+              onChange={(e) => setDirection(e.target.value)}>
+              {choices.map(({ id, frames }) => <option key={id} value={id}>{id} · {frames.length}컷</option>)}
+            </select></label>
+            <button className="btn" type="button" disabled={!selected} onClick={() => {
+              if (selected) setRequest({ ...request, frameCount: selected.frames.length, loop: design.loop, pictureSetDirection: selected.id })
+            }}>그림 세트의 컷 시간 쓰기</button>
+          </div>
+          <p className="hint why-slot">{!selected ? '동작은 24컷까지 만들 수 있습니다.' : request.pictureSetDirection
+            ? `${request.pictureSetDirection} 방향의 컷 시간을 씁니다.` : ''}</p>
+        </> : null}
         <button className="btn" type="submit">계획 작성</button>
       </fieldset>
       {error ? <p className="motion-status" role="alert">{error}</p> : null}
