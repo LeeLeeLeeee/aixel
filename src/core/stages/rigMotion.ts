@@ -14,7 +14,7 @@ import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/ri
 import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
 import { variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng } from '../png'
-import { StageStore } from '../stage'
+import { documentHash, StageStore } from '../stage'
 import { motionContext, motionReferenceImage, readMotion } from './motions'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
 import { readPinned } from './state'
@@ -37,16 +37,21 @@ function hasRig(doc: PixelDocument) {
 
 const sourceHash = ({ plan, setup, document }: RigMotionBuild) => hashJson({ plan, setup, document })
 
+async function setupRigFiles(asset: AssetHandle, setup: PixelDocument, document: PixelDocument, palette: string[]) {
+  const setupLayer = hasRig(setup)
+  const motionLayer = hasRig(document)
+  const parts = motionLayer.parts.flatMap(({ id }) => setupLayer.parts.filter((part) => part.id === id))
+  return writeRigFolder({ ...setup, palette }, { ...setupLayer, parts, skeleton: motionLayer.skeleton }, { blobs: asset.blobs }, {
+    char: asset.meta.name, frameId: setup.frames[0].id, moves: setupLayer.moves ?? []
+  })
+}
+
 async function writeMotionInputs(input: RigMotionBuild, folder: string) {
   const { asset, setup, document, plan } = input
   const ctx = { blobs: asset.blobs }
-  const setupLayer = hasRig(setup)
   const motionLayer = hasRig(document)
   const palette = [...new Set([...setup.palette, ...document.palette])]
-  const parts = motionLayer.parts.flatMap(({ id }) => setupLayer.parts.filter((part) => part.id === id))
-  const files = await writeRigFolder({ ...setup, palette }, { ...setupLayer, parts, skeleton: motionLayer.skeleton }, ctx, {
-    char: asset.meta.name, frameId: setup.frames[0].id, moves: setupLayer.moves ?? []
-  })
+  const files = await setupRigFiles(asset, setup, document, palette)
   const shapes = await writePartrig({ ...document, palette }, motionLayer, ctx, { char: asset.meta.name })
   const poses = writePoses('motion', plan.rig, document.frames.map(({ id, durationMs }, i) => ({ id, ms: durationMs, note: plan.rows[i].pose })))
   for (const pose of poses.poses) {
@@ -102,6 +107,23 @@ export async function buildRigMotion(input: RigMotionBuild, folder: string, opti
     return applyValueChange(doc, change, 'forward')
   }, input.document)
   return { document, changes }
+}
+
+export async function renderRigTurns(
+  asset: AssetHandle, setup: PixelDocument, document: PixelDocument, layerId: string,
+  options: PythonOptions, { bone, degrees, rot }: { bone: string; degrees: number[]; rot: Record<string, number> }
+): Promise<Uint8Array[]> {
+  if (hasRig(document).id !== layerId) throw new Error('이 그림에 돌려 볼 리그 레이어가 없습니다')
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-turn-'))
+  try {
+    await writeRigInputs(folder, await setupRigFiles(asset, setup, document, setup.palette))
+    const result = await runRigPython(folder, 'turn', documentHash(document), options, {
+      bone, degrees: degrees.map(String), rot: JSON.stringify(rot)
+    })
+    return await Promise.all(degrees.map((_, i) => result.read(`turn/${i}.png`)))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 }
 
 export function createRigBuilder(root: string, options: PythonOptions, aiDraft?: string): RigBuilder {

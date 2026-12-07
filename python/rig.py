@@ -228,7 +228,7 @@ def turn(root, out, _scratch, args):
     except (TypeError, ValueError):
         raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.") from None
     if (any(not math.isfinite(deg) or abs(deg) > 360 for deg in degrees) or not isinstance(rot, dict)
-            or any(key not in bones or type(value) not in (int, float) or not -360 <= value <= 360 for key, value in rot.items())):
+            or any(key not in bones or type(value) not in (int, float) or not math.isfinite(value) for key, value in rot.items())):
         raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.")
     dest = out / "turn"
     dest.mkdir()

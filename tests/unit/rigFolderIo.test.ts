@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createAsset } from '../../src/core/asset'
 import { BlobStore } from '../../src/core/blobs'
 import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type RigPartLayer, type RigShape } from '../../src/core/methods/pixel/document'
 import { applyValueChange, type EditChange, type ValueChange } from '../../src/core/edits'
@@ -16,11 +17,13 @@ import {
   writePartrig,
   writeRigFolder
 } from '../../src/core/methods/pixel/rigFolderIo'
-import { pixelAt } from '../../src/core/png'
+import { decodePng, pixelAt } from '../../src/core/png'
 import { hashJson } from '../../src/core/hash'
-import { DARK, RED, tempDir } from './helpers'
+import { renderRigTurns } from '../../src/core/stages/rigMotion'
+import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
 const LIGHT = '#f0c09a'
+const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 /** A 6×6 two-part rig: body (back) and arm (front) hanging on the shoulder bone. */
 function rigJson(): RigFolderJson {
@@ -87,6 +90,31 @@ describe('rig folder converters', () => {
     expect(back.parts).toEqual(PARTS)
     const original = rigJson()
     expect(back.rig).toEqual({ ...original, symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT } })
+  })
+
+  it.skipIf(!pythonPath)('renders three 1× previews around the selected rotation using the setup shapes', async () => {
+    const asset = await createAsset(await tempLibrary(), { kind: 'character', method: 'pixel', name: '시험' })
+    const rig = { ...rigJson(), canvas: [12, 12] as [number, number] }
+    const parts = { ...PARTS, arm_near_up: { ...PARTS.arm_near_up, rows: Array<string>(8).fill('33') } }
+    const { layer } = await readRigFolder({ rig, parts }, asset, { layerId: 'rig', frameId: 'f1' })
+    const doc: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION, width: 12, height: 12, palette: [DARK, RED, LIGHT],
+      frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer]
+    }
+    const options = { resourceRoot: process.cwd(), pythonPath }
+    const bone = 'arm_near_up'
+    const degrees = [-15, 0, 15]
+    const render = async (document: PixelDocument, rot: Record<string, number>) =>
+      (await renderRigTurns(asset, doc, document, layer.id, options, { bone, degrees, rot })).map(decodePng)
+    const setup = await render(doc, {})
+    const motion = { ...doc, layers: [{ ...layer, frames: { f1: [] } }] }
+    const posed = await render(motion, { [bone]: 15 })
+    expect(setup.map(({ width, height }) => [width, height])).toEqual([[12, 12], [12, 12], [12, 12]])
+    expect(setup[1].data).toEqual((await renderFrame(doc, asset, 'f1', ['rig-part'])).data)
+    expect(setup[0].data).not.toEqual(setup[1].data)
+    expect(setup[2].data).not.toEqual(setup[1].data)
+    expect(posed[0].data).toEqual(setup[1].data)
+    expect(posed[1].data).toEqual(setup[2].data)
   })
 
   it('fits joints and names turned shapes by angle', async () => {
