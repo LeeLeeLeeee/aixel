@@ -114,15 +114,17 @@ export function effectFramesCheck(wanted: number | null, frames: number, frameId
   }]
 }
 
-/** 06 자세 is confirmed only with all eight points marked on four different cuts (2-4절). */
-export function posesPointsCheck(def: StageDef, finish: KindFinish | null | undefined, frameId: string): StageCheck[] {
+/** 06 자세 is confirmed only with all eight points marked on four different cuts, and no other cut (2-4절). */
+export function posesPointsCheck(def: StageDef, finish: KindFinish | null | undefined, frames: number, frameId: string): StageCheck[] {
   if (def.kindPanel !== 'poses') return []
   const cells = finish?.kind === 'poses' ? WEAPON_POSES.map((pose) => finish.poses[pose]) : []
   const marked = cells.reduce((n, cell) => n + (cell.grip ? 1 : 0) + (cell.tip ? 1 : 0), 0)
   const distinct = new Set(cells.map((cell) => cell.frameId)).size === WEAPON_POSES.length
-  const ok = marked === WEAPON_POSES.length * 2 && distinct
+  const four = frames === WEAPON_POSES.length
+  const ok = marked === WEAPON_POSES.length * 2 && distinct && four
   const text = cells.length === 0 ? '06 자세를 실행해 네 자세를 그려 주세요.'
     : !distinct ? '네 자세가 서로 다른 컷을 가리켜야 합니다.'
+      : !four ? `06 자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「처음부터 다시」로 네 자세를 다시 그려 주세요.`
       : ok ? '네 자세에 잡는 점과 끝점이 모두 있습니다.' : '네 자세에 잡는 점과 끝점을 찍어 주세요.'
   return [{
     id: 'pose-points', label: '자세의 점', level: 'block', ok, text,
@@ -131,11 +133,15 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 }
 
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
-export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null): Promise<KindPanelView | undefined> {
+export async function kindPanelView(
+  asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>
+): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
   return {
-    panel: def.kindPanel, firstRun, finish,
+    panel: def.kindPanel, firstRun, finish, ...more,
+    ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))

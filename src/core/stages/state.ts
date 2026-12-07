@@ -3,6 +3,7 @@ import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
+import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { checkPixelDocument } from '../methods/pixel/checks'
@@ -289,7 +290,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   }
   checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
-  checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames[0].id))
+  checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
@@ -378,8 +379,20 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null,
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
-      (draft ?? latest)?.document.finish ?? null)
+      (draft ?? latest)?.document.finish ?? null, {
+        lastFinishEdit: ready ? (await lastFinishEdit(ctx, ready))?.reason ?? null : null,
+        firstCut: ctx.id === EFFECT_FRAMES_STAGE ? (ready ?? latest)?.document.frames[0]?.id ?? null : null
+      })
   }
+}
+
+/** The draft's newest edit when it changed only the finishing values, or null. */
+async function lastFinishEdit(ctx: StageContext, draft: PixelDraft) {
+  const id = draft.history.done.at(-1)
+  if (!id) return null
+  const bundle = await store(ctx).readEdit(id)
+  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === 'finish')
+  return finishOnly ? bundle : null
 }
 
 export async function openStage(target: StageTarget): Promise<StageView> {
@@ -463,6 +476,22 @@ export async function setFinish(target: StageTarget, finish: KindFinish, draftHa
   const problem = finishProblem(draft.document, finish, ctx.def.kindPanel)
   if (problem) throw new Error(problem)
   await store(ctx).saveEdit({ author: 'human', reason: '마무리 값 옮김', baseHash: draftHash, changes: [finishEdit(draft.document, finish)] })
+  return viewStage(ctx)
+}
+
+/**
+ * M6a (2-3): 「되돌리기」 on the stage screen. Takes back the draft's newest edit when it changed only the finishing
+ * values (the person's or an accepted run's), so a 05 stage, which has no editor, can go back to the values before.
+ */
+export async function undoFinish(target: StageTarget, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (!ctx.def.kindPanel) throw new Error('이 단계에는 마무리 값이 없습니다')
+  const draft = await readDraft(ctx)
+  if (!draft) throw new Error('되돌릴 작업본이 없습니다')
+  if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
+  const bundle = await lastFinishEdit(ctx, draft)
+  if (!bundle) throw new Error('가장 최근 편집이 마무리 값 편집이 아니라 여기서 되돌리지 않았습니다')
+  await store(ctx).undoEdit({ id: bundle.id, author: bundle.author, baseHash: draftHash })
   return viewStage(ctx)
 }
 

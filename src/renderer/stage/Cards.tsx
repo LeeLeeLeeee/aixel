@@ -316,12 +316,13 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
   if (form.kind === 'cuts') {
     return stage.kindPanel?.panel === 'poses'
-      ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비운 뒤 다시 찍습니다. 다른 자세는 그대로입니다.'
+      ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
       : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
   }
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
+  if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return 'AI가 적은 이유대로 네 자세의 잡는 점과 끝점을 다시 찍습니다. 그림은 그대로입니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
 }
 

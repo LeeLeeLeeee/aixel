@@ -3,10 +3,12 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { compareRun, createAiDraft, openAiDraft, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { completeKindStageCli, prepareKindStageCli } from '../../src/core/kinds/draw'
 import { checkEffect } from '../../src/core/kinds/effectChecks'
 import { kindExporter } from '../../src/core/kinds/export'
 import type { KindPyRequest, KindPySpec } from '../../src/core/kinds/folder'
+import { finishEdit } from '../../src/core/kinds/finishChanges'
 import { prepareKindPython, runKindPython } from '../../src/core/kinds/run'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -49,9 +51,9 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   await expect(prepare('05-item', null, painted))
     .rejects.toThrow('그림은 04 손질에서 고쳐 주세요')
   await expect(prepare('06-poses', null, painted))
-    .rejects.toThrow('「정한 컷만 다시」나 「처음부터 다시」')
+    .rejects.toThrow('06 자세는 칠한 곳만 다시 그리지 않습니다')
   await expect(prepare('06-poses', null, { kind: 'redo', redo: { kind: 'reason', reason: '칼날을 늘려 주세요' } }))
-    .rejects.toThrow('「정한 컷만 다시」나 「처음부터 다시」')
+    .rejects.toThrow('다시 요청할 작업본이 없습니다')
 
   const base = pixelDocument(32, 32, [DARK])
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
@@ -72,8 +74,18 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const poses = drawing.aiDraft.document
   const store = new StageStore<PixelDocument>(asset, '06-poses')
   await store.createDraft(poses, 'human', { inputs: [itemRef], startedFrom: itemRef })
-  const points = await prepare('06-poses', documentHash((await store.readDraft()).document))
+  const seen = documentHash((await store.readDraft()).document)
+  const points = await prepare('06-poses', seen)
   expect(points).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
+  // 「이유만 적고 다시」 marks the points again with the reason; it never draws.
+  const reason = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
+  expect(reason).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
+  expect(reason.prompt).toContain('칼끝을 더 위로')
+  // 「정한 컷만 다시」 draws into a copy of the person's draft, only the chosen cut and its pose.
+  const held = poses.finish?.kind === 'poses' ? poses.finish.poses.held.frameId : ''
+  const cuts = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'cuts', reason: '칼끝이 짧음', frameIds: [held] } })
+  expect(cuts).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: true, finish: { kind: 'poses', poses: ['held'] } }, editableCuts: [held] })
+  expect(await prepareKindStageCli(cuts, await tempDir())).toMatchObject({ write: true })
 })
 
 describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
@@ -251,5 +263,65 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     edited.cels[document.frames[0].id].image = await asset.blobs.put(encodePng(reference), 'png')
     const checks = await checkEffect(document, { blobs: asset.blobs }, finish)
     expect(checks.find(({ id }) => id.startsWith('effect.alpha.'))).toMatchObject({ ok: false, cells: [{ x: 4, y: 8 }] })
+  })
+})
+
+describe.skipIf(!pythonPath)('06 정한 컷만 다시', () => {
+  it('그린 자세의 칸과 빈 점만 받고, 실행 중 사람이 옮긴 다른 자세의 점은 지킵니다', async () => {
+    const { root } = await tempLibrary()
+    const { asset: holder } = await createCharacter(root, { name: '기사', request: '칼을 드는 기사', gameId: null })
+    const { asset } = await createKindAsset({ root, name: '칼', request: '짧은 칼', gameId: null,
+      settings: { kind: 'item', item: { size: 16, held: true, madeFor: holder.meta.assetId } } })
+    const picture = async (grip: Point, tip: Point) => ({ image: await asset.blobs.put(line(grip, tip), 'png'), x: 0, y: 0, z: 0 })
+    const icon = pixelDocument(16, 16, [DARK])
+    const [iconLayer] = icon.layers
+    if (iconLayer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+    iconLayer.cels[icon.frames[0].id] = await picture([3, 8], [11, 8])
+    icon.finish = { kind: 'item', grip: { x: 3, y: 8 } }
+    const item = new StageStore<PixelDocument>(asset, '05-item')
+    await item.createDraft(icon, 'human', { inputs: [], startedFrom: null })
+    const itemRef = versionRef(asset, await item.commitVersion('human'))
+
+    const doc = pixelDocument(16, 16, [DARK])
+    doc.frames = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, durationMs: 100 }))
+    const [layer] = doc.layers
+    if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+    for (const id of ['p1', 'p2', 'p3', 'p4']) layer.cels[id] = await picture([4, 3], [11, 7])
+    const cell = (frameId: string) => ({ frameId, grip: { x: 4, y: 3 }, tip: { x: 11, y: 7 } })
+    doc.finish = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
+    const store = new StageStore<PixelDocument>(asset, '06-poses')
+    await store.createDraft(doc, 'human', { inputs: [itemRef], startedFrom: itemRef })
+    const seen = documentHash((await store.readDraft()).document)
+    const prepared = await prepareStageRun({
+      worker, target: { root, assetId: asset.meta.assetId, stageId: '06-poses' }, seenDraftHash: seen,
+      task: { kind: 'redo', redo: { kind: 'cuts', reason: '칼끝이 짧음', frameIds: ['p1'] } }
+    }, { pythonPath, resourceRoot })
+    const runId = 'r-cuts'
+    await createAiDraft(asset, '06-poses', runId, (await store.readDraft()).document)
+    const dir = await tempDir()
+    await prepareKindStageCli(prepared, dir)
+    await writeFile(join(dir, 'out', 'candidate-1.png'), line([3, 12], [12, 3]))
+
+    // Meanwhile the person moves another pose's points.
+    const raised = { ...cell('p2'), grip: { x: 5, y: 3 } }
+    const now = (await store.readDraft()).document
+    if (now.finish?.kind !== 'poses') throw new Error('자세가 필요합니다.')
+    const mine = (await store.saveEdit({ author: 'human', baseHash: seen, changes: [finishEdit(now, { ...now.finish, poses: { ...now.finish.poses, raised } })] }))!.document
+
+    const drawn = await completeKindStageCli(prepared, dir, () => {}, runId)
+    if (!drawn) throw new Error('그린 문서가 필요합니다.')
+    const ai = openAiDraft(asset, '06-poses', runId)
+    await ai.replaceDraft(drawn, `run:${runId}`, { inputs: [], startedFrom: null, runId }, await ai.readDraft())
+    const base = await readAiBase(asset, '06-poses', runId)
+    const ctx = { blobs: asset.blobs }
+    const compared = await compareRun(base, drawn, mine, ctx)
+    expect(compared.finish).toMatchObject({ text: '자세 1개의 점을 비움(앞으로 내린 채 듦)', takeable: true })
+    expect(new Set(compared.aiCells.map(({ frameId }) => frameId))).toEqual(new Set(['p1']))
+    const taken = await takeRun({ stage: store, base, ai: drawn, ctx, runId, draftHash: documentHash(mine), picks: [], reason: '받아들임' })
+    expect(taken).toMatchObject({ finish: true })
+    const after = (await store.readDraft()).document
+    expect(after.finish).toMatchObject({ kind: 'poses', poses: { held: { frameId: 'p1', grip: null, tip: null }, raised, swing_a: cell('p3') } })
+    const [kept] = after.layers
+    expect(kept.kind === 'pixel' && kept.cels.p2).toEqual(layer.cels.p2)
   })
 })

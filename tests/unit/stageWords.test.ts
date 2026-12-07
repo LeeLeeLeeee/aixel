@@ -177,4 +177,12 @@ describe('redo requests', () => {
     expect(redoTask(withPoses, form())).toEqual({ kind: 'stage' })
     expect(redoTask(withPoses, form({ reason: '칼끝을 더 위로' }))).toEqual({ kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   })
+
+  it('이펙트 04 프레임: 첫 컷을 고르면 보내기 전에 까닭과 함께 막습니다', () => {
+    const FRAMES = def('04-frames', '04 프레임', { inputs: ['02-pixel'], editable: true, kindPanel: 'effect-frames' })
+    const panel: KindPanelView = { panel: 'effect-frames', firstRun: false, finish: null, suggestedCollision: null, tileSize: null, review: [], firstCut: 'f1' }
+    const frames = view(FRAMES, { draft, kindPanel: panel })
+    expect(redoBlock(frames, form({ kind: 'cuts', reason: '더 빨리', cuts: ['f1', 'f2'] }), null)).toBe('첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.')
+    expect(redoBlock(frames, form({ kind: 'cuts', reason: '더 빨리', cuts: ['f2'] }), null)).toBeNull()
+  })
 })

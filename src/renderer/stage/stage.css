@@ -664,6 +664,8 @@
 .kind-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 10px; }
 .kind-form .run-actions, .kind-form .why-slot { grid-column: 1 / -1; }
 .kind-field { display: flex; flex-direction: column; gap: 2px; }
+.kind-field-row { display: flex; gap: 4px; align-items: center; }
+.kind-field-row .input { flex: 1; min-width: 0; }
 .kind-review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .kind-figure { margin: 0; display: flex; flex-direction: column; gap: 2px; }
 .kind-figure img { width: 100%; image-rendering: pixelated; background: #1b1b1b; }

@@ -64,6 +64,7 @@ const stagesApi: AixelStagesApi = {
   confirmStage: (target, hash) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash),
   chooseUpstream: (target, id, choice) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
+  undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   onStageChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
     ipcRenderer.on(STAGE_IPC.changed, handler)

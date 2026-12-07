@@ -87,6 +87,10 @@ export interface EditorView {
   compare: { label: string; cells: (string | null)[] } | null
   /** M5: the part rig, when the asset moves by parts (meta `partRig`) and the document has a rig layer. */
   rig?: EditorRig | null
+  /** M6a. Why cuts cannot be added, copied, deleted or moved (06 자세: one cut per pose), or null. */
+  cutsWhy?: string | null
+  /** M6a. Why the first cut cannot be drawn again (an effect's 04 프레임 keeps the 02 picture), or null. */
+  firstCutWhy?: string | null
 }
 
 export interface EditorRigShape {

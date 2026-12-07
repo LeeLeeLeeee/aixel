@@ -338,6 +338,8 @@ export interface AixelStagesApi {
    * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
    */
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
+  /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
+  undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
@@ -352,6 +354,7 @@ export const STAGE_IPC = {
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
   setFinish: 'stages:set-finish',
+  undoFinish: 'stages:undo-finish',
   changed: 'stages:changed'
 } as const
 

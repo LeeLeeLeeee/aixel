@@ -169,7 +169,7 @@ export function Single({ src, label, marks, backdrop, paint }: {
   label: string
   marks: Mark[]
   backdrop: Backdrop
-  paint: { cells: CellPoint[]; onCell: (cell: CellPoint, first: boolean) => void } | null
+  paint: { cells: CellPoint[]; onCell: PaintHandler } | null
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
@@ -185,11 +185,14 @@ export function Single({ src, label, marks, backdrop, paint }: {
   )
 }
 
+/** A cell pressed or dragged over; `corner` is the cell corner nearest the pointer (edge points, 0–width). */
+export type PaintHandler = (cell: CellPoint, first: boolean, corner: CellPoint) => void
+
 function PaintLayer({ size, scale, cells, onCell }: {
   size: { width: number; height: number }
   scale: number
   cells: CellPoint[]
-  onCell: (cell: CellPoint, first: boolean) => void
+  onCell: PaintHandler
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const down = useRef(false)
@@ -207,6 +210,11 @@ function PaintLayer({ size, scale, cells, onCell }: {
     if (x < 0 || y < 0 || x >= size.width || y >= size.height) return null
     return { x, y }
   }
+  const corner = (e: React.PointerEvent<HTMLCanvasElement>): CellPoint => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const clamp = (n: number, max: number): number => Math.min(max, Math.max(0, Math.round(n)))
+    return { x: clamp((e.clientX - rect.left) / scale, size.width), y: clamp((e.clientY - rect.top) / scale, size.height) }
+  }
   return (
     <canvas
       ref={canvas}
@@ -218,12 +226,12 @@ function PaintLayer({ size, scale, cells, onCell }: {
         down.current = true
         e.currentTarget.setPointerCapture(e.pointerId)
         const cell = at(e)
-        if (cell) onCell(cell, true)
+        if (cell) onCell(cell, true, corner(e))
       }}
       onPointerMove={(e) => {
         if (!down.current) return
         const cell = at(e)
-        if (cell) onCell(cell, false)
+        if (cell) onCell(cell, false, corner(e))
       }}
       onPointerUp={() => {
         down.current = false

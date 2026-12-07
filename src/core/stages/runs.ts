@@ -90,8 +90,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   if (task.kind === 'redo') {
-    if (ctx.id === '06-poses' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')) {
-      throw new Error('06 자세를 다시 그리려면 「정한 컷만 다시」나 「처음부터 다시」를 고르세요.')
+    // 「이유만 적고 다시」 on drawn poses marks their points again with the reason (m6a-kinds.md 2-1, 4절).
+    if (ctx.id === '06-poses' && task.redo.kind === 'painted') {
+      throw new Error('06 자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요.')
     }
     if (ctx.id === '05-item' && task.redo.kind === 'painted') {
       throw new Error('05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요.')
@@ -219,15 +220,16 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
     }
     let runScope: RunScope | undefined
+    let editableCuts: string[] | undefined
     if (ctx.id === '05-item') runScope = { cells: false, finish: { kind: 'grip' } }
     if (ctx.id === '06-poses' && baseDocument) {
       const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
       runScope = {
-        cells: aiDraft?.from === 'document',
+        cells: aiDraft?.from === 'document' || !!cuts,
         finish: aiDraft?.from === 'draft' || cuts ? { kind: 'poses', poses: posesForFrames(baseDocument, cuts) } : null
       }
+      if (cuts) editableCuts = cuts
     }
-    let editableCuts: string[] | undefined
     if (ctx.id === '04-frames') {
       runScope = { cells: true, finish: null }
       if (aiDraft?.from === 'draft' && baseDocument) {

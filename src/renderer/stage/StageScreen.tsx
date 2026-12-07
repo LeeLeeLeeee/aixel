@@ -11,8 +11,8 @@ import {
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
-import { KindCard, type FinishEditing } from './kinds/KindCard'
-import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
+import { KIND_CARDS, KIND_JUDGED_STAGES, WEAPON_POSES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
@@ -218,6 +218,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sending = useRef(false)
   const [log, setLog] = useState<RunLog | null>(null)
   const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
+  // M6a: finishing values typed or picked on the picture, until saved; reset when the stage's values change.
+  const [finishValues, setFinishValues] = useState<Record<string, string>>({})
+  const [picking, setPicking] = useState<Field | null>(null)
+  const boxStart = useRef<CellPoint | null>(null)
+  const finishKey = `${stage.def.id}|${JSON.stringify(stage.kindPanel?.finish ?? null)}`
+  useEffect(() => {
+    setFinishValues({})
+    setPicking(null)
+  }, [finishKey])
 
   // The result of a done run waits for the person; read it again when the draft or the run changes.
   const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
@@ -381,10 +390,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
     note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
     onRun: () => void runCheck()
   } : null
-  const reviewer = directionStage || partsStage
-    ? runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
-          item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)[0]?.worker
-    : undefined
+  // 06 자세: the model that drew the poses (the first run, or a later 정한 컷만 다시 or 처음부터 다시) may not review them.
+  const posesStage = stage.kindPanel?.panel === 'poses'
+  const drawn = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
+    item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)
+  const reviewer = directionStage || partsStage ? drawn[0]?.worker
+    : posesStage ? (drawn.find((item) => item.task.kind === 'redo' && (item.task.redo.kind === 'cuts' || item.task.redo.kind === 'restart')) ??
+        drawn.filter((item) => item.task.kind === 'stage').at(-1))?.worker
+      : undefined
   const pickedTool = pickedWorker.choice.tool
   const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
     ? pickedTool === 'claude' ? 'codex' : 'claude'
@@ -411,6 +424,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
   const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
+  const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
+  const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
+    ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
   const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위 ID를 적어 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
@@ -490,15 +506,57 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   // M6a: values typed in the kind panel go in as one edit on the draft the person sees.
+  const finishWhy = !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null
   const finishEditing: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
-    why: !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null,
+    why: finishWhy,
     onSave: (finish) => {
       const hash = stage.draft?.documentHash
       if (!hash) return
       p.setBusy(true)
       void window.aixelStages.setFinish(target, finish, hash).then((r) => p.applyStage(r, stage.def.id)).finally(() => p.setBusy(false))
+    },
+    values: finishValues,
+    setValues: setFinishValues,
+    picking: picking?.key ?? null,
+    onPick: (field) => {
+      boxStart.current = null
+      setPicking(field)
+    },
+    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '가장 최근 편집이 마무리 값 저장이 아니라 되돌릴 것이 없습니다.'),
+    onUndo: () => {
+      const hash = stage.draft?.documentHash
+      if (!hash) return
+      p.setBusy(true)
+      void window.aixelStages.undoFinish(target, hash).then((r) => p.applyStage(r, stage.def.id)).finally(() => p.setBusy(false))
     }
   }
+  // 그림에서 찍기: a cell, a cell corner, or a box dragged from the cell first pressed.
+  const pickOnPicture = (cell: CellPoint, first: boolean, corner: CellPoint): void => {
+    if (!picking) return
+    if (picking.pick === 'box') {
+      if (first || !boxStart.current) boxStart.current = cell
+      const a = boxStart.current
+      const box = { x: Math.min(a.x, cell.x), y: Math.min(a.y, cell.y), width: Math.abs(a.x - cell.x) + 1, height: Math.abs(a.y - cell.y) + 1 }
+      setFinishValues({ ...finishValues, [picking.key]: boxText(box) })
+      return
+    }
+    const at = picking.pick === 'edge' ? corner : cell
+    setFinishValues({ ...finishValues, [picking.key]: `${at.x}, ${at.y}` })
+  }
+  const pickedCells = useMemo((): CellPoint[] => {
+    if (!picking || !size) return []
+    const text = finishValues[picking.key] ?? picking.value
+    const box = picking.pick === 'box' ? numbers(text, 4) : null
+    if (box) {
+      const cells: CellPoint[] = []
+      for (let y = box[1]; y < Math.min(size.height, box[1] + box[3]); y++) {
+        for (let x = box[0]; x < Math.min(size.width, box[0] + box[2]); x++) cells.push({ x, y })
+      }
+      return cells
+    }
+    const xy = numbers(text, 2)
+    return xy ? [{ x: Math.min(size.width - 1, xy[0]), y: Math.min(size.height - 1, xy[1]) }] : []
+  }, [picking, finishValues, size])
   const pickCandidate = async (id: string): Promise<void> => {
     p.applyStage(await window.aixelStages.pickCandidate(target, id), stage.def.id)
   }
@@ -594,6 +652,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
           rightMarks={marks}
           backdrop={backdrop}
           caption={`왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
+        />
+      )
+    }
+    if (picking && stage.draft) {
+      return (
+        <Single
+          src={stage.draft.preview}
+          label={`작업본 · ${picking.label} 찍는 중`}
+          marks={[]}
+          backdrop={backdrop}
+          paint={{ cells: pickedCells, onCell: pickOnPicture }}
         />
       )
     }
@@ -830,6 +899,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setPassReason('')
           }} recheck={recheck} />
           {stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          {posesStage && stage.draft ? (
+            <div className="rig-actions">
+              <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void runCheck(true)}>
+                자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
+              </button>
+              <p className="hint">{poseLookWhy ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다. 답은 실행 기록에 남습니다'}</p>
+            </div>
+          ) : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>

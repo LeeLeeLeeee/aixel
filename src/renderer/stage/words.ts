@@ -200,12 +200,15 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (form.kind === 'cuts' && form.cuts.length === 0) {
     return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
+  const firstCut = stage.kindPanel?.firstCut
+  if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
   return null
 }
 
 export function redoTask(stage: StageView, form: RedoForm): RunTask {
   const reason = form.reason.trim()
-  // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo.
+  // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo, which marks
+  // the points again with that reason (it never draws).
   if (marksPoints(stage, form) && !reason) return { kind: 'stage' }
   const redo: RedoRequest =
     form.kind === 'reason' ? { kind: 'reason', reason }

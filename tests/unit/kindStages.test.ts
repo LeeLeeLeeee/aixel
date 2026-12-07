@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { KindRequestFile } from '../../src/core/kinds/registry'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, createCharacter, listStages, openStage, setFinish } from '../../src/core/stages'
+import { confirmStage, createCharacter, listStages, openStage, setFinish, undoFinish } from '../../src/core/stages'
 import { takeRun } from '../../src/core/aiDraft'
 import { applyValueChange } from '../../src/core/edits'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
@@ -19,6 +19,7 @@ import { sharedExportStage } from '../../src/cli/commands/mcp'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempLibrary } from './helpers'
+import { EditorSession } from '../../src/main/editorService'
 
 const item = (held: boolean, madeFor: string | null = null): KindSettings => ({ kind: 'item', item: { size: 32, held, madeFor } })
 const prop: KindSettings = {
@@ -162,11 +163,15 @@ describe('M6a 종류 단계', () => {
     await expect(setFinish(target('05-item'), { kind: 'effect', anchor: { x: 1, y: 1 }, loop: true }, hash)).rejects.toThrow('이 단계에는 아이템의 마무리 값만 넣습니다')
     await expect(setFinish(target('05-item'), grip, 'old')).rejects.toThrow('화면을 연 뒤 작업본이 바뀌었습니다')
     const set = await setFinish(target('05-item'), grip, hash)
-    expect(set.kindPanel?.finish).toEqual(grip)
+    expect(set.kindPanel).toMatchObject({ finish: grip, held: true, lastFinishEdit: '마무리 값 옮김' })
     const store = new StageStore<PixelDocument>(asset, '05-item')
     expect((await store.readDraft()).document.finish).toEqual(grip) // read back through parsePixelDocument
-    await store.undo()
-    expect((await openStage(target('05-item'))).kindPanel?.finish).toBeNull()
+    // 05 has no editor: 「되돌리기」 on the stage screen takes the finishing edit back to the values and hash before.
+    await expect(undoFinish(target('05-item'), hash)).rejects.toThrow('화면을 연 뒤 작업본이 바뀌었습니다')
+    const undone = await undoFinish(target('05-item'), set.draft!.documentHash)
+    expect(undone.kindPanel).toMatchObject({ finish: null, lastFinishEdit: null })
+    expect(undone.draft?.documentHash).toBe(hash)
+    await expect(undoFinish(target('05-item'), hash)).rejects.toThrow('가장 최근 편집이 마무리 값 편집이 아니라')
   })
 
   it('AI가 정한 잡는 점은 사람이 그사이 옮기지 않았을 때만 받아들이며 칸만 받을 수도 있습니다', async () => {
@@ -203,6 +208,50 @@ describe('M6a 종류 단계', () => {
     const full: KindFinish = { kind: 'poses', poses: { held: cell('p1', { x: 1, y: 1 }), raised: cell('p2', { x: 2, y: 2 }), swing_a: cell('p3', { x: 3, y: 3 }), swing_b: cell('p4', { x: 4, y: 4 }) } }
     const marked = await setFinish(target, full, empty.draft!.documentHash)
     expect(marked.checks?.checks.find(({ id }) => id === 'pose-points')).toMatchObject({ ok: true, amount: '8/8점' })
+    // A fifth cut (added by a tool around the editor's lock) blocks confirming.
+    await poses.replaceDraft({ ...doc, finish: full, frames: [...doc.frames, { id: 'p5', durationMs: 100 }] }, 'human', { inputs: [], startedFrom: null }, await poses.readDraft())
+    expect((await openStage(target)).checks?.checks.find(({ id }) => id === 'pose-points')).toMatchObject({ ok: false, text: expect.stringContaining('지금 5컷') })
+  })
+
+  it('06 자세의 네 컷은 편집기에서 더하거나 지우거나 옮길 수 없고 까닭을 보입니다', async () => {
+    const lib = await tempLibrary()
+    const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
+    const { asset } = await createKindAsset({ root: lib.root, name: '칼', request: '짧은 칼', gameId: null, settings: item(true, hero.meta.assetId) })
+    const doc = pixelDocument(32, 32, [DARK, RED])
+    doc.frames = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, durationMs: 100 }))
+    const cell = (frameId: string) => ({ frameId, grip: null, tip: null })
+    doc.finish = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
+    await new StageStore<PixelDocument>(asset, '06-poses').createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    const session = await EditorSession.open(lib.root, asset.meta.assetId, '06-poses')
+    const why = '06 자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
+    expect(await session.view()).toMatchObject({ cutsWhy: why, firstCutWhy: null })
+    for (const action of [{ type: 'addFrame', after: 'p1' }, { type: 'duplicateFrame', frameId: 'p1' }, { type: 'deleteFrame', frameId: 'p4' }, { type: 'moveFrame', frameId: 'p1', toIndex: 2 }] as const) {
+      await expect(session.act(action)).rejects.toThrow(why)
+    }
+  })
+
+  it('AI가 바꾼 자세의 점은 자세마다 받고, 같은 자세를 사람이 옮겼을 때만 막습니다', async () => {
+    const { asset } = await make(item(true))
+    const stage = new StageStore<PixelDocument>(asset, '06-poses')
+    const doc = pixelDocument(32, 32, [DARK, RED])
+    doc.frames = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, durationMs: 100 }))
+    const cell = (frameId: string, x: number) => ({ frameId, grip: { x, y: 1 }, tip: { x, y: 9 } })
+    doc.finish = { kind: 'poses', poses: { held: cell('p1', 1), raised: cell('p2', 2), swing_a: cell('p3', 3), swing_b: cell('p4', 4) } }
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    const base = (await stage.readDraft()).document
+    if (base.finish?.kind !== 'poses') throw new Error('자세가 필요합니다.')
+    const ai = applyValueChange(base, finishEdit(base, { ...base.finish, poses: { ...base.finish.poses, held: { frameId: 'p1', grip: null, tip: null } } }), 'forward')
+    const move = async (pose: 'raised' | 'held') => {
+      const now = (await stage.readDraft()).document
+      if (now.finish?.kind !== 'poses') throw new Error('자세가 필요합니다.')
+      return (await stage.saveEdit({ author: 'human', baseHash: documentHash(now), changes: [finishEdit(now, { ...now.finish, poses: { ...now.finish.poses, [pose]: cell(now.finish.poses[pose].frameId, 7) } })] }))!.document
+    }
+    const input = { stage, base, ai, ctx: { blobs: asset.blobs }, runId: 'r1', picks: [], reason: '받아들임' }
+    const other = await move('raised')
+    await takeRun({ ...input, draftHash: documentHash(other) })
+    expect((await stage.readDraft()).document.finish).toMatchObject({ poses: { held: { grip: null, tip: null }, raised: cell('p2', 7) } })
+    const same = await move('held')
+    await expect(takeRun({ ...input, draftHash: documentHash(same) })).rejects.toThrow('앞으로 내린 채 듦 자세의 점을 옮겨서')
   })
 
   it('부위 리그 캐릭터는 06 부위를, 리그 없는 캐릭터는 04 손질을 보냅니다', async () => {
