@@ -30,6 +30,8 @@ export type RigPyMode =
   | 'plan'
   /** Rig motion: turned shapes for the plan's angles (RotSprite) and placements per cut → partrig data in `out/`. */
   | 'build'
+  /** Rig motion: inspect the saved draft’s placements and PNGs against the pinned setup. */
+  | 'inspect'
   /** Rig motion: outline cleanup per shape (`docs/asset-rules.md` 7절) → `out/proposals.json`. */
   | 'outline'
   /** 07: fit a drawn direction candidate to the base picture's grid, palette and foot line → `out/<dir>.png`. */
@@ -180,6 +182,7 @@ export interface PartrigMotionJson {
  * (`args.cuts`): Python turns it into rig2d keys itself. `frame` counts from 1; `move` and `ik` are cells as [x, y].
  */
 export interface RigPosesJson {
+  reconstructed?: true
   tag: string
   loop: boolean
   ground?: 'none'
@@ -200,6 +203,7 @@ export interface RigPosesJson {
     ik: Record<string, Xy>
     attach: Record<string, string | null>
     order: Record<string, number>
+    fixedParts?: string[]
   }[]
 }
 

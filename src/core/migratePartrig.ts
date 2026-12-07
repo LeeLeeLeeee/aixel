@@ -3,10 +3,12 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import type { MotionPlan } from '../shared/motions'
 import type { RigMotionPlan } from '../shared/rig'
 import { createAsset, motionIdFor, saveAssetMeta, type AssetHandle } from './asset'
+import { writeExportBundle } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import type { Library } from './library'
 import { parseAsepriteForComparison } from './methods/pixel/aseprite'
 import { PIXEL_SCHEMA_VERSION, type Frame, type PixelDocument } from './methods/pixel/document'
+import { partrigMotionPlan, partrigSetup } from './methods/pixel/partrigPose'
 import type { PartrigMotionJson, RigFolderJson, RigFolderPart, RigPosesJson } from './methods/pixel/rigFolder'
 import { poseFromJson, readPartrig, readRigFolder, type PartrigFolder } from './methods/pixel/rigFolderIo'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
@@ -136,6 +138,9 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
       schemaVersion: PIXEL_SCHEMA_VERSION, width, height, palette, ramps: decoded.ramps,
       frames: decoded.frames, tags: decoded.tags, layers: [decoded.layer]
     }
+    const baseFrame = { id: 'setup', durationMs: 100 }
+    const restored = setup ? null : partrigSetup(decoded.layer, parts, baseFrame.id)
+    const base = setup ? (await readRigFolder(setup, asset, { layerId: 'rig', frameId: baseFrame.id })).layer : restored!
     const entries = []
     const differences = []
     for (const motion of motions) {
@@ -145,15 +150,22 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
       const motionDoc = { ...doc, frames, tags: [tag], layers: [layer] }
       differences.push(...await compareMotion(asset, against, expected.document, motionDoc, motion.tag, motions.length === 1))
       const plan = await readPlan(folder, motion, frames, !!setup)
+      if (restored) {
+        const setupParts = new Map(restored.parts.map((part) => [part.id, part]))
+        layer.parts = layer.parts.map((part) => setupParts.get(part.id)!)
+        plan.rig = partrigMotionPlan(motion, layer, restored.skeleton)
+      }
       entries.push({ motion, motionDoc, layer, plan })
     }
     if (differences.length) throw new MigrationDeferred(differences, [])
-    const baseFrame = { id: 'setup', durationMs: 100 }
-    const base = setup
-      ? (await readRigFolder(setup, asset, { layerId: 'rig', frameId: baseFrame.id })).layer
-      : { ...decoded.layer, frames: { [baseFrame.id]: decoded.layer.frames[doc.frames[0].id] } }
     const baseDoc: PixelDocument = { ...doc, frames: [baseFrame], tags: [], layers: [base] }
-    const image = await asset.blobs.put(encodePng(await renderFrame(baseDoc, asset, baseFrame.id, PREVIEW_KINDS)), 'png')
+    const flat = await renderFrame(baseDoc, asset, baseFrame.id, PREVIEW_KINDS)
+    if (restored) {
+      const rowSize = flat.width * 4
+      const top = Math.floor(flat.data.findIndex((value, i) => i % 4 === 3 && value !== 0) / rowSize)
+      restored.skeleton.height = top < 0 ? 1 : Math.max(1, parts.ground_y - top + 1)
+    }
+    const image = await asset.blobs.put(encodePng(flat), 'png')
     const picture = { id: 'body', kind: 'pixel' as const, name: '기준 그림', visible: true, cels: { [baseFrame.id]: { image, x: 0, y: 0, z: 0 } } }
     const touch = await confirmMigrationStage(asset, TOUCH, { ...baseDoc, layers: [picture] })
     const joints = await confirmMigrationStage(asset, JOINTS, {
@@ -181,5 +193,6 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
     }
     await saveAssetMeta(asset)
   })
-  return { assetId: created.meta.assetId, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
+  const { exportJson } = await writeExportBundle(lib, created.meta.assetId)
+  return { assetId: created.meta.assetId, exportVersion: exportJson.exportVersion, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
 }

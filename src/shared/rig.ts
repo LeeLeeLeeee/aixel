@@ -38,6 +38,8 @@ export interface RigPose {
   attach: Record<string, string | null>
   /** Draw order per part for this cut (higher is drawn later). Parts not named keep their rig order. */
   order: Record<string, number>
+  /** Imported parts that keep their canvas position even when their parent is visible. */
+  fixedParts?: string[]
 }
 
 /** What the plan check needs to know about one cut besides its pose (game-workbench plan `air`, `turn`, `hand`). */
@@ -56,6 +58,8 @@ export interface RigPlanCut {
  * plan is checked before anything is drawn, also when only some cuts are rebuilt (닿음, 루프 경계).
  */
 export interface RigMotionPlan {
+  /** A partrig replay whose authored contact and loop constraints are unavailable. */
+  reconstructed?: true
   poses: RigPose[]
   /** Same length as `poses`. */
   cuts: RigPlanCut[]

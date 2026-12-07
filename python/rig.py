@@ -279,7 +279,7 @@ def turn(root, out, _scratch, args):
 
 MODES = {"propose": propose, "joints": joints, "recut": recut, "fill-hidden": fill_hidden,
          "draw-hidden": draw_hidden, "take-drawn": take_drawn, "look-input": look_input,
-         "plan": rig_partrig.plan, "build": rig_partrig.build, "outline": rig_partrig.outline,
+         "plan": rig_partrig.plan, "build": rig_partrig.build, "inspect": rig_partrig.inspect, "outline": rig_partrig.outline,
          "direction-fit": direction_fit, "direction-check": direction_check, "turn": turn}
 
 
@@ -314,7 +314,7 @@ def run(mode, root):
             out.mkdir(exist_ok=True)
             message = str(error)
             result["error"] = message if isinstance(error, ValueError) and re.search("[가-힣]", message) else (
-                "리그 작업의 입력 파일이나 값을 확인해 주세요.")
+                f"리그 {mode} 작업 중 {type(error).__name__}: {message or '자세한 오류 내용이 없습니다.'}")
         write_json(out / "result.json", result)
     return 0 if result["ok"] else 1
 

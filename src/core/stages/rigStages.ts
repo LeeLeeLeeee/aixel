@@ -155,6 +155,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
         skeleton: starterSkeleton(kind, setupImage)
       }
       const files = await writeRigFolder(setup, initial, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves: [] })
+      shownSlots(files.rig, initial.skeleton!)
       await writeRigInputs(dir, files)
       await writeFile(join(dir, 'base.png'), base)
       const layer = previous ? initial : {

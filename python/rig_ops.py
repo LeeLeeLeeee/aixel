@@ -42,7 +42,11 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     contact = {"travel": plan.travel, "loop": loop}
     fixed = set(request.get("fixedFrames", []))
     fixed_contact = request.get("fixedContact", contact)
-    if len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
+    # Replayed partrig poses describe existing frames, with no authored ground constraints.
+    if data.get("reconstructed"):
+        warnings += [issue for issue in failures if issue["rule"] == "loop"]
+        failures = [issue for issue in failures if issue["rule"] != "loop"]
+    elif len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
         grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
                                     {**data, "ground": None, "travel": fixed_contact["travel"]})
         ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"))
@@ -53,18 +57,22 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     diagnostics = {}
     if drawn is not None:
         palette = {c.lower() for c in plan.rig["symbols"].values() if c is not None}
-        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=True)) if built else plan
+        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=not data.get("reconstructed"))) if built else plan
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
             reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
         )
-        failures += failures_drawn
+        for issue in failures_drawn:
+            target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
+            target.append(issue)
         warnings += warnings_drawn
         diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
     if built:
         outline = read_json(built / "outline-check.json")
         diagnostics["outline"] = outline
-        failures += [{**issue, "outlineRule": issue["rule"], "rule": "outline"} for issue in outline_rules.summary(outline)]
+        issues = [{**issue, "outlineRule": issue["rule"], "rule": "outline"} for issue in outline_rules.summary(outline)]
+        # Existing partrig artwork was made with its own outlines. Keep reporting differences.
+        (warnings if data.get("reconstructed") else failures).extend(issues)
     plan_checks.sheet(plan, drawn, out)
     result = {
         "pass": not failures, "failRules": sorted({issue["rule"] for issue in failures}),
@@ -97,11 +105,11 @@ def rigplan(request, root, out, *, built=None):
     data = read_plan(request, root)
     plan = plan_checks.Plan(rig_directory(root / request["rig"]), data)
     drawn = None
-    if built:
+    if "frames" in request:
+        drawn = [pixel.load_rgba(root / path) for path in request["frames"]]
+    elif built:
         # Body geometry excludes effect layers, as does the posed reference.
         drawn = [pixel.load_rgba(built / row["body"]) for row in read_json(built / "frames.json")]
-    elif "frames" in request:
-        drawn = [pixel.load_rgba(root / path) for path in request["frames"]]
     if drawn is not None and (
         len(drawn) != len(plan.frames) or any(img.shape != plan.setup["img"].shape for img in drawn)
     ):
@@ -167,8 +175,10 @@ def collect_poses(rig, data, layers, tolerance, fixed):
     for pose in data["poses"]:
         channels = rig2d.pose_channels(pose)
         world = rig2d.solve(rig, channels)
-        order = sorted(layers, key=lambda layer: (channels["order"].get(layer["part"], 0), layer["layer"]))
-        z = {layer["part"]: rank - layer["layer"] for rank, layer in enumerate(order)}
+        z = channels["order"]
+        if not data.get("reconstructed"):
+            order = sorted(layers, key=lambda layer: (z.get(layer["part"], 0), layer["layer"]))
+            z = {layer["part"]: rank - layer["layer"] for rank, layer in enumerate(order)}
         snapshots = {}
         for name, slot in slots.items():
             attachment = channels["attach"].get(name, slot["part"])
@@ -176,7 +186,7 @@ def collect_poses(rig, data, layers, tolerance, fixed):
                 continue
             deg, pivot = world[slot["bone"]]
             deg = angle_delta(deg, 0)
-            snapshots[name] = {"attachment": attachment, "angle": deg, "pivot": np.round(pivot).astype(int).tolist(), "z": z[name]}
+            snapshots[name] = {"attachment": attachment, "angle": deg, "pivot": np.round(pivot).astype(int).tolist(), "z": z.get(name, 0)}
         poses.append(snapshots)
     for pose, entries in zip(data["poses"], poses):
         if pose["frame"] not in fixed:
@@ -237,6 +247,12 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
             width, height = sizes.get(name, (0, 0))
             sizes[name] = max(width, max(map(len, shape["rows"]))), max(height, len(shape["rows"]))
     for shape in shapes.values():
+        name = shape["part"]
+        base = shapes.get((name, by_name[name], 0.0))
+        if base is not None:
+            shape["baseVariant"] = base["variant"]
+        elif (name, shape["attachment"], 0.0) in shapes:
+            shape["baseVariant"] = shapes[name, shape["attachment"], 0.0]["variant"]
         width, height = sizes[shape["part"]]
         rows = [row.ljust(width, ".") for row in shape["rows"]]
         shape["rows"] = rows + ["." * width] * (height - len(rows))
@@ -247,7 +263,7 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
     return shapes, kept, made
 
 
-def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
+def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True, fixed_parts=()):
     by_name = {layer["part"]: layer for layer in layers}
     placed = {}
 
@@ -261,7 +277,7 @@ def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
         parent = by_name[name]["parent"]
         pos = np.subtract(target["pivot"], drawing["ref"])
         entry = {"part": name, "variant": shape["variant"], "z": target["z"]}
-        if parent in pose and follow_anchors:
+        if parent in pose and follow_anchors and name not in fixed_parts:
             parent_entry = place(parent)
             par = pose[parent]
             parent_shape = shapes[parent, par["attachment"], par["angle"]]
@@ -353,8 +369,8 @@ def rigbuild(request, root, out, *, known=None):
     rest = place_parts(layers, shapes, setup, follow_anchors=False)
     source_rest = place_parts(layers, shapes, setup, pristine=True, follow_anchors=False)
     frames = [{"label": p.get("cut", p.get("label", f"{tag}:{p['frame']}")), "ms": p["ms"], "note": p.get("note", ""),
-               "parts": place_parts(layers, shapes, pose),
-               "sourceParts": place_parts(layers, shapes, pose, pristine=True)}
+               "parts": place_parts(layers, shapes, pose, fixed_parts=p.get("fixedParts", ())),
+               "sourceParts": place_parts(layers, shapes, pose, pristine=True, fixed_parts=p.get("fixedParts", ()))}
               for p, pose in zip(data["poses"], poses)]
     loop = bool(data.get("loop", request.get("loop", False)))
     write_json(out / "motion.json", {"tag": tag, "loop": loop, "rest": rest, "sourceRest": source_rest, "frames": frames})
@@ -389,13 +405,13 @@ def rigwhere(request, root, out):
     return result
 
 
-def rigoutline(request, root, out):
+def rigoutline(request, root, out, *, locked=frozenset()):
     source = root / request["build"]
     for name in ("variant-rig.json", "motion.json"):
         shutil.copyfile(source / name, out / name)
     shutil.copytree(source / "parts", out / "parts")
     rule = request.get("outline", "darkest")
-    changes = outline_rules.repair(out) if rule == "darkest" else {"shapes": [], "skipped": rule}
+    changes = outline_rules.repair(out, locked) if rule == "darkest" else {"shapes": [], "skipped": rule}
     result = render_motion(out)
     write_json(out / "outline-check.json", outline_rules.check(out, rule))
     return {**result, **changes, "outlineCheck": "outline-check.json"}

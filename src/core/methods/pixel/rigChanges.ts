@@ -483,7 +483,7 @@ export interface BuildOutput {
 export async function rebuildCuts(
   doc: PixelDocument,
   ctx: MethodContext,
-  opts: { layerId: string; cuts: string[]; plan: RigMotionPlan; built: BuildOutput }
+  opts: { layerId: string; cuts: string[]; plan: RigMotionPlan; built: BuildOutput; firstBuild?: boolean }
 ): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, opts.layerId)
   const targets = new Set(opts.cuts)
@@ -508,9 +508,13 @@ export async function rebuildCuts(
     const angle = v.angle ?? angleFromVariant(v.variant)
     const sameAngle = angle === null ? undefined : layer.shapes.find((s) => s.partId === v.part && s.angle === angle)
     const sameName = layer.shapes.find((s) => s.partId === v.part && variantOf(s) === v.variant)
-    const reuse = sameAngle ?? sameName
+    const reuse = sameName ?? sameAngle
     if (reuse) {
       byVariant.set(key, reuse.id)
+      if (opts.firstBuild && sameName) {
+        const cleaned = await variantToShape(v, colors, childByAttach, ctx)
+        shapes[shapes.indexOf(sameName)] = { ...sameName, image: cleaned.image }
+      }
       const ref = v.ref ?? [0, 0]
       if (reuse.pivot) shift.set(key, { x: ref[0] - reuse.pivot.x, y: ref[1] - reuse.pivot.y })
       continue

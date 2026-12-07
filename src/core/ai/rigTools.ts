@@ -369,7 +369,8 @@ const poseArg = z.object({
   move: z.record(z.string(), point),
   ik: z.record(z.string(), point),
   attach: z.record(z.string(), z.string().nullable()),
-  order: z.record(z.string(), int)
+  order: z.record(z.string(), int),
+  fixedParts: z.array(z.string()).optional()
 }).strict()
 
 const poseTool = defineTool({
