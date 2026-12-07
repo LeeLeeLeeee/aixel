@@ -3,7 +3,7 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
-import { asBool, asInt, asRecord, asString } from './json'
+import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'effect'] as const
@@ -36,6 +36,12 @@ export interface AssetMeta {
   assetFields?: Record<string, unknown>
   /** Files a carried field points at (a motion's `keyPoses.file`): bundle path → blob, written into the bundle as they are. */
   carriedFiles?: Record<string, BlobRef>
+  /**
+   * For a migrated motion whose game `asset.json` left `durations` or `loop` out: the values the document took in
+   * their place. While the document still holds them the export leaves the field out, so the game keeps its own
+   * FPS and repeat. Motion name → values.
+   */
+  omittedLayout?: Record<string, { durations?: number[]; loop?: boolean }>
 }
 
 export function isAssetKind(value: unknown): value is AssetKind {
@@ -74,7 +80,8 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
-    ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) })
+    ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) }),
+    ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) })
   }
 }
 
@@ -90,6 +97,18 @@ function parseCarriedFiles(value: unknown): Record<string, BlobRef> {
   return Object.fromEntries(Object.entries(raw).map(([path, ref]) => {
     if (!isBlobRef(ref)) throw new Error(`meta.json carriedFiles.${path}: 저장 파일 참조가 아닙니다`)
     return [path, ref]
+  }))
+}
+
+function parseOmittedLayout(value: unknown): NonNullable<AssetMeta['omittedLayout']> {
+  const raw = asRecord(value, 'meta.json omittedLayout')
+  return Object.fromEntries(Object.entries(raw).map(([name, fields]) => {
+    const entry = asRecord(fields, `omittedLayout.${name}`)
+    if (entry.loop !== undefined && typeof entry.loop !== 'boolean') throw new Error(`meta.json omittedLayout.${name}.loop: 참/거짓이 아닙니다`)
+    return [name, {
+      ...(entry.durations === undefined ? {} : { durations: asArray(entry.durations, `omittedLayout.${name}.durations`).map((d, i) => asInt(d, `omittedLayout.${name}.durations[${i}]`, 1)) }),
+      ...(entry.loop === undefined ? {} : { loop: entry.loop })
+    }]
   }))
 }
 

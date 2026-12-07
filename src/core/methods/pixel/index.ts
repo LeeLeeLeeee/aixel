@@ -48,12 +48,14 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
       const sheet = blankImage(doc.width * motion.frames.length, doc.height)
       for (const [i, frame] of motion.frames.entries()) paste(sheet, await renderFrame(doc, ctx, frame.id, PREVIEW_KINDS), i * doc.width, 0)
       files.push({ path: `${motion.name}.png`, bytes: encodePng(sheet) })
+      const durations = motion.frames.map((f) => f.durationMs)
+      const omitted = meta.omittedLayout?.[motion.name]
       layout[motion.name] = {
         frameWidth: doc.width,
         frameHeight: doc.height,
         frameCount: motion.frames.length,
-        durations: motion.frames.map((f) => f.durationMs),
-        loop: motion.loop,
+        ...(omitted?.durations && omitted.durations.join() === durations.join() ? {} : { durations }),
+        ...(omitted?.loop === motion.loop ? {} : { loop: motion.loop }),
         ...fields(motion.name)
       }
     }

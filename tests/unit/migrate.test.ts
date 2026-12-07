@@ -27,7 +27,9 @@ function sheet(frames: Rgba[]): Buffer {
 const keyPoses = { file: 'references/walk.png', columns: 2, frames: [1, 2] }
 const directions = { set: 'top-down', base: 'e', drawn: ['e'], flip: { w: 'e' } }
 
-async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?: number[] } = {}) {
+type Motions = Record<string, Record<string, unknown>>
+
+async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?: number[]; layout?: (motions: Motions, dir: string) => Promise<void> } = {}) {
   const game = await tempDir()
   const dir = join(game, 'assets', 'characters', 'hero')
   await mkdir(dir, { recursive: true })
@@ -42,13 +44,12 @@ async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?
   await writeFile(join(dir, 'walk.aseprite'), aseprite)
   await mkdir(join(dir, 'references'), { recursive: true })
   await writeFile(join(dir, 'references', 'walk.png'), await readFile(fixture('linked-2.png')))
-  await writeJsonAtomic(join(dir, 'asset.json'), {
-    version: 1, kind: 'character', displayName: '나그네', role: 'enemy', directions,
-    motions: {
-      기준그림: { frameWidth: 3, frameHeight: 2, frameCount: 1 },
-      walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses }
-    }
-  })
+  const motions: Motions = {
+    기준그림: { frameWidth: 3, frameHeight: 2, frameCount: 1 },
+    walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses }
+  }
+  await change.layout?.(motions, dir)
+  await writeJsonAtomic(join(dir, 'asset.json'), { version: 1, kind: 'character', displayName: '나그네', role: 'enemy', directions, motions })
   await writeJsonAtomic(join(dir, '06-parts', 'rig.json'), { body: 'biped', slots: [{ name: 'hand_near', part: 'sword_blade' }, { name: 'torso', part: 'torso' }] })
   await writeJsonAtomic(join(game, 'art', 'make', 'hero', 'registered.json'), { version: 1, asset: 'hero', dir: 'assets/characters/hero', files: {} })
   return { game, dir, durations }
@@ -121,6 +122,105 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     await writeJsonAtomic(join(dir, 'asset.json'), layout)
     await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('게임 형식(file, columns, frames)과 다릅니다')
     expect(await listAssetIds(lib)).toEqual([])
+    expect(await readLock(game, 'hero')).toBeNull()
+  })
+
+  it('keeps the times and repeat the game gives, and leaves out what the game leaves out', async () => {
+    const lib = await tempLibrary()
+    const { game, durations } = await gameCopy({
+      layout: async (motions, dir) => {
+        motions.기준그림 = { ...motions.기준그림, durations: [250], loop: false }
+        delete motions.walk.durations
+        delete motions.walk.loop
+        motions.cast = { frameWidth: 3, frameHeight: 2, frameCount: 1, durations: [300], loop: true }
+        await writeFile(join(dir, 'cast.png'), await readFile(fixture('group.png')))
+      }
+    })
+    const result = await migrateRegistered(lib, game, 'hero')
+    const bundle = libraryPaths.export(lib.root, result.assetId)
+    const { motions } = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Motions }
+    expect(motions.기준그림).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 1, durations: [250], loop: false })
+    expect(motions.walk).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 2, keyPoses })
+    expect(motions.cast).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 1, durations: [300], loop: true })
+    // The document plays the hand edit's times where the game leaves them out.
+    const asset = await openAsset(lib, result.assetId)
+    expect(asset.meta.omittedLayout).toEqual({ walk: { durations, loop: true } })
+  })
+
+  it('defers a one-frame motion whose time differs from the hand edit', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy({
+      layout: async (motions, dir) => {
+        motions.cast = { frameWidth: 3, frameHeight: 2, frameCount: 1, durations: [300] }
+        await writeFile(join(dir, 'cast.png'), await readFile(fixture('group.png')))
+        await writeFile(join(dir, 'cast.aseprite'), await readFile(fixture('group.aseprite')))
+      }
+    })
+    const error = await migrateRegistered(lib, game, 'hero').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(MigrationDeferred)
+    expect((error as MigrationDeferred).differences).toEqual([
+      { motion: 'cast', frame: 1, against: 'assets/characters/hero/cast.aseprite', text: '시간이 다릅니다(게임 300ms, 손수정본 100ms)' }
+    ])
+  })
+
+  it('compares a direction picture with its registered 07-directions edit', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy({
+      layout: async (motions, dir) => {
+        motions['기준그림-w'] = { frameWidth: 3, frameHeight: 2, frameCount: 1, of: '기준그림', dir: 'w' }
+        await writeFile(join(dir, '기준그림-w.png'), await readFile(fixture('linked-1.png')))
+        await mkdir(join(dir, '07-directions'), { recursive: true })
+        await writeFile(join(dir, '07-directions', 'w.aseprite'), await readFile(fixture('group.aseprite')))
+      }
+    })
+    const error = await migrateRegistered(lib, game, 'hero').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(MigrationDeferred)
+    expect((error as MigrationDeferred).differences.map((d) => [d.motion, d.against])).toEqual([['기준그림-w', 'assets/characters/hero/07-directions/w.aseprite']])
+  })
+
+  it('names a key pose picture the way the bundle does, and refuses a path the import would refuse', async () => {
+    const lib = await tempLibrary()
+    const nfd = 'references/걷기.png'.normalize('NFD')
+    const { game } = await gameCopy({
+      layout: async (motions, dir) => {
+        motions.walk.keyPoses = { ...keyPoses, file: nfd }
+        await writeFile(join(dir, nfd), await readFile(fixture('linked-2.png')))
+      }
+    })
+    const result = await migrateRegistered(lib, game, 'hero')
+    const bundle = libraryPaths.export(lib.root, result.assetId)
+    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { files: Record<string, string> }
+    const { motions } = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Motions }
+    const nfc = 'references/걷기.png'.normalize('NFC')
+    expect(motions.walk.keyPoses).toEqual({ ...keyPoses, file: nfc })
+    expect(exportJson.files[nfc]).toBe(sha256(await readFile(fixture('linked-2.png'))))
+
+    const upper = await gameCopy({
+      layout: async (motions, dir) => {
+        motions.walk.keyPoses = { ...keyPoses, file: 'references/walk.PNG' }
+        await writeFile(join(dir, 'references', 'walk.PNG'), await readFile(fixture('linked-2.png')))
+      }
+    })
+    const other = await tempLibrary()
+    await expect(migrateRegistered(other, upper.game, 'hero')).rejects.toThrow('묶음에 넣을 수 없는 경로입니다(references/walk.PNG)')
+    expect(await listAssetIds(other)).toEqual([])
+    expect(await readLock(upper.game, 'hero')).toBeNull()
+  })
+
+  it('writes no lock when a game picture is saved while the migration runs', async () => {
+    const lib = await tempLibrary()
+    const { game, dir } = await gameCopy()
+    const error = await migrateRegistered(lib, game, 'hero', {
+      beforeLock: async () => {
+        const sheetPng = decodePng(await readFile(join(dir, 'walk.png')))
+        setPixel(sheetPng, 0, 0, '#123456')
+        await writeFile(join(dir, 'walk.png'), encodePng(sheetPng))
+      }
+    }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(MigrationDeferred)
+    expect((error as MigrationDeferred).differences).toEqual([
+      { motion: 'walk.png', frame: null, against: 'assets/characters/hero/walk.png', text: '이전하는 동안 게임 파일이 바뀌었습니다' }
+    ])
     expect(await readLock(game, 'hero')).toBeNull()
   })
 
