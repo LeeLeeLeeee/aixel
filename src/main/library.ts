@@ -1,0 +1,91 @@
+import { app, dialog, type BrowserWindow } from 'electron'
+import { join } from 'node:path'
+import { exists, readJson, writeJsonAtomic } from '../core/fsx'
+import { createLibrary, libraryPaths, openLibrary } from '../core/library'
+import { decodePng } from '../core/png'
+import { summarizeAssets } from '../core/summary'
+import type { LibraryResult, LibraryView } from '../shared/api'
+
+const KIND_LABELS: Record<string, string> = {
+  character: '캐릭터',
+  item: '아이템',
+  prop: '소품',
+  material: '재질',
+  tileset: '타일셋',
+  wall: '벽 세트',
+  effect: '이펙트'
+}
+
+const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
+
+async function lastLibrary(): Promise<string | null> {
+  if (process.env.AIXEL_LIBRARY) return process.env.AIXEL_LIBRARY
+  if (!(await exists(settingsPath()))) return null
+  const raw = (await readJson(settingsPath())) as { lastLibrary?: unknown }
+  return typeof raw.lastLibrary === 'string' ? raw.lastLibrary : null
+}
+
+async function view(root: string): Promise<LibraryView> {
+  const lib = await openLibrary(root)
+  const rows = await summarizeAssets(lib)
+  return {
+    root: lib.root,
+    name: lib.info.name,
+    libraryId: lib.info.libraryId,
+    assets: rows.map((row) => {
+      const image = row.previewPng ? decodePng(row.previewPng) : null
+      return {
+        assetId: row.assetId,
+        name: row.name,
+        kindLabel: KIND_LABELS[row.kind] ?? row.kind,
+        methodLabel: row.methodLabel,
+        stageLabel: row.stageLabel,
+        stateText: row.stateText,
+        exportText: row.exportText,
+        exportDate: row.exportDate,
+        preview: row.previewPng ? `data:image/png;base64,${row.previewPng.toString('base64')}` : null,
+        previewSize: image ? { width: image.width, height: image.height } : null,
+        problem: row.problem
+      }
+    })
+  }
+}
+
+function failure(error: unknown): LibraryResult {
+  return { ok: false, error: error instanceof Error ? error.message : String(error) }
+}
+
+export async function currentLibrary(): Promise<LibraryResult> {
+  const root = await lastLibrary()
+  if (!root) return { ok: false, error: null }
+  try {
+    return { ok: true, library: await view(root) }
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+export async function pickLibrary(win: BrowserWindow): Promise<LibraryResult> {
+  const picked = await dialog.showOpenDialog(win, { title: '라이브러리 폴더 열기', properties: ['openDirectory', 'createDirectory'] })
+  const root = picked.filePaths[0]
+  if (picked.canceled || !root) return currentLibrary()
+  try {
+    if (!(await exists(libraryPaths.info(root)))) {
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['새 라이브러리로 만들기', '그만두기'],
+        defaultId: 0,
+        cancelId: 1,
+        message: '이 폴더에는 라이브러리가 없습니다',
+        detail: `${root}\n\n여기에 library.json과 assets, profiles, exports 폴더를 만듭니다.`
+      })
+      if (answer.response !== 0) return currentLibrary()
+      await createLibrary(root)
+    }
+    const library = await view(root)
+    await writeJsonAtomic(settingsPath(), { lastLibrary: library.root })
+    return { ok: true, library }
+  } catch (error) {
+    return failure(error)
+  }
+}

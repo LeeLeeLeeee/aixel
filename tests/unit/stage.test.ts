@@ -78,7 +78,8 @@ describe('stage store', () => {
     await expect(stage.applyEdit({ author: 'human', baseHash: hash, changes: [wrong] })).rejects.toThrow('before와 달라')
     expect(await cellColor(stage, 0, 0)).toBeNull()
     await expect(stage.applyEdit({ author: 'human', baseHash: 'old', changes: [paintRed(0, 0, null)] })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
-    await expect(stage.applyEdit({ author: 'human', baseHash: hash, changes: [{ ...paintRed(0, 0, null), cells: [{ x: 0, y: 0, before: null, after: '#00ff00' }] }] })).rejects.toThrow('팔레트 밖')
+    const green = { ...paintRed(0, 0, null), cells: [{ x: 0, y: 0, before: null, after: '#00ff00' }] }
+    await expect(stage.applyEdit({ author: 'human', baseHash: hash, changes: [green] })).rejects.toThrow('팔레트 밖')
     expect((await stage.readDraft()).history.done).toEqual([])
   })
 
