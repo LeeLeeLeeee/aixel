@@ -97,7 +97,7 @@ function assertScope(ctx: ToolContext, doc: PixelDocument, changes: EditChange[]
 }
 
 /** Saves one rig edit bundle and answers with the changed cuts before and after (promise 5). */
-async function applyRig(ctx: ToolContext, t: Target, doc: PixelDocument, args: { baseHash: string; reason: string }, changes: EditChange[], what: string): Promise<ToolOutput> {
+async function applyRig(ctx: ToolContext, t: Target, doc: PixelDocument, args: { baseHash: string; reason: string }, changes: EditChange[], what: string, notes: string[] = []): Promise<ToolOutput> {
   if (changes.length === 0) return { text: `바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   const cuts = [...assertScope(ctx, doc, changes)]
   const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes, guard: () => assertLive(ctx) }))
@@ -107,7 +107,8 @@ async function applyRig(ctx: ToolContext, t: Target, doc: PixelDocument, args: {
     `고쳤습니다: ${what}`,
     `바뀐 컷: ${cuts.length > 0 ? cutNumbers(doc, cuts) : '없음(그림은 그대로)'}`,
     `편집 ID ${saved.bundle.id} · 이유 「${saved.bundle.reason}」`,
-    `새 문서 해시(다음 편집의 baseHash): ${saved.bundle.afterHash}`
+    `새 문서 해시(다음 편집의 baseHash): ${saved.bundle.afterHash}`,
+    ...notes
   ]
   return withPictures(text, '그림: 컷마다 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤. 되돌리려면 pixel_undo.', async () => {
     const s = autoScale(doc.width * 2, doc.height, 768)
@@ -397,10 +398,11 @@ const poseTool = defineTool({
       poses[frameId] = cut.after
     }
     const cuts = Object.keys(poses)
-    const { plan, built } = await ctx.rigBuild({ assetId: t.asset.meta.assetId, stageId: ctx.key.stageId, document: doc, layerId: layer.id, cuts, poses })
+    const { plan, built, failures = [] } = await ctx.rigBuild({ assetId: t.asset.meta.assetId, stageId: ctx.key.stageId, document: doc, layerId: layer.id, cuts, poses })
     assertLive(ctx)
     const changes = await rebuildCuts(doc, t.ctx, { layerId: layer.id, cuts, plan, built })
-    return applyRig(ctx, t, doc, args, changes, `컷 ${cutNumbers(doc, cuts)}의 자세를 다시 지음`)
+    const notes = failures.length ? ['지은 그림의 검사에서 고칠 곳이 남았습니다. 모양 칸이나 자세를 고친 뒤 다시 지으세요(확정은 이것이 없어질 때까지 막힙니다):', ...failures] : []
+    return applyRig(ctx, t, doc, args, changes, `컷 ${cutNumbers(doc, cuts)}의 자세를 다시 지음`, notes)
   }
 })
 
@@ -433,4 +435,5 @@ export interface RigBuildRequest {
   poses: Record<string, RigPose>
 }
 
-export type RigBuilder = (request: RigBuildRequest) => Promise<{ plan: RigMotionPlan; built: BuildOutput }>
+/** `failures`: what the build check found in the rebuilt cuts (the cuts are still built). */
+export type RigBuilder = (request: RigBuildRequest) => Promise<{ plan: RigMotionPlan; built: BuildOutput; failures?: string[] }>

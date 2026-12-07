@@ -196,6 +196,11 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
     }
     await saveAssetMeta(asset)
   })
-  const { exportJson } = await writeExportBundle(lib, created.meta.assetId)
-  return { assetId: created.meta.assetId, exportVersion: exportJson.exportVersion, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
+  // The asset is moved and confirmed by now; a failed bundle must not read as a failed move (a second run would
+  // make a second asset), so it is reported and can be written again later.
+  const exported = await writeExportBundle(lib, created.meta.assetId).then(
+    ({ exportJson }) => ({ exportVersion: exportJson.exportVersion, exportError: null }),
+    (error: unknown) => ({ exportVersion: null, exportError: error instanceof Error ? error.message : String(error) })
+  )
+  return { assetId: created.meta.assetId, ...exported, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
 }

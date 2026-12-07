@@ -204,7 +204,7 @@ async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocumen
         poses: cuts.map((id, i) => layer.poses?.[id] ?? rig.poses[indices[i]] ?? neutral)
       }
     }
-  }, folder, prepared)
+  }, folder, prepared, (await stage.latestVersion())?.document)
 }
 
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {

@@ -215,9 +215,13 @@ def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
 
 def pose_request(args, source):
     request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", [])}
+    data = read_json(source / "poses.json")
+    if data.get("reconstructed"):
+        # Replayed partrig angles name existing drawings exactly; a near angle must not take another cut's drawing.
+        request["tolerance"] = 0
     cuts = args.get("cuts")
     if cuts is not None:
-        poses = read_json(source / "poses.json")["poses"]
+        poses = data["poses"]
         frames = {pose.get("cut", pose.get("label")): pose["frame"] for pose in poses}
         if not isinstance(cuts, list) or any(not isinstance(cut, str) or cut not in frames for cut in cuts):
             raise ValueError("다시 지을 컷이 자세 목록에 없습니다.")
@@ -226,29 +230,39 @@ def pose_request(args, source):
     return request
 
 
+def earlier_pictures(args, root):
+    """`before`: per cut, the picture the cut had before this run ('' for none). A replayed partrig motion reports outline
+    faults on cells that are still exactly as they were drawn as warnings."""
+    before = args.get("before")
+    if before is None:
+        return {}
+    if not isinstance(before, list) or any(not isinstance(path, str) for path in before):
+        raise ValueError("이전 컷 그림 목록을 확인해 주세요.")
+    return {"before": [str(root / path) if path else None for path in before]}
+
+
 def build(root, out, scratch, args):
     source, rig, header, shapes, known = setup(root, scratch)
     staged = scratch / "build"
     staged.mkdir()
     report = scratch / "plan"
     report.mkdir()
-    request = pose_request(args, source)
+    request = {**pose_request(args, source), **earlier_pictures(args, root)}
     checks = rig_ops.rigplan(request, source, report)
     if not checks["pass"]:
         for name in ("check.json", "feedback.md", "sheet.png"):
             (report / name).replace(out / name)
         return
     rig_ops.rigbuild(request, source, staged, known=known)
-    repaired = ()
-    if not read_json(source / "poses.json").get("reconstructed"):
-        cleaned = scratch / "cleaned"
-        cleaned.mkdir()
-        # A first draft owns its copy of the setup shapes. A rebuild keeps every existing drawing.
-        locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
-        cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
-        repaired = cleanup["shapes"]
-        write_json(out / "cleanup.json", cleanup)
-        staged = cleaned
+    cleaned = scratch / "cleaned"
+    cleaned.mkdir()
+    # A first draft owns its copy of the setup shapes. A rebuild, and any replayed partrig motion, keeps every
+    # existing drawing: only the newly turned shapes are tidied.
+    locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
+    cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
+    repaired = cleanup["shapes"]
+    write_json(out / "cleanup.json", cleanup)
+    staged = cleaned
     rig_ops.rigplan(request, source, out, built=staged)
     (staged / "frames-sheet.png").replace(out / "built-sheet.png")
     formal_build(staged, out, rig, header, shapes, args.get("cuts"), repaired)
@@ -258,7 +272,7 @@ def inspect(root, out, scratch, args):
     source, _, header, shapes, known = setup(root, scratch)
     built = scratch / "build"
     built.mkdir()
-    request = pose_request(args, source)
+    request = {**pose_request(args, source), **earlier_pictures(args, root)}
     rig_ops.rigbuild(request, source, built, known=known)
     native = outline_rules.Rig(built, pristine=True)
     registered = outline_rules.registered_faults(native), native.drawn_joints

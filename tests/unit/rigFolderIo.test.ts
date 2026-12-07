@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createAsset } from '../../src/core/asset'
 import { BlobStore } from '../../src/core/blobs'
-import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type RigPartLayer, type RigShape } from '../../src/core/methods/pixel/document'
+import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type Point, type RigPartLayer, type RigShape } from '../../src/core/methods/pixel/document'
 import { applyValueChange, type EditChange, type ValueChange } from '../../src/core/edits'
 import { moveCells, paintShape, rebuildCuts, rigScope, scopeProblem, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { pixelMethod } from '../../src/core/methods/pixel'
@@ -206,7 +206,67 @@ describe('rig folder converters', () => {
     expect(setup.parts[1].anchor).toEqual({ x: 2, y: 2 })
     const plan = partrigMotionPlan(false, read.layer, setup.skeleton)
     expect(plan.loop).toBe(false)
-    expect(plan.poses[1]).toMatchObject({ attach: { arm: 'arm.p090_0' }, move: { arm: { x: 1, y: 0 } }, order: { arm: -1 } })
+    // The turned variant is the arm's turn, so its bone stands where the cut draws it and a further turn starts there.
+    expect(plan.poses[1]).toMatchObject({ rot: { arm: 90 }, move: { arm: { x: 1, y: 0 } }, order: { arm: -1 } })
+    expect(plan.poses[1].attach).toEqual({})
+  })
+
+  it('replays turned partrig parents so every bone stands on the drawn pivot', () => {
+    // The replay reads only pivots, anchors and angles; no picture is needed.
+    const shape = (id: string, pivot: Point, anchors: Record<string, Point>, angle: number | null): RigShape =>
+      ({ id, partId: id.split('.')[0], name: id.split('.')[1], image: { hash: 'none', ext: 'png' }, pivot, anchors, angle })
+    const layer: RigPartLayer = {
+      id: 'rig', name: '부위', visible: true, kind: 'rig-part',
+      parts: [
+        { id: 'torso', name: '몸통', parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 }, baseShape: 'torso.base' },
+        { id: 'arm', name: '팔', parent: 'torso', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 }, baseShape: 'arm.base' },
+        { id: 'hand', name: '손', parent: 'arm', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 }, baseShape: 'hand.base' }
+      ],
+      shapes: [
+        shape('torso.base', { x: 0, y: 1 }, { arm: { x: 1, y: 0 } }, null),
+        shape('torso.p090_0', { x: 1, y: 1 }, { arm: { x: 0, y: 0 } }, 90),
+        shape('arm.base', { x: 0, y: 0 }, { hand: { x: 0, y: 2 } }, null),
+        shape('arm.n030_0', { x: 0, y: 0 }, { hand: { x: -1, y: 2 } }, -30),
+        shape('hand.base', { x: 0, y: 0 }, {}, null)
+      ],
+      frames: {
+        rest: [
+          { partId: 'torso', shapeId: 'torso.base', x: 4, y: 4, z: 0, swap: {} },
+          { partId: 'arm', shapeId: 'arm.base', x: 5, y: 4, z: 0, swap: {}, offset: { x: 0, y: 0 } },
+          { partId: 'hand', shapeId: 'hand.base', x: 5, y: 6, z: 0, swap: {}, offset: { x: 0, y: 0 } }
+        ],
+        turned: [
+          { partId: 'torso', shapeId: 'torso.p090_0', x: 4, y: 4, z: 0, swap: {} },
+          { partId: 'arm', shapeId: 'arm.n030_0', x: 4, y: 4, z: 0, swap: {}, offset: { x: 0, y: 0 } },
+          { partId: 'hand', shapeId: 'hand.base', x: 3, y: 6, z: 0, swap: {}, offset: { x: 0, y: 0 } }
+        ]
+      }
+    }
+    const header = { char: 'c', canvas: [12, 12], ground_y: 11, facing: 'right', symbols: {}, layers: [] } as unknown as Parameters<typeof partrigSetup>[1]
+    const { skeleton } = partrigSetup(layer, header, 'setup')
+    const plan = partrigMotionPlan(true, layer, skeleton)
+    expect(plan.poses[1]).toMatchObject({ rot: { torso: 90, arm: -120, hand: 30 }, attach: {} })
+    // rig2d.solve: a child stands at its parent's pivot plus the setup distance turned by the parent's angle, plus move.
+    const turn = (v: Point, deg: number): Point => {
+      const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180)
+      return { x: v.x * c + v.y * s, y: -v.x * s + v.y * c }
+    }
+    const rest = new Map(skeleton.bones.map((b) => [b.id, b.pivot]))
+    for (const [cut, pose] of Object.values(layer.frames).map((list, i) => [list, plan.poses[i]] as const)) {
+      const solved = new Map<string, { at: Point; angle: number }>()
+      for (const b of skeleton.bones) {
+        const move = pose.move[b.id] ?? { x: 0, y: 0 }
+        const parent = b.parent ? solved.get(b.parent)! : null
+        const gap = parent ? turn({ x: b.pivot.x - rest.get(b.parent!)!.x, y: b.pivot.y - rest.get(b.parent!)!.y }, parent.angle) : { x: 0, y: 0 }
+        const at = parent ? { x: parent.at.x + gap.x + move.x, y: parent.at.y + gap.y + move.y } : { x: b.pivot.x + move.x, y: b.pivot.y + move.y }
+        solved.set(b.id, { at, angle: (parent?.angle ?? 0) + (pose.rot[b.id] ?? 0) })
+      }
+      for (const p of cut) {
+        const pivot = layer.shapes.find((s) => s.id === p.shapeId)!.pivot!
+        const bone = solved.get(p.partId)!.at
+        expect([p.partId, Math.round(bone.x), Math.round(bone.y)]).toEqual([p.partId, p.x + pivot.x, p.y + pivot.y])
+      }
+    }
   })
 
   it('reads schema 2 and keeps old edit hashes valid', () => {
@@ -237,6 +297,17 @@ describe('rig edits', () => {
     expect(rig.frames.f2.find((p) => p.partId === 'arm_near_up')).toMatchObject({ x: 3, y: 3 })
     expect(rig.frames.f1.find((p) => p.partId === 'arm_near_up')).toMatchObject({ x: 3, y: 2 })
     expect(() => setPartPoint(start, 'rig', 'arm_near_up', 'anchor', { before: { x: 0, y: 0 }, after: { x: 1, y: 1 } })).toThrow('before')
+    // The arm hangs one cell lower in the cut that follows its parent: it turns about the moved cell, and so does its bone.
+    const arm = rig.parts.find((p) => p.id === 'arm_near_up')!
+    const was = layer.parts.find((p) => p.id === 'arm_near_up')!
+    expect(arm).toMatchObject({ anchor: { x: 3, y: 3 }, pivot: { x: was.pivot.x, y: was.pivot.y + 1 } })
+    const bone = (l: RigPartLayer, id: string) => l.skeleton!.bones.find((b) => b.id === id)!.pivot
+    expect(bone(rig, arm.joint!)).toEqual({ x: bone(layer, arm.joint!).x, y: bone(layer, arm.joint!).y + 1 })
+    expect(rig.parts.find((p) => p.id === 'torso')?.pivot).toEqual(layer.parts.find((p) => p.id === 'torso')?.pivot)
+    // A setup cut places every part on the canvas: only the hang point changes there.
+    const still = (apply(doc, setPartPoint(doc, 'rig', 'arm_near_up', 'anchor', { before: { x: 3, y: 2 }, after: { x: 3, y: 3 } })).layers[0] as RigPartLayer)
+    expect(still.parts.find((p) => p.id === 'arm_near_up')?.pivot).toEqual(was.pivot)
+    expect(bone(still, arm.joint!)).toEqual(bone(layer, arm.joint!))
   })
 
   it('paints only hidden cells of a setup shape and refuses moves that change the composite', async () => {

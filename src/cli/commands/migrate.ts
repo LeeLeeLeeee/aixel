@@ -7,7 +7,10 @@ export async function runMigrate(library: string, folder: string, name: string, 
   try {
     if (options.format === 'partrig') {
       const result = await migratePartrig(lib, folder, name, options.rig, options.profile)
-      console.log(`옮겼습니다: ${name} → assetId ${result.assetId}\n06 부위 v1 확정 · 내보내기 판 ${result.exportVersion}`)
+      const exported = result.exportVersion === null
+        ? `게임으로 보낼 묶음은 만들지 못했습니다(${result.exportError}). 에셋은 옮겼으니 다시 옮기지 말고 「aixel export ${library} ${result.assetId}」로 묶음만 다시 만드세요`
+        : `내보내기 판 ${result.exportVersion}`
+      console.log(`옮겼습니다: ${name} → assetId ${result.assetId}\n06 부위 v1 확정 · ${exported}`)
       for (const motion of result.motions) console.log(`- ${motion.name} ${motion.frames}컷 · ${result.against}와 픽셀·시간 같음`)
       return
     }
