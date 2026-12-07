@@ -169,6 +169,8 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
+  rig?: { summary: string; blocked: string | null } | null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────

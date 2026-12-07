@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { RIG_TOOLS } from '../../src/shared/rig'
 import { describe, expect, it } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
@@ -191,7 +192,8 @@ describe('AI tool promises (plan 6-4)', () => {
       'pixel_set_durations',
       'pixel_undo',
       'pixel_checks',
-      'pixel_preview'
+      'pixel_preview',
+      ...RIG_TOOLS
     ])
     await expect(callTool(s.ctx, 'run_shell', { command: 'ls' })).rejects.toThrow('없는 도구')
     // Another asset in the same library is outside this key.
@@ -199,7 +201,7 @@ describe('AI tool promises (plan 6-4)', () => {
     await expect(callTool(s.ctx, 'pixel_read', { asset: other.assetId })).rejects.toThrow('열쇠 밖 에셋')
     // A read key cannot see or call the editing tools.
     const read = s.keys.issue({ ...s.key, runId: 'reader', permission: 'read' })
-    expect(toolsFor(read).map((t) => t.name)).toEqual(['pixel_read', 'pixel_checks', 'pixel_preview'])
+    expect(toolsFor(read).map((t) => t.name)).toEqual(['pixel_read', 'pixel_checks', 'pixel_preview', 'rig_read', 'rig_where', 'rig_checks'])
     await expect(callTool({ key: read, isLive: () => true }, 'pixel_set_cells', {})).rejects.toThrow('없는 도구')
     // Cutting the key stops the next call before it writes.
     const base = await hash(s.stage)
@@ -380,7 +382,7 @@ describe('review fixes: checks under the stage lock', () => {
     const key = new KeyRing().issue({ runId: 'r', libraryRoot: lib.root, assets: [assetId], stageId: '04-touch', permission: 'edit' })
     const ctx: ToolContext = { key, isLive: () => true }
     const doc = (await stage.readDraft()).document
-    expect(doc.schemaVersion).toBe(2)
+    expect(doc.schemaVersion).toBe(3)
     const read = await callTool(ctx, 'pixel_read', {})
     expect(read.text).toContain('칸 격자: 레이어')
     expect(read.text).toContain('layer를 비워')

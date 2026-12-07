@@ -244,31 +244,25 @@ AI 실행은 따로 떨어진 AI 작업본에 씁니다. 받아들이면 `takeRu
 - M5에서는 동시 리그 편집을 합치지 않습니다. 지금 작업본의 리그(리그 레이어와 `ramps`)가 실행을 시작할 때와 같을 때만, AI 결과의 리그 변경을 편집 묶음 하나로 적용합니다. 해시와 실행 상태를 저장 잠금 안에서 확인합니다.
 - 그사이 사람이 리그를 고쳤으면 적용하지 않고 까닭을 적습니다. 예: 「실행을 시작한 뒤 이 리그를 고쳐서 AI 결과를 그대로 넣을 수 없습니다. 다시 견주거나 실행을 다시 하세요」. 칸 편집은 지금처럼 따로 받아들일 수 있습니다.
 
-## 5. 내보내기 묶음 v3
+## 5. 내보내기 묶음: v2 그대로, 리그 요약과 방향 그림만 더함
 
-부위 캐릭터를 내보내면 `export.json`의 `version`을 3으로 씁니다. 파일 이름은 game-workbench 등록 폴더(`registrationOutput.ts`의 `06-parts` 줄)와 같게 맞춰, 가져오기가 지금 등록 규칙 그대로 설치할 수 있게 합니다.
+리그 자료는 aixel 라이브러리에만 둡니다(기획 5-3절, 10절 표). 편집 원본, `rig.json`, 부위 JSON, 부위 레이어 PNG는 묶음에 넣지 않습니다. 게임 코드는 `rig.json`을 읽지 않고, game-workbench 목록은 M3부터 `export.json.rig` 요약을 씁니다. 그래서 묶음 v3는 없습니다.
 
 ```text
 exports/<assetId>/
-  export.json               version 3
+  export.json               version 2, rig 요약 포함
   asset.json                directions 포함(방향이 있을 때)
-  기준그림.png               06 확정 판의 합친 그림 (= 06-parts/recompose.png)
+  기준그림.png               확정 판의 합친 그림
   기준그림-<방향>.png         직접 그린 방향마다
-  <동작>.png                 리그 동작도 지금처럼 가로 시트
-  06-parts/rig.json         RigFolderJson, base는 "../기준그림.png"
-  06-parts/parts/<부위>.json RigFolderPart
-  06-parts/layers/<부위>.png 캔버스 크기, 기준 자세의 그 부위만
-  06-parts/recompose.png
+  <동작>.png                 리그 동작도 지금처럼 가로 시트(컷 ID)
 ```
 
 - `export.json.rig`는 문서에서 씁니다. `body`는 `skeleton.body`이고, `weaponPart`는 무기 부위가 있는지, `hasPartRig`는 부위가 하나라도 있는지입니다.
-- 리그 동작의 partrig 자료(돌린 모양, 자세)는 묶음에 넣지 않습니다. 게임은 시트만 재생하고, 리그 자료는 라이브러리에 남습니다.
+- 리그 동작의 partrig 자료(돌린 모양, 자세)도 묶음에 넣지 않습니다. 게임은 시트만 재생합니다.
 - `.aseprite`는 넣지 않습니다(기획 6-5).
-- `06-parts/recompose.png`와 `기준그림.png`는 픽셀이 같습니다. 둘 다 06 확정 판의 기준 컷을 몸 레이어(`pixel`, `rig-part`)만으로 합친 그림입니다. 06의 막는 검사 `recompose`가 이것이 04 판과 칸마다 같음을 이미 보장합니다. 가져오기는 두 파일을 칸마다 견주어 다르면 거절해도 됩니다.
-- `06-parts/layers/<부위>.png`는 캔버스 크기이고, 기준 컷에서 그 부위의 기준 모양 하나만 그 자리에 그린 그림입니다. 모든 부위 레이어를 `parts` 순서로 겹치면 `recompose.png`와 같습니다.
-- 방향: 기준 방향의 그림은 `기준그림.png` 하나뿐이고 `기준그림-<기준 방향>.png`는 만들지 않습니다. `기준그림-<방향>.png`는 따로 그린 방향(`DirectionSet.drawn`의 키)마다 하나입니다. 뒤집는 방향은 파일이 없습니다. `asset.json.directions.drawn`은 기준 방향을 앞에 더한 목록입니다.
-- 부위가 없는 캐릭터는 지금처럼 v2로 냅니다. 방향만 있으면 v2에 `기준그림-<방향>.png`와 `directions`만 더합니다.
-- 묶음 규격 문서(game-workbench `docs/design/ai-asset-tool/export-bundle-spec.md`)의 v3 절은 M5-tools(codex-a)가 더합니다. game-workbench 가져오기가 v3와 방향만 있는 v2를 받게 하는 일은 M5-gw(codex-b)가 합니다.
+- 방향(방향 전용 v2 확장): 기준 방향의 그림은 `기준그림.png` 하나뿐이고 `기준그림-<기준 방향>.png`는 만들지 않습니다. `기준그림-<방향>.png`는 따로 그린 방향(`DirectionSet.drawn`의 키)마다 하나입니다. 뒤집는 방향은 파일이 없습니다. `asset.json.directions.drawn`은 기준 방향을 앞에 더한 목록입니다.
+- 묶음 규격 문서(game-workbench `docs/design/ai-asset-tool/export-bundle-spec.md`)의 방향 확장은 M5-tools(codex-a)가 더합니다. game-workbench 가져오기가 방향 그림을 받게 하는 일은 M5-gw(codex-b)가 합니다.
+- `rigFolderIo.ts`의 `writeRigFolder`와 `writePartrig`는 Python 실행 폴더와 이전 비교에만 씁니다. 내보내기에는 쓰지 않습니다.
 
 ## 6. 조각 나누기
 
@@ -284,7 +278,7 @@ exports/<assetId>/
 | CLI의 리그 읽기와 고치기 명령 | M5-rig |
 | `python/rig.py`와 그 아래 모듈 | M5-tools |
 | `src/core/stages/`(05, 06, 07, 리그 동작 갈래), `resources/stages/05-joints.md`, `06-parts.md`, `07-directions.md`, 동작 지침의 리그 갈래 | M5-tools |
-| `src/core/exportBundle.ts`, `src/core/methods/pixel/index.ts`의 내보내기(v3) | M5-tools |
+| `src/core/exportBundle.ts`, `src/core/methods/pixel/index.ts`의 내보내기(v2, 리그 요약과 방향 그림) | M5-tools |
 | `src/core/migrate.ts`와 `aixel migrate`의 리그 이전 | M5-tools. 변환은 `rigFolderIo.ts`를 씁니다 |
 
 겹칠 수 있는 곳이 세 군데 있습니다.
