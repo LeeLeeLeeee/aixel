@@ -453,10 +453,10 @@ export function Editor({
               <ToggleButton
                 label="앞 컷 겹쳐 보기"
                 on={onion && onionCells !== null}
-                w={124}
+                w={136}
                 set={() => setOnion(!onion)}
                 disabledWhy={onionCells === null ? '첫 컷이라 앞 컷이 없습니다' : undefined}
-                offWord="앞 컷 없음"
+                offWord="없음"
               />
             ) : null}
             <div className="ed-zoom">

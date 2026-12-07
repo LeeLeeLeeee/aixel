@@ -87,7 +87,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await expect(page.locator('.ed-tl-cutbox')).toHaveCount(8)
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 반복')
     await expect(page.getByRole('button', { name: '이 컷 되돌리기' })).toBeDisabled()
-    await expect(page.getByText('되돌리기 꺼짐 · 확정한 판 v1과 같습니다')).toBeVisible()
+    await expect(page.getByText('되돌리기 꺼짐: 확정한 판 v1과 같습니다', { exact: false })).toBeVisible()
     // The view (timeline and history) comes in one answer, so the history is read in full by now.
     const count = await rows.count()
     expect(count).toBeGreaterThanOrEqual(9)

@@ -8,7 +8,7 @@ import { cellsCanvas } from './paint'
  * more than one cut or the stage is a motion (6-1 「지금 하는 일에 필요한 것만」).
  */
 
-const THUMB_W = 72
+const THUMB_W = 64
 const THUMB_H = 52
 
 function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (string | null)[], boxW: number, boxH: number): void {
@@ -79,6 +79,12 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
   const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요' : null
   const deleteWhy = view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null
+  const offWhy = [
+    view.restoreWhy ? `되돌리기 꺼짐: ${view.restoreWhy}` : null,
+    deleteWhy ? `삭제 꺼짐: ${deleteWhy}` : null,
+    current === 0 ? '앞으로 꺼짐: 첫 컷' : null,
+    current === view.frames.length - 1 ? '뒤로 꺼짐: 끝 컷' : null
+  ].filter((w): w is string => w !== null)
 
   const openTag = (tag: EditorTag | null): void => {
     if (tag) return setTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
@@ -128,15 +134,12 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
               type="button"
               className="ed-tl-tag"
               style={{ left: tag.fromIndex * (THUMB_W + 4), width: (tag.toIndex - tag.fromIndex + 1) * (THUMB_W + 4) - 4 }}
-              title="동작 이름, 범위, 반복 고치기"
+              title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1} · 누르면 이름, 범위, 반복을 고칩니다`}
               onClick={() => openTag(tag)}
             >
               {tag.name} · {tag.repeat === 0 ? '반복' : '한 번'}
             </button>
           ))}
-          <button type="button" className="ed-tl-newtag" style={{ left: view.frames.length * (THUMB_W + 4) }} onClick={() => openTag(null)}>
-            동작 만들기
-          </button>
         </div>
         <div className="ed-tl-cuts">
           {view.frames.map((frame, i) => (
@@ -192,12 +195,17 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
           </button>
+          <button type="button" className="btn btn-sm" title="고른 컷(없으면 편집 중인 컷)으로 동작을 만듭니다" onClick={() => openTag(null)}>
+            동작 만들기
+          </button>
         </div>
         <span className="dim-text ed-tl-why">
           {checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : redoWhy}
           {aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}
         </span>
-        <span className="dim-text ed-tl-why">{view.restoreWhy ? `되돌리기 꺼짐 · ${view.restoreWhy}` : deleteWhy ? `삭제 꺼짐 · ${deleteWhy}` : ''}</span>
+        <span className="dim-text ed-tl-why" title={offWhy.join('\n')}>
+          {offWhy.join(' · ')}
+        </span>
       </div>
       {tagEdit ? (
         <TagEditor
@@ -233,7 +241,11 @@ function Cut(props: {
 }): React.JSX.Element {
   const { view, frame, n, editing } = props
   const ref = useRef<HTMLCanvasElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(String(frame.durationMs))
+  useEffect(() => {
+    if (editing) box.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [editing])
   useEffect(() => drawFit(ref.current, view, frame.cells, THUMB_W - 8, THUMB_H - 6), [view, frame.cells])
   useEffect(() => setText(String(frame.durationMs)), [frame.durationMs])
   const done = (): void => {
@@ -243,7 +255,7 @@ function Cut(props: {
     setText(String(frame.durationMs))
   }
   return (
-    <div className="ed-tl-cutbox">
+    <div className="ed-tl-cutbox" ref={box}>
       <button
         type="button"
         className="ed-tl-thumb"
