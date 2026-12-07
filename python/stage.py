@@ -66,6 +66,27 @@ def pixelize(image, spec, run_dir):
             "design", "02 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
             "본체와 배경을 분리할 수 없습니다.", "01에서 투명한 시안을 골라 주세요.",
         )
+    fit = spec.get("fit", "stand")
+    if fit in ("object", "floor"):
+        from kinds_picture import area_sample, place_design, trim
+
+        figure = trim(image)
+        if figure is None:
+            raise empty_design("흩어진 작은 점을 지우고 나니 본체가 없습니다.")
+        grid = {"gridContrast": 0}
+        limit_w, limit_h = width - 2, height - (1 if fit == "floor" else 2)
+        try:
+            if figure.shape[1] > limit_w or figure.shape[0] > limit_h:
+                # Keep the silhouette's edge against transparency in the grid search.
+                restored, grid = pixel.detect_grid(np.pad(figure, ((1, 1), (1, 1), (0, 0))))
+                restored = trim(restored) if grid["gridContrast"] >= 0.06 else None
+                figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
+            colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+            figure = pixel.to_palette(figure, colors)
+            return place_design(figure, width, height, fit, pixel.darkest(colors)), colors, grid, None, fit, width
+        except ValueError as error:
+            raise StageFailure("size", "02에서 그림을 넣지 못했습니다.", str(error),
+                               "캔버스에 맞는 그림이 없습니다.", "01에서 다른 시안을 골라 주세요.") from error
     figure, grid = pixel.detect_grid(image, want)
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
@@ -108,6 +129,9 @@ def inspect(image, spec, colors, recovered=None, grid=None):
     edge = np.zeros_like(opaque)
     edge[[0, -1], :] = opaque[[0, -1], :]
     edge[:, [0, -1]] = opaque[:, [0, -1]]
+    fit = spec.get("fit", "stand")
+    if fit == "floor":
+        edge[-1, 1:-1] = False
     semi = opaque & (alpha != 255)
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     drawn = pixel.figure_height(image)
@@ -121,6 +145,12 @@ def inspect(image, spec, colors, recovered=None, grid=None):
         check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
         check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"),
     ]
+    if fit in ("object", "floor"):
+        checks.pop()  # Only a standing character is measured against a height.
+    if fit == "floor":
+        checks.append(check("floor", "바닥 닿음", opaque[-1].any(),
+                            "그림의 가장 낮은 칸이 캔버스 바닥에 닿아야 합니다.",
+                            "닿음" if opaque[-1].any() else "떨어짐", level="block"))
     if widened:
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
                             f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",

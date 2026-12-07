@@ -34,7 +34,7 @@ export function rigDrawOrder<P extends { partId: string; z: number }>(partIds: s
 }
 
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
-export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[]): Promise<Rgba> {
+export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false): Promise<Rgba> {
   const drawables: Drawable[] = []
   doc.layers.forEach((layer, index) => {
     if (!layer.visible || !kinds.includes(layer.kind)) return
@@ -57,7 +57,7 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
   })
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
-  for (const d of drawables) paste(out, decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap)
+  for (const d of drawables) paste(out, decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap, preserveAlpha)
   return out
 }
 

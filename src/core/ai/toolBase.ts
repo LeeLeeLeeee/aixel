@@ -127,6 +127,7 @@ export function frameOf(doc: PixelDocument, frameId: string | undefined): string
 
 /** The cut an edit tool changes: it must exist and, when the key names cuts, be one of them. */
 export function editFrame(ctx: ToolContext, doc: PixelDocument, frameId: string | undefined): string {
+  if (ctx.key.scope?.cells === false) throw new Error('이 실행은 그림 칸을 바꿀 수 없습니다.')
   const cuts = ctx.key.cuts
   const id = frameOf(doc, frameId ?? (cuts ? doc.frames.find((f) => cuts.includes(f.id))?.id : undefined))
   assertCut(ctx, doc, id)
