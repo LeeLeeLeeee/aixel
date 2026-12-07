@@ -6,14 +6,14 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
-  stageRun, stageSub, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
+  stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
 import { useFocusCount } from '../useFocus'
@@ -249,7 +249,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)
   const allNumbered = [...numbered.failing, ...numbered.notices]
-  const chosen = allNumbered.find((n) => n.check.id === selectedCheck) ?? null
+  const chosen = allNumbered.find((n) => checkKey(n.check) === selectedCheck) ?? null
   const checkMarks: Mark[] = chosen
     ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
     : []
@@ -413,7 +413,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const isLatest = latest !== null &&
     (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
   const sameAsLatest = stage.state === 'confirmed' && isLatest
-  const chip = stageChip(stage, run)
+  const chip = stageChip(stage, run, stages)
   const titleLine = (() => {
     if (stage.def.candidates) {
       const n = stage.design?.candidates.length ?? 0
@@ -741,7 +741,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
       <span className="hint strip-label">기준 그림 · 차례로 확정합니다</span>
       <ol className="strip-row">
         {stages.map((s, i) => {
-          const chip = stageChip(s, stageRun(s, runs))
+          const chip = stageChip(s, stageRun(s, runs), stages)
           return (
             <li key={s.def.id} className="strip-item">
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
@@ -751,7 +751,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">
-                  {stageSub(s)} {chip ? <StateChip chip={chip} /> : null}
+                  {stageWasSkipped(s, stages) && !chip ? '건너뜀' : stageSub(s)} {chip ? <StateChip chip={chip} /> : null}
                 </span>
               </button>
             </li>

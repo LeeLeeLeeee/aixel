@@ -392,7 +392,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       </select>
       <p className="hint">
         {chosen
-          ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 프로필이 바뀌면 에셋 화면에 알립니다.`
+          ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
           : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
       <div className="field-label">크기 (비우면 위 기준)</div>

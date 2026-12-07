@@ -8,6 +8,8 @@ import { libraryPaths, listAssetIds, profileState, profileText } from '../../src
 import { parseAseprite } from '../../src/core/methods/pixel/aseprite'
 import { LOCK_FILE, MigrationDeferred, migrateRegistered, readLock } from '../../src/core/migrate'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { assetGameState } from '../../src/core/sendToGame'
+import { openStage } from '../../src/core/stages'
 import { createCharacter, readCharacterSpec } from '../../src/core/stages/character'
 import { summarizeAssets } from '../../src/core/summary'
 import { tempDir, tempLibrary } from './helpers'
@@ -99,6 +101,11 @@ describe('migrate: one registered character into the library (plan 7)', () => {
 
     const asset = await openAsset(lib, result.assetId)
     expect(asset.meta.motionFields).toEqual({ walk: { keyPoses } })
+    const stage = await openStage({ root: lib.root, assetId: result.assetId, stageId: '04-touch' })
+    expect(stage.checks?.checks.map(({ label }) => label)).toEqual(expect.arrayContaining([
+      '팔레트 · 기준그림 1번 컷', '팔레트 · walk 1번 컷', '팔레트 · walk 2번 컷',
+      '떨어진 점 · 기준그림 1번 컷', '떨어진 점 · walk 1번 컷', '떨어진 점 · walk 2번 컷'
+    ]))
     await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('이미 aixel로 옮긴 에셋')
   })
 
@@ -264,9 +271,15 @@ describe('game profile read (plan 5-5)', () => {
     expect(await asset.blobs.has(spec.items?.[0].blob ?? { hash: '', ext: 'png' })).toBe(true)
     expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 v1')
 
-    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3 })
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
+      ...profile, version: 2, items: [{ name: '검', file: 'game-1/v2/items/sword.png', grip: { x: 1, y: 2 } }]
+    })
+    expect((await summarizeAssets(lib))[0].profileText).toBe('게임 프로필 game-1 v1')
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3, referenceHeight: 56 })
     expect(await profileState(lib, asset.meta.profile)).toEqual({ state: 'changed', gameId: 'game-1', from: 1, to: 3 })
     const [row] = await summarizeAssets(lib)
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: true })
     expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
 
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')

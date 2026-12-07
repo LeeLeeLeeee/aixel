@@ -66,10 +66,8 @@ export interface CharacterSpec {
 export function defaultsFor(profile: GameProfile | null): StageDefaults {
   if (!profile) return structuredClone(NO_PROFILE_DEFAULTS)
   const characterHeight = profile.referenceHeight ?? NO_PROFILE_DEFAULTS.characterHeight
-  const canvas = {
-    width: Math.max(3, profile.tileSize?.width ?? NO_PROFILE_DEFAULTS.canvas.width),
-    height: Math.max(characterHeight + 2, profile.tileSize?.height ?? NO_PROFILE_DEFAULTS.canvas.height)
-  }
+  const side = Math.max(NO_PROFILE_DEFAULTS.canvas.width, Math.ceil((characterHeight + 2) / 8) * 8)
+  const canvas = { width: side, height: side }
   const palette = profile.palette ? [...new Set(profile.palette.map((color) => color.toLowerCase()))] : null
   if (palette && (!palette.length || palette.some((color) => !isHexColor(color)))) {
     throw new Error('게임 프로필의 팔레트에는 #rrggbb 꼴의 색을 한 개 이상 적어 주세요')

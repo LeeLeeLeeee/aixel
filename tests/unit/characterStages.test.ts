@@ -142,7 +142,7 @@ describe('픽셀 캐릭터 단계', () => {
     await writeFile(join(lib.root, 'profiles', 'ref.png'), figure())
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), profile)
     const { asset, defaults } = await createCharacter(lib.root, { name: '나그네', request: '짧은 망토', gameId: 'game-1' })
-    expect(defaults).toMatchObject({ source: 'profile', gameId: 'game-1', view: 'top', canvas: { width: 32, height: 32 }, characterHeight: 26, palette: ['#773300', '#ffffff'] })
+    expect(defaults).toMatchObject({ source: 'profile', gameId: 'game-1', view: 'top', canvas: { width: 64, height: 64 }, characterHeight: 26, palette: ['#773300', '#ffffff'] })
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, referenceHeight: 24, version: 2 })
     // The request screen still showed v1: nothing is made from v2 behind the person's back.
     await expect(createCharacter(lib.root, { name: '나그네 2', request: '짧은 망토', gameId: 'game-1', profileVersion: 1 }))
@@ -157,6 +157,38 @@ describe('픽셀 캐릭터 단계', () => {
     expect(run.prompt).not.toContain('참조 없음')
     expect(run.prompt).toContain('비교 그림 — ')
     expect(await readFile(join(dir, 'reference-1.png'))).toEqual(figure())
+  })
+
+  it.skipIf(!pythonPath).each([null, 48])('16칸 타일 프로필에서 키 %s인 넓은 몸의 02 캔버스를 넓힌다', async (referenceHeight) => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
+      schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      referenceHeight, palette: [DARK, RED], style: null, characters: [], items: []
+    })
+    const { asset, defaults } = await createCharacter(lib.root, { name: '누운 개', request: '누운 개', gameId: 'game-1' })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    await makeDesign(target(DESIGN), undefined, undefined, wideFigure())
+    const pixel = await prepareStageRun(setup(target(PIXEL), null), { pythonPath })
+    const result = await runPixelStage(pixel, await tempDir())
+    expect(defaults).toMatchObject({ canvas: { width: 64, height: 64 }, characterHeight: 48 })
+    const { width, height } = result.document
+    expect(height).toBe(64)
+    expect(width).toBeGreaterThan(64)
+    expect(width % 8).toBe(0)
+    expect(result.checks.find(({ id }) => id === 'height')).toMatchObject({ ok: true, amount: '48칸' })
+    await acceptPixelStage(pixel, result, 'pixel-1')
+    const spec = JSON.parse(await readFile(join(asset.dir, 'character-request.json'), 'utf8'))
+    expect(spec.defaults).toMatchObject({ canvas: { width, height }, widenedFrom: { width: 64, height: 64 } })
+  }, 25_000)
+
+  it('키와 투명 여백이 들어가도록 프로필의 기본 캔버스를 8칸 단위로 잡는다', async () => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
+      schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      referenceHeight: 65, palette: null, style: null, characters: [], items: []
+    })
+    const { defaults } = await createCharacter(lib.root, { name: '거인', request: '거인', gameId: 'game-1' })
+    expect(defaults).toMatchObject({ canvas: { width: 72, height: 72 }, characterHeight: 65 })
   })
 
   it('01의 칠한 칸을 검사하고 원본에서 칠하지 않은 영역을 보존한다', async () => {
