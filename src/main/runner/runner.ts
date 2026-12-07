@@ -225,7 +225,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.outputBytes >= OUTPUT_MAX) return
     const row = `${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)} …[잘림]` : line}\n`
     l.outputBytes += Buffer.byteLength(row)
-    appendFileSync(join(l.folder, 'output.log'), l.outputBytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
+    try {
+      appendFileSync(join(l.folder, 'output.log'), l.outputBytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
+    } catch {
+      /* the folder is gone (asset removed); called from the CLI's output stream, so it must not throw */
+    }
   }
 
   const makeLive = (record: RunRecord, folder: string): Live<P, S> => {
