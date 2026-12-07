@@ -171,7 +171,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
-  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const rigBlocked = result?.rig?.blocked ?? null
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : rigBlocked ? rigBlocked : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
   const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
@@ -237,6 +238,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
       {!script && result && result.overlaps.length === 0 ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}

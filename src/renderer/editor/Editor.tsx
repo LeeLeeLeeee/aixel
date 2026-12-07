@@ -17,7 +17,10 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorLayer, EditorResult, EditorTarget, EditorView } from '../../shared/editor'
+import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
+import { partLabel } from '../../core/methods/pixel/rigNames'
+import { RigPanel } from './RigPanel'
+import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
 import { EditorRun } from './EditorRun'
@@ -29,7 +32,17 @@ import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import './editor.css'
 
-type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select'
+type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select' | RigTool
+type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
+
+/** Part tools, shown only for an asset that moves by parts; which ones depends on the stage. */
+const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
+  { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
+  { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
+  { id: 'anchor', label: '앵커', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '앵커 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨', stages: ['parts'] },
+  { id: 'pivot', label: '기준점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '기준점 · 누른 칸이 고른 부위가 도는 점이 됨', stages: ['parts'] },
+  { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
+]
 
 const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[] = [
   { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
@@ -98,6 +111,12 @@ export function Editor({
   const [compare, setCompare] = useState(false)
   const [hiddenView, setHiddenView] = useState(false)
   const [onion, setOnion] = useState(false)
+  /** M5 rig: the chosen part, the 「어느 부위 칸인지 보기」 and 「앵커 보기」 toggles, the joint being dragged. */
+  const [partId, setPartId] = useState<string | null>(null)
+  const [ownerView, setOwnerView] = useState(false)
+  const [pointView, setPointView] = useState(true)
+  const [jointDrag, setJointDrag] = useState<{ kind: 'pivot' | 'end' | 'tip'; name: string; x: number; y: number } | null>(null)
+  const moving = useRef<Map<string, { x: number; y: number }>>(new Map())
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
   const [zoom, setZoom] = useState(0)
@@ -146,9 +165,11 @@ export function Editor({
   useEffect(() => {
     if (!view) return
     if (zoom === 0) setZoom(fitZoom(view, stageRef.current))
-    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(firstEditable(view))
+    // On the rig screen the rig layer comes first; plain and fx layers of the same picture may be chosen after.
+    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
+    if (view.rig && !view.rig.parts.some((p) => p.id === partId)) setPartId(view.rig.parts[0]?.id ?? null)
     if (color === null) setColor(view.palette[0] ?? null)
-  }, [view, zoom, activeId, color])
+  }, [view, zoom, activeId, color, partId])
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
     if (!view) return
@@ -195,6 +216,11 @@ export function Editor({
     return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 끝남 · 단계 화면에서 확인`
   })()
   const active = activeId ? (layers.get(activeId) ?? null) : null
+  const rig = view?.rig ?? null
+  const part = rig?.parts.find((p) => p.id === partId) ?? null
+  /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
+  const rigActive = rig !== null && activeId === rig.layerId
+  const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
 
@@ -227,7 +253,63 @@ export function Editor({
       setNote({ text: active.lockedWhy, refused: true })
       return null
     }
+    if (active.kind === 'rig-part') {
+      setNote({ text: '부위 모양은 연필과 지우개로만 고칩니다', refused: true })
+      return null
+    }
     return active
+  }
+
+  /** Pencil or eraser on the rig layer: the cells go to the chosen part's shape in this cut, in shape coordinates. */
+  const paintPart = (samples: Point[], paint: string | null): void => {
+    if (!view || !part) return setNote({ text: '고칠 부위를 먼저 고르세요', refused: true })
+    const placed = part.placed
+    if (!placed) return setNote({ text: `이 컷에 ${part.name}가 없습니다`, refused: true })
+    const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint)
+    if (edits.length === 0) return
+    act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+  }
+
+  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
+    if (!view) return
+    const owner = r.owners[cell.y * view.width + cell.x] ?? null
+    if (t === 'part') {
+      if (kind !== 'down') return
+      if (!owner) return setNote({ text: '이 칸은 어느 부위에도 없습니다', refused: false })
+      setPartId(owner)
+      return setNote({ text: `${r.parts.find((p) => p.id === owner)?.name ?? owner} 고름`, refused: false })
+    }
+    if (t === 'anchor' || t === 'pivot') {
+      if (kind !== 'down') return
+      if (!part) return setNote({ text: '옮길 부위를 먼저 고르세요', refused: true })
+      const before = part[t]
+      if (before.x === cell.x && before.y === cell.y) return
+      return act({ type: 'rigPoint', partId: part.id, which: t, before, after: cell })
+    }
+    if (t === 'move') {
+      if (kind === 'down') moving.current = new Map()
+      if (owner && part && owner !== part.id) moving.current.set(cellKey(cell), cell)
+      if (kind !== 'up') return
+      if (!part) return setNote({ text: '칸을 받을 부위를 먼저 고르세요', refused: true })
+      const cells = [...moving.current.values()].map((c) => ({ x: c.x, y: c.y, from: r.owners[c.y * view.width + c.x] ?? '' })).filter((c) => c.from)
+      moving.current = new Map()
+      if (cells.length === 0) return setNote({ text: '옮길 칸이 없습니다. 다른 부위의 칸을 끌어 주세요', refused: false })
+      return act({ type: 'rigMoveCells', to: part.id, cells })
+    }
+    if (kind === 'down') {
+      const near = r.joints
+        .map((j) => ({ j, d: Math.max(Math.abs(j.x - cell.x), Math.abs(j.y - cell.y)) }))
+        .filter((o) => o.d <= 2)
+        .sort((a, b) => a.d - b.d)[0]
+      if (!near) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
+      return setJointDrag({ ...near.j })
+    }
+    if (!jointDrag) return
+    if (kind === 'move') return setJointDrag({ ...jointDrag, x: cell.x, y: cell.y })
+    const before = r.joints.find((j) => j.kind === jointDrag.kind && j.name === jointDrag.name)
+    setJointDrag(null)
+    if (!before || (before.x === cell.x && before.y === cell.y)) return
+    act({ type: 'rigJoint', kind: jointDrag.kind, name: jointDrag.name, before: { x: before.x, y: before.y }, after: cell })
   }
 
   const pick = (cell: Point): void => {
@@ -248,6 +330,10 @@ export function Editor({
 
   const onCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
     if (!view) return
+    if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) {
+      setActiveId(rig.layerId)
+      return onRigCell(kind, cell, tool, rig)
+    }
     if (tool === 'picker') {
       if (kind !== 'move') pick(cell)
       return
@@ -276,6 +362,7 @@ export function Editor({
       if (!from) return void drawable()
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
       if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+      if (from.kind === 'rig-part') return paintPart(samples, paint)
       return applyCells(from, strokeEdits(gridOf(view, from), samples, paint), frameId)
     }
     if (kind !== 'down') return
@@ -377,7 +464,33 @@ export function Editor({
 
   const at = cutIndexOf(view)
   const onionCells = at > 0 ? view.frames[at - 1].cells : null
-  const hint = compare ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요' : (TOOLS.find((t) => t.id === tool)?.hint ?? '')
+  const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
+  const hint = compare
+    ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요'
+    : (TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? '')
+  // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
+  const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
+  const focus = (() => {
+    if (!rig || !part || !rigActive) return null
+    if (hiddenView) return { cells: part.cells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
+    if (!ownerView) return null
+    return { cells: composite.map((c, i) => (rig.owners[i] === part.id ? c : null)), label: `부위 칸 보기 · ${part.name}의 칸만 진하게` }
+  })()
+  const points = (() => {
+    if (!rig || !pointView || !pointsFit || compare) return []
+    if (rig.stage === 'joints') {
+      return rig.joints.map((j) => {
+        const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
+        const at = drag ?? j
+        return { x: at.x, y: at.y, strong: drag !== null, label: drag ? `${partLabel(j.name)} (${at.x}, ${at.y})` : null }
+      })
+    }
+    const others = rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ x: p.anchor.x, y: p.anchor.y, strong: false, label: null }))
+    if (!part) return others
+    const own = [{ x: part.anchor.x, y: part.anchor.y, strong: true, label: `${part.name} 앵커 (${part.anchor.x}, ${part.anchor.y})` }]
+    if (part.pivot.x !== part.anchor.x || part.pivot.y !== part.anchor.y) own.push({ x: part.pivot.x, y: part.pivot.y, strong: true, label: `기준점 (${part.pivot.x}, ${part.pivot.y})` })
+    return [...others, ...own]
+  })()
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
     { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
     { label: '격자', on: grid, w: 60, set: () => setGrid(!grid) },
@@ -429,6 +542,27 @@ export function Editor({
               <span>{t.label}</span>
             </button>
           ))}
+          {rigTools.length > 0 ? (
+            <>
+              <div aria-hidden="true" className="ed-tools-sep" />
+              <span className="ed-tools-label">부위 도구</span>
+              {rigTools.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={tool === t.id}
+                  className="ed-tool"
+                  style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
+                  onClick={() => setTool(t.id)}
+                >
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                    <path d={t.d} />
+                  </svg>
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </>
+          ) : null}
         </nav>
         <section className="ed-center">
           <div className="ed-viewbar">
@@ -456,7 +590,9 @@ export function Editor({
               <ToggleButton key={o.label} {...o} />
             ))}
             <div aria-hidden="true" className="ed-divider" />
+            {rig ? <ToggleButton label="부위 칸 보기" on={ownerView} w={108} set={() => setOwnerView(!ownerView)} /> : null}
             <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
+            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '앵커 보기'} on={pointView} w={96} set={() => setPointView(!pointView)} /> : null}
             {view.timeline ? (
               <ToggleButton
                 label="앞 컷 겹쳐 보기"
@@ -486,7 +622,9 @@ export function Editor({
                 flip={flip}
                 grid={grid}
                 look={look}
-                fadeAbove={hiddenView ? activeId : null}
+                fadeAbove={hiddenView && !rigActive ? activeId : null}
+                focus={focus}
+                points={points}
                 compare={compare}
                 selection={selection}
                 marks={compare ? [] : marks}
@@ -523,7 +661,13 @@ export function Editor({
             />
           ) : (
             <OneXPreview view={view} cells={composite}>
-              <OthersRow rows={others} />
+              {rig ? (
+                <div className="ed-others">
+                  <TurnRow state={turn} boxW={120} label="고른 부위를 ±15° 돌려 보기 · 1배" />
+                </div>
+              ) : (
+                <OthersRow rows={others} />
+              )}
             </OneXPreview>
           )}
           <div className="ed-bottom">
@@ -581,6 +725,7 @@ export function Editor({
             }}
           />
           <LayersPanel
+            compact={rig !== null}
             view={view}
             activeId={activeId}
             onActive={setActiveId}
@@ -590,6 +735,21 @@ export function Editor({
             onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
             onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
           />
+          {rig ? (
+            <RigPanel
+              rig={rig}
+              frameId={view.frameId}
+              selected={part}
+              onSelect={(id) => {
+                setPartId(id)
+                setActiveId(rig.layerId)
+              }}
+              rigActive={rigActive}
+              turn={turn}
+              paintColor={paintColor}
+              act={act}
+            />
+          ) : null}
         </aside>
       </div>
     </div>

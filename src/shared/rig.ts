@@ -1,0 +1,209 @@
+/**
+ * M5 약속: 부위 리그 (plan 4-3, 4-5, 6-1, 6-4, 7). Plain data only: the window, the main process and the CLI use
+ * the same shapes, so nothing here imports core or Node. Explained in docs/contracts/m5-rig.md.
+ */
+import type { CellPoint } from './stages'
+
+// ── 단계 ────────────────────────────────────────────────────
+
+/** The rig branch after 04 (plan 4-5). 05 starts from 04, 06 from 05. Only characters made to move by parts. */
+export const RIG_STAGES = ['05-joints', '06-parts'] as const
+export type RigStageId = (typeof RIG_STAGES)[number]
+
+/** Directions branch. Starts from 06 when the character has parts, otherwise from 04. */
+export const DIRECTIONS_STAGE = '07-directions'
+
+export const RIG_STAGE_LABELS: Record<RigStageId | typeof DIRECTIONS_STAGE, string> = {
+  '05-joints': '05 관절',
+  '06-parts': '06 부위',
+  '07-directions': '07 방향'
+}
+
+// ── 리그 자세 ───────────────────────────────────────────────
+
+/**
+ * The pose one cut is built from (리그 자세, game-workbench `rig2d.py` key). Every pose is whole: a bone it does not
+ * name is at its setup angle. Degrees, + = counter-clockwise on screen. Ids are bone, IK chain and part ids.
+ */
+export interface RigPose {
+  /** Bone angle relative to its parent. */
+  rot: Record<string, number>
+  /** Bone angle on screen (0 = as in the setup pose), e.g. to keep a foot flat. */
+  world: Record<string, number>
+  /** Bone move in cells (moving the root moves the whole body). */
+  move: Record<string, CellPoint>
+  /** IK end targets by chain name (손목, 발목이 닿을 칸). */
+  ik: Record<string, CellPoint>
+  /** Shape to show per part (null hides it). Parts not named show their base shape. */
+  attach: Record<string, string | null>
+  /** Draw order per part for this cut (higher is drawn later). Parts not named keep their rig order. */
+  order: Record<string, number>
+}
+
+/** What the plan check needs to know about one cut besides its pose (game-workbench plan `air`, `turn`, `hand`). */
+export interface RigPlanCut {
+  /** The body is off the ground in this cut (planted feet and ground are not checked). */
+  air?: boolean
+  /** The body turns in this cut (a limb may change sides of the torso). */
+  turn?: boolean
+  /** Held-item hand: a hand pose name and whether the hand is behind or in front of the body; null = no held item. */
+  hand?: { pose: string; layer: 'back' | 'front' } | null
+}
+
+/**
+ * A rig motion's plan (`MotionPlan.kind === 'rig'`): one pose per cut, in the same order as `MotionPlan.rows`
+ * (rows carry the pose label and the cut time; the cut ids are the document's frames in that order). The whole
+ * plan is checked before anything is drawn, also when only some cuts are rebuilt (닿음, 루프 경계).
+ */
+export interface RigMotionPlan {
+  poses: RigPose[]
+  /** Same length as `poses`. */
+  cuts: RigPlanCut[]
+  /** The motion repeats: the last cut is checked against the first. */
+  loop: boolean
+  /** `none` for flying or swimming bodies (no ground check). */
+  ground: 'floor' | 'none'
+  /** Cells per cut the body goes forward in an in-place loop (a planted point then moves −travel a cut). */
+  travel: number
+  /** The cut where an IK chain's end strikes (타격), by cut id. */
+  hit: { cutId: string; chain: string } | null
+}
+
+// ── 06 칸 옮기기 ────────────────────────────────────────────
+
+/**
+ * A person's choice of which part owns some cells of the setup picture (game-workbench `06-parts/edits.json`).
+ * Kept in the 06 document (`RigPartLayer.moves`) so undo and the draft hash cover it; cutting again re-applies it.
+ * `cells` are canvas cells; `box` is inclusive [x0, y0, x1, y1] and takes only the cells `from` owned.
+ * `clearHidden`: hidden cells of other parts the move cleared (부스러기), cleared again after every recut.
+ */
+export type RigCellMove = (
+  | { part: string; cells: [number, number][] }
+  | { part: string; box: [number, number, number, number]; from: string }
+) & { clearHidden?: { part: string; cells: [number, number][] }[] }
+
+// ── 06 다른 모델의 부위 판단 ────────────────────────────────
+
+/** One finding of the second model that knows only part names (`look`, plan 7 / CLAUDE.md 부위 리그 줄). */
+export interface RigLookProblem {
+  part: string
+  /** `빠진 곳`, `남의 덩어리`, `잘린 면`, `굵기·모양`, `관절 겹침`, `채운 색`. */
+  kind: string
+  /** The pose it shows in (`fwd60`, `back45`, `bend60`, `up`, or `rest`). */
+  pose: string
+  severity: 'visible' | 'minor'
+  /** Both separate asks named the same part and kind. */
+  both: boolean
+  note: string
+}
+
+/** A finding the person decided to pass (game-workbench `look-accepted.json`). */
+export interface RigLookAccepted {
+  part: string
+  kind: string
+  reason: string
+}
+
+// ── 07 방향 ─────────────────────────────────────────────────
+
+export const DIRECTIONS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const
+export type Direction = (typeof DIRECTIONS)[number]
+
+/** Directions each set may use; the base is `e` or `s` for top-down and `se` for quarter (game layout rules). */
+export const DIRECTION_SETS = {
+  'top-down': { bases: ['e', 's'], allowed: ['e', 's', 'n', 'w'] },
+  quarter: { bases: ['se'], allowed: ['se', 'ne', 'sw', 'nw'] }
+} as const
+
+/**
+ * The directions of one character, kept in the 07 document (`PixelDocument.directions`) so cut copies, deletes and
+ * undo keep it in step with the cuts. Each extra drawn direction is one cut; flipped directions are not drawn: the
+ * game mirrors them (plan 6-5). Exported to `asset.json` `directions` as
+ * `{ set, base, drawn: [base, ...keys of drawn], flip }`: the export adds the base.
+ */
+export interface DirectionSet {
+  set: keyof typeof DIRECTION_SETS
+  base: Direction
+  /** Extra drawn direction → cut id in the 07 document. The base is the 06 (or 04) picture and is not listed. */
+  drawn: Partial<Record<Direction, string>>
+  /** Mirrored direction → the base or a drawn direction it mirrors (`{ w: 'e' }`). Never a drawn key itself. */
+  flip: Partial<Record<Direction, Direction>>
+}
+
+// ── AI 도구 (MCP) ───────────────────────────────────────────
+
+/**
+ * Rig tools on the same MCP server as `pixel_*` (plan 6-4). Every edit tool takes `baseHash` (약속 2), the current
+ * value as `before` (약속 1), applies all or nothing (약속 3), is undone by `pixel_undo` (약속 4) and returns before
+ * and after pictures of the cuts it changed (약속 5). The run key's `stageId`, `cuts` and `parts` bound them (약속 8)
+ * by what really changes: the tool applies the edit to a copy, finds every part and cut whose drawing differs
+ * (a shape shared by other cuts, children moved with a parent, a ramp recolouring other parts), and refuses when
+ * any is outside the key.
+ */
+export const RIG_TOOLS = [
+  'rig_read', 'rig_where', 'rig_checks',
+  'rig_set_joints', 'rig_shape_cells', 'rig_move_cells', 'rig_set_part', 'rig_set_placement', 'rig_pose',
+  'pixel_set_ramp'
+] as const
+export type RigToolName = (typeof RIG_TOOLS)[number]
+
+/** A point with the value it must have now (약속 1). */
+export interface PointEdit {
+  before: CellPoint
+  after: CellPoint
+}
+
+export interface RigToolArgs {
+  /** Parts, shapes, skeleton, the cut's placements and pose; a scaled picture and, per asked shape, a cell grid. */
+  rig_read: { frameId?: string; shapeIds?: string[]; scale?: 1 | 2 | 4 | 8 }
+  /** Which part, shape and shape cell drew a canvas cell in a cut (칸 하나를 누가 그렸는지). */
+  rig_where: { frameId: string; x: number; y: number }
+  /** The rig checks of the stage (06: recompose, crumbs, joints, whole, flex, look; motion: plan rules). */
+  rig_checks: { frameId?: string }
+  /** 05 only. Joint, IK end and tip cells by name, each with its current cell. */
+  rig_set_joints: {
+    baseHash: string
+    pivots?: Record<string, PointEdit>
+    ends?: Record<string, PointEdit>
+    tips?: Record<string, PointEdit>
+    reason: string
+  }
+  /**
+   * Paints cells of one shape, in shape-image cells. On a setup shape in 06 only hidden cells may change (합친 그림은
+   * 원래와 같음); in a motion it marks the shape `touched`. `before`/`after` are `#rrggbb` or null (transparent).
+   */
+  rig_shape_cells: {
+    baseHash: string
+    shapeId: string
+    cells: { x: number; y: number; before: string | null; after: string | null }[]
+    reason: string
+  }
+  /** 06 only. Gives canvas cells of the setup picture to another part; refused when the composite would change. */
+  rig_move_cells: { baseHash: string; to: string; cells: (CellPoint & { from: string })[]; reason: string }
+  /** Anchor, pivot or default order of one part. Order is the index in the back-to-front list. */
+  rig_set_part: {
+    baseHash: string
+    partId: string
+    anchor?: PointEdit
+    pivot?: PointEdit
+    order?: { before: number; after: number }
+    reason: string
+  }
+  /** One part in one cut: which shape, where, how far front. null removes or adds the part in that cut. */
+  rig_set_placement: {
+    baseHash: string
+    frameId: string
+    partId: string
+    before: { shapeId: string; x: number; y: number; z: number } | null
+    after: { shapeId: string; x: number; y: number; z: number } | null
+    reason: string
+  }
+  /**
+   * Motion stages only. Sets the pose of some cuts and rebuilds those cuts: turned shapes come from the Python
+   * build; a shape of the same part and angle already in the document is reused, and `touched` shapes are never
+   * replaced. `before` is the cut's current pose (null when it has none).
+   */
+  rig_pose: { baseHash: string; cuts: { frameId: string; before: RigPose | null; after: RigPose }[]; reason: string }
+  /** A ramp's steps, dark to light. A step whose colour changes recolours every cell of that colour. */
+  pixel_set_ramp: { baseHash: string; name: string; before: string[] | null; after: string[] | null; reason: string }
+}

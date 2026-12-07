@@ -842,6 +842,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
+      rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx)
     }

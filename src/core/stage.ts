@@ -376,7 +376,7 @@ export class StageStore<D = unknown> {
   }
 
   private matchesDocumentHash(document: D, hash: string): boolean {
-    return documentHash(document) === hash || this.method.legacyDocumentHash?.(document) === hash
+    return documentHash(document) === hash || (this.method.legacyDocumentHashes?.(document) ?? []).includes(hash)
   }
 
   private async applyOne(doc: D, change: EditChange, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }> {

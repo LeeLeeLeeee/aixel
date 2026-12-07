@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
@@ -49,10 +50,13 @@ function Screens(): React.JSX.Element {
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
+    // 05, 06, 07: the editor opens that stage's draft (the part rig screen); other stages open 04.
+    const rigStageId = stageId && (RIG_STAGES.some((s) => s === stageId) || stageId === DIRECTIONS_STAGE) ? stageId : null
+    const editStageId = motionStageId ?? rigStageId
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     return (
       <Editor
-        target={{ root: library.root, assetId, ...(motionStageId ? { stageId: motionStageId } : {}) }}
+        target={{ root: library.root, assetId, ...(editStageId ? { stageId: editStageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : undefined}
@@ -87,7 +91,7 @@ function Screens(): React.JSX.Element {
         note={screen.note}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onEditor={() => setScreen({ kind: 'editor', assetId, stageId: '04-touch' })}
+        onEditor={() => setScreen({ kind: 'editor', assetId, stageId: RIG_STAGES.some((s) => s === screen.stageId) || screen.stageId === DIRECTIONS_STAGE ? screen.stageId : '04-touch' })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )
