@@ -14,6 +14,7 @@ import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../../src/core/stage'
 import { withStageLock } from '../../src/core/stageLock'
@@ -187,6 +188,7 @@ describe('AI tool promises (plan 6-4)', () => {
       'pixel_replace_color',
       'pixel_fill',
       'pixel_copy_region',
+      'pixel_set_durations',
       'pixel_undo',
       'pixel_checks',
       'pixel_preview'
@@ -408,5 +410,28 @@ describe('review fixes: checks under the stage lock', () => {
     expect(text).toContain('그사이 작업본이 바뀌었습니다')
     expect(text).toContain('pixel_read로 다시 읽고')
     await client.close()
+  })
+
+  it('keeps a run with chosen cuts to those cuts and changes cut times in one call', async () => {
+    const s = await setup()
+    const doc = (await s.stage.readDraft()).document
+    const added = addFrame(doc, { durationMs: 120 })
+    await s.stage.applyEdit({ author: 'human', baseHash: documentHash(doc), changes: added.changes })
+    const cut = s.keys.issue({ ...s.key, runId: 'r-cuts', cuts: [added.frameId] })
+    const ctx: ToolContext = { key: cut, isLive: () => s.keys.isLive(cut.token) }
+    const base = await hash(s.stage)
+    const read = await callTool(ctx, 'pixel_read', {})
+    expect(read.text).toContain(`2. ${added.frameId} · 120ms`)
+    expect(read.text).toContain('다른 컷은 잠겨 있습니다')
+    await expect(callTool(ctx, 'pixel_set_cells', { layer: 'body', frame: 'f1', baseHash: base, reason: '잠긴 컷', cells: [{ x: 0, y: 0, before: null, after: RED }] })).rejects.toThrow('잠겨 있습니다')
+    await expect(callTool(ctx, 'pixel_set_durations', { durations: { f1: 50 }, baseHash: base, reason: '잠긴 컷' })).rejects.toThrow('잠겨 있습니다')
+    // Frame left out: the first cut the key allows.
+    const painted = await callTool(ctx, 'pixel_set_cells', { layer: 'body', baseHash: base, reason: '정한 컷', cells: [{ x: 0, y: 0, before: null, after: RED }] })
+    expect(painted.text).toContain(`프레임 ${added.frameId}`)
+    await expect(callTool(ctx, 'pixel_set_durations', { durations: { [added.frameId]: 0 }, baseHash: await hash(s.stage), reason: '너무 짧음' })).rejects.toThrow('컷 시간')
+    const timed = await callTool(ctx, 'pixel_set_durations', { durations: { [added.frameId]: 90 }, baseHash: await hash(s.stage), reason: '조금 빠르게' })
+    expect(timed.text).toContain('120ms → 90ms')
+    expect((await s.stage.readDraft()).document.frames.map((f) => f.durationMs)).toEqual([100, 90])
+    expect(() => s.keys.issue({ ...s.key, runId: 'r-none', cuts: [] })).toThrow('고칠 컷')
   })
 })

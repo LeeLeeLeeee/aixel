@@ -6,6 +6,7 @@ import type { MethodContext } from '../method'
 import type { CellEdit, CellsChange } from '../methods/pixel/cells'
 import { checkPixelDocument } from '../methods/pixel/checks'
 import type { FxLayer, PixelDocument, PixelLayer } from '../methods/pixel/document'
+import { setFrameDurations, tagsOf } from '../methods/pixel/frameChanges'
 import { gridFromRgba } from '../methods/pixel/grid'
 import { copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -70,7 +71,7 @@ const colorOrClear = z.union([hex, z.null()])
 const int = z.number().int()
 const rectArg = z.object({ x: int.min(0), y: int.min(0), width: int.min(1), height: int.min(1) }).strict()
 const assetArg = z.string().optional().describe('에셋 ID. 열쇠에 에셋이 하나면 비워도 됩니다')
-const frameArg = z.string().optional().describe('프레임 ID. 비우면 첫 프레임')
+const frameArg = z.string().optional().describe('컷 ID(프레임 ID). 비우면 첫 컷')
 const baseHashArg = z.string().min(1).describe('pixel_read나 직전 편집 결과가 준 문서 해시. 그사이 문서가 바뀌었으면 거절됩니다')
 const reasonArg = z.string().trim().min(1).describe('고치는 이유(한국어 한 줄). 기록에 남습니다')
 
@@ -120,6 +121,31 @@ function frameOf(doc: PixelDocument, frameId: string | undefined): string {
   const id = frameId ?? doc.frames[0].id
   if (!doc.frames.some((f) => f.id === id)) throw new Error(`없는 프레임: ${id}. 있는 프레임: ${doc.frames.map((f) => f.id).join(', ')}`)
   return id
+}
+
+/** The cut an edit tool changes: it must exist and, when the key names cuts, be one of them. */
+function editFrame(ctx: ToolContext, doc: PixelDocument, frameId: string | undefined): string {
+  const cuts = ctx.key.cuts
+  const id = frameOf(doc, frameId ?? (cuts ? doc.frames.find((f) => cuts.includes(f.id))?.id : undefined))
+  assertCut(ctx, doc, id)
+  return id
+}
+
+function assertCut(ctx: ToolContext, doc: PixelDocument, frameId: string): void {
+  const cuts = ctx.key.cuts
+  if (!cuts || cuts.includes(frameId)) return
+  const allowed = cuts.map((id) => `${doc.frames.findIndex((f) => f.id === id) + 1}번(${id})`).join(', ')
+  throw new Error(`이 실행은 컷 ${allowed}만 고칩니다. ${doc.frames.findIndex((f) => f.id === frameId) + 1}번 컷(${frameId})은 잠겨 있습니다`)
+}
+
+/** Cut list for reading: place, cut ID, time and the motions it belongs to. */
+function describeCuts(doc: PixelDocument): string {
+  return doc.frames
+    .map((f, i) => {
+      const tags = tagsOf(doc, f.id)
+      return `${i + 1}. ${f.id} · ${f.durationMs}ms${tags.length > 0 ? ` · 동작 ${tags.join(', ')}` : ''}`
+    })
+    .join('\n')
 }
 
 /** A confirmed version, read only. Versions are never written by any tool (promise 7). */
@@ -261,7 +287,8 @@ const readTool = defineTool({
     const history = await recentEdits(t.stage, draft.history.done)
     const head = [
       `${t.asset.meta.name} (${t.asset.meta.assetId}) · 단계 ${t.versions.stageId} · ${args.version === undefined ? (t.stage === t.versions ? '작업본' : '이 실행의 AI 작업본(사본)') : `확정 판 v${args.version}(읽기만)`}`,
-      `크기 ${doc.width}×${doc.height} · 팔레트 ${doc.palette.length}색 · 프레임 ${doc.frames.map((f) => `${f.id}(${f.durationMs}ms)`).join(', ')}`,
+      `크기 ${doc.width}×${doc.height} · 팔레트 ${doc.palette.length}색 · 컷 ${doc.frames.length}개(순번. 컷 ID · 시간 · 동작):\n${describeCuts(doc)}`,
+      ...(ctx.key.cuts ? [`이 실행이 고칠 수 있는 컷: ${ctx.key.cuts.join(', ')} · 다른 컷은 잠겨 있습니다`] : []),
       args.version === undefined ? `문서 해시(baseHash): ${documentHash(doc)}` : `작업본 문서 해시(baseHash): ${documentHash(draft.document)}`,
       `레이어(위부터):\n${describeLayers(doc)}`,
       `최근 편집(새것부터): ${history || '없음'}`,
@@ -309,7 +336,7 @@ const setCellsTool = defineTool({
     requireEdit(ctx)
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
-    const frameId = frameOf(doc, args.frame)
+    const frameId = editFrame(ctx, doc, args.frame)
     assertBase(doc, args.baseHash)
     const seen = new Set<string>()
     for (const c of args.cells) {
@@ -331,7 +358,7 @@ const replaceColorTool = defineTool({
     requireEdit(ctx)
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
-    const frameId = frameOf(doc, args.frame)
+    const frameId = editFrame(ctx, doc, args.frame)
     assertBase(doc, args.baseHash)
     const grid = await layerGrid(doc, t.ctx, args.layer, frameId)
     const cells = replaceColor(grid, args.from, args.to, clampRect(args.rect, doc.width, doc.height))
@@ -349,7 +376,7 @@ const fillTool = defineTool({
     requireEdit(ctx)
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
-    const frameId = frameOf(doc, args.frame)
+    const frameId = editFrame(ctx, doc, args.frame)
     assertBase(doc, args.baseHash)
     if (args.x >= doc.width || args.y >= doc.height) throw new Error(`캔버스(${doc.width}×${doc.height}) 밖 칸: (${args.x}, ${args.y})`)
     const grid = await layerGrid(doc, t.ctx, args.layer, frameId)
@@ -378,7 +405,7 @@ const copyRegionTool = defineTool({
     requireEdit(ctx)
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
-    const frameId = frameOf(doc, args.frame)
+    const frameId = editFrame(ctx, doc, args.frame)
     assertBase(doc, args.baseHash)
     const sourceDoc = args.source.version === undefined ? doc : await versionDoc(t, args.source.version)
     const sourceFrame = frameOf(sourceDoc, args.source.frame)
@@ -429,6 +456,39 @@ const undoTool = defineTool({
       }
       return images
     })
+  }
+})
+
+const durationsTool = defineTool({
+  name: 'pixel_set_durations',
+  title: '컷 시간 바꾸기',
+  description:
+    '컷마다 보이는 시간(ms, 1–60000 정수)을 바꿉니다. durations는 { 컷 ID: ms }. 하나라도 잘못되었거나 baseHash가 지금 문서와 다르면 아무것도 바꾸지 않습니다. ' +
+    '결과에 전후 시간과 새 문서 해시가 옵니다.',
+  readOnly: false,
+  input: {
+    asset: assetArg,
+    durations: z.record(z.string(), int).describe('{ 컷 ID: ms }'),
+    baseHash: baseHashArg,
+    reason: reasonArg
+  },
+  async run(ctx, args) {
+    requireEdit(ctx)
+    const t = await target(ctx, args.asset)
+    const doc = (await t.stage.readDraft()).document
+    const ids = Object.keys(args.durations)
+    if (ids.length === 0) throw new Error('바꿀 컷 시간이 없습니다')
+    for (const id of ids) assertCut(ctx, doc, frameOf(doc, id))
+    assertBase(doc, args.baseHash)
+    const changes = setFrameDurations(doc, args.durations)
+    if (changes.length === 0) return { text: `모든 컷이 이미 그 시간이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
+    const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes, guard: () => assertLive(ctx) }))
+    if (!saved) return { text: `바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
+    const lines = ids.map((id) => `${doc.frames.findIndex((f) => f.id === id) + 1}번 컷 ${id}: ${doc.frames.find((f) => f.id === id)?.durationMs}ms → ${args.durations[id]}ms`)
+    return {
+      text: [`컷 시간을 바꿨습니다(편집 ID ${saved.bundle.id} · 이유 「${saved.bundle.reason}」)`, ...lines, `새 문서 해시(다음 편집의 baseHash): ${saved.bundle.afterHash}`].join('\n'),
+      images: []
+    }
   }
 })
 
@@ -485,7 +545,7 @@ const previewTool = defineTool({
 })
 
 /** The fixed tool set (promise 8). Nothing runs scripts or shell commands. */
-export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, undoTool, checksTool, previewTool]
+export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool]
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {

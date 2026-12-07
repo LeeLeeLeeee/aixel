@@ -15,6 +15,7 @@ const INSTRUCTIONS = [
   '1) pixel_read로 고칠 레이어를 골라 읽고, 문서 해시(baseHash)와 칸 격자를 받습니다.',
   '2) pixel_set_cells·pixel_replace_color·pixel_fill·pixel_copy_region으로 고칩니다. 칸마다 지금 색(before), 직전 해시(baseHash), 이유(reason)가 필요합니다. 하나라도 맞지 않으면 아무것도 바뀌지 않습니다.',
   '3) 거절되면 pixel_read로 다시 읽고 고칩니다. 그사이 사람이 같은 칸을 고쳤을 수 있습니다. 사람의 손질을 덮지 않습니다.',
+  '컷(프레임)은 frame 인자에 컷 ID로 고릅니다. 컷 시간은 pixel_set_durations로 바꿉니다. 열쇠가 컷을 정한 실행은 그 컷만 고치고 다른 컷은 잠겨 있습니다.',
   '4) 결과의 전후 그림을 보고 확인합니다. 잘못 고쳤으면 pixel_undo로 이 실행의 최근 편집을 되돌립니다.',
   '5) 판 확정은 사람이 앱에서 합니다. 이 서버에는 확정, 파일 쓰기, 셸 명령 도구가 없습니다.'
 ].join('\n')
