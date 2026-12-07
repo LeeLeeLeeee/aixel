@@ -57,3 +57,10 @@ app.on('will-quit', () => {
 // Pixel editor (M1).
 import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
+
+// AI runs (M2): one queue for CLI runs and in-app jobs.
+import { registerRunIpc, stopRuns } from './runner/ipc'
+void app.whenReady().then(registerRunIpc)
+app.on('before-quit', () => {
+  void stopRuns()
+})

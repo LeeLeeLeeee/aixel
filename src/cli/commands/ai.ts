@@ -4,6 +4,7 @@ import { previewCommand } from './preview'
 import { readCommand } from './read'
 import { setCellsCommand } from './setCells'
 import { redoCommand, undoCommand } from './undo'
+import { runCommand } from './run'
 import type { Command } from './aiCommon'
 
 /** Headless reading, editing, checking and the AI tool servers (M1-mcp). */
@@ -15,7 +16,8 @@ export const AI_COMMANDS: Record<string, Command> = {
   check: checkCommand,
   preview: previewCommand,
   mcp: mcpCommand,
-  'mcp-http': mcpHttpCommand
+  'mcp-http': mcpHttpCommand,
+  run: runCommand
 }
 
 export const AI_USAGE = `
@@ -32,5 +34,11 @@ export const AI_USAGE = `
       앱 없이 stdio로 AI 도구(MCP)를 엽니다. 그 에셋과 단계의 작업본만 다룹니다.
   aixel mcp-http <라이브러리> --asset id --run 실행ID[,실행ID] [--permission read|edit] [--port N] [--key-file 열쇠.json]
       127.0.0.1에 MCP 서버를 열고 실행마다 열쇠를 하나씩 냅니다.
+  aixel run <라이브러리> <assetId> --tool claude|codex [--account 계정] [--model 모델] [--effort 깊이]
+      [--reason 이유 | --painted "x,y x,y" --reason 이유 | --check 질문] [--pick mine|ai|none | --discard yes]
+      앱과 같은 대기열, 열쇠, AI 작업본으로 실행 하나를 돌립니다. 끝나면 결과(AI 칸, 겹친 칸)를 보여 주고,
+      --pick이면 겹친 칸을 모두 그쪽으로 골라 받아들이고, --discard yes면 버립니다.
+      확인용: --human-after-edit 레이어,x,y,#색 (AI의 첫 편집 뒤 사람이 단계 작업본의 칸을 고침),
+      --cancel-on-edit yes [--cut-delay 초] (AI의 첫 편집 뒤 취소. 열쇠는 바로 끊고 프로그램은 그 초 뒤에 끝냄)
   (모든 명령에 --stage 단계ID. 비우면 04 손질)
 `

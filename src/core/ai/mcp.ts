@@ -45,6 +45,7 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
+          ctx.onError?.(tool.name, message)
           const hint = tool.readOnly ? '' : tool.name === 'pixel_undo' ? '\n아무것도 바뀌지 않았습니다.' : '\n아무것도 바뀌지 않았습니다. 다음: pixel_read로 다시 읽고 새 baseHash와 before로 고쳐 주세요. 그사이 사람이 고친 칸은 덮지 않습니다.'
           return { isError: true, content: [{ type: 'text', text: `${message}${hint}` }] }
         }
@@ -74,9 +75,15 @@ const MAX_BODY = 4 * 1024 * 1024
  * key as `Authorization: Bearer <token>`. Each request gets a fresh server bound to that key, so one run never
  * sees another run's assets. Browser pages are refused (any `Origin` header), which also stops DNS rebinding.
  */
-export async function startAiHttpServer(keys: KeyRing, opts: { port?: number } = {}): Promise<AiHttpServer> {
+export interface AiHttpOptions {
+  port?: number
+  /** A tool call of a live key was refused; the run launcher keeps these in the run record. */
+  onToolError?(key: RunKey, tool: string, message: string): void
+}
+
+export async function startAiHttpServer(keys: KeyRing, opts: AiHttpOptions = {}): Promise<AiHttpServer> {
   const http = createServer((req, res) => {
-    handle(keys, req, res).catch((error: unknown) => {
+    handle(keys, opts, req, res).catch((error: unknown) => {
       if (!res.headersSent) reply(res, 500, error instanceof Error ? error.message : String(error))
     })
   })
@@ -96,7 +103,7 @@ export async function startAiHttpServer(keys: KeyRing, opts: { port?: number } =
   }
 }
 
-async function handle(keys: KeyRing, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handle(keys: KeyRing, opts: AiHttpOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const path = (req.url ?? '').split('?')[0]
   if (path !== '/mcp') return reply(res, 404, '없는 주소입니다')
   if (req.headers.origin !== undefined) return reply(res, 403, '브라우저에서 온 요청은 받지 않습니다')
@@ -115,7 +122,8 @@ async function handle(keys: KeyRing, req: IncomingMessage, res: ServerResponse):
   const server = buildMcpServer({
     key,
     isLive: () => keys.isLive(key.token),
-    track: <T>(work: () => Promise<T>): Promise<T> => keys.track(key.token, work)
+    track: <T>(work: () => Promise<T>): Promise<T> => keys.track(key.token, work),
+    onError: (tool, message) => opts.onToolError?.(key, tool, message)
   })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   res.on('close', () => {

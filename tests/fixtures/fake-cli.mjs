@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+// A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
+// each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
+// the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, exitCode?, noEnd? }
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
+const args = process.argv.slice(2)
+const codex = args[0] === 'exec'
+const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
+const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+let url
+let token
+if (codex) {
+  const urlArg = args.find((a) => a.startsWith('mcp_servers.aixel.url='))
+  url = JSON.parse(urlArg.slice('mcp_servers.aixel.url='.length))
+  token = process.env.AIXEL_RUN_KEY
+  out({ type: 'thread.started' })
+} else {
+  const config = JSON.parse(args[args.indexOf('--mcp-config') + 1])
+  url = config.mcpServers.aixel.url
+  token = config.mcpServers.aixel.headers.Authorization.replace('Bearer ', '')
+  out({ type: 'system', subtype: 'init', model: 'fake' })
+}
+
+async function call(name, input) {
+  const client = new Client({ name: 'fake', version: '0' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
+  try {
+    const result = await client.callTool({ name, arguments: input })
+    return result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+  } finally {
+    await client.close()
+  }
+}
+
+let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body' }))?.[1]
+for (const [i, cells] of plan.edits.entries()) {
+  try {
+    const text = await call('pixel_set_cells', { layer: 'body', baseHash: hash, reason: `가짜 편집 ${i + 1}`, cells })
+    hash = /baseHash\): (\w+)/.exec(text)?.[1] ?? hash
+    out(codex ? { type: 'item.completed', item: { type: 'agent_message', text: `편집 ${i + 1}` } } : { type: 'assistant', message: { content: [{ type: 'text', text: `편집 ${i + 1}` }] } })
+  } catch (error) {
+    process.stderr.write(`call failed: ${error.message}\n`)
+  }
+  if (i === 0 && plan.waitAfterFirstMs) await sleep(plan.waitAfterFirstMs)
+}
+if (!plan.noEnd) {
+  out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '가짜 실행을 끝냈습니다' })
+}
+process.exit(plan.exitCode ?? 0)

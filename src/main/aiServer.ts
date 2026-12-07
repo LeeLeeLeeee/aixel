@@ -2,23 +2,38 @@ import { KeyRing, type KeyGrant, type RunKey } from '../core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../core/ai/mcp'
 
 /**
- * The app's AI tool server (plan 4-6). It opens with the app on a free 127.0.0.1 port; the run launcher (M2)
- * asks for a key per run and cuts it on cancel. Until M2 there is no launcher, so nobody holds a key.
+ * The app's AI tool server (plan 4-6). It opens with the app on a free 127.0.0.1 port; the run launcher
+ * (`runner/`) asks for a key per run, binds it to the run's AI draft, and cuts it on cancel.
  */
 const keys = new KeyRing()
-let server: AiHttpServer | null = null
+let server: Promise<AiHttpServer> | null = null
+let toolErrors: ((key: RunKey, tool: string, message: string) => void) | null = null
 
-export async function startAiServer(): Promise<AiHttpServer> {
-  if (server) return server
-  server = await startAiHttpServer(keys)
-  console.log(`aixel AI 도구 서버: ${server.url}`)
+export function startAiServer(): Promise<AiHttpServer> {
+  server ??= startAiHttpServer(keys, { onToolError: (key, tool, message) => toolErrors?.(key, tool, message) }).then((s) => {
+    console.log(`aixel AI 도구 서버: ${s.url}`)
+    return s
+  })
+  server.catch(() => {
+    server = null
+  })
   return server
 }
 
 export async function stopAiServer(): Promise<void> {
   const running = server
   server = null
-  await running?.close()
+  await (await running?.catch(() => null))?.close()
+}
+
+/** The key ring the run launcher issues from. */
+export function aiKeys(): KeyRing {
+  return keys
+}
+
+/** Who hears about refused tool calls (the run launcher keeps them in the run record). */
+export function onAiToolError(listener: (key: RunKey, tool: string, message: string) => void): void {
+  toolErrors = listener
 }
 
 export function issueRunKey(grant: KeyGrant): RunKey {

@@ -1,0 +1,323 @@
+import { chmod, readFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { RunStartRequest, RunView } from '../../src/shared/runs'
+import { compareRun, createAiDraft, openAiDraft, outsidePainted, readAiBase, takeRun } from '../../src/core/aiDraft'
+import { KeyRing } from '../../src/core/ai/keys'
+import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
+import { callTool } from '../../src/core/ai/tools'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import type { Library } from '../../src/core/library'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { decodePng, pixelAt } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createRunner, type Runner } from '../../src/main/runner/runner'
+import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+const BLUE = '#2a5a7a'
+const FAKE = resolve(__dirname, '../fixtures/fake-cli.mjs')
+
+interface Setup {
+  lib: Library
+  assetId: string
+  stage: StageStore<PixelDocument>
+}
+
+async function setup(): Promise<Setup> {
+  const lib = await tempLibrary()
+  const png = await writeSamplePng(await tempDir())
+  const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED, BLUE] })
+  return { lib, assetId, stage: new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch') }
+}
+
+const hashOf = async (stage: StageStore<PixelDocument>): Promise<string> => documentHash((await stage.readDraft()).document)
+
+async function cell(stage: StageStore<PixelDocument>, x: number, y: number): Promise<string | null> {
+  const layer = (await stage.readDraft()).document.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('no pixel layer')
+  const cel = layer.cels.f1
+  return pixelAt(decodePng(await stage.asset.blobs.get(cel.image)), x - cel.x, y - cel.y)
+}
+
+async function paint(stage: StageStore<PixelDocument>, x: number, y: number, before: string | null, after: string | null, author: 'human' | `run:${string}` = 'human'): Promise<void> {
+  const change: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y, before, after }] }
+  await stage.applyEdit({ author, reason: '시험', baseHash: await hashOf(stage), changes: [change] })
+}
+
+describe('AI draft: copy, compare, take in (plan 4-6)', () => {
+  it('splits AI cells, the person cells and overlaps, and takes only what was picked', async () => {
+    const s = await setup()
+    const base = (await s.stage.readDraft()).document
+    await createAiDraft(s.stage.asset, '04-touch', 'r1', base)
+    const ai = openAiDraft(s.stage.asset, '04-touch', 'r1')
+    await paint(ai, 0, 0, null, RED, 'run:r1') // AI only
+    await paint(ai, 5, 3, null, RED, 'run:r1') // overlap
+    await paint(ai, 0, 3, null, BLUE, 'run:r1') // both the same colour: no overlap
+    await paint(s.stage, 5, 3, null, BLUE) // person, same cell
+    await paint(s.stage, 3, 0, null, DARK) // person only
+    await paint(s.stage, 0, 3, null, BLUE)
+    const ctx = { blobs: s.stage.asset.blobs }
+    const aiDoc = (await ai.readDraft()).document
+    const mine = (await s.stage.readDraft()).document
+    const cmp = await compareRun(await readAiBase(s.stage.asset, '04-touch', 'r1'), aiDoc, mine, ctx)
+    expect(cmp.aiCells.map((c) => [c.x, c.y, c.ai])).toEqual([[0, 0, RED]])
+    expect(cmp.mineCount).toBe(1)
+    expect(cmp.overlaps).toEqual([{ layerId: 'body', frameId: 'f1', x: 5, y: 3, base: null, ai: RED, mine: BLUE }])
+    expect(outsidePainted(cmp.aiCells, [{ x: 0, y: 0 }])).toEqual([])
+    expect(outsidePainted(cmp.aiCells, [{ x: 1, y: 0 }])).toEqual([{ x: 0, y: 0 }])
+
+    const draftHash = documentHash(mine)
+    const input = { stage: s.stage, base, ai: aiDoc, ctx, runId: 'r1', draftHash, reason: '받아들임' }
+    await expect(takeRun({ ...input, picks: [] })).rejects.toThrow('겹친 칸 1개를 아직 고르지 않았습니다')
+    const taken = await takeRun({ ...input, picks: [{ layerId: 'body', frameId: 'f1', x: 5, y: 3, keep: 'mine' }] })
+    expect(taken.taken).toBe(1)
+    expect(taken.bundle?.author).toBe('run:r1')
+    expect(await cell(s.stage, 0, 0)).toBe(RED)
+    expect(await cell(s.stage, 5, 3)).toBe(BLUE)
+    expect(await cell(s.stage, 3, 0)).toBe(DARK)
+    // The same result looked at before that change is refused now.
+    await expect(takeRun({ ...input, picks: [{ layerId: 'body', frameId: 'f1', x: 5, y: 3, keep: 'ai' }] })).rejects.toThrow('결과를 본 뒤 작업본이 바뀌었습니다')
+  })
+
+  it('binds a key to the AI draft: tools edit the copy, never the stage draft', async () => {
+    const s = await setup()
+    const before = await hashOf(s.stage)
+    const baseHash = await createAiDraft(s.stage.asset, '04-touch', 'r2', (await s.stage.readDraft()).document)
+    const keys = new KeyRing()
+    const key = keys.issue({ runId: 'r2', libraryRoot: s.lib.root, assets: [s.assetId], stageId: '04-touch', permission: 'edit', aiDraft: openAiDraft(s.stage.asset, '04-touch', 'r2').stageId })
+    const out = await callTool({ key, isLive: () => keys.isLive(key.token) }, 'pixel_set_cells', { layer: 'body', baseHash, reason: 'AI', cells: [{ x: 0, y: 0, before: null, after: RED }] })
+    expect(out.text).toContain('고쳤습니다')
+    expect(await hashOf(s.stage)).toBe(before)
+    expect(await cell(openAiDraft(s.stage.asset, '04-touch', 'r2'), 0, 0)).toBe(RED)
+    const read = await callTool({ key, isLive: () => true }, 'pixel_read', { layer: 'body' })
+    expect(read.text).toContain('이 실행의 AI 작업본(사본)')
+  })
+})
+
+// ---------- the runner with a fake CLI ----------
+
+let servers: AiHttpServer[] = []
+afterEach(async () => {
+  await Promise.all(servers.map((s) => s.close()))
+  servers = []
+  delete process.env.FAKE_PLAN
+})
+
+async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: RunView[] }> {
+  await chmod(FAKE, 0o755)
+  const keys = new KeyRing()
+  const changes: RunView[] = []
+  const box: { runner: Runner | null } = { runner: null }
+  const server = await startAiHttpServer(keys, { onToolError: (key, tool, message) => box.runner?.noteRefused(key.runId, tool, message) })
+  servers.push(server)
+  const runner = createRunner({
+    bridge: opts.bridge ?? defaultBridge,
+    keys,
+    mcpUrl: async () => server.url,
+    limit: opts.limit,
+    termDelayMs: opts.termDelayMs,
+    stopGraceMs: 2000,
+    toolPaths: { claude: FAKE, codex: FAKE },
+    onChanged: (run) => changes.push(run)
+  })
+  box.runner = runner
+  keys.onLateCall = (runId) => runner.noteLateCall(runId)
+  return { runner, keys, changes }
+}
+
+function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: RunStartRequest['task'] = { kind: 'redo', redo: { kind: 'reason', reason: '눈을 밝게' } }): RunStartRequest {
+  return { target: { root: s.lib.root, assetId: s.assetId, stageId: '04-touch' }, task, worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }, seenDraftHash: seen }
+}
+
+describe('runner: one run, one AI draft', () => {
+  for (const tool of ['claude', 'codex'] as const) {
+    it(`${tool}: a person editing the same cell meanwhile shows as an overlap to pick`, async () => {
+      const s = await setup()
+      const { runner } = await makeRunner()
+      process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }], [{ x: 5, y: 0, before: null, after: RED }]] })
+      const started = await runner.start(request(s, tool, await hashOf(s.stage)))
+      expect(started.ok).toBe(true)
+      if (!started.ok) return
+      // The person paints (0,0) in the stage draft while the run works on its copy.
+      await paint(s.stage, 0, 0, null, BLUE)
+      const ended = await runner.settled(started.run.runId)
+      expect(ended?.state).toBe('done')
+      expect(ended?.decision).toBe('waiting')
+      expect(ended?.message).toBe(tool === 'claude' ? '가짜 실행을 끝냈습니다' : '편집 2')
+      expect(await cell(s.stage, 5, 0)).toBeNull() // nothing reached the stage draft yet
+      const result = await runner.result(started.run.runId)
+      expect(result?.aiCells.map((c) => [c.x, c.y])).toEqual([[5, 0]])
+      expect(result?.mineCount).toBe(0)
+      expect(result?.overlaps.map((o) => [o.x, o.y, o.ai, o.mine])).toEqual([[0, 0, RED, BLUE]])
+      expect(result?.edits.map((e) => e.reason)).toEqual(['가짜 편집 1', '가짜 편집 2'])
+      expect(result?.afterPreview?.startsWith('data:image/png;base64,')).toBe(true)
+      if (!result) return
+      const missing = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+      expect(missing.ok).toBe(false)
+      const accepted = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [{ layerId: 'body', frameId: 'f1', x: 0, y: 0, keep: 'mine' }] })
+      expect(accepted).toMatchObject({ ok: true, message: `실행 ${started.run.number}의 결과를 받아들였습니다(1칸)` })
+      expect(await cell(s.stage, 0, 0)).toBe(BLUE)
+      expect(await cell(s.stage, 5, 0)).toBe(RED)
+      expect(await openAiDraft(s.stage.asset, '04-touch', started.run.runId).hasDraft()).toBe(false)
+      expect((await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })).ok).toBe(false)
+      const record = JSON.parse(await readFile(join(s.stage.asset.dir, 'runs', started.run.runId, 'run.json'), 'utf8'))
+      expect(record.view.decision).toBe('accepted')
+    })
+
+    it(`${tool}: a canceled run's late calls and result are refused; the stage draft stays as it was`, async () => {
+      const s = await setup()
+      const { runner } = await makeRunner({ termDelayMs: 1500 })
+      process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }], [{ x: 5, y: 0, before: null, after: RED }]], waitAfterFirstMs: 600 })
+      const before = await hashOf(s.stage)
+      const started = await runner.start(request(s, tool, before))
+      if (!started.ok) throw new Error(started.error)
+      const ai = openAiDraft(s.stage.asset, '04-touch', started.run.runId)
+      while ((await ai.readDraft()).history.done.length === 0) await new Promise((r) => setTimeout(r, 50))
+      const canceled = await runner.cancel(started.run.runId)
+      expect(canceled.ok).toBe(true)
+      const ended = await runner.settled(started.run.runId)
+      expect(ended?.state).toBe('canceled')
+      expect(ended?.cancelReason).toBe('사람이 취소함')
+      expect(ended?.lateResultRefused).toBe(true)
+      expect(await hashOf(s.stage)).toBe(before)
+      expect(await ai.hasDraft()).toBe(false)
+      expect(await runner.result(started.run.runId)).toBeNull()
+      expect((await runner.log(started.run.runId))?.lines.some((l) => l.text.includes('받지 않았습니다'))).toBe(true)
+    })
+  }
+
+  it('a new run of the same stage cuts the old one; the queue keeps its limit', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner({ limit: 1 })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs: 3000 })
+    const first = await runner.start(request(s, 'claude', null))
+    if (!first.ok) throw new Error(first.error)
+    // Another asset waits behind it.
+    const other = await setup()
+    const otherLib = other.lib
+    const waiting = await runner.start({ ...request(other, 'codex', null), target: { root: otherLib.root, assetId: other.assetId, stageId: '04-touch' } })
+    if (!waiting.ok) throw new Error(waiting.error)
+    expect(runner.get(waiting.run.runId)?.state).toBe('queued')
+    expect(runner.get(waiting.run.runId)?.ahead).toBe(0)
+    const redo = await runner.start(request(s, 'codex', null, { kind: 'redo', redo: { kind: 'reason', reason: '다시' } }))
+    if (!redo.ok) throw new Error(redo.error)
+    expect(redo.message).toContain(`실행 ${first.run.number}`)
+    expect(runner.get(first.run.runId)).toMatchObject({ state: 'canceled', cancelReason: '다시 요청으로 끊음' })
+    expect(runner.active({ root: s.lib.root, assetId: s.assetId, stageId: '04-touch' })?.runId).toBe(redo.run.runId)
+    await runner.cancel(redo.run.runId)
+    await runner.cancel(waiting.run.runId)
+  })
+
+  it('refuses cuts (M4), zero painted cells, agy, and a stale seen hash', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    expect(await runner.start(request(s, 'claude', null, { kind: 'redo', redo: { kind: 'cuts', reason: 'x', frameIds: ['f1'] } }))).toMatchObject({ ok: false })
+    expect(await runner.start(request(s, 'claude', null, { kind: 'redo', redo: { kind: 'painted', reason: 'x', cells: [] } }))).toMatchObject({ ok: false, error: '칠한 곳이 없어 다시 요청할 수 없습니다' })
+    const agy = request(s, 'claude', null)
+    expect(await runner.start({ ...agy, worker: { type: 'cli', choice: { tool: 'agy', account: null, model: null, effort: null } } })).toMatchObject({ ok: false })
+    expect(await runner.start(request(s, 'claude', 'not-the-hash'))).toMatchObject({ ok: false })
+    expect(await runner.queue(s.lib.root)).toMatchObject({ running: [], waiting: [] })
+  })
+
+  it('a failed run keeps only its record; its AI draft is thrown away', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], exitCode: 3, noEnd: true })
+    const started = await runner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    const ended = await runner.settled(started.run.runId)
+    expect(ended?.state).toBe('failed')
+    expect(ended?.failure?.reason).toContain('끝 코드 3')
+    expect(await openAiDraft(s.stage.asset, '04-touch', started.run.runId).hasDraft()).toBe(false)
+    expect(await cell(s.stage, 0, 0)).toBeNull()
+  })
+
+  it('numbers runs per library and closes runs an earlier app session left going', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [], waitAfterFirstMs: 0 })
+    const a = await runner.start(request(s, 'claude', null, { kind: 'check', question: '눈이 보이나요?' }))
+    if (!a.ok) throw new Error(a.error)
+    await runner.settled(a.run.runId)
+    const b = await runner.start(request(s, 'claude', null))
+    if (!b.ok) throw new Error(b.error)
+    expect(b.run.number).toBe(a.run.number + 1)
+    await runner.settled(b.run.runId)
+    // An app that quit while a run was going: its record says running.
+    const file = join(s.stage.asset.dir, 'runs', b.run.runId, 'run.json')
+    const record = JSON.parse(await readFile(file, 'utf8'))
+    record.view.state = 'running'
+    await (await import('node:fs/promises')).writeFile(file, JSON.stringify(record))
+    const later = (await makeRunner()).runner
+    const runs = await later.assetRuns(s.lib.root, s.assetId)
+    expect(runs.map((r) => r.number)).toEqual([b.run.number, a.run.number])
+    expect(runs[0]).toMatchObject({ state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' } })
+  })
+})
+
+describe('runner: the stage functions it calls', () => {
+  it('01 design: the pictures the run left become candidates, with where they came from', async () => {
+    const s = await setup()
+    const added: { file: string; runId: string; tool?: string; fromCandidate?: string }[] = []
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareDesignRun: async (_p, runDir) => ({ prompt: `시안 2장을 ${runDir}/out에`, count: 2 }),
+      readDesignOutputs: async (_p, runDir) => [{ file: `${runDir}/out/candidate-1.png` }, { file: `${runDir}/out/candidate-2.png`, fromCandidate: 'c1' }],
+      appendDesignCandidates: async (_t, candidates, guard) => {
+        guard?.()
+        added.push(...candidates)
+        return candidates.map((_c, i) => ({ id: `n${i + 1}` }))
+      }
+    }
+    const { runner } = await makeRunner({ bridge })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [] })
+    const started = await runner.start({ ...request(s, 'codex', null, { kind: 'redo', redo: { kind: 'reason', reason: '더 밝게' }, design: { count: 2, fromCandidate: 'c3' } }), target: { root: s.lib.root, assetId: s.assetId, stageId: '01-design' } })
+    if (!started.ok) throw new Error(started.error)
+    const ended = await runner.settled(started.run.runId)
+    expect(ended).toMatchObject({ state: 'done', decision: 'accepted', progress: { done: 2, total: 2 } })
+    expect(added.map((c) => [c.tool, c.fromCandidate])).toEqual([['codex', 'c3'], ['codex', 'c1']])
+    expect((await runner.result(started.run.runId))?.candidateIds).toEqual(['n1', 'n2'])
+  })
+
+  it('a stage script runs in the same queue; its result is accepted through the stage after a restart', async () => {
+    const s = await setup()
+    const accepted: string[] = []
+    const draft = (await s.stage.readDraft()).document
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      serializePreparedRun: (p) => ({ from: 'json', assetId: p.target.assetId }),
+      restorePreparedRun: async (raw) => {
+        if (raw === null || typeof raw !== 'object' || !('from' in raw) || raw.from !== 'json') throw new Error('bad prepared.json')
+        return { ...(await defaultBridge.prepare(request(s, 'claude', null, { kind: 'check', question: 'restored' }))) }
+      },
+      runPixelStage: async (_p, _dir, o) => {
+        o.progress('칸에 맞추는 중', 1, 2)
+        return { document: { ...draft, palette: [...draft.palette] } }
+      },
+      parseScriptResult: (raw) => {
+        if (raw === null || typeof raw !== 'object' || !('document' in raw)) throw new Error('bad result')
+        return { document: raw.document as PixelDocument }
+      },
+      acceptPixelStage: async (p, _r, runId) => {
+        accepted.push(`${p.task.kind === 'check' ? p.task.question : p.task.kind}:${runId}`)
+      }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start({ ...request(s, 'claude', null, { kind: 'stage' }), worker: { type: 'app', job: 'script', name: '02 픽셀 변환' } })
+    if (!started.ok) throw new Error(started.error)
+    expect(await runner.settled(started.run.runId)).toMatchObject({ state: 'done', decision: 'waiting', progress: { done: 1, total: 2 } })
+    // The app restarts: the prepared values come back from prepared.json, not from preparing anew.
+    const later = (await makeRunner({ bridge })).runner
+    await later.assetRuns(s.lib.root, s.assetId)
+    const result = await later.result(started.run.runId)
+    if (!result) throw new Error('no result')
+    const done = await later.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+    expect(done.ok).toBe(true)
+    expect(accepted).toEqual([`restored:${started.run.runId}`])
+  })
+})

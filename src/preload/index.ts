@@ -28,3 +28,24 @@ const editorApi: AixelEditorApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
+
+// AI runs (M2).
+import { RUN_IPC, type AixelRunsApi, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
+
+const runsApi: AixelRunsApi = {
+  startRun: (request) => ipcRenderer.invoke(RUN_IPC.start, request) as Promise<RunActResult>,
+  cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult>,
+  runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
+  acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunActResult>,
+  discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
+  runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,
+  assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,
+  runLog: (runId) => ipcRenderer.invoke(RUN_IPC.log, runId) as Promise<RunLog | null>,
+  onRunChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, run: RunView): void => listener(run)
+    ipcRenderer.on(RUN_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelRuns', runsApi)

@@ -1,0 +1,32 @@
+import { BrowserWindow, ipcMain } from 'electron'
+import { RUN_IPC, type RunAcceptRequest, type RunStartRequest } from '../../shared/runs'
+import { runService } from './service'
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** The window's run calls (`AixelRunsApi`); every run change is sent to every window. */
+export function registerRunIpc(): void {
+  const runs = runService()
+  ipcMain.handle(RUN_IPC.start, (_e, request: RunStartRequest) => runs.start(request))
+  ipcMain.handle(RUN_IPC.cancel, (_e, runId: string) => runs.cancel(runId))
+  ipcMain.handle(RUN_IPC.result, async (_e, runId: string) => {
+    try {
+      return { ok: true, result: await runs.result(runId) }
+    } catch (error) {
+      return { ok: false, error: errorText(error) }
+    }
+  })
+  ipcMain.handle(RUN_IPC.accept, (_e, request: RunAcceptRequest) => runs.accept(request))
+  ipcMain.handle(RUN_IPC.discard, (_e, runId: string) => runs.discard(runId))
+  ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
+  ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))
+  ipcMain.handle(RUN_IPC.log, (_e, runId: string) => runs.log(runId))
+  runs.onChanged((run) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(RUN_IPC.changed, run)
+  })
+}
+
+/** On quit: cancel what is still going so no process outlives the app. */
+export function stopRuns(): Promise<void> {
+  return runService().stopAll('앱을 닫아 끊음')
+}
