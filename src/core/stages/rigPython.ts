@@ -47,7 +47,10 @@ export async function runRigPython(
   })
   const report = asRecord(raw, '리그 작업 결과')
   if (report.sourceHash !== sourceHash) throw new Error('리그 작업 결과의 원본 해시가 다릅니다')
-  if (!asBool(report.ok, '리그 작업 성공 여부')) throw new Error(asString(report.error, '리그 작업 오류'), { cause: failure })
+  if (!asBool(report.ok, '리그 작업 성공 여부')) {
+    // `detail` is the program's own exception text, kept for the run log; the message is said for a person.
+    throw new Error(asString(report.error, '리그 작업 오류'), { cause: typeof report.detail === 'string' ? new Error(report.detail, { cause: failure }) : failure })
+  }
   if (failure) throw new Error('리그 작업이 끝나지 않았습니다.', { cause: failure })
   const files = asArray(report.files, '리그 결과 파일').map((file) => asString(file, '리그 결과 경로'))
   const root = await realpath(out)

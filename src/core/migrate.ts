@@ -7,7 +7,7 @@ import { writeExportBundle, type ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asArray, asInt, asRecord } from './json'
-import type { Library } from './library'
+import { listProfiles, readProfile, type Library } from './library'
 import { BASE_PICTURE, PIXEL_EXPORT_STAGE } from './methods/pixel'
 import { parseAsepriteForComparison } from './methods/pixel/aseprite'
 import { PIXEL_SCHEMA_VERSION, type Frame, type FrameTag, type PixelDocument } from './methods/pixel/document'
@@ -15,7 +15,7 @@ import { applyFit, readRigFolder, skeletonFromJson, type RigFolderFiles, type Sk
 import type { RigFitJson, RigFolderPart } from './methods/pixel/rigFolder'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, pixelAt, type Rgba } from './png'
-import { JOINTS, PARTS, keepColorsFromRequest, readCharacterSpec, writeCharacterSpec } from './stages/character'
+import { JOINTS, PARTS, defaultsFor, keepColorsFromRequest, writeCharacterSpec } from './stages/character'
 import { reference } from './stages/pictures'
 import { rigFileName } from './stages/rigPython'
 import { versionRef } from './stages/state'
@@ -74,6 +74,18 @@ export class MigrationDeferred extends Error {
   }
 }
 
+export async function migrationProfile(lib: Library, gameId?: string) {
+  if (gameId !== undefined) {
+    if (!gameId || gameId.startsWith('.') || /[/\\]/.test(gameId)) throw new Error('게임 프로필 ID가 올바르지 않습니다')
+    const profile = await readProfile(lib, gameId)
+    if (profile.gameId !== gameId) throw new Error(`게임 프로필 ID가 파일 이름과 다릅니다: ${gameId}`)
+    return profile
+  }
+  const profiles = await listProfiles(lib)
+  if (profiles.length > 1) throw new Error(`게임 프로필이 여러 개입니다. --profile로 고르세요 (${profiles.map(({ gameId }) => gameId).join(', ')})`)
+  return profiles[0] ?? null
+}
+
 /** Fields of a game motion the document itself holds; everything else is carried as it is. */
 const LAYOUT_FIELDS = new Set(['frameWidth', 'frameHeight', 'frameCount', 'durations', 'loop'])
 /** The base picture's export writes only its size, so its game `durations` and `loop` are carried as they are. */
@@ -107,7 +119,7 @@ interface HandEdit {
  * compared with the game's pictures and its last hand-edited Aseprite files, pixels and times. If anything differs
  * nothing is written anywhere ({@link MigrationDeferred}); otherwise the game copy gets the lock file last.
  */
-export async function migrateRegistered(lib: Library, gameFolder: string, name: string, hooks?: { beforeLock?: () => Promise<void> }): Promise<MigrationResult> {
+export async function migrateRegistered(lib: Library, gameFolder: string, name: string, options?: { beforeLock?: () => Promise<void>; gameId?: string }): Promise<MigrationResult> {
   const game = await realpath(resolve(gameFolder))
   if (!(await exists(join(game, 'project.godot')))) throw new Error(`Godot 게임 폴더가 아닙니다(project.godot 없음): ${game}`)
   if (!name || name.startsWith('.') || /[/\\]/.test(name)) throw new Error(`등록 에셋 이름이 올바르지 않습니다: ${name}`)
@@ -163,12 +175,14 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     ? JSON.parse((await readOriginal(specPath, originals)).toString('utf8')) as { criteria?: { mustKeep?: unknown } } | null
     : null
   const keepColors = keepColorsFromRequest(legacySpec?.criteria?.mustKeep)
+  const profile = await migrationProfile(lib, options?.gameId)
   let version: VersionFile<PixelDocument> | undefined
   const gameFiles = await hashFolder(dir)
   // A name `asset.json` spells in another case than the disk (case-insensitive file systems) keeps the disk spelling.
   const spelled = new Map(Object.keys(gameFiles).map((path) => [path.toLowerCase(), path]))
   for (const [path, hash] of seen) gameFiles[spelled.get(path.toLowerCase()) ?? path] = hash
-  const created = await createAsset(lib, { kind: 'character', method: 'pixel', name, partRig: rig?.files.rig.body ?? undefined }, async (staged) => {
+  const created = await createAsset(lib, { kind: 'character', method: 'pixel', name, partRig: rig?.files.rig.body ?? undefined,
+    profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     for (const cel of doc.images) await staged.blobs.put(cel, 'png')
     if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
     if (rigInGame) staged.meta.rigInGame = rigInGame
@@ -179,10 +193,12 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
       for (const [path, bytes] of carried) staged.meta.carriedFiles[path] = await staged.blobs.put(bytes, 'png')
     }
     await saveAssetMeta(staged)
+    if (profile || keepColors.length) {
+      await writeCharacterSpec(staged, { request: name, profile, defaults: defaultsFor(profile), references: [], keepColors })
+    }
     const touch = await confirmMigrationStage(staged, PIXEL_EXPORT_STAGE, doc.document)
     version = touch
     if (rig) {
-      if (keepColors.length) await writeCharacterSpec(staged, { ...await readCharacterSpec(staged), keepColors })
       version = await migrateRigStages(staged, game, touch, base, rig, notes)
       checked.get(BASE_PICTURE)?.push(relative(game, rig.asepritePath).split(sep).join('/'))
     }
@@ -207,7 +223,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     gameFiles,
     bundleFiles: exportJson.files
   }
-  await hooks?.beforeLock?.()
+  await options?.beforeLock?.()
   // A game file saved while the migration ran would make the lock's base differ from the bundle it published.
   const now = await hashFolder(dir)
   const changed = Object.keys({ ...gameFiles, ...now }).filter((path) => gameFiles[path] !== now[path]).sort().map((path) => `${registeredDir}/${path}`)

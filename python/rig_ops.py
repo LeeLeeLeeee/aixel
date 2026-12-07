@@ -32,6 +32,37 @@ def read_plan(request, root):
     return {**plan, "poses": [{**pose, "ms": ms} for pose, ms in zip(poses, durations)]}
 
 
+def split_kept_faults(outline, drawn, before, old_shapes=()):
+    """Outline faults on cells whose 3x3 neighbourhood still looks exactly as the cut did before (old artwork) apart
+    from those near a changed cell (new pixels). A thin fault is about a whole shape: it is old only on a shape the
+    earlier picture already used unchanged (`old_shapes`). -> (new report, kept report)."""
+    old_shapes = set(old_shapes)
+    new_frames, kept_frames = [], []
+    for frame in outline["frames"]:
+        k = frame["frame"]
+        path = before[k - 1] if k - 1 < len(before) else None
+        earlier = pixel.load_rgba(path) if path else None
+        now = drawn[k - 1]
+        if earlier is None or earlier.shape != now.shape:
+            new_frames.append(frame)
+            continue
+        changed = (earlier != now).any(axis=-1)
+        h, w = changed.shape
+        fresh, old = [], []
+        for fault in frame["faults"]:
+            if fault["kind"] == "thin":
+                (old if fault["cell"][0] in old_shapes else fresh).append(fault)
+                continue
+            x, y = fault["x"], fault["y"]
+            near = changed[max(0, y - 1):min(h, y + 2), max(0, x - 1):min(w, x + 2)]
+            (fresh if near.any() else old).append(fault)
+        if fresh:
+            new_frames.append({**frame, "faults": fresh})
+        if old:
+            kept_frames.append({**frame, "faults": old})
+    return {**outline, "frames": new_frames}, {**outline, "frames": kept_frames}
+
+
 def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     original = pixel.load_rgba(root / request["original"]) if "original" in request else plan.setup["img"]
     if original.shape != plan.setup["img"].shape:
@@ -70,9 +101,16 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     if built:
         outline = read_json(built / "outline-check.json")
         diagnostics["outline"] = outline
-        issues = [{**issue, "outlineRule": issue["rule"], "rule": "outline"} for issue in outline_rules.summary(outline)]
-        # Existing partrig artwork was made with its own outlines. Keep reporting differences.
-        (warnings if data.get("reconstructed") else failures).extend(issues)
+        kept = None
+        if data.get("reconstructed") and drawn is not None and request.get("before"):
+            outline, kept = split_kept_faults(outline, drawn, request["before"], request.get("oldShapes", ()))
+        for issue in outline_rules.summary(outline):
+            # Existing partrig artwork was made with its own outlines: its kept cuts only warn, rebuilt cuts are checked.
+            target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
+            target.append({**issue, "outlineRule": issue["rule"], "rule": "outline"})
+        for issue in outline_rules.summary(kept) if kept else []:
+            warnings.append({**issue, "outlineRule": issue["rule"], "rule": "outline",
+                             "text": issue["text"] + " · 원래 그림 그대로인 칸"})
     plan_checks.sheet(plan, drawn, out)
     result = {
         "pass": not failures, "failRules": sorted({issue["rule"] for issue in failures}),

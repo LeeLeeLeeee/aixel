@@ -1,6 +1,7 @@
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { Point, RigPartLayer, RigPlacement, RigSkeleton } from './document'
-import type { PartrigMotionJson, PartrigPartsJson } from './rigFolder'
+import type { PartrigPartsJson } from './rigFolder'
+import { rotate, roundHalfEven } from './rigSolve'
 
 const origin: Point = { x: 0, y: 0 }
 const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
@@ -61,34 +62,64 @@ export function partrigSetup(layer: RigPartLayer, header: PartrigPartsJson, fram
   }
 }
 
-/** Replay the existing drawings. A relative move is the offset from the parent's anchor; a fixed part keeps its canvas position. */
-export function partrigMotionPlan(motion: Pick<PartrigMotionJson, 'repeat'>, layer: RigPartLayer, setup: RigSkeleton): RigMotionPlan {
+const tenth = (n: number): number => Math.round(n * 10) / 10
+
+/**
+ * Replay the existing drawings as rig poses. A turned variant (`p130_5`) becomes the bone's turn, so the bones stand
+ * where the cut draws its pivots and a further turn starts from the cut's pose; the variant itself is reused as the
+ * drawing for that angle. Bones follow `rig2d.solve`: a child sits at its parent's pivot plus the setup distance turned
+ * by the parent's angle, plus `move`. A relative move is the cut's offset from the parent's anchor (minus any cell
+ * by which partrig's anchor differs from the turned setup distance, so the build still lands on the drawn cell); a part
+ * placed on the canvas keeps its position (`fixedParts`). A variant without an angle in its name is shown by `attach`.
+ */
+export function partrigMotionPlan(loop: boolean, layer: RigPartLayer, setup: RigSkeleton): RigMotionPlan {
   const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape] as const))
   const base = new Map(layer.parts.map(({ id, baseShape }) => [id, baseShape]))
   const rest = new Map(setup.bones.map(({ id, pivot }) => [id, pivot]))
   const poses = Object.values(layer.frames).map((placements): RigPose => {
     const placed = new Map(placements.map((p) => [p.partId, p]))
-    const pivots = new Map<string, Point>()
+    const world = new Map<string, number>()
+    const solved = new Map<string, Point>()
+    const chosen = new Map<string, Point>()
     const pose: RigPose = { rot: {}, world: {}, ik: {}, move: {}, attach: {}, order: {} }
     pose.order = Object.fromEntries(placements.filter(({ z }) => z !== 0).map(({ partId, z }) => [partId, z]))
     for (const { id, parent, pivot } of setup.bones) {
       const part = placed.get(id)
+      const shape = part ? shapes.get(part.shapeId) : undefined
       const parentPart = parent === null ? undefined : placed.get(parent)
-      const expected = parent === null ? pivot : add(pivots.get(parent)!, subtract(pivot, rest.get(parent)!))
-      let target = expected
-      if (!part) pose.attach[id] = null
+      const parentWorld = parent === null ? 0 : world.get(parent) ?? 0
+      const setupGap = parent === null ? origin : subtract(pivot, rest.get(parent)!)
+      const expected = parent === null ? pivot : add(solved.get(parent)!, rotate(setupGap, parentWorld))
+      let drawnAt = parentWorld
+      let target: Point | null = null
+      if (!part || !shape) pose.attach[id] = null
       else {
-        if (part.shapeId !== base.get(id)) pose.attach[id] = part.shapeId
-        if (parentPart && part.offset) target = add(expected, part.offset)
-        else {
-          target = add(part, shapes.get(part.shapeId)?.pivot ?? origin)
+        const angle = part.shapeId === base.get(id) ? 0 : shape.angle
+        if (angle === null) pose.attach[id] = part.shapeId
+        drawnAt = angle ?? 0
+        const actual = add(part, shape.pivot ?? origin)
+        const parentShape = parentPart ? shapes.get(parentPart.shapeId) : undefined
+        if (parentPart && parentShape && part.offset) {
+          const hang = parentShape.anchors?.[id]
+          const turned = rotate(setupGap, parentWorld)
+          const drift = hang ? subtract(subtract(hang, parentShape.pivot ?? origin), { x: roundHalfEven(turned.x), y: roundHalfEven(turned.y) }) : origin
+          const parentActual = add(parentPart, parentShape.pivot ?? origin)
+          target = subtract(add(chosen.get(parent!)!, subtract(actual, parentActual)), drift)
+        } else {
+          target = actual
           if (parentPart) (pose.fixedParts ??= []).push(id)
         }
       }
-      pose.move[id] = subtract(target, expected)
-      pivots.set(id, target)
+      const turn = tenth(drawnAt - parentWorld)
+      if (turn !== 0) pose.rot[id] = turn
+      world.set(id, parentWorld + turn)
+      const move = target ? { x: Math.round(target.x - expected.x), y: Math.round(target.y - expected.y) } : origin
+      if (move.x !== 0 || move.y !== 0) pose.move[id] = move
+      const bone = add(expected, move)
+      solved.set(id, bone)
+      chosen.set(id, target ?? { x: roundHalfEven(bone.x), y: roundHalfEven(bone.y) })
     }
     return pose
   })
-  return { poses, cuts: poses.map((pose) => ({ turn: Object.keys(pose.order).length > 0 })), ground: 'none', loop: motion.repeat !== 1, travel: 0, hit: null, reconstructed: true }
+  return { poses, cuts: poses.map((pose) => ({ turn: Object.keys(pose.order).length > 0 })), ground: 'none', loop, travel: 0, hit: null, reconstructed: true }
 }
