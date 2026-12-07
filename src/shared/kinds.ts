@@ -141,11 +141,14 @@ export interface EdgeBox {
 }
 
 export interface PoseCell {
-  /** The cut (frame id) of the 06 document that shows this pose. */
+  /** The cut (frame id) of the 06 document that shows this pose. Made by the core when the drawn poses are taken in. */
   frameId: string
-  /** Pixel cells (0 to size − 1), both on opaque cells. */
-  grip: CellPoint
-  tip: CellPoint
+  /**
+   * Pixel cells (0 to size − 1), both on opaque cells. null between taking in the drawn poses and marking the points
+   * (2-1절); 06 is confirmed only with all eight points set and four different cuts.
+   */
+  grip: CellPoint | null
+  tip: CellPoint | null
 }
 
 /**
@@ -314,4 +317,32 @@ export function propCanvas(prop: PropSettings): { width: number; height: number 
     return { width: Math.ceil((cols + rows) * prop.tileSize / 2), height: Math.ceil((cols + rows) * prop.tileSize / 4 + prop.heightAllowance * prop.tileSize) }
   }
   return { width: cols * prop.tileSize, height: (rows + prop.heightAllowance) * prop.tileSize }
+}
+
+// ── 약속 리뷰 반영 (docs/contracts/m6a-kinds.md 2-5절, 4절) ──────
+
+/**
+ * What an AI run's key may change besides reading (`KeyGrant.scope`, src/core/ai/keys.ts). Cell edit tools and
+ * `finish_set` both refuse anything outside it before saving. Table in 4절.
+ */
+export interface RunScope {
+  /** Cell edit tools work (still limited to `KeyGrant.cuts` when set). false: refused. */
+  cells: boolean
+  /**
+   * What `finish_set` may change: the item's grip (05), the grip and tip of these poses (06), or nothing. The cut a pose
+   * is bound to (`frameId`) is never changed by `finish_set`.
+   */
+  finish: { kind: 'grip' } | { kind: 'poses'; poses: WeaponPose[] } | null
+}
+
+/**
+ * The finishing values an AI run changed, on its result screen (`RunResult.finish`, 2-5절). The AI's `finish` goes in
+ * whole, and only while the draft's `finish` is still the one the run started from.
+ */
+export interface FinishChange {
+  /** In words: 「잡는 점 (7, 20) → (8, 21)」, 「자세 2개의 점이 바뀜」. */
+  text: string
+  /** false: the draft's `finish` changed since the run started; `why` says so and only cells can be taken. */
+  takeable: boolean
+  why: string | null
 }

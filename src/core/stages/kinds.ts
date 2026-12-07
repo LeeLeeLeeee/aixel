@@ -60,7 +60,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
-  const { place, ...defaults } = KIND_STAGES[kind].defaults(input.settings, profile)
+  const { fit, ...defaults } = KIND_STAGES[kind].defaults(input.settings, profile)
   const madeFor = input.settings.kind === 'item' ? input.settings.item.madeFor : null
   if (madeFor) {
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
@@ -70,7 +70,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file: KindRequestFile = { schemaVersion: 1, request, settings: input.settings, defaults, place, profile, references }
+    const file: KindRequestFile = { schemaVersion: 1, request, settings: input.settings, defaults, fit, profile, references }
     await writeJsonAtomic(requestPath(staged), file)
   })
   return { asset, defaults }

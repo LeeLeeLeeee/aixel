@@ -10,7 +10,7 @@ import type { BlobRef } from '../blobs'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
-import type { VersionFile } from '../stage'
+import type { InputRef, VersionFile } from '../stage'
 import { defaultsFor } from '../stages/character'
 import {
   EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE,
@@ -30,8 +30,8 @@ export interface KindRequestFile {
   settings: KindSettings
   /** Canvas, drawing height (`characterHeight`), palette and view for 02, from the settings and the profile. */
   defaults: StageDefaults
-  /** Where 02 puts the converted picture (`input.json.place`). */
-  place: PicturePlace
+  /** How 02 fits the converted picture and what 02–04 check about its place (`input.json.fit`, 2-2절). */
+  fit: PictureFit
   /** The profile as it was when the asset was made, or null (프로필 없음). */
   profile: GameProfile | null
   /** The profile's pictures of the same kind (its `items` for an item), copied into the asset's blobs. */
@@ -41,8 +41,8 @@ export interface KindRequestFile {
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
 export interface KindEntry {
   kind: M6aKind
-  /** The 02 settings this kind starts from (2절 표: canvas, drawing height, where 02 places the picture). Throws on settings out of range. */
-  defaults(settings: KindSettings, profile: GameProfile | null): StageDefaults & { place: PicturePlace }
+  /** The 02 settings this kind starts from (2-2절: canvas, drawing height, how 02 fits the picture). Throws on settings out of range. */
+  defaults(settings: KindSettings, profile: GameProfile | null): StageDefaults & { fit: PictureFit }
   /** The stages, from the request file alone (so the graph never depends on a stage's state). */
   graph(asset: AssetHandle, request: KindRequestFile): StageGraph
   /**
@@ -58,10 +58,31 @@ export interface KindEntry {
 export type KindStages = Omit<KindEntry, 'exportFiles'>
 
 /**
- * Where 02 puts the converted picture in the canvas. Characters and props stand on the bottom row; items and effects
- * sit in the middle. Sent to `python/stage.py` as `input.json.place` (missing = `bottom`, as now).
+ * How 02 fits the converted picture into the canvas, and which place checks 02, 03 and 04 run (2-2절). Sent to
+ * `python/stage.py` as `input.json.fit`; missing = `stand`.
+ * - `stand`: characters, as now. Height to `characterHeight`, standing on the bottom, 1-cell transparent ring.
+ * - `object`: items and effects. Shrunk by the long axis into the 1-cell ring, centred, small pictures never enlarged.
+ *   Checked for not empty and the ring, not for height.
+ * - `floor`: props. Shrunk by the long axis, never enlarged, centred across, the lowest opaque row on the bottom row.
+ *   Checked for not empty, 1 transparent cell above and at the sides, and touching the bottom.
  */
-export type PicturePlace = 'bottom' | 'center'
+export type PictureFit = 'stand' | 'object' | 'floor'
+
+/**
+ * M4 그리기, shared by motions and effect frames (2-1절). M6a-tools takes the drawing part of
+ * `src/core/stages/motionRuns.ts` out into a function that takes this.
+ */
+export interface DrawFramesInput {
+  /** The confirmed picture drawn from: 04 for a motion, 02 for an effect. */
+  source: InputRef
+  /** `draw`: every cut is drawn (motions). `source`: cut 1 is the source picture as it is; cuts 2… are drawn (effects). */
+  firstCut: 'draw' | 'source'
+  /** One per cut: what the cut shows and its time. */
+  rows: { pose: string; durationMs: number }[]
+  /** 24 for motions, 64 for effects. The request check and the drawing both use it. */
+  maxCuts: number
+  request: { name: string; description: string; loop: boolean }
+}
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 
@@ -99,9 +120,9 @@ const itemExportStage = (request: KindRequestFile): StageId => itemSettings(requ
  * The profile's palette and view; canvas and drawing height come from the kind. `personSize` keeps 02 from widening
  * the canvas: the kind's settings fix it, as a size the person typed does for a character.
  */
-function withCanvas(profile: GameProfile | null, canvas: { width: number; height: number }, characterHeight: number, place: PicturePlace): StageDefaults & { place: PicturePlace } {
+function withCanvas(profile: GameProfile | null, canvas: { width: number; height: number }, characterHeight: number, fit: PictureFit): StageDefaults & { fit: PictureFit } {
   const { source, gameId, view, palette, maxColors } = defaultsFor(profile)
-  return { source, gameId, view, canvas, characterHeight, palette, maxColors, personSize: true, place }
+  return { source, gameId, view, canvas, characterHeight, palette, maxColors, personSize: true, fit }
 }
 
 export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
@@ -110,7 +131,7 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
     defaults(settings, profile) {
       const { item } = settingsOf(settings, 'item')
       refuse(itemSettingsProblem(item))
-      return withCanvas(profile, { width: item.size, height: item.size }, item.size - 2, 'center')
+      return withCanvas(profile, { width: item.size, height: item.size }, item.size - 2, 'object')
     },
     graph(asset, request) {
       const item = itemSettings(request)
@@ -126,7 +147,7 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       const { prop } = settingsOf(settings, 'prop')
       refuse(propSettingsProblem(prop))
       const canvas = propCanvas(prop)
-      return { ...withCanvas(profile, canvas, canvas.height - 1, 'bottom'), view: prop.view === 'top-down' ? 'top' : 'side' }
+      return { ...withCanvas(profile, canvas, canvas.height - 1, 'floor'), view: prop.view === 'top-down' ? 'top' : 'side' }
     },
     graph(asset, request) {
       return { kind: asset.meta.kind, method: asset.meta.method, stages: [...base('prop'), stage(PROP_FINISH_STAGE, 'script', TOUCH, false, 'prop')], exportStage: PROP_FINISH_STAGE }
@@ -140,7 +161,7 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
     defaults(settings, profile) {
       const { effect } = settingsOf(settings, 'effect')
       refuse(effectSettingsProblem(effect))
-      return withCanvas(profile, { width: effect.frameWidth, height: effect.frameHeight }, effect.frameHeight - 2, 'center')
+      return withCanvas(profile, { width: effect.frameWidth, height: effect.frameHeight }, effect.frameHeight - 2, 'object')
     },
     graph(asset) {
       const stages = [
