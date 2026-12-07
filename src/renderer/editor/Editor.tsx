@@ -20,6 +20,7 @@ import {
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RigPanel } from './RigPanel'
+import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
 import { compositeCells, colorSeenAt, gridOf } from './paint'
@@ -163,8 +164,8 @@ export function Editor({
   useEffect(() => {
     if (!view) return
     if (zoom === 0) setZoom(fitZoom(view, stageRef.current))
-    if (view.rig && activeId !== view.rig.layerId) setActiveId(view.rig.layerId)
-    else if (!view.rig && (!activeId || !view.layers.some((l) => l.id === activeId))) setActiveId(firstEditable(view))
+    // On the rig screen the rig layer comes first; plain and fx layers of the same picture may be chosen after.
+    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
     if (view.rig && !view.rig.parts.some((p) => p.id === partId)) setPartId(view.rig.parts[0]?.id ?? null)
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, zoom, activeId, color, partId])
@@ -216,6 +217,9 @@ export function Editor({
   const active = activeId ? (layers.get(activeId) ?? null) : null
   const rig = view?.rig ?? null
   const part = rig?.parts.find((p) => p.id === partId) ?? null
+  /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
+  const rigActive = rig !== null && activeId === rig.layerId
+  const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
 
@@ -325,7 +329,10 @@ export function Editor({
 
   const onCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
     if (!view) return
-    if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) return onRigCell(kind, cell, tool, rig)
+    if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) {
+      setActiveId(rig.layerId)
+      return onRigCell(kind, cell, tool, rig)
+    }
     if (tool === 'picker') {
       if (kind !== 'move') pick(cell)
       return
@@ -463,7 +470,7 @@ export function Editor({
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const focus = (() => {
-    if (!rig || !part) return null
+    if (!rig || !part || !rigActive) return null
     if (hiddenView) return { cells: part.cells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
     if (!ownerView) return null
     return { cells: composite.map((c, i) => (rig.owners[i] === part.id ? c : null)), label: `부위 칸 보기 · ${part.name}의 칸만 진하게` }
@@ -613,7 +620,7 @@ export function Editor({
                 flip={flip}
                 grid={grid}
                 look={look}
-                fadeAbove={hiddenView && !rig ? activeId : null}
+                fadeAbove={hiddenView && !rigActive ? activeId : null}
                 focus={focus}
                 points={points}
                 compare={compare}
@@ -652,7 +659,13 @@ export function Editor({
             />
           ) : (
             <OneXPreview view={view} cells={composite}>
-              <OthersRow rows={others} />
+              {rig ? (
+                <div className="ed-others">
+                  <TurnRow state={turn} boxW={120} label="고른 부위를 ±15° 돌려 보기 · 1배" />
+                </div>
+              ) : (
+                <OthersRow rows={others} />
+              )}
             </OneXPreview>
           )}
           <div className="ed-bottom">
@@ -709,20 +722,32 @@ export function Editor({
               setColor(to)
             }}
           />
+          <LayersPanel
+            compact={rig !== null}
+            view={view}
+            activeId={activeId}
+            onActive={setActiveId}
+            onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
+            onMove={(layer, delta) => act({ type: 'moveLayer', layerId: layer.id, delta })}
+            onRename={(layer, name) => act({ type: 'renameLayer', layerId: layer.id, name })}
+            onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
+            onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
+          />
           {rig ? (
-            <RigPanel rig={rig} frameId={view.frameId} selected={part} onSelect={setPartId} paintColor={paintColor} act={act} />
-          ) : (
-            <LayersPanel
-              view={view}
-              activeId={activeId}
-              onActive={setActiveId}
-              onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
-              onMove={(layer, delta) => act({ type: 'moveLayer', layerId: layer.id, delta })}
-              onRename={(layer, name) => act({ type: 'renameLayer', layerId: layer.id, name })}
-              onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
-              onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
+            <RigPanel
+              rig={rig}
+              frameId={view.frameId}
+              selected={part}
+              onSelect={(id) => {
+                setPartId(id)
+                setActiveId(rig.layerId)
+              }}
+              rigActive={rigActive}
+              turn={turn}
+              paintColor={paintColor}
+              act={act}
             />
-          )}
+          ) : null}
         </aside>
       </div>
     </div>

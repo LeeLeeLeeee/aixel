@@ -9,7 +9,7 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { EditorSession } from '../../src/main/editorService'
+import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -154,5 +154,24 @@ describe('editor rig screen', () => {
     expect((await session.view()).rig?.ramps).toEqual([{ name: '피부', colors: [DARK, LIGHT] }])
     expect((await session.view()).rig?.rebuildWhy).toBe('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
     await expect(session.act({ type: 'rigPose', frameId: 'f1', rot: { neck: 10 } })).rejects.toThrow('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+  })
+
+  it('turns the chosen part −15°, 0° and +15° through the app turner, and says why when there is none', async () => {
+    const { lib, assetId } = await rigAsset('06-parts', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    expect((await session.view()).rig?.turnWhy).toBe('돌려 보기(Python)가 이 창에 아직 연결되지 않았습니다')
+    await expect(session.turnPreview('arm_near_up')).rejects.toThrow('돌려 보기(Python)')
+    const asked: Parameters<RigTurner>[0][] = []
+    session.rigTurner = async (req) => {
+      asked.push(req)
+      return req.degrees.map(() => new Uint8Array([137, 80, 78, 71]))
+    }
+    expect((await session.view()).rig?.turnWhy).toBeNull()
+    const images = await session.turnPreview('arm_near_up')
+    expect(asked.map((r) => [r.bone, r.degrees, r.rot, r.layerId])).toEqual([['arm_near_up', [-15, 0, 15], {}, 'rig']])
+    expect(images.map((i) => i.label)).toEqual(['가까운 위팔 −15°', '0° · 지금', '가까운 위팔 +15°'])
+    expect(images[0].src).toBe('data:image/png;base64,iVBORw==')
+    session.rigTurner = async () => [new Uint8Array([1])]
+    await expect(session.turnPreview('arm_near_up')).rejects.toThrow('각도 수와 다릅니다')
   })
 })

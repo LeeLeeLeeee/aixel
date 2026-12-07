@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
+import { TurnRow, type TurnState } from './TurnPreview'
 
 type Point = { x: number; y: number }
 
@@ -9,6 +10,10 @@ interface Props {
   frameId: string
   selected: EditorRigPart | null
   onSelect: (partId: string) => void
+  /** False while a plain or fx layer of the same picture is being edited. */
+  rigActive: boolean
+  /** 「±15° 돌려 보기」; shown here in rig motion, where the timeline takes the strip under the canvas. */
+  turn: TurnState
   /** The chosen palette colour, for 「고른 색으로」 on a ramp step; null when none is chosen. */
   paintColor: string | null
   act: (action: EditorAction) => void
@@ -30,11 +35,11 @@ export function RigPanel(props: Props): React.JSX.Element {
       <section className="ed-side-sec ed-side-grow" style={{ minHeight: 220 }}>
         <div className="ed-side-head">
           <h2>부위 {rig.parts.length}</h2>
-          <span className="dim-text">{STAGE_WORDS[rig.stage]} · 자식 부위는 부모 아래에 들여 씀</span>
+          <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어 고치는 중 · 부위를 누르면 돌아옴'}</span>
         </div>
         <ul className="ed-rig-tree">
           {rig.parts.map((part) => {
-            const on = part.id === selected?.id
+            const on = props.rigActive && part.id === selected?.id
             return (
               <li key={part.id}>
                 <button
@@ -269,7 +274,8 @@ function PointInput({ label, value, onCommit }: { label: string; value: Point; o
   )
 }
 
-function PoseSection({ rig, frameId, act }: Props): React.JSX.Element {
+function PoseSection(props: Props): React.JSX.Element {
+  const { rig, frameId, act } = props
   const [rot, setRot] = useState<Record<string, string>>({})
   const saved = rig.pose?.rot ?? {}
   useEffect(() => setRot({}), [frameId, rig.pose])
@@ -310,6 +316,9 @@ function PoseSection({ rig, frameId, act }: Props): React.JSX.Element {
         </button>
       </div>
       <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'}</p>
+      <div className="ed-turn-side">
+        <TurnRow state={props.turn} boxW={84} label="고른 부위를 ±15° 돌려 보기 · 1배" />
+      </div>
     </section>
   )
 }

@@ -1220,3 +1220,52 @@
   margin: 6px 0;
   background: #262626;
 }
+/* M5 rig: 「±15° 돌려 보기」 */
+.ed-turn-label {
+  flex: none;
+  width: 84px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.ed-turn-fig {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ed-turn-fig figcaption {
+  font-size: 11px;
+  line-height: 16px;
+  color: #a3a3a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ed-turn-img {
+  flex: none;
+  image-rendering: pixelated;
+}
+.ed-turn-busy {
+  display: block;
+  color: #ffffff;
+}
+.ed-turn-pics {
+  flex: none;
+  height: 92px;
+  display: flex;
+  align-items: flex-start;
+}
+.ed-turn-note {
+  margin: 0;
+  align-self: center;
+  font-size: 12px;
+  line-height: 17px;
+}
+.ed-turn-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-turn-side .ed-turn-label {
+  width: auto;
+}
