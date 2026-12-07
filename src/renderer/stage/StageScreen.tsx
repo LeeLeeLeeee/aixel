@@ -719,7 +719,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
-        {stage.def.id === exportStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
+        {stage.def.id === exportStage || directionStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
