@@ -35,7 +35,7 @@ export function RigPanel(props: Props): React.JSX.Element {
       <section className="ed-side-sec ed-side-grow" style={{ minHeight: 220 }}>
         <div className="ed-side-head">
           <h2>부위 {rig.parts.length}</h2>
-          <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어 고치는 중 · 부위를 누르면 돌아옴'}</span>
+          <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어를 고치는 중'}</span>
         </div>
         <ul className="ed-rig-tree">
           {rig.parts.map((part) => {
