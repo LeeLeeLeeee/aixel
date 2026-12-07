@@ -9,7 +9,7 @@ import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
-import type { RigMotionPlan } from '../../../shared/rig'
+import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
@@ -545,9 +545,11 @@ export async function rebuildCuts(
  * The parts and cuts whose drawing differs between two versions of a document's rig layers: what the run key's
  * `parts` and `cuts` are checked against. A changed shape counts for every cut that shows it.
  */
-export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean } {
+export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean; unknown: Set<string> } {
   const parts = new Set<string>()
   const cuts = new Set<string>()
+  /** Pose ids (bones, IK chains, parts) whose part could not be found. */
+  const unknown = new Set<string>()
   let whole = !same(before.ramps ?? null, after.ramps ?? null) || !same(before.palette, after.palette)
   const layers = new Set([...before.layers, ...after.layers].filter((l) => l.kind === 'rig-part').map((l) => l.id))
   for (const id of layers) {
@@ -576,18 +578,57 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
       for (const p of moved) parts.add(p.partId)
       const usesChanged = pb.some((p) => changedShapes.has(p.shapeId)) || pa.some((p) => changedShapes.has(p.shapeId))
       const poseChanged = !same(a.poses?.[cut] ?? null, b.poses?.[cut] ?? null)
+      // A pose value counts for its parts even when the build gives the same cells (the saved pose drives later rebuilds).
+      if (poseChanged) poseParts(b, a.poses?.[cut] ?? null, b.poses?.[cut] ?? null, parts, unknown)
       const partChanged = pb.some((p) => parts.has(p.partId) && !same(a.parts.find((q) => q.id === p.partId) ?? null, b.parts.find((q) => q.id === p.partId) ?? null))
       if (moved.length > 0 || usesChanged || poseChanged || partChanged) cuts.add(cut)
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) for (const cut of Object.keys(b.frames)) cuts.add(cut)
   }
-  return { parts, cuts, whole }
+  return { parts, cuts, whole, unknown }
+}
+
+/** Adds the parts a pose change reaches: the changed bones and their children, the IK chain bones, attach and order parts. */
+function poseParts(layer: RigPartLayer, a: RigPose | null, b: RigPose | null, parts: Set<string>, unknown: Set<string>): void {
+  const bones = layer.skeleton?.bones ?? []
+  const changed = <T>(pick: (p: RigPose) => Record<string, T>): string[] => {
+    const ra = a ? pick(a) : {}
+    const rb = b ? pick(b) : {}
+    return [...new Set([...Object.keys(ra), ...Object.keys(rb)])].filter((k) => !same(ra[k] ?? null, rb[k] ?? null))
+  }
+  const reached = new Set<string>()
+  const addBone = (id: string): void => {
+    if (reached.has(id)) return
+    reached.add(id)
+    for (const child of bones.filter((x) => x.parent === id)) addBone(child.id)
+  }
+  for (const id of [...changed((p) => p.rot), ...changed((p) => p.world), ...changed((p) => p.move)]) {
+    if (bones.some((x) => x.id === id)) addBone(id)
+    else unknown.add(id)
+  }
+  for (const chain of changed((p) => p.ik)) {
+    const ik = layer.skeleton?.ik[chain]
+    if (ik) ik.bones.forEach(addBone)
+    else unknown.add(chain)
+  }
+  for (const id of reached) {
+    const owners = layer.parts.filter((p) => p.joint === id || p.bones?.includes(id)).map((p) => p.id)
+    const fallback = bones.find((x) => x.id === id)?.partId
+    const found = owners.length > 0 ? owners : fallback && layer.parts.some((p) => p.id === fallback) ? [fallback] : []
+    if (found.length === 0) unknown.add(id)
+    for (const part of found) parts.add(part)
+  }
+  for (const id of [...changed((p) => p.attach), ...changed((p) => p.order)]) {
+    if (layer.parts.some((p) => p.id === id)) parts.add(id)
+    else unknown.add(id)
+  }
 }
 
 /** Why an edit falls outside a run key's parts and cuts, or null when it fits. */
 export function scopeProblem(doc: PixelDocument, scope: ReturnType<typeof rigScope>, grant: { parts?: string[]; cuts?: string[] }): string | null {
   if (!grant.parts && !grant.cuts) return null
   if (scope.whole) return '이 편집은 문서 전체(램프, 팔레트, 부위 목록, 관절)를 바꿔 이 실행의 범위 안에서 할 수 없습니다'
+  if (grant.parts && scope.unknown.size > 0) return `자세의 ${[...scope.unknown].join(', ')}이(가) 어느 부위를 움직이는지 알 수 없어 부위가 정해진 실행에서는 저장하지 않습니다`
   const parts = grant.parts ? [...scope.parts].filter((p) => !grant.parts?.includes(p)) : []
   if (parts.length > 0) return `범위 밖 부위가 바뀝니다: ${parts.join(', ')}`
   const cuts = grant.cuts ? [...scope.cuts].filter((c) => !grant.cuts?.includes(c)) : []

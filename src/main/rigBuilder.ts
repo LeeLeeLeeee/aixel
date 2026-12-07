@@ -14,7 +14,7 @@ export function rigBuilderFor(root: string, aiDraft?: string): RigBuilder {
 }
 
 export function rigTurnerFor({ asset, stage }: Pick<EditorSession, 'asset' | 'stage'>): RigTurner {
-  return async ({ document, layerId, bone, degrees, rot }) => {
+  return async ({ document, layerId, bone, degrees, pose }) => {
     let setup = document
     if (isMotionStage(stage.stageId)) {
       const draft = await stage.readDraft()
@@ -22,6 +22,6 @@ export function rigTurnerFor({ asset, stage }: Pick<EditorSession, 'asset' | 'st
       setup = (await readPinned(asset, source)).document
     }
     const options = await getStageRunOptions()
-    return renderRigTurns(asset, setup, document, layerId, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }, { bone, degrees, rot })
+    return renderRigTurns(asset, setup, document, layerId, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }, { bone, degrees, pose })
   }
 }

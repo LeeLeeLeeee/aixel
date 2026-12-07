@@ -102,6 +102,24 @@ class RigToolsTest(unittest.TestCase):
         with Image.open(self.root / "reviewed/recompose.png") as actual:
             self.assertEqual(actual.tobytes(), self.base.tobytes())
 
+    def run_rig(self, mode, args):
+        self.write("in.json", {"sourceHash": "h", "mode": mode, "args": args})
+        process = subprocess.run([sys.executable, "-B", str(TOOLS / "rig.py"), mode, str(self.root)],
+                                 capture_output=True, text=True, check=False)
+        return process.returncode, self.read("out/result.json")
+
+    def test_turn_starts_from_the_whole_cut_pose(self):
+        pose = {"move": {"torso": [1, 0]}, "rot": {"hand": 0}}
+        code, result = self.run_rig("turn", {"bone": "hand", "degrees": ["0", "90"], "pose": json.dumps(pose)})
+        self.assertEqual(code, 0, result["error"])
+        moved = np.roll(np.array(self.base), 1, axis=1)
+        with Image.open(self.root / "out/turn/0.png") as still, Image.open(self.root / "out/turn/1.png") as turned:
+            self.assertTrue((np.array(still) == moved).all())
+            self.assertFalse((np.array(turned) == moved).all())
+        code, result = self.run_rig("turn", {"bone": "hand", "degrees": ["0"], "pose": json.dumps({"rot": {"nope": 5}})})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(result["error"], "미리보기 각도와 컷 자세를 확인해 주세요.")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,12 +3,14 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
-import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPlacement, RigPose } from './document'
+import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigPlacement, RigPose } from './document'
 
 /** A rig layer's share of one cut: its placements and the pose it was built from. */
 interface RigCut {
   placements: RigPlacement[] | null
   pose: RigPose | null
+  /** Whether the cut must be built again (`needsRebuild`); left out keeps the mark as it is. */
+  stale?: boolean
 }
 
 /**
@@ -121,7 +123,9 @@ function withCut(layers: Layer[], frameId: string, cels: Map<string, Cel | null>
       if (cut.placements === null) delete next[frameId]
       else next[frameId] = cut.placements
       const out = { ...layer, frames: next }
-      if (cut.placements === null && out.needsRebuild?.includes(frameId)) out.needsRebuild = out.needsRebuild.filter((id) => id !== frameId)
+      const stale = cut.placements === null ? false : cut.stale
+      if (stale === false && out.needsRebuild?.includes(frameId)) out.needsRebuild = out.needsRebuild.filter((id) => id !== frameId)
+      if (stale === true && !out.needsRebuild?.includes(frameId)) out.needsRebuild = [...(out.needsRebuild ?? []), frameId]
       if (!layer.poses && cut.pose === null) return out
       const poses = { ...layer.poses }
       if (cut.pose === null) delete poses[frameId]
@@ -138,7 +142,9 @@ function cutContent(doc: PixelDocument, frameId: string): { cels: Map<string, Ce
   const rig = new Map<string, RigCut>()
   for (const layer of doc.layers) {
     if (layer.kind === 'pixel' || layer.kind === 'fx') cels.set(layer.id, layer.cels[frameId] ?? null)
-    if (layer.kind === 'rig-part') rig.set(layer.id, { placements: layer.frames[frameId] ?? null, pose: layer.poses?.[frameId] ?? null })
+    if (layer.kind === 'rig-part') {
+      rig.set(layer.id, { placements: layer.frames[frameId] ?? null, pose: layer.poses?.[frameId] ?? null, stale: layer.needsRebuild?.includes(frameId) ?? false })
+    }
   }
   return { cels, rig }
 }
@@ -304,10 +310,29 @@ export function restoreCut(doc: PixelDocument, source: PixelDocument, frameId: s
   const now = cutContent(doc, frameId)
   const then = cutContent(source, frameId)
   const cels = new Map([...now.cels.keys()].map((id) => [id, then.cels.get(id) ?? null]))
-  const rig = new Map([...now.rig.keys()].map((id): [string, RigCut] => [id, then.rig.get(id) ?? { placements: null, pose: null }]))
+  const rig = new Map([...now.rig.keys()].map((id): [string, RigCut] => {
+    const cut = then.rig.get(id)
+    if (!cut) return [id, { placements: null, pose: null }]
+    return [id, { ...cut, stale: cut.stale === true || builtOnOtherParts(doc, source, id, cut) }]
+  }))
   const changes = listChanges(doc, { layers: withCut(doc.layers, frameId, cels, rig) })
   if (doc.frames[at].durationMs !== was.durationMs) changes.push(...setFrameDuration(doc, frameId, was.durationMs))
   return changes
+}
+
+/** A posed cut from `source` shows a part whose anchor, pivot, parent or order is not the same in `doc` now. */
+function builtOnOtherParts(doc: PixelDocument, source: PixelDocument, layerId: string, cut: RigCut): boolean {
+  if (!cut.pose || !cut.placements) return false
+  const now = doc.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  const then = source.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  if (now?.kind !== 'rig-part' || then?.kind !== 'rig-part') return true
+  return cut.placements.some((p) => partFit(now, p.partId) !== partFit(then, p.partId))
+}
+
+function partFit(layer: RigPartLayer, partId: string): string {
+  const order = layer.parts.findIndex((p) => p.id === partId)
+  const part = layer.parts[order]
+  return part ? canonicalJson({ anchor: part.anchor, pivot: part.pivot, parent: part.parent, order } as unknown as JsonValue) : ''
 }
 
 /** What a cut is made of, comparable across documents: time, then every layer's cel and rig placements by id. */

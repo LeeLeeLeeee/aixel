@@ -470,14 +470,16 @@ export function Editor({
     : (TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? '')
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
+  /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
+  const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
   const focus = (() => {
-    if (!rig || !part || !rigActive) return null
+    if (!rig || !part || !rigActive || rigHiddenWhy) return null
     if (hiddenView) return { cells: part.cells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
     if (!ownerView) return null
     return { cells: composite.map((c, i) => (rig.owners[i] === part.id ? c : null)), label: `부위 칸 보기 · ${part.name}의 칸만 진하게` }
   })()
   const points = (() => {
-    if (!rig || !pointView || !pointsFit || compare) return []
+    if (!rig || !pointView || !pointsFit || compare || rigHiddenWhy) return []
     if (rig.stage === 'joints') {
       return rig.joints.map((j) => {
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
@@ -590,9 +592,9 @@ export function Editor({
               <ToggleButton key={o.label} {...o} />
             ))}
             <div aria-hidden="true" className="ed-divider" />
-            {rig ? <ToggleButton label="부위 칸 보기" on={ownerView} w={108} set={() => setOwnerView(!ownerView)} /> : null}
+            {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} w={108} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
-            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '앵커 보기'} on={pointView} w={96} set={() => setPointView(!pointView)} /> : null}
+            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '앵커 보기'} on={pointView && !rigHiddenWhy} w={96} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
                 label="앞 컷 겹쳐 보기"
@@ -724,6 +726,11 @@ export function Editor({
               setColor(to)
             }}
           />
+          {view.directionsText ? (
+            <section className="ed-side-sec">
+              <p className="dim-text ed-layer-why">방향 · {view.directionsText}</p>
+            </section>
+          ) : null}
           <LayersPanel
             compact={rig !== null}
             view={view}

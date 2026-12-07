@@ -8,6 +8,11 @@ import { importPicture } from '../../src/core/importPicture'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
+import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
+import { rigScope, scopeProblem, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
+import type { EditChange } from '../../src/core/edits'
+import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -168,10 +173,87 @@ describe('editor rig screen', () => {
     }
     expect((await session.view()).rig?.turnWhy).toBeNull()
     const images = await session.turnPreview('arm_near_up')
-    expect(asked.map((r) => [r.bone, r.degrees, r.rot, r.layerId])).toEqual([['arm_near_up', [-15, 0, 15], {}, 'rig']])
+    expect(asked.map((r) => [r.bone, r.degrees, r.pose, r.layerId])).toEqual([['arm_near_up', [-15, 0, 15], null, 'rig']])
     expect(images.map((i) => i.label)).toEqual(['가까운 위팔 −15°', '0° · 지금', '가까운 위팔 +15°'])
     expect(images[0].src).toBe('data:image/png;base64,iVBORw==')
     session.rigTurner = async () => [new Uint8Array([1])]
     await expect(session.turnPreview('arm_near_up')).rejects.toThrow('각도 수와 다릅니다')
+  })
+})
+
+const BLUE = '#2a5a7a'
+const POSE = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+
+async function edit(stage: StageStore<PixelDocument>, build: (doc: PixelDocument) => EditChange[]): Promise<PixelDocument> {
+  const doc = (await stage.readDraft()).document
+  const saved = await stage.saveEdit({ author: 'human', reason: '시험', baseHash: documentHash(doc), changes: build(doc) })
+  if (!saved) throw new Error('바뀐 것이 없습니다')
+  return saved.document
+}
+
+describe('M5 review fixes', () => {
+  it('counts a pose change for the parts it moves even when no cell changes', async () => {
+    const { stage } = await rigAsset('motion-walk', 'biped')
+    const doc = (await stage.readDraft()).document
+    const layer = await rigLayer(stage)
+    const posed = (rot: Record<string, number>): PixelDocument => ({ ...doc, layers: [{ ...layer, poses: { f1: { ...POSE, rot } } }] })
+    const arm = rigScope(posed({}), posed({ arm_near_up: 5 }))
+    expect([...arm.parts]).toEqual(['arm_near_up'])
+    expect(scopeProblem(doc, arm, { parts: ['torso'] })).toBe('범위 밖 부위가 바뀝니다: arm_near_up')
+    // The neck turns the arm hanging from it too.
+    expect([...rigScope(posed({}), posed({ neck: 5 })).parts].sort()).toEqual(['arm_near_up', 'torso'])
+    expect(scopeProblem(doc, rigScope(posed({}), posed({ nope: 5 })), { parts: ['torso'] })).toContain('어느 부위를 움직이는지 알 수 없어')
+  })
+
+  it('takes only the cells when the person changed the rig during the run', async () => {
+    const { lib, assetId } = await rigAsset('06-parts', 'biped')
+    const asset = await openAsset(lib, assetId)
+    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    const rig = await rigLayer(new StageStore<PixelDocument>(asset, '06-parts'))
+    const base = await edit(stage, (d) => [
+      { type: 'value', path: ['height'], before: d.height, after: 6 },
+      { type: 'value', path: ['layers'], before: d.layers as never, after: [...d.layers, rig] as never }
+    ])
+    await createAiDraft(asset, '04-touch', 'r1', base)
+    const ai = await edit(openAiDraft(asset, '04-touch', 'r1'), (d) => [
+      { type: 'value', path: ['palette'], before: d.palette, after: [...d.palette, BLUE] },
+      { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }, { x: 0, y: 3, before: null, after: BLUE }] },
+      ...setPartPoint(d, 'rig', 'arm_near_up', 'anchor', { before: { x: 2, y: 2 }, after: { x: 3, y: 2 } })
+    ])
+    const mine = await edit(stage, (d) => setPartOrder(d, 'rig', 'arm_near_up', { before: 1, after: 0 }))
+    const input = { stage, base, ai, ctx: { blobs: asset.blobs }, runId: 'r1', draftHash: documentHash(mine), picks: [], reason: '받아들임' }
+    await expect(takeRun(input)).rejects.toThrow('칸만 받거나 실행을 다시 하세요')
+    const taken = await takeRun({ ...input, cellsOnly: true })
+    expect([taken.taken, taken.skipped, taken.rig]).toEqual([1, 1, false])
+    const after = (await stage.readDraft()).document
+    const body = after.layers.find((l) => l.id === 'body')
+    if (body?.kind !== 'pixel') throw new Error('no body layer')
+    const picture = decodePng(await asset.blobs.get(body.cels.f1.image))
+    expect([pixelAt(picture, 0, 0), pixelAt(picture, 0, 3)]).toEqual([RED, null])
+    expect(after.palette).not.toContain(BLUE)
+    const kept = after.layers.find((l) => l.id === 'rig')
+    expect(kept?.kind === 'rig-part' ? [kept.parts.map((p) => p.id), kept.parts.find((p) => p.id === 'arm_near_up')?.anchor] : null)
+      .toEqual([['arm_near_up', 'torso'], { x: 2, y: 2 }])
+  })
+
+  it('keeps rig motion cuts in plan order and the rebuild mark on a copied cut', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    const why = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+    expect((await session.view()).rig?.structureWhy).toBe(why)
+    await expect(session.act({ type: 'addFrame', after: 'f1' })).rejects.toThrow(why)
+    await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: POSE } }])
+    const marked = await edit(stage, (d) => setPartPoint(d, 'rig', 'arm_near_up', 'anchor', { before: { x: 2, y: 2 }, after: { x: 2, y: 3 } }))
+    const copied = duplicateFrame(marked, 'f1')
+    const doc = await edit(stage, () => copied.changes)
+    const layer = doc.layers[0]
+    expect(layer.kind === 'rig-part' ? layer.needsRebuild : null).toEqual(['f1', copied.frameId])
+  })
+
+  it('says the directions of a 07 document without a rig layer', async () => {
+    const { lib, assetId, stage } = await rigAsset('07-directions', null)
+    await edit(stage, () => [{ type: 'value', path: ['directions'], before: null, after: { set: 'top-down', base: 'e', drawn: { n: 'f1' }, flip: { w: 'e' } } }])
+    const view = await (await EditorSession.open(lib.root, assetId, '07-directions')).view()
+    expect([view.rig, view.directionsText]).toEqual([null, '기준 e · n(컷 1) · w는 e를 뒤집음'])
   })
 })

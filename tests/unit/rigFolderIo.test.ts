@@ -104,9 +104,10 @@ describe('rig folder converters', () => {
     const options = { resourceRoot: process.cwd(), pythonPath }
     const bone = 'arm_near_up'
     const degrees = [-15, 0, 15]
-    const render = async (document: PixelDocument, rot: Record<string, number>) =>
-      (await renderRigTurns(asset, doc, document, layer.id, options, { bone, degrees, rot })).map(decodePng)
-    const setup = await render(doc, {})
+    const pose = (rot: Record<string, number>) => ({ rot, world: {}, move: {}, ik: {}, attach: {}, order: {} })
+    const render = async (document: PixelDocument, rot: Record<string, number> | null) =>
+      (await renderRigTurns(asset, doc, document, layer.id, options, { bone, degrees, pose: rot && pose(rot) })).map(decodePng)
+    const setup = await render(doc, null)
     const motion = { ...doc, layers: [{ ...layer, frames: { f1: [] } }] }
     const posed = await render(motion, { [bone]: 15 })
     expect(setup.map(({ width, height }) => [width, height])).toEqual([[12, 12], [12, 12], [12, 12]])

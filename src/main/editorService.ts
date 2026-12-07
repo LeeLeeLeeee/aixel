@@ -78,7 +78,20 @@ const TURN_OFF = '돌려 보기(Python)가 이 창에 아직 연결되지 않았
  * M5: draws the whole figure with `bone` turned by each of `degrees` on top of `rot` (python/rig.py `turn` mode).
  * Answers one canvas-sized 1x PNG per degree, in order. Writes nothing to the library.
  */
-export type RigTurner = (req: { document: PixelDocument; layerId: string; bone: string; degrees: number[]; rot: Record<string, number> }) => Promise<Uint8Array[]>
+/** `pose` is the shown cut's whole pose in rig motion (null in 06: the setup pose); the bone turns from there. */
+export type RigTurner = (req: { document: PixelDocument; layerId: string; bone: string; degrees: number[]; pose: RigPose | null }) => Promise<Uint8Array[]>
+
+/** 07: `기준 e · n(컷 2) · w는 e를 뒤집음` from `document.directions` (direction pictures are pixel cuts), or null. */
+function directionsText(doc: PixelDocument): string | null {
+  const dirs = doc.directions
+  if (!dirs) return null
+  const drawn = Object.entries(dirs.drawn).map(([d, cut]) => `${d}(컷 ${cut ? cutIndex(doc, cut) + 1 : '?'})`)
+  const flipped = Object.entries(dirs.flip).map(([d, to]) => `${d}는 ${to}를 뒤집음`)
+  return [`기준 ${dirs.base}`, ...drawn, ...flipped].join(' · ')
+}
+
+/** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
+const RIG_STRUCTURE_WHY = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
 
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
@@ -135,12 +148,12 @@ export class EditorSession {
     if (!part) throw new Error(`없는 부위입니다: ${partId}`)
     const bone = part.joint ?? layer.skeleton?.bones.find((b) => b.partId === partId)?.id
     if (!bone) throw new Error(`${part.name}에는 도는 관절이 없습니다`)
-    const rot = rigStageKind(this.stage.stageId) === 'motion' ? { ...(layer.poses?.[this.shownFrame(doc)]?.rot ?? {}) } : {}
-    const pngs = await this.rigTurner({ document: doc, layerId: layer.id, bone, degrees: TURN_DEGREES, rot })
+    const pose = rigStageKind(this.stage.stageId) === 'motion' ? (layer.poses?.[this.shownFrame(doc)] ?? null) : null
+    const pngs = await this.rigTurner({ document: doc, layerId: layer.id, bone, degrees: TURN_DEGREES, pose })
     if (pngs.length !== TURN_DEGREES.length) throw new Error('돌려 본 그림 수가 각도 수와 다릅니다')
     return TURN_DEGREES.map((deg, i) => ({
       deg,
-      label: deg === 0 ? '0° · 지금' : `${part.name} ${deg > 0 ? '+' : '−'}${Math.abs(deg)}°`,
+      label: deg === 0 ? (pose ? '0° · 이 컷 자세' : '0° · 지금') : `${part.name} ${deg > 0 ? '+' : '−'}${Math.abs(deg)}°`,
       src: `data:image/png;base64,${Buffer.from(pngs[i]).toString('base64')}`
     }))
   }
@@ -191,6 +204,7 @@ export class EditorSession {
       tags,
       timeline,
       restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0),
+      directionsText: directionsText(doc),
       layers,
       drawOrder: drawOrder(doc, frameId),
       docHash: hash,
@@ -250,10 +264,6 @@ export class EditorSession {
         ]
       : []
     const pose = layer.poses?.[frameId]
-    const dirs = doc.directions
-    const directionsText = dirs
-      ? [`기준 ${dirs.base}`, ...Object.entries(dirs.drawn).map(([d, cut]) => `${d}(컷 ${cut ? cutIndex(doc, cut) + 1 : '?'})`), ...Object.entries(dirs.flip).map(([d, to]) => `${d}는 ${to}를 뒤집음`)].join(' · ')
-      : null
     return {
       layerId: layer.id,
       stage: kind,
@@ -265,9 +275,9 @@ export class EditorSession {
       pose: pose ? { rot: { ...pose.rot } } : null,
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
       turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 06 부위와 리그 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
-      rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다',
-      directionsText
+      rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다'
     }
   }
 
@@ -334,6 +344,8 @@ export class EditorSession {
 
   private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>): Promise<Built> {
     const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
+    const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
+    if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
     switch (action.type) {
       case 'cells': {

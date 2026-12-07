@@ -213,6 +213,40 @@ def direction_check(root, out, _scratch, _args):
     write_json(out / "checks.json", checks)
 
 
+def turn_pose(rig, bones, raw):
+    """The cut's pose from the editor (rig.json names, move and ik as [x, y]); keys left out stay at the setup pose."""
+    if not isinstance(raw, dict) or any(key not in rig2d.SETUP or not isinstance(value, dict) for key, value in raw.items()):
+        raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.")
+    number = lambda v: type(v) in (int, float) and math.isfinite(v)
+    point = lambda v: isinstance(v, list) and len(v) == 2 and all(number(n) for n in v)
+    slots = {slot["name"] for slot in rig["slots"]}
+    ok = (all(key in bones and number(v) for ch in ("rot", "world") for key, v in raw.get(ch, {}).items())
+          and all(key in bones and point(v) for key, v in raw.get("move", {}).items())
+          and all(key in rig.get("ik", {}) and point(v) for key, v in raw.get("ik", {}).items())
+          and all(key in slots and v is None for key, v in raw.get("attach", {}).items())
+          and all(key in slots and type(v) is int for key, v in raw.get("order", {}).items()))
+    if not ok:
+        raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.")
+    return rig2d.pose_channels(raw)
+
+
+def turned(rig, pose, bone, deg):
+    """`pose` with `bone` turned by deg on screen; its children follow, everything else keeps the solved cut."""
+    world = rig2d.solve(rig, pose)
+    p = {**pose, "rot": dict(pose["rot"]), "world": dict(pose["world"]), "ik": dict(pose["ik"])}
+    for chain, c in rig.get("ik", {}).items():
+        if chain not in p["ik"] or bone not in c["bones"]:
+            continue
+        # An IK chain would pull the bone back: hold the solved angles instead, the lower bone relative to the upper.
+        upper, lower = c["bones"]
+        del p["ik"][chain]
+        p["world"][upper] = world[upper][0]
+        p["world"].pop(lower, None)
+        p["rot"][lower] = world[lower][0] - world[upper][0]
+    p["world"][bone] = world[bone][0] + deg
+    return p
+
+
 def turn(root, out, _scratch, args):
     rig, parts = rig2d.load(root)
     bones = {bone["name"] for bone in rig["bones"]}
@@ -224,17 +258,16 @@ def turn(root, out, _scratch, args):
         raise ValueError("미리보기 각도를 숫자로 적어 주세요.")
     try:
         degrees = [float(deg) for deg in degrees]
-        rot = json.loads(args.get("rot"))
+        raw = json.loads(args.get("pose"))
     except (TypeError, ValueError):
         raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.") from None
-    if (any(not math.isfinite(deg) or abs(deg) > 360 for deg in degrees) or not isinstance(rot, dict)
-            or any(key not in bones or type(value) not in (int, float) or not math.isfinite(value) for key, value in rot.items())):
+    if any(not math.isfinite(deg) or abs(deg) > 360 for deg in degrees):
         raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.")
+    pose = turn_pose(rig, bones, raw)
     dest = out / "turn"
     dest.mkdir()
     for i, deg in enumerate(degrees):
-        pose = {**rig2d.SETUP, "rot": {**rot, bone: rot.get(bone, 0) + deg}}
-        body, _, _ = rig2d.compose(rig, parts, pose)
+        body, _, _ = rig2d.compose(rig, parts, turned(rig, pose, bone, deg))
         Image.fromarray(body).save(dest / f"{i}.png")
 
 

@@ -961,12 +961,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             draftHash: request.draftHash,
             picks: request.picks,
             reason,
-            guard
+            guard,
+            cellsOnly: request.cellsOnly === true
           }),
         guard
       )
-      const accepted = taken.taken > 0 ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`
-        : taken.bundle ? `실행 ${view.number}의 리그 편집을 받아들였습니다` : `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다`
+      const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
+      const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
+        : taken.taken > 0 && taken.rig ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 리그 편집)`
+          : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`
+            : `실행 ${view.number}의 리그 편집을 받아들였습니다`
       return await decide(l, 'accepted', accepted)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be

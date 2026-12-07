@@ -94,7 +94,7 @@ export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDo
   const parts = [...scope.parts]
   const cuts = [...scope.cuts]
   const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : ''].filter(Boolean)
-  const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집을 그대로 넣을 수 없습니다. 다시 견주거나 실행을 다시 하세요'
+  const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
   return { changed: true, summary: `${words.join(', ') || '리그'}가 바뀜`, parts, cuts, blocked }
 }
 
@@ -197,6 +197,8 @@ export interface TakeRunInput {
   reason: string
   /** Runs under the stage lock before anything is written (the run must still be acceptable). */
   guard?: () => void
+  /** Take the cells and drop the AI's rig edit (the person changed the rig meanwhile, promise 7). */
+  cellsOnly?: boolean
 }
 
 /**
@@ -204,7 +206,7 @@ export interface TakeRunInput {
  * the person picked `ai` for. The person's own cells stay. Missing picks refuse it; so does a stage draft that
  * changed since `draftHash` (the core checks it under the lock, with each cell's colour as `before`).
  */
-export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number }> {
+export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number; rig: boolean; skipped: number }> {
   const draft = await input.stage.readDraft()
   const mine = draft.document
   if (documentHash(mine) !== input.draftHash) throw new Error('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요')
@@ -217,13 +219,17 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     throw new Error(`겹친 칸 ${missing.length}개를 아직 고르지 않았습니다: ${shown}${missing.length > 5 ? ' …' : ''}. 칸마다 내 것이나 AI 것을 골라 주세요`)
   }
   // `before` is the stage draft's colour now: the base colour where the person did not touch the cell.
-  const take = [
+  const wanted = [
     ...cmp.aiCells.map((c) => ({ ...c, before: c.base })),
     ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({ ...o, before: o.mine }))
   ]
-  if (cmp.rig.changed && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
-  const rigChanges = cmp.rig.changed ? rigTakeChanges(mine, input.ai) : []
-  if (take.length === 0 && rigChanges.length === 0) return { bundle: null, taken: 0 }
+  const withRig = cmp.rig.changed && !input.cellsOnly
+  if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
+  // Without the AI's palette edit, a cell in a colour only that edit added cannot go in.
+  const take = withRig ? wanted : wanted.filter((c) => c.ai === null || mine.palette.includes(c.ai))
+  const skipped = wanted.length - take.length
+  const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
+  if (take.length === 0 && rigChanges.length === 0) return { bundle: null, taken: 0, rig: false, skipped }
   const groups = new Map<string, CellsChange>()
   for (const c of take) {
     const key = `${c.layerId}|${c.frameId}`
@@ -239,7 +245,7 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     changes: [...rigChanges, ...groups.values()],
     guard: input.guard
   })
-  return { bundle: saved?.bundle ?? null, taken: take.length }
+  return { bundle: saved?.bundle ?? null, taken: take.length, rig: rigChanges.length > 0, skipped }
 }
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue

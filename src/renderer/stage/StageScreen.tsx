@@ -328,11 +328,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
   const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
-  const accept = async (): Promise<void> => {
+  const accept = async (cellsOnly: boolean): Promise<void> => {
     if (!run || !result || !picks) return
     p.setBusy(true)
     try {
-      const r = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks })
+      const r = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks, ...(cellsOnly ? { cellsOnly } : {}) })
       if (!r.ok) return p.setMessage(r.error)
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
       if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
@@ -646,7 +646,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onKeepAll={(choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice])))}
           picksMissing={picksMissing}
           busy={p.busy}
-          onAccept={() => void accept()}
+          onAccept={(cellsOnly) => void accept(cellsOnly)}
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
         />

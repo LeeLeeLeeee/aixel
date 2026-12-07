@@ -19,6 +19,9 @@ interface Props {
   act: (action: EditorAction) => void
 }
 
+/** Shown while a plain or fx layer is active: the part values stay in view but cannot change the rig. */
+const OTHER_LAYER_WHY = '다른 레이어를 고치는 중이라 잠김 · 부위를 누르면 풀림'
+
 const STAGE_WORDS: Record<EditorRig['stage'], string> = {
   joints: '05 관절',
   parts: '06 부위',
@@ -61,7 +64,6 @@ export function RigPanel(props: Props): React.JSX.Element {
           })}
         </ul>
         {rig.needsRebuild ? <p className="dim-text ed-layer-why">앵커나 기준점이 바뀌어 다시 지어야 할 컷: {rig.needsRebuild}</p> : null}
-        {rig.directionsText ? <p className="dim-text ed-layer-why">방향 · {rig.directionsText}</p> : null}
       </section>
       {rig.stage === 'joints' ? (
         <section className="ed-side-sec">
@@ -88,7 +90,9 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
     <section className="ed-side-sec">
       <div className="ed-side-head">
         <h2>고른 부위 · {part.name}</h2>
+        <span className="dim-text">{props.rigActive ? '' : OTHER_LAYER_WHY}</span>
       </div>
+      <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
       <dl className="ed-rig-facts">
         <dt>부모</dt>
         <dd>{part.parentName ?? '없음 · 맨 위 부위'}</dd>
@@ -200,6 +204,7 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dt>램프</dt>
         <dd>{ramps.length === 0 ? '없음' : ramps.map((r) => <RampRow key={r.name} ramp={r} paintColor={props.paintColor} act={act} />)}</dd>
       </dl>
+      </fieldset>
     </section>
   )
 }
@@ -282,13 +287,14 @@ function PoseSection(props: Props): React.JSX.Element {
   const value = (bone: string): string => rot[bone] ?? String(saved[bone] ?? 0)
   const bad = rig.bones.filter((b) => !Number.isFinite(Number(value(b))))
   const changed = rig.bones.some((b) => Number(value(b)) !== (saved[b] ?? 0))
-  const why = rig.rebuildWhy ?? (bad.length > 0 ? `숫자가 아닌 각도가 있습니다: ${bad.join(', ')}` : !changed && !rig.needsRebuild ? '바꾼 각도가 없습니다' : null)
+  const why = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : bad.length > 0 ? `숫자가 아닌 각도가 있습니다: ${bad.join(', ')}` : !changed && !rig.needsRebuild ? '바꾼 각도가 없습니다' : null)
   return (
     <section className="ed-side-sec">
       <div className="ed-side-head">
         <h2>이 컷의 자세</h2>
         <span className="dim-text">{rig.pose ? '관절마다 도는 각도(도)' : '이 컷에는 아직 자세가 없습니다'}</span>
       </div>
+      <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
@@ -299,6 +305,7 @@ function PoseSection(props: Props): React.JSX.Element {
           </span>
         ))}
       </dl>
+      </fieldset>
       <div className="ed-layer-actions">
         <button
           type="button"
@@ -317,7 +324,7 @@ function PoseSection(props: Props): React.JSX.Element {
       </div>
       <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'}</p>
       <div className="ed-turn-side">
-        <TurnRow state={props.turn} boxW={84} label="고른 부위를 ±15° 돌려 보기 · 1배" />
+        <TurnRow state={props.turn} boxW={84} label="이 컷 자세에서 고른 부위를 ±15° · 1배, 06 기준 모양으로 그림" />
       </div>
     </section>
   )

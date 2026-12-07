@@ -4,9 +4,10 @@
  * (`rig.json` + `parts/<부위>.json`) and partrig data (`parts.json`, `<부위>.<모양>.json`, `motions/`, colors).
  * Nothing here touches the disk: callers read and write the files, this turns them into document values.
  */
+import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../../png'
-import type { RigCellMove, RigMotionPlan } from '../../../shared/rig'
+import type { RigCellMove, RigMotionPlan, RigPose } from '../../../shared/rig'
 import type {
   Frame,
   FrameTag,
@@ -604,6 +605,22 @@ export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string;
         order: pose.order
       }
     })
+  }
+}
+
+/**
+ * A cut's pose for the `turn` run (rig.json names, points as [x, y]). Shapes swapped in by `attach` are not in the
+ * 06 parts the turn draws from, so only hiding (null) is kept; the turned picture uses the 06 base shapes.
+ */
+export function turnPoseJson(pose: RigPose | null): Record<string, Record<string, JsonValue>> {
+  if (!pose) return {}
+  return {
+    rot: pose.rot,
+    world: pose.world,
+    move: xyMap(pose.move),
+    ik: xyMap(pose.ik),
+    attach: Object.fromEntries(Object.entries(pose.attach).filter(([, id]) => id === null)),
+    order: pose.order
   }
 }
 

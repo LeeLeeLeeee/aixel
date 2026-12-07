@@ -165,15 +165,17 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   onKeepAll: (choice: 'mine' | 'ai') => void
   picksMissing: number
   busy: boolean
-  onAccept: () => void
+  /** `cellsOnly`: the person changed the rig meanwhile, so only the AI's cells go in and its rig edit is dropped. */
+  onAccept: (cellsOnly: boolean) => void
   onDiscard: () => void
   painted: boolean
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
   const rigBlocked = result?.rig?.blocked ?? null
-  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : rigBlocked ? rigBlocked : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
-  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : rigBlocked && changed === 0 ? `${rigBlocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
+    : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
       <div className="card-head">
@@ -238,7 +240,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
       {!script && result && result.overlaps.length === 0 ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
@@ -246,8 +248,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
           버리기
         </button>
-        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={onAccept}>
-          받아들이기
+        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(rigBlocked !== null)}>
+          {rigBlocked ? '칸만 받기' : '받아들이기'}
         </button>
       </div>
       <p className="hint">{acceptWhy ?? acceptText}</p>

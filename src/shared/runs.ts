@@ -199,6 +199,8 @@ export interface RunAcceptRequest {
   draftHash: string
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
+  /** M5. Take only the cells and drop the AI's rig edit (the person changed the rig while the run went). */
+  cellsOnly?: boolean
 }
 
 export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }

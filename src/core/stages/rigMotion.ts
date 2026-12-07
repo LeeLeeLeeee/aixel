@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MotionPlan } from '../../shared/motions'
-import type { RigMotionPlan } from '../../shared/rig'
+import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { RigBuilder } from '../ai/rigTools'
 import type { AssetHandle } from '../asset'
 import { applyValueChange, isValueChange } from '../edits'
@@ -12,7 +12,7 @@ import { asArray, asBool, asRecord, asString } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/rigChanges'
 import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
-import { variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
+import { turnPoseJson, variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { motionContext, motionReferenceImage, readMotion } from './motions'
@@ -111,14 +111,14 @@ export async function buildRigMotion(input: RigMotionBuild, folder: string, opti
 
 export async function renderRigTurns(
   asset: AssetHandle, setup: PixelDocument, document: PixelDocument, layerId: string,
-  options: PythonOptions, { bone, degrees, rot }: { bone: string; degrees: number[]; rot: Record<string, number> }
+  options: PythonOptions, { bone, degrees, pose }: { bone: string; degrees: number[]; pose: RigPose | null }
 ): Promise<Uint8Array[]> {
   if (hasRig(document).id !== layerId) throw new Error('이 그림에 돌려 볼 리그 레이어가 없습니다')
   const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-turn-'))
   try {
     await writeRigInputs(folder, await setupRigFiles(asset, setup, document, setup.palette))
     const result = await runRigPython(folder, 'turn', documentHash(document), options, {
-      bone, degrees: degrees.map(String), rot: JSON.stringify(rot)
+      bone, degrees: degrees.map(String), pose: JSON.stringify(turnPoseJson(pose))
     })
     return await Promise.all(degrees.map((_, i) => result.read(`turn/${i}.png`)))
   } finally {

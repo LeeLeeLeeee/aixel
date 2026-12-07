@@ -70,6 +70,8 @@ export interface EditorView {
   timeline: boolean
   /** Why 「이 컷 되돌리기」 is off for the cut shown, or null when it can put the cut back. */
   restoreWhy: string | null
+  /** M5, 07: `기준 e · n(컷 2) · w는 e를 뒤집음`, from the document's directions; null when it has none. */
+  directionsText: string | null
   /** Bottom first, as stored. */
   layers: EditorLayer[]
   /** Layer ids in drawing order for the frame shown, bottom first. */
@@ -145,8 +147,8 @@ export interface EditorRig {
   rebuildWhy: string | null
   /** M5. Why 「±15° 돌려 보기」 is off, or null. */
   turnWhy: string | null
-  /** 07: `기준 e · 따로 그린 n(컷 2), w는 e를 뒤집음`. */
-  directionsText: string | null
+  /** M5. Why cuts cannot be added, copied, deleted or moved here (rig motion: the plan follows cut order), or null. */
+  structureWhy: string | null
 }
 
 /** M5. One picture of 「±15° 돌려 보기」: the whole figure with the chosen part turned by `deg`. */

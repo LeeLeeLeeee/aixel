@@ -1275,3 +1275,11 @@
 .ed-turn-side .ed-turn-label {
   width: auto;
 }
+
+/* M5: part values while another layer is edited (disabled as one group, no frame). */
+.ed-rig-lock {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
