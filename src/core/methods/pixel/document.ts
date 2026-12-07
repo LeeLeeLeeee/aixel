@@ -5,7 +5,7 @@ import type { RigPose } from '../../../shared/rig'
 
 export type { RigPose }
 
-export const PIXEL_SCHEMA_VERSION = 2
+export const PIXEL_SCHEMA_VERSION = 3
 
 export interface Point {
   x: number
@@ -204,7 +204,8 @@ export interface Ramp {
 export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
-  if (!legacy && raw.schemaVersion !== PIXEL_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -218,7 +219,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   })
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
-  return {
+  const doc: PixelDocument = {
     schemaVersion: PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
@@ -227,6 +228,35 @@ export function parsePixelDocument(value: unknown): PixelDocument {
     tags: legacy ? [] : parseTags(raw.tags, frames),
     layers
   }
+  if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
+  return doc
+}
+
+/** True when the document uses a field schema 2 did not have (so it cannot have been saved as schema 2). */
+export function hasSchema3Fields(doc: PixelDocument): boolean {
+  if (doc.ramps !== undefined) return true
+  return doc.layers.some((layer) => {
+    if (layer.kind !== 'rig-part') return false
+    if (layer.skeleton !== undefined || layer.poses !== undefined) return true
+    const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
+    const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
+    return partKeys || shapeKeys
+  })
+}
+
+function parseRamps(value: unknown, palette: Set<string>): Ramp[] {
+  const ramps = asArray(value, 'ramps').map((r, i) => {
+    const ramp = asRecord(r, `ramps[${i}]`)
+    const name = asString(ramp.name, `ramps[${i}].name`)
+    const colors = asArray(ramp.colors, `ramps[${i}].colors`).map((c, j) => {
+      if (!isHexColor(c)) throw new Error(`ramps[${i}].colors[${j}]: #rrggbb(소문자) 꼴이 아닙니다`)
+      if (!palette.has(c)) throw new Error(`램프 ${name}의 색 ${c}가 팔레트에 없습니다`)
+      return c
+    })
+    return { name, colors }
+  })
+  if (new Set(ramps.map((r) => r.name)).size !== ramps.length) throw new Error('픽셀 문서: 램프 이름이 겹칩니다')
+  return ramps
 }
 
 function parseTags(value: unknown, frames: Frame[]): FrameTag[] {
@@ -265,16 +295,7 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
 }
 
 function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: string, frameIds: Set<string>): RigPartLayer {
-  const parts = asArray(raw.parts, `${what}.parts`).map((p, i) => {
-    const part = asRecord(p, `${what}.parts[${i}]`)
-    return {
-      id: asString(part.id, `${what}.parts[${i}].id`),
-      name: asString(part.name, `${what}.parts[${i}].name`),
-      parent: part.parent === null ? null : asString(part.parent, `${what}.parts[${i}].parent`),
-      anchor: point(part.anchor, `${what}.parts[${i}].anchor`),
-      pivot: point(part.pivot, `${what}.parts[${i}].pivot`)
-    }
-  })
+  const parts = asArray(raw.parts, `${what}.parts`).map((p, i) => parseRigPart(p, `${what}.parts[${i}]`))
   const partIds = new Set(parts.map((p) => p.id))
   for (const part of parts) {
     if (part.parent !== null && !partIds.has(part.parent)) throw new Error(`${what}: 부위 ${part.id}의 부모 ${part.parent}가 없습니다`)
@@ -283,9 +304,14 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     const shape = asRecord(s, `${what}.shapes[${i}]`)
     const partId = asString(shape.partId, `${what}.shapes[${i}].partId`)
     if (!partIds.has(partId)) throw new Error(`${what}.shapes[${i}]: 부위 ${partId}가 없습니다`)
-    return { id: asString(shape.id, `${what}.shapes[${i}].id`), partId, name: asString(shape.name, `${what}.shapes[${i}].name`), image: blob(shape.image, `${what}.shapes[${i}].image`) }
+    return parseRigShape(shape, partId, `${what}.shapes[${i}]`)
   })
   const shapeIds = new Set(shapes.map((s) => s.id))
+  if (shapeIds.size !== shapes.length) throw new Error(`${what}: 모양 id가 겹칩니다`)
+  if (partIds.size !== parts.length) throw new Error(`${what}: 부위 id가 겹칩니다`)
+  for (const part of parts) {
+    if (part.baseShape !== undefined && !shapeIds.has(part.baseShape)) throw new Error(`${what}: 부위 ${part.id}의 기준 모양 ${part.baseShape}가 없습니다`)
+  }
   const framesRaw = asRecord(raw.frames, `${what}.frames`)
   const frames: Record<string, RigPlacement[]> = {}
   for (const [frameId, list] of Object.entries(framesRaw)) {
@@ -305,7 +331,121 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
       return { partId, shapeId, x: asInt(placement.x, `${at}.x`), y: asInt(placement.y, `${at}.y`), z: asInt(placement.z, `${at}.z`), swap }
     })
   }
-  return { ...base, kind: 'rig-part', parts, shapes, frames }
+  const layer: RigPartLayer = { ...base, kind: 'rig-part', parts, shapes, frames }
+  if (raw.skeleton !== undefined && raw.skeleton !== null) layer.skeleton = parseSkeleton(raw.skeleton, `${what}.skeleton`)
+  if (raw.poses !== undefined && raw.poses !== null) {
+    const poses: Record<string, RigPose> = {}
+    for (const [frameId, pose] of Object.entries(asRecord(raw.poses, `${what}.poses`))) {
+      // An undone pose leaves null at its cut.
+      if (pose === null) continue
+      if (!frameIds.has(frameId)) throw new Error(`${what}.poses: 없는 프레임 ${frameId}`)
+      poses[frameId] = parsePose(pose, `${what}.poses.${frameId}`)
+    }
+    layer.poses = poses
+  }
+  return layer
+}
+
+function parseRigPart(value: unknown, at: string): RigPart {
+  const raw = asRecord(value, at)
+  const part: RigPart = {
+    id: asString(raw.id, `${at}.id`),
+    name: asString(raw.name, `${at}.name`),
+    parent: raw.parent === null ? null : asString(raw.parent, `${at}.parent`),
+    anchor: point(raw.anchor, `${at}.anchor`),
+    pivot: point(raw.pivot, `${at}.pivot`)
+  }
+  if (raw.joint !== undefined) part.joint = asString(raw.joint, `${at}.joint`)
+  if (raw.bones !== undefined) part.bones = asArray(raw.bones, `${at}.bones`).map((b, i) => asString(b, `${at}.bones[${i}]`))
+  if (raw.role !== undefined) {
+    const role = (['body', 'equip', 'fx'] as const).find((r) => r === raw.role)
+    if (!role) throw new Error(`${at}.role: 모르는 역할 ${String(raw.role)}`)
+    part.role = role
+  }
+  if (raw.baseShape !== undefined) part.baseShape = asString(raw.baseShape, `${at}.baseShape`)
+  if (raw.thickness !== undefined) part.thickness = asNumber(raw.thickness, `${at}.thickness`)
+  if (raw.ramps !== undefined) part.ramps = asArray(raw.ramps, `${at}.ramps`).map((r, i) => asString(r, `${at}.ramps[${i}]`))
+  return part
+}
+
+function parseRigShape(raw: Record<string, unknown>, partId: string, at: string): RigShape {
+  const shape: RigShape = { id: asString(raw.id, `${at}.id`), partId, name: asString(raw.name, `${at}.name`), image: blob(raw.image, `${at}.image`) }
+  if (raw.pivot !== undefined) shape.pivot = point(raw.pivot, `${at}.pivot`)
+  if (raw.anchors !== undefined) shape.anchors = pointRecord(raw.anchors, `${at}.anchors`)
+  if (raw.angle !== undefined) shape.angle = raw.angle === null ? null : asNumber(raw.angle, `${at}.angle`)
+  if (raw.touched !== undefined) shape.touched = asBool(raw.touched, `${at}.touched`)
+  if (raw.hidden !== undefined) {
+    const hidden = asRecord(raw.hidden, `${at}.hidden`)
+    const state = (['open', 'rule', 'drawn', 'hand'] as const).find((s) => s === hidden.state)
+    if (!state) throw new Error(`${at}.hidden.state: 모르는 상태 ${String(hidden.state)}`)
+    shape.hidden = { state, hiddenCells: asInt(hidden.hiddenCells, `${at}.hidden.hiddenCells`, 0), emptyCells: asInt(hidden.emptyCells, `${at}.hidden.emptyCells`, 0) }
+  }
+  return shape
+}
+
+function parseSkeleton(value: unknown, at: string): RigSkeleton {
+  const raw = asRecord(value, at)
+  const body = raw.body === null ? null : (['biped', 'quadruped', 'custom'] as const).find((b) => b === raw.body)
+  if (body === undefined) throw new Error(`${at}.body: 모르는 몸 종류 ${String(raw.body)}`)
+  const bones = asArray(raw.bones, `${at}.bones`).map((b, i) => {
+    const bone = asRecord(b, `${at}.bones[${i}]`)
+    return {
+      id: asString(bone.id, `${at}.bones[${i}].id`),
+      parent: bone.parent === null ? null : asString(bone.parent, `${at}.bones[${i}].parent`),
+      pivot: point(bone.pivot, `${at}.bones[${i}].pivot`),
+      radius: asNumber(bone.radius, `${at}.bones[${i}].radius`),
+      partId: asString(bone.partId, `${at}.bones[${i}].partId`)
+    }
+  })
+  const ids = new Set(bones.map((b) => b.id))
+  if (ids.size !== bones.length) throw new Error(`${at}: 뼈 id가 겹칩니다`)
+  const ik: Record<string, RigIkChain> = {}
+  for (const [name, c] of Object.entries(asRecord(raw.ik, `${at}.ik`))) {
+    const chain = asRecord(c, `${at}.ik.${name}`)
+    const pair = asArray(chain.bones, `${at}.ik.${name}.bones`).map((b, i) => asString(b, `${at}.ik.${name}.bones[${i}]`))
+    if (pair.length !== 2 || pair.some((b) => !ids.has(b))) throw new Error(`${at}.ik.${name}: 뼈 둘을 가리켜야 합니다`)
+    if (chain.bend !== 1 && chain.bend !== -1) throw new Error(`${at}.ik.${name}.bend: 1이나 -1이어야 합니다`)
+    ik[name] = { bones: [pair[0], pair[1]], end: point(chain.end, `${at}.ik.${name}.end`), bend: chain.bend }
+  }
+  let rest: RigSkeleton['rest'] = null
+  if (raw.rest !== null && raw.rest !== undefined) {
+    const r = asRecord(raw.rest, `${at}.rest`)
+    rest = { pivots: pointRecord(r.pivots, `${at}.rest.pivots`), ends: pointRecord(r.ends, `${at}.rest.ends`) }
+  }
+  return {
+    body,
+    groundY: asInt(raw.groundY, `${at}.groundY`),
+    height: asInt(raw.height, `${at}.height`, 0),
+    bones,
+    ik,
+    tips: pointRecord(raw.tips, `${at}.tips`),
+    rest
+  }
+}
+
+function parsePose(value: unknown, at: string): RigPose {
+  const raw = asRecord(value, at)
+  const numbers = (v: unknown, w: string): Record<string, number> =>
+    Object.fromEntries(Object.entries(asRecord(v, w)).map(([k, n]) => [k, asNumber(n, `${w}.${k}`)]))
+  const attach: Record<string, string | null> = {}
+  for (const [k, v] of Object.entries(asRecord(raw.attach, `${at}.attach`))) attach[k] = v === null ? null : asString(v, `${at}.attach.${k}`)
+  return {
+    rot: numbers(raw.rot, `${at}.rot`),
+    world: numbers(raw.world, `${at}.world`),
+    move: pointRecord(raw.move, `${at}.move`),
+    ik: pointRecord(raw.ik, `${at}.ik`),
+    attach,
+    order: numbers(raw.order, `${at}.order`)
+  }
+}
+
+function asNumber(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 수가 아닙니다`)
+  return value
+}
+
+function pointRecord(value: unknown, what: string): Record<string, Point> {
+  return Object.fromEntries(Object.entries(asRecord(value, what)).map(([k, v]) => [k, point(v, `${what}.${k}`)]))
 }
 
 function parseCels(value: unknown, what: string, frameIds: Set<string>): Record<string, Cel> {

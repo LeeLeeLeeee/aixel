@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest'
+import { BlobStore } from '../../src/core/blobs'
+import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { pixelMethod } from '../../src/core/methods/pixel'
+import { renderFrame } from '../../src/core/methods/pixel/render'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import {
+  angleFromVariant,
+  applyFit,
+  fitFromSkeleton,
+  readPartrig,
+  readRigFolder,
+  variantForAngle,
+  writePartrig,
+  writeRigFolder
+} from '../../src/core/methods/pixel/rigFolderIo'
+import { pixelAt } from '../../src/core/png'
+import { hashJson } from '../../src/core/hash'
+import { DARK, RED, tempDir } from './helpers'
+
+const LIGHT = '#f0c09a'
+
+/** A 6×6 two-part rig: body (back) and arm (front) hanging on the shoulder bone. */
+function rigJson(): RigFolderJson {
+  return {
+    version: 1,
+    char: 'test',
+    body: 'biped',
+    canvas: [6, 6],
+    ground_y: 5,
+    height: 6,
+    bones: [
+      { name: 'root', parent: null, pivot: [2, 4], radius: 2, part: 'torso' },
+      { name: 'neck', parent: 'root', pivot: [2, 1], radius: 1, part: 'torso' },
+      { name: 'arm_near_up', parent: 'neck', pivot: [3, 2], radius: 1, part: 'arm_near_up' }
+    ],
+    ik: {},
+    slots: [
+      { name: 'torso', bone: 'root', part: 'torso', bones: ['root', 'neck'] },
+      { name: 'arm_near_up', bone: 'arm_near_up', part: 'arm_near_up', bones: ['arm_near_up'] }
+    ],
+    tips: { neck: [2, 0] },
+    rest: null,
+    thickness: { arm_near_up: 1 },
+    edits: [{ part: 'arm_near_up', cells: [[3, 3]] }],
+    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT },
+    base: 'base.png'
+  }
+}
+
+const PARTS = {
+  torso: { at: [1, 0] as [number, number], rows: ['22', '11', '11', '11', '11', '1.'] },
+  arm_near_up: { at: [3, 2] as [number, number], rows: ['3', '3'] }
+}
+
+describe('rig folder converters', () => {
+  it('reads a 06 rig folder into a layer and writes the same files back', async () => {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    const { layer, moves, colors } = await readRigFolder({ rig: rigJson(), parts: PARTS }, ctx, { layerId: 'rig', frameId: 'f1' })
+    expect(layer.parts.map((p) => [p.id, p.parent, p.name])).toEqual([
+      ['torso', null, '몸통'],
+      ['arm_near_up', 'torso', '가까운 위팔']
+    ])
+    expect(layer.parts[1]).toMatchObject({ anchor: { x: 3, y: 2 }, joint: 'arm_near_up', thickness: 1, role: 'body', baseShape: 'arm_near_up.base' })
+    expect(layer.shapes[0]).toMatchObject({ id: 'torso.base', pivot: { x: 1, y: 4 }, anchors: { arm_near_up: { x: 2, y: 2 } }, angle: null })
+    expect(moves).toEqual([{ part: 'arm_near_up', cells: [[3, 3]] }])
+    expect(colors).toEqual([DARK, RED, LIGHT])
+
+    const doc: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION,
+      width: 6,
+      height: 6,
+      palette: [DARK, RED, LIGHT],
+      frames: [{ id: 'f1', durationMs: 100 }],
+      tags: [],
+      layers: [layer]
+    }
+    const parsed = parsePixelDocument(JSON.parse(JSON.stringify(doc)))
+    expect(parsed).toEqual(doc)
+    const picture = await renderFrame(parsed, ctx, 'f1', ['rig-part'])
+    expect(pixelAt(picture, 3, 2)).toBe(LIGHT)
+    expect(pixelAt(picture, 2, 0)).toBe(RED)
+
+    const back = await writeRigFolder(parsed, layer, ctx, { char: 'test', frameId: 'f1', moves })
+    expect(back.parts).toEqual(PARTS)
+    const original = rigJson()
+    expect(back.rig).toEqual({ ...original, symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT } })
+  })
+
+  it('fits joints and names turned shapes by angle', async () => {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, ctx, { layerId: 'rig', frameId: 'f1' })
+    const skeleton = layer.skeleton!
+    const moved = applyFit(skeleton, { pivots: { arm_near_up: [4, 2] }, ends: {}, tips: {} })
+    expect(fitFromSkeleton(moved).pivots.arm_near_up).toEqual([4, 2])
+    expect(() => applyFit(skeleton, { pivots: { tail: [0, 0] }, ends: {}, tips: {} })).toThrow('tail')
+    expect(angleFromVariant('p035_1')).toBe(35.1)
+    expect(angleFromVariant('n006_5')).toBe(-6.5)
+    expect(angleFromVariant('base')).toBeNull()
+    expect(variantForAngle(-6.5)).toBe('n006_5')
+  })
+
+  it('reads partrig data with ramps and writes it back for the builder', async () => {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    let n = 0
+    const read = await readPartrig(
+      {
+        parts: {
+          char: 'golem',
+          canvas: [6, 6],
+          ground_y: 5,
+          facing: 'right',
+          symbols: { '.': 'transparent', '1': 'outline', '2': 'clay.0', '3': 'clay.1' },
+          layers: [
+            { layer: 2, part: 'arm', tile_size: [1, 2], parent: 'torso', attach: 'arm', base_variant: 'base', variants: ['base', 'p090_0'] },
+            { layer: 1, part: 'torso', tile_size: [2, 2], parent: null, attach: null, kind: 'body', base_variant: 'base', variants: ['base'] }
+          ]
+        },
+        variants: [
+          { part: 'torso', variant: 'base', tile_size: [2, 2], ref: [0, 1], anchors: { arm: [1, 0] }, rows: ['12', '11'] },
+          { part: 'arm', variant: 'base', tile_size: [1, 2], ref: [0, 0], anchors: {}, rows: ['3', '3'] },
+          { part: 'arm', variant: 'p090_0', tile_size: [2, 1], ref: [0, 0], anchors: {}, rows: ['33'] }
+        ],
+        motions: [
+          {
+            tag: 'wave',
+            direction: 'forward',
+            repeat: 0,
+            frames: [
+              { label: 'wave:1', ms: 90, parts: [
+                { part: 'torso', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [1, 2] },
+                { part: 'arm', variant: 'base', z: 0, anchor: 'torso.arm', offset: [0, 0], pos: [2, 2] }
+              ] },
+              { label: 'wave:2', ms: 120, parts: [
+                { part: 'torso', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [1, 2] },
+                { part: 'arm', variant: 'p090_0', z: -1, anchor: 'torso.arm', offset: [0, 0], pos: [2, 2] }
+              ] }
+            ]
+          }
+        ],
+        colors: { outline: DARK, ramps: { clay: [RED, LIGHT] }, material_order: ['clay'], parts: { torso: ['clay'], arm: ['clay'] } }
+      },
+      ctx,
+      { layerId: 'rig', newFrameId: () => `c${++n}` }
+    )
+    expect(read.layer.parts.map((p) => p.id)).toEqual(['torso', 'arm'])
+    expect(read.layer.parts[1]).toMatchObject({ anchor: { x: 2, y: 2 }, ramps: ['clay'] })
+    expect(read.layer.shapes.find((s) => s.id === 'arm.p090_0')?.angle).toBe(90)
+    expect(read.frames).toEqual([{ id: 'c1', durationMs: 90 }, { id: 'c2', durationMs: 120 }])
+    expect(read.tags).toEqual([{ name: 'wave', from: 'c1', to: 'c2', direction: 'forward', repeat: 0 }])
+    expect(read.ramps).toEqual([{ name: 'clay', colors: [RED, LIGHT] }])
+    expect(read.layer.frames.c2[1]).toMatchObject({ shapeId: 'arm.p090_0', z: -1 })
+
+    const doc: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION,
+      width: 6,
+      height: 6,
+      palette: [DARK, RED, LIGHT],
+      frames: read.frames,
+      tags: read.tags,
+      layers: [read.layer],
+      ramps: read.ramps
+    }
+    const written = await writePartrig(doc, read.layer, ctx, { char: 'golem' })
+    expect(written.parts.symbols).toEqual({ '.': 'transparent', '1': DARK, '2': 'clay.0', '3': 'clay.1' })
+    expect(written.parts.layers.map((l) => [l.part, l.layer, l.attach, l.variants])).toEqual([
+      ['torso', 1, null, ['base']],
+      ['arm', 2, 'arm', ['base', 'p090_0']]
+    ])
+    expect(written.variants.find((v) => v.variant === 'p090_0')).toMatchObject({ rows: ['33'], angle: 90 })
+    expect(written.variants.find((v) => v.part === 'torso')).toMatchObject({ rows: ['12', '11'], anchors: { arm: [1, 0] } })
+  })
+
+  it('reads schema 2 and keeps old edit hashes valid', () => {
+    const v2 = { schemaVersion: 2, width: 1, height: 1, palette: [DARK], frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [] }
+    const doc = parsePixelDocument(v2)
+    expect(doc.schemaVersion).toBe(3)
+    expect(pixelMethod.legacyDocumentHashes?.(doc)).toContain(hashJson(v2))
+  })
+})
