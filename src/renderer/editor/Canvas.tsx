@@ -21,6 +21,8 @@ interface Props {
   marks: { cell: Point; label: string | null }[]
   /** Row under the feet (바닥선), or null when the picture is empty. */
   ground: number | null
+  /** The cut before, drawn faint under the picture (앞 컷 겹쳐 보기), or null. */
+  onion?: (string | null)[] | null
   /** Space held or middle button: drag moves the view instead of drawing. */
   onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
   onWheelZoom: (delta: 1 | -1) => void
@@ -51,12 +53,17 @@ export function Canvas(props: Props): React.JSX.Element {
     drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
+    if (props.onion) {
+      ctx.globalAlpha = 0.3
+      ctx.drawImage(cellsCanvas(view.width, view.height, props.onion), 0, 0, width, height)
+      ctx.globalAlpha = 1
+    }
     ctx.drawImage(one, 0, 0, width, height)
     if (!props.grid || zoom < 4) return
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
     for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
     for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove])
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion])
 
   useEffect(() => {
     const canvas = beforeRef.current

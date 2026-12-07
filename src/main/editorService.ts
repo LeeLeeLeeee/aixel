@@ -8,14 +8,28 @@ import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import type { Layer, PixelDocument } from '../core/methods/pixel/document'
+import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
+import { josa } from '../shared/korean'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
-import type { EditorAction, EditorHistoryRow, EditorLayer, EditorView } from '../shared/editor'
+import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorTag, EditorView } from '../shared/editor'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
+const MOTION_STAGE = /^motion-/
+
+function stageLabel(stageId: string): string {
+  return STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
+}
+
+/** What an action adds to the edit: its reason and the cut to show after it is saved. */
+interface Built {
+  changes: EditChange[]
+  reason?: string
+  select?: string
+}
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑그림', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
@@ -46,6 +60,8 @@ export class EditorSession {
   private watcher: FSWatcher | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
+  /** The cut the window shows; falls back to the first when it is gone (deleted, undone). */
+  private selected: string | null = null
 
   private constructor(
     readonly root: string,
@@ -74,10 +90,14 @@ export class EditorSession {
     return (await this.stage.readDraft()).document
   }
 
+  private shownFrame(doc: PixelDocument): string {
+    return doc.frames.some((f) => f.id === this.selected) && this.selected ? this.selected : doc.frames[0].id
+  }
+
   async view(): Promise<EditorView> {
     const draft = await this.stage.readDraft()
     const doc = draft.document
-    const frameId = doc.frames[0].id
+    const frameId = this.shownFrame(doc)
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
@@ -93,16 +113,28 @@ export class EditorSession {
     const latest = await this.stage.latestVersion()
     const same = latest !== null && latest.documentHash === hash
     this.lastHash = hash
+    const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId)
+    const frames: EditorFrame[] = []
+    for (const frame of doc.frames) {
+      const cells = gridFromRgba(await renderFrame(doc, this.ctx, frame.id, PREVIEW_KINDS)).cells
+      frames.push({ id: frame.id, durationMs: frame.durationMs, tags: tagsOf(doc, frame.id), cells })
+    }
+    const tags: EditorTag[] = doc.tags.map((t) => ({ name: t.name, from: t.from, to: t.to, fromIndex: cutIndex(doc, t.from), toIndex: cutIndex(doc, t.to), repeat: t.repeat }))
+    const versionHasCut = latest?.document.frames.some((f) => f.id === frameId) ?? false
     return {
       root: this.root,
       assetId: this.asset.meta.assetId,
       assetName: this.asset.meta.name,
-      stageLabel: STAGE_LABELS[this.stage.stageId] ?? this.stage.stageId,
+      stageLabel: stageLabel(this.stage.stageId),
       width: doc.width,
       height: doc.height,
       palette: doc.palette,
       frameId,
-      frameNote: doc.frames.length > 1 ? `프레임 ${doc.frames.length}개 중 첫 프레임 · 다른 프레임은 동작 화면에서 고칩니다` : null,
+      frameNote: null,
+      frames,
+      tags,
+      timeline,
+      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0),
       layers,
       drawOrder: drawOrder(doc, frameId),
       docHash: hash,
@@ -111,14 +143,26 @@ export class EditorSession {
       canRedo: draft.history.undone.length > 0,
       stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `v${latest.version} 확정 · 작업본과 같음` : `작업본에 저장됨 · v${latest.version} 뒤로 고친 것 있음`,
       commitWhy: same ? `작업본이 v${latest?.version} 확정 판과 같아 확정할 것이 없습니다` : null,
-      compare: latest
-        ? { label: `확정한 판 v${latest.version}`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, latest.document.frames[0].id, PREVIEW_KINDS)).cells }
+      compare: latest && versionHasCut
+        ? { label: `확정한 판 v${latest.version}`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
         : null
     }
   }
 
+  private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number): string | null {
+    if (!version) return '확정한 판이 없어 되돌릴 곳이 없습니다'
+    if (!version.frames.some((f) => f.id === frameId)) return `확정한 판 v${n}에 없는 새 컷입니다`
+    if (!changedCuts(version, doc).changed.includes(frameId)) return `확정한 판 v${n}${josa(n, '과', '와')} 같습니다`
+    return null
+  }
+
   /** Applies one action as one edit bundle by a person. Nothing is recorded when it changes nothing. */
   async act(action: EditorAction): Promise<void> {
+    if (action.type === 'selectFrame') {
+      cutIndex(await this.document(), action.frameId)
+      this.selected = action.frameId
+      return
+    }
     await this.applyHuman((doc) => this.changesFor(doc, action))
   }
 
@@ -130,12 +174,47 @@ export class EditorSession {
     await this.applyHuman(async (doc) => ({ changes: addReferenceLayer(doc, ref, name).changes, reason: `밑그림 깔기: ${name}` }))
   }
 
-  private async changesFor(doc: PixelDocument, action: EditorAction): Promise<{ changes: EditChange[]; reason?: string }> {
+  private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>): Promise<Built> {
+    const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
+    const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
     switch (action.type) {
       case 'cells': {
-        const change: CellsChange = { type: 'cells', layerId: action.layerId, frameId: doc.frames[0].id, cells: action.cells }
-        return { changes: action.cells.length === 0 ? [] : [change], reason: action.reason }
+        const frameId = action.frameId ?? this.shownFrame(doc)
+        const change: CellsChange = { type: 'cells', layerId: action.layerId, frameId, cells: action.cells }
+        const reason = action.reason ?? (doc.frames.length > 1 ? `${cut(frameId)} · 손으로 고침` : undefined)
+        return { changes: action.cells.length === 0 ? [] : [change], reason }
       }
+      case 'addFrame': {
+        const made = addFrame(doc, { at: cutIndex(doc, action.after) + 1 })
+        return { changes: made.changes, reason: `${cut(action.after)} 뒤에 빈 컷 추가`, select: made.frameId }
+      }
+      case 'duplicateFrame': {
+        const made = duplicateFrame(doc, action.frameId)
+        return { changes: made.changes, reason: `${cut(action.frameId)} 복제`, select: made.frameId }
+      }
+      case 'deleteFrame': {
+        const at = cutIndex(doc, action.frameId)
+        const next = doc.frames[at + 1] ?? doc.frames[at - 1]
+        return { changes: deleteFrame(doc, action.frameId), reason: `${cut(action.frameId)} 지움`, select: next?.id }
+      }
+      case 'moveFrame':
+        return { changes: moveFrame(doc, action.frameId, action.toIndex), reason: `${cutObj(action.frameId)} ${action.toIndex + 1}번째로 옮김`, select: action.frameId }
+      case 'setDuration': {
+        const was = doc.frames[cutIndex(doc, action.frameId)].durationMs
+        const how = action.ms > was ? '늘림' : '줄임'
+        return { changes: setFrameDuration(doc, action.frameId, action.ms), reason: `${cut(action.frameId)} 시간을 ${was}ms에서 ${action.ms}ms로 ${how}` }
+      }
+      case 'restoreFrame': {
+        const latest = await this.stage.latestVersion()
+        if (!latest) throw new Error('확정한 판이 없어 되돌릴 곳이 없습니다')
+        return { changes: restoreCut(doc, latest.document, action.frameId), reason: `${cutObj(action.frameId)} 확정한 판 v${latest.version}대로 되돌림` }
+      }
+      case 'addTag':
+        return { changes: addTag(doc, action), reason: `동작 「${action.name.trim()}」 만듦 · ${cut(action.from)}–${cutIndex(doc, action.to) + 1}` }
+      case 'editTag':
+        return { changes: editTag(doc, action.name, action.next), reason: `동작 「${action.next.name.trim()}」 고침 · ${cut(action.next.from)}–${cutIndex(doc, action.next.to) + 1}` }
+      case 'deleteTag':
+        return { changes: deleteTag(doc, action.name), reason: `동작 「${action.name}」 지움` }
       case 'addColor':
         return { changes: addPaletteColor(doc, action.color), reason: `팔레트에 색 추가 ${action.color}` }
       case 'editColor':
@@ -159,14 +238,15 @@ export class EditorSession {
    * point at the right layers and colours. Cell edits carry the `before` the person saw, so cells someone else
    * changed first fail that check and are refused as a conflict.
    */
-  private async applyHuman(build: (doc: PixelDocument) => Promise<{ changes: EditChange[]; reason?: string }>): Promise<void> {
+  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
-      const { changes, reason } = await build(doc)
+      const { changes, reason, select } = await build(doc)
       if (changes.length === 0) return
       try {
         const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes })
         if (bundle) this.lastHash = bundle.afterHash
+        if (bundle && select) this.selected = select
         return
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

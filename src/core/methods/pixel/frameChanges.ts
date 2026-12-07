@@ -255,6 +255,15 @@ export function setTagRepeat(doc: PixelDocument, name: string, repeat: number): 
   return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, repeat } : t)))
 }
 
+/** Name, range and repeat of one motion at once, as one change. */
+export function editTag(doc: PixelDocument, name: string, next: { name: string; from: string; to: string; repeat: number }): EditChange[] {
+  const i = tagIndex(doc, name)
+  const checked = checkTagName(doc, next.name, i)
+  checkRange(doc, next.from, next.to)
+  checkRepeat(next.repeat)
+  return tagsChange(doc, doc.tags.map((t, j) => (j === i ? { ...t, name: checked, from: next.from, to: next.to, repeat: next.repeat } : t)))
+}
+
 export function deleteTag(doc: PixelDocument, name: string): EditChange[] {
   const i = tagIndex(doc, name)
   return tagsChange(doc, doc.tags.filter((_, j) => j !== i))

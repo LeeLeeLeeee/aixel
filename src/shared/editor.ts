@@ -31,6 +31,26 @@ export interface EditorHistoryRow {
   at: string
 }
 
+/** One cut (frame) on the timeline: its cut ID, time, the motions it is in, and its picture drawn whole. */
+export interface EditorFrame {
+  id: string
+  durationMs: number
+  tags: string[]
+  /** Canvas-sized composite (what the game shows), row-major. */
+  cells: (string | null)[]
+}
+
+/** A motion (frame tag) over cuts `from`–`to` (cut IDs; indexes are places in the timeline, from 0). */
+export interface EditorTag {
+  name: string
+  from: string
+  to: string
+  fromIndex: number
+  toIndex: number
+  /** 0 = repeats forever (loop). */
+  repeat: number
+}
+
 export interface EditorView {
   root: string
   assetId: string
@@ -39,9 +59,17 @@ export interface EditorView {
   width: number
   height: number
   palette: string[]
+  /** The cut shown and edited. */
   frameId: string
   /** Set when the document has more frames than the one shown. */
   frameNote: string | null
+  /** Every cut in order. */
+  frames: EditorFrame[]
+  tags: EditorTag[]
+  /** Whether the timeline shows: more than one cut, or a motion stage. */
+  timeline: boolean
+  /** Why 「이 컷 되돌리기」 is off for the cut shown, or null when it can put the cut back. */
+  restoreWhy: string | null
   /** Bottom first, as stored. */
   layers: EditorLayer[]
   /** Layer ids in drawing order for the frame shown, bottom first. */
@@ -58,7 +86,17 @@ export interface EditorView {
 }
 
 export type EditorAction =
-  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string }
+  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string }
+  | { type: 'selectFrame'; frameId: string }
+  | { type: 'addFrame'; after: string }
+  | { type: 'duplicateFrame'; frameId: string }
+  | { type: 'deleteFrame'; frameId: string }
+  | { type: 'moveFrame'; frameId: string; toIndex: number }
+  | { type: 'setDuration'; frameId: string; ms: number }
+  | { type: 'restoreFrame'; frameId: string }
+  | { type: 'addTag'; name: string; from: string; to: string; repeat: number }
+  | { type: 'editTag'; name: string; next: { name: string; from: string; to: string; repeat: number } }
+  | { type: 'deleteTag'; name: string }
   | { type: 'addColor'; color: string }
   | { type: 'editColor'; from: string; to: string }
   | { type: 'renameLayer'; layerId: string; name: string }
