@@ -10,7 +10,7 @@ export function useTouchStage(target: EditorTarget, docHash: string | null): Sta
   const [stage, setStage] = useState<StageView | null>(null)
   useEffect(() => {
     let live = true
-    void window.aixelStages.openStage({ ...target, stageId: TOUCH }).then((r) => live && r.stage && setStage(r.stage))
+    void window.aixelStages.openStage({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? TOUCH }).then((r) => live && r.stage && setStage(r.stage))
     return () => {
       live = false
     }

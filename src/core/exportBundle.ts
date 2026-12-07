@@ -7,21 +7,26 @@ import { sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
+import { BASE_PICTURE, motionFrames } from './methods/pixel'
+import { parsePixelDocument } from './methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { blankImage, encodePng, paste } from './png'
+import { findMotions, sameSource } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
-export const EXPORT_BUNDLE_VERSION = 1
+export const EXPORT_BUNDLE_VERSION = 2
 
-/** `exports/<assetId>/export.json` (export bundle spec v1). */
+/** `exports/<assetId>/export.json` (export bundle spec v1 or v2). */
 export interface ExportJson {
-  version: 1
+  version: 1 | 2
   libraryId: string
   assetId: string
   exportVersion: number
   exportedAt: string
   kind: AssetKind
   name: string
-  motions: Record<string, { motionId: string }>
+  motions: Record<string, { motionId: string; cutIds?: string[] }>
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
@@ -35,10 +40,14 @@ export interface ExportHooks {
 }
 
 /** `stages/<export stage>/exported/pending.json`: the confirmed version a bundle is being written from. */
-interface PendingExport {
+interface ExportedVersion {
   version: number
-  exportVersion: number
   documentHash: string
+}
+
+interface PendingExport extends ExportedVersion {
+  exportVersion: number
+  motions?: Record<string, ExportedVersion>
 }
 
 const pendingPath = (stageDir: string): string => join(stageDir, 'exported', 'pending.json')
@@ -50,7 +59,12 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
   return {
     version: asInt(raw.version, 'pending.json version', 1),
     exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
-    documentHash: asString(raw.documentHash, 'pending.json documentHash')
+    documentHash: asString(raw.documentHash, 'pending.json documentHash'),
+    ...(raw.motions !== undefined && { motions: Object.fromEntries(Object.entries(asRecord(raw.motions, 'pending.json motions')).map(([id, value]) => {
+      if (!/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
+      const motion = asRecord(value, 'pending.json motion')
+      return [id, { version: asInt(motion.version, 'pending.json motion version', 1), documentHash: asString(motion.documentHash, 'pending.json motion documentHash') }]
+    })) })
   }
 }
 
@@ -70,23 +84,61 @@ export async function pendingExport(lib: Library, assetId: string, stageDir: str
  * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
  * take the same export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson }> {
+export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, hooks, version))
 }
 
-async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson }> {
+async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, method.exportStage)
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${method.exportStage} 단계). 먼저 확정해 주세요`)
-  const out = await method.exportFiles(version.document, { blobs: asset.blobs }, asset.meta)
+  const ctx = { blobs: asset.blobs }
+  const out = await method.exportFiles(version.document, ctx, asset.meta)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
-  for (const name of out.motions) motions[name.normalize('NFC')] = { motionId: motionIdFor(asset.meta, name.normalize('NFC')) }
+  const motionVersions: NonNullable<PendingExport['motions']> = {}
+  const olderSourceMotions: string[] = []
+  if (asset.meta.method === 'pixel') {
+    const doc = parsePixelDocument(version.document)
+    const tagged = motionFrames(doc)
+    const baseId = tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
+    for (const { name, frames } of tagged) {
+      motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
+    }
+    motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
+    const layout = asRecord(out.assetJson.motions, 'asset.json motions')
+    const names = new Set(Object.keys(motions).map((name) => name.toLowerCase()))
+    for (const { stage, settings, latest } of await findMotions(asset)) {
+      if (!latest) continue
+      const { name, loop } = settings.request
+      if (!sameSource(latest.inputs[0], { version: version.version, hash: version.documentHash })) {
+        olderSourceMotions.push(name)
+      }
+      if (names.has(name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${name}`)
+      names.add(name.toLowerCase())
+      const { document } = latest
+      const sheet = blankImage(document.width * document.frames.length, document.height)
+      for (const [i, frame] of document.frames.entries()) {
+        paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
+      }
+      out.files.push({ path: `${name}.png`, bytes: encodePng(sheet) })
+      layout[name] = {
+        frameWidth: document.width, frameHeight: document.height,
+        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop
+      }
+      motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
+      motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
+    }
+  } else {
+    for (const name of out.motions.map((name) => name.normalize('NFC'))) {
+      motions[name] = { motionId: motionIdFor(asset.meta, name) }
+    }
+  }
   await saveAssetMeta(asset)
 
   const finalDir = libraryPaths.export(lib.root, assetId)
@@ -99,7 +151,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     const hashes: Record<string, string> = {}
     for (const file of files) {
       const path = file.path.normalize('NFC')
-      if (path === 'export.json' || path.includes('..') || path.startsWith('/')) throw new Error(`묶음에 넣을 수 없는 경로: ${path}`)
+      if (Object.hasOwn(hashes, path) || path === 'export.json' || path.includes('..') || path.startsWith('/')) throw new Error(`묶음에 넣을 수 없는 경로: ${path}`)
       const target = join(tmpDir, path)
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, file.bytes)
@@ -109,7 +161,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
     const exportJson: ExportJson = {
-      version: EXPORT_BUNDLE_VERSION,
+      version: asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1,
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,
@@ -124,13 +176,16 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)
-    const pending: PendingExport = { version: version.version, exportVersion, documentHash: version.documentHash }
+    const pending: PendingExport = {
+      version: version.version, exportVersion, documentHash: version.documentHash,
+      ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
+    }
     await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
     published = true
     await hooks?.afterPublish?.()
     await markExported(asset, stage.dir, pending)
-    return { dir: finalDir, exportJson }
+    return { dir: finalDir, exportJson, olderSourceMotions }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })
     // Once published, the pending note is how the next run knows which version went out.
@@ -143,6 +198,10 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
   asset.meta.lastExportVersion = Math.max(asset.meta.lastExportVersion, pending.exportVersion)
   await saveAssetMeta(asset)
   await writeJsonAtomic(join(stageDir, 'exported', `v${pending.version}.json`), { exportVersion: pending.exportVersion, documentHash: pending.documentHash })
+  for (const [stageId, { version, documentHash }] of Object.entries(pending.motions ?? {})) {
+    const stage = new StageStore(asset, stageId)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version}.json`), { exportVersion: pending.exportVersion, documentHash })
+  }
   await rm(pendingPath(stageDir), { force: true })
 }
 

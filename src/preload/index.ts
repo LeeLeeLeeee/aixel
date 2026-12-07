@@ -87,3 +87,18 @@ const exportApi: AixelExportApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelExport', exportApi)
+
+// 동작 단계 (M4).
+import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
+
+const motionsApi: AixelMotionsApi = {
+  list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
+  open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
+  create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),
+  plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
+  rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
+  keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
+  confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash)
+}
+
+contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

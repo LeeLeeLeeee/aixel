@@ -1,4 +1,6 @@
 import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
+import { confirmMotion } from '../core/stages/motions'
+import { isMotionStage } from '../shared/motions'
 import { EDITOR_IPC } from '../shared/api'
 import type { EditorAction, EditorResult, EditorTarget } from '../shared/editor'
 import { ConflictError, EditorSession } from './editorService'
@@ -12,10 +14,11 @@ function message(error: unknown): string {
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
   const open = sessions.get(sender.id)
-  if (open && open.root === target.root && open.asset.meta.assetId === target.assetId) return open
+  const stageId = target.stageId ?? '04-touch'
+  if (open && open.root === target.root && open.asset.meta.assetId === target.assetId && open.stage.stageId === stageId) return open
   open?.close()
   sessions.delete(sender.id)
-  const next = await EditorSession.open(target.root, target.assetId)
+  const next = await EditorSession.open(target.root, target.assetId, stageId)
   sessions.set(sender.id, next)
   next.watch(() => {
     if (sender.isDestroyed()) return
@@ -77,7 +80,11 @@ export function registerEditorIpc(): void {
         detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
       })
       if (answer.response !== 0) return null
-      return `v${await s.commit(docHash)}로 확정했습니다`
+      const stageId = s.stage.stageId
+      const version = isMotionStage(stageId)
+        ? (await confirmMotion({ ...target, stageId }, docHash)).version
+        : await s.commit(docHash)
+      return `v${version}로 확정했습니다`
     })
   )
   ipcMain.handle(EDITOR_IPC.close, (e) => {

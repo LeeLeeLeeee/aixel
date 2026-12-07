@@ -43,6 +43,7 @@ export const IPC = {
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
 import type { EditorAction, EditorResult, EditorTarget } from './editor'
+import { josa, ro } from './korean'
 
 export interface AixelEditorApi {
   openEditor(target: EditorTarget): Promise<EditorResult>
@@ -82,7 +83,19 @@ export interface AssetGameInfo {
   exported: { exportVersion: number; at: string } | null
 }
 
-export type SendResult = { ok: true; version: number; exportVersion: number; message: string } | { ok: false; error: string }
+export type SendResult = { ok: true; version: number; exportVersion: number; message: string; olderSourceMotions?: string[] } | { ok: false; error: string }
+
+/**
+ * What a send says: the 04 version, or from a motion screen that motion's version with the 04 version it goes
+ * out beside, and the bundle version written.
+ */
+export function sentText(sent: { version: number; exportVersion: number; olderSourceMotions?: string[] }, motion?: { name: string; version: number }): string {
+  const what = motion
+    ? `${motion.name} v${motion.version}${josa(motion.version, '을', '를')} 기준 그림 v${sent.version}${josa(sent.version, '과', '와')} 함께`
+    : `v${sent.version}${josa(sent.version, '을', '를')}`
+  const older = sent.olderSourceMotions?.length ? ` 옛 04 기준으로 확정한 동작도 함께 보냈습니다 (${sent.olderSourceMotions.join(', ')}).` : ''
+  return `${what} 게임에 보낸 판 v${sent.exportVersion}${ro(sent.exportVersion)} 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다.${older}`
+}
 
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */

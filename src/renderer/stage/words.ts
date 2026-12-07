@@ -278,4 +278,9 @@ export function nameFromRequest(request: string): string {
   return first.match(/^.{1,16}(?=\s|$)/u)?.[0].trimEnd() || first.split(/\s/, 1)[0]
 }
 
+/** The motion screen's line after confirming. */
+export function motionConfirmedText(name: string, version: number | null): string {
+  return version === null ? `${name}을(를) 확정했습니다.` : `${name} v${version}${josa(version, '을', '를')} 확정했습니다.`
+}
+
 export { josa }

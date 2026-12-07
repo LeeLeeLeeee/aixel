@@ -24,6 +24,7 @@ import { EditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CheckPanel, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
+import { index as cutIndexOf, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import './editor.css'
@@ -73,7 +74,18 @@ function cellKey(c: { x: number; y: number }): string {
   return `${c.x},${c.y}`
 }
 
-export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBack: () => void; onStage: (() => void) | null }): React.JSX.Element {
+export function Editor({
+  target,
+  onBack,
+  onStage,
+  onRedoCuts
+}: {
+  target: EditorTarget
+  onBack: () => void
+  onStage: (() => void) | null
+  /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
+  onRedoCuts?: (frameIds: string[]) => void
+}): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -85,6 +97,9 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
   const [grid, setGrid] = useState(true)
   const [compare, setCompare] = useState(false)
   const [hiddenView, setHiddenView] = useState(false)
+  const [onion, setOnion] = useState(false)
+  /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
+  const [checked, setChecked] = useState<string[]>([])
   const [zoom, setZoom] = useState(0)
   const [selection, setSelection] = useState<Rect | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
@@ -96,7 +111,7 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
    * The drag in progress. A pencil or eraser stroke keeps the layer, colour and cells it started on: its `before`
    * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
    */
-  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
+  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null; frameId?: string } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const touch = useTouchStage(target, view?.docHash ?? null)
   const runs = useAssetRuns(target.root, target.assetId)
@@ -134,6 +149,11 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(firstEditable(view))
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, zoom, activeId, color])
+  // A ticked cut that was deleted (or undone away) is no longer ticked.
+  useEffect(() => {
+    if (!view) return
+    setChecked((ids) => (ids.every((id) => view.frames.some((f) => f.id === id)) ? ids : ids.filter((id) => view.frames.some((f) => f.id === id))))
+  }, [view])
 
   const layers = useMemo(() => new Map((view?.layers ?? []).map((l) => [l.id, l])), [view])
   const shown = useMemo(() => {
@@ -165,10 +185,13 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
+  /** Cuts the stage's AI run may change (정한 컷만 다시) while it is not ended. */
+  const aiCuts = touchRun && !isEnded(touchRun) && touchRun.task.kind === 'redo' && touchRun.task.redo.kind === 'cuts' ? touchRun.task.redo.frameIds : null
+  const aiCutText = aiCuts && view ? ` · 컷 ${aiCuts.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')}` : ''
   const runText = (() => {
     if (!touchRun) return null
     if (touchRun.state === 'queued') return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 기다림`
-    if (!isEnded(touchRun)) return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 도는 중`
+    if (!isEnded(touchRun)) return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 도는 중${aiCutText}`
     return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 끝남 · 단계 화면에서 확인`
   })()
   const active = activeId ? (layers.get(activeId) ?? null) : null
@@ -184,12 +207,15 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
   )
   const act = useCallback((action: EditorAction) => send(() => window.aixelEditor.editorAct(target, action)), [send, target])
 
-  /** Shows the cells at once, then saves them as one edit bundle. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[]): void => {
+  /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
+  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {
     if (!view || cells.length === 0) return
-    const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
-    setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
-    act({ type: 'cells', layerId: layer.id, cells })
+    const cut = frameId ?? view.frameId
+    if (cut === view.frameId) {
+      const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
+      setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
+    }
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut })
   }
 
   const drawable = (): EditorLayer | null => {
@@ -234,14 +260,15 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
       return
     }
     if (tool === 'pencil' || tool === 'eraser') {
-      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null }
+      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null, frameId: view.frameId }
       else stroke.current?.samples.push(cell)
       const current = stroke.current
       if (!current) return
-      const { samples, layer: from, paint = null } = current
-      const usable = from && !from.lockedWhy && (paint || tool === 'eraser')
+      // The stroke stays on the cut it started on, even if , or . shows another cut before the pointer lifts.
+      const { samples, layer: from, paint = null, frameId } = current
+      const usable = from && !from.lockedWhy && (paint || tool === 'eraser') && frameId === view.frameId
       if (kind !== 'up') {
-        if (usable) setLive({ layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) })
+        setLive(usable ? { layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) } : null)
         return
       }
       stroke.current = null
@@ -249,7 +276,7 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
       if (!from) return void drawable()
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
       if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint))
+      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint), frameId)
     }
     if (kind !== 'down') return
     const layer = drawable()
@@ -297,7 +324,9 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
+      // Typing boxes, lists (the motion range) and the motion dialog keep their own keys; arrows there never move cells.
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
       if (mod && key === 'z') {
@@ -319,6 +348,12 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
         return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
       }
       if (key === 'escape') return setSelection(null)
+      if ((key === ',' || key === '.') && view && view.frames.length > 1) {
+        const at = cutIndexOf(view)
+        const next = view.frames[(at + (key === ',' ? -1 : 1) + view.frames.length) % view.frames.length]
+        setLive(null)
+        return act({ type: 'selectFrame', frameId: next.id })
+      }
       if ((key === 'delete' || key === 'backspace') && selection && view) {
         const layer = drawable()
         if (layer) applyCells(layer, clearRect(gridOf(view, layer), selection))
@@ -340,6 +375,8 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
     )
   }
 
+  const at = cutIndexOf(view)
+  const onionCells = at > 0 ? view.frames[at - 1].cells : null
   const hint = compare ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요' : (TOOLS.find((t) => t.id === tool)?.hint ?? '')
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
     { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
@@ -420,6 +457,16 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
             ))}
             <div aria-hidden="true" className="ed-divider" />
             <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
+            {view.timeline ? (
+              <ToggleButton
+                label="앞 컷 겹쳐 보기"
+                on={onion && onionCells !== null}
+                w={136}
+                set={() => setOnion(!onion)}
+                disabledWhy={onionCells === null ? '첫 컷이라 앞 컷이 없습니다' : undefined}
+                offWord="없음"
+              />
+            ) : null}
             <div className="ed-zoom">
               <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom - 1))}>
                 −
@@ -444,9 +491,15 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
                 selection={selection}
                 marks={compare ? [] : marks}
                 ground={ground}
+                onion={onion ? onionCells : null}
                 onCell={onCell}
                 onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
               />
+            ) : null}
+            {view.timeline ? (
+              <span className="ed-cut-chip">
+                컷 {cutIndexOf(view) + 1} · {view.frames[cutIndexOf(view)]?.durationMs}ms
+              </span>
             ) : null}
           </div>
           <div className="ed-status">
@@ -455,9 +508,24 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
           </div>
-          <OneXPreview view={view} cells={composite}>
-            <OthersRow rows={others} />
-          </OneXPreview>
+          {view.timeline ? (
+            <Timeline
+              view={view}
+              checked={checked}
+              onChecked={setChecked}
+              act={(action) => {
+                if (action.type === 'selectFrame') setLive(null)
+                act(action)
+              }}
+              onNote={(text, refused) => setNote({ text, refused })}
+              onRedoCuts={onRedoCuts ?? null}
+              aiCuts={aiCuts}
+            />
+          ) : (
+            <OneXPreview view={view} cells={composite}>
+              <OthersRow rows={others} />
+            </OneXPreview>
+          )}
           <div className="ed-bottom">
             <HistoryPanel rows={view.history} canUndo={view.canUndo} canRedo={view.canRedo} onUndo={undo} onRedo={redo} />
             {touch ? (
@@ -528,7 +596,7 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
   )
 }
 
-function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }): React.JSX.Element {
+function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string; offWord?: string }): React.JSX.Element {
   const disabled = o.disabledWhy !== undefined
   return (
     <button
@@ -540,7 +608,7 @@ function ToggleButton(o: { label: string; on: boolean; w: number; set: () => voi
       style={{ width: o.w, background: o.on ? '#404040' : 'transparent', color: o.on ? '#ffffff' : disabled ? '#8f8f8f' : '#a3a3a3' }}
       onClick={o.set}
     >
-      {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{disabled ? '판 없음' : o.on ? '켬' : '끔'}</span>
+      {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{disabled ? (o.offWord ?? '판 없음') : o.on ? '켬' : '끔'}</span>
     </button>
   )
 }

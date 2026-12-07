@@ -9,7 +9,7 @@ import { checkPixelDocument } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
-import { exportedAs } from '../sendToGame'
+import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
@@ -295,7 +295,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
-      const exportVersion = await exportedAs(stage, version.version)
+      const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,

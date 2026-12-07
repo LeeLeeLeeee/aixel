@@ -1,0 +1,423 @@
+import { useEffect, useState } from 'react'
+import { sentText } from '../../shared/api'
+import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
+import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
+import type { StageTarget } from '../../shared/stages'
+import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { TopBar, useAssetRuns } from '../common/TopBar'
+import { useFocusCount } from '../useFocus'
+import { Single, Slider } from './Picture'
+import { motionConfirmedText } from './words'
+import './stage.css'
+import './motion.css'
+
+const NEW_REQUEST: MotionRequest = { name: '', description: '', frameCount: 4, loop: true }
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+/** The other model's own CLI defaults: the account and model picked here belong to the tool that made the cuts. */
+const cli = (tool: RunTool): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
+
+interface Props {
+  root: string
+  assetId: string
+  assetName: string
+  stageId: string | null
+  frameIds?: string[]
+  onLibrary: () => void
+  onBase: () => void
+  onOpen: (stageId: string | null) => void
+  onEditor: (stageId: string) => void
+}
+
+export function MotionScreen(props: Props): React.JSX.Element {
+  const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen } = props
+  const [list, setList] = useState<{ motions: MotionSummary[]; sourceVersion: number | null } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
+  const focus = useFocusCount()
+  const refresh = (): void => setRevision((value) => value + 1)
+  useEffect(() => {
+    let live = true
+    void window.aixelMotions.list({ root, assetId }).then((value) => {
+      if (!live) return
+      setList(value)
+      setError(null)
+    }, (reason: unknown) => { if (live) setError(messageOf(reason)) })
+    return () => { live = false }
+  }, [root, assetId, stageId, focus, revision])
+
+  return (
+    <div className="app">
+      <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
+      <div className="motion-page">
+        <nav className="motion-tabs" aria-label="동작 목록">
+          {list?.motions.map((motion) => (
+            <button type="button" className="btn" key={motion.stageId} aria-current={stageId === motion.stageId ? 'page' : undefined} onClick={() => onOpen(motion.stageId)}>
+              {motion.name}{motion.version ? ` · v${motion.version}` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}
+            </button>
+          ))}
+          <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>새 동작</button>
+        </nav>
+        {error ? <p className="motion-status" role="alert">{error}</p> : null}
+        {stageId ? (
+          <MotionDetail key={stageId} {...props} stageId={stageId} onSummaryChange={refresh} />
+        ) : list ? (
+          <NewMotion sourceVersion={list.sourceVersion} onCreate={async (request) => {
+            const created = await window.aixelMotions.create({ root, assetId }, request)
+            onOpen(created.stageId)
+          }} />
+        ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
+      </div>
+    </div>
+  )
+}
+
+function NewMotion({ sourceVersion, onCreate }: { sourceVersion: number | null; onCreate: (request: MotionRequest) => Promise<void> }) {
+  const [request, setRequest] = useState(NEW_REQUEST)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const create = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try { await onCreate(request) }
+    catch (reason) { setError(messageOf(reason)) }
+    finally { setBusy(false) }
+  }
+  return (
+    <form className="motion-card motion-request" onSubmit={(event) => { event.preventDefault(); void create() }}>
+      <h1>새 동작</h1>
+      <p className="hint">{sourceVersion ? `04 손질 v${sourceVersion}에서 시작합니다.` : '04 손질에서 기준 그림을 먼저 확정해 주세요.'}</p>
+      <fieldset disabled={busy || sourceVersion === null}>
+        <label>동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
+        <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
+        <div className="motion-actions">
+          <label>컷 수<input className="input motion-number" type="number" min={1} max={24} required value={Number.isFinite(request.frameCount) ? request.frameCount : ''} onChange={(e) => setRequest({ ...request, frameCount: e.target.valueAsNumber })} /></label>
+          <label className="check-line"><input type="checkbox" checked={request.loop} onChange={(e) => setRequest({ ...request, loop: e.target.checked })} /> 반복 재생</label>
+        </div>
+        <button className="btn" type="submit">계획 작성</button>
+      </fieldset>
+      {error ? <p className="motion-status" role="alert">{error}</p> : null}
+    </form>
+  )
+}
+
+function MotionDetail({
+  root, assetId, stageId, frameIds, onOpen, onEditor, onSummaryChange
+}: Props & { stageId: string; onSummaryChange: () => void }) {
+  const target: StageTarget = { root, assetId, stageId }
+  const [view, setView] = useState<MotionView | null>(null)
+  const [plan, setPlan] = useState<MotionPlan | null>(null)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const [result, setResult] = useState<RunResult | null>(null)
+  const pick = useRunChoice()
+  const picked: RunWorker = { type: 'cli', choice: pick.choice }
+  const focus = useFocusCount()
+  const run = useAssetRuns(root, assetId).find((item) => item.target.stageId === stageId)
+  const pending = run?.state === 'queued' || run?.state === 'running'
+  const waiting = run?.state === 'done' && run.decision === 'waiting'
+  const resultId = waiting ? run.runId : null
+  const stageRunState = run ? `${run.runId}:${run.state}:${run.decision}` : ''
+  useEffect(() => {
+    let live = true
+    void window.aixelMotions.open({ root, assetId, stageId }).then((value) => {
+      if (!live) return
+      setView(value)
+    }, (error: unknown) => { if (live) setStatus(messageOf(error)) })
+    return () => { live = false }
+  }, [root, assetId, stageId, focus, stageRunState])
+
+  useEffect(() => {
+    if (!resultId) return
+    let live = true
+    void window.aixelRuns.runResult(resultId).then((answer) => {
+      if (!live) return
+      if (!answer.ok) setStatus(answer.error)
+      else setResult(answer.result)
+    })
+    return () => { live = false }
+  }, [resultId, view?.draftHash])
+
+  const act = async (job: () => Promise<void>): Promise<void> => {
+    setBusy(true)
+    setStatus(null)
+    try { await job() }
+    catch (error) { setStatus(messageOf(error)) }
+    finally { setBusy(false) }
+  }
+  if (!view) return <p className={status ? 'motion-status' : 'hint'} role="status">{status ?? '동작을 읽는 중입니다…'}</p>
+  const currentPlan = plan ?? view.plan
+  const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
+  const runWhy = busy ? '보내는 중입니다…'
+    : pending ? '지금 실행이 끝날 때까지 기다려 주세요.'
+      : waiting ? '먼저 실행 결과를 받아들이거나 버려 주세요.' : null
+  const canRun = runWhy === null
+  const cutsWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
+    : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.'
+      : !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+  const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
+  const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
+  const drawWhy = planWhy ?? (currentPlan.kind === 'draw' ? pick.why : null)
+  const chosen = frameIds?.length ? frameIds : null
+  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
+  const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
+    if (worker === picked) saveTool(pick.choice.tool)
+    const answer = await window.aixelRuns.startRun({ target, task, worker, seenDraftHash: motion.draftHash })
+    if (!answer.ok) throw new Error(answer.error)
+    if (task.kind === 'redo') onOpen(stageId)
+  }
+  const decide = async (take: boolean): Promise<void> => {
+    if (!resultId || !result || result.runId !== resultId) return
+    const answer = take
+      ? await window.aixelRuns.acceptRun({ runId: resultId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+      : await window.aixelRuns.discardRun(resultId)
+    if (!answer.ok) throw new Error(answer.error)
+    setView(await window.aixelMotions.open(target))
+    onSummaryChange()
+  }
+  const statusText = status ?? (run?.failure ? [run.failure.reason, run.failure.detail].filter(Boolean).join(' · ') : run?.cancelReason)
+  return (
+    <>
+      <div className="motion-heading">
+        <div>
+          <h1>{view.name} {view.version !== null ? <span className="hint">v{view.version}</span> : null}</h1>
+          <p className="hint">04 손질 v{view.sourceVersion} 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
+        </div>
+        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId)}>편집기에서 손질</button> : null}
+      </div>
+      {view.upstreamChanged ? (
+        <div className="motion-banner">
+          <strong>앞이 바뀜</strong>
+          <span>
+            04 손질 v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
+              ? '새 결과를 받아들이면 이전 손질본을 편집기의 참고 레이어에 남깁니다.'
+              : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 v${view.sourceVersion} 기준으로 이어갑니다.`}
+          </span>
+          {view.draftHash && (view.needsSourceChoice || needsFrames) ? (
+            <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
+              setView(await window.aixelMotions.keep(target))
+              setPlan(null)
+            })}>옛 기준 그대로 쓰기</button>
+          ) : null}
+          {view.selectedSourceVersion !== view.latestSourceVersion ? (
+            <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => setView(await window.aixelMotions.rebase(target)))}>새 기준 고르기</button>
+          ) : null}
+        </div>
+      ) : null}
+      {statusText ? <p className="motion-status" role="status">{statusText}</p> : null}
+      <div className="motion-layout">
+        <div className="motion-column">
+          <MotionPreview view={view} />
+          {pending ? (
+            <section className="motion-card" aria-label="실행 중">
+              <div className="motion-actions">
+                <strong>{run.state === 'queued' ? '실행 대기 중' : '실행 중'}</strong>
+                <button type="button" className="btn btn-sm" disabled={busy || run.stopping} onClick={() => void act(async () => {
+                  const answer = await window.aixelRuns.cancelRun(run.runId)
+                  if (!answer.ok) throw new Error(answer.error)
+                })}>취소</button>
+              </div>
+              <p className="hint">{run.progress.lastLine}</p>
+            </section>
+          ) : null}
+          {waiting ? (
+            <section className="motion-card">
+              <h2>실행 결과</h2>
+              {result?.runId === resultId && result.afterPreview ? (
+                <div className="motion-pictures">
+                  {result.beforePreview && view.draftHash
+                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel="지금 동작" afterLabel="새 결과" backdrop="dark" marks={[]} />
+                    : <Single src={result.afterPreview} label="새 결과" backdrop="dark" marks={[]} paint={null} />}
+                </div>
+              ) : <p className="hint">결과를 읽는 중입니다…</p>}
+              <div className="motion-actions">
+                <button type="button" className="btn" disabled={busy || result?.runId !== resultId} onClick={() => void act(() => decide(true))}>받아들이기</button>
+                <button type="button" className="btn" disabled={busy || result?.runId !== resultId} onClick={() => void act(() => decide(false))}>버리기</button>
+              </div>
+            </section>
+          ) : null}
+        </div>
+        <div className="motion-column">
+          {chosen ? (
+            <section className="motion-card">
+              <h2>정한 컷만 다시</h2>
+              <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
+              <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              <RunChoiceFields pick={pick} />
+              <div className="motion-actions">
+                <button type="button" className="btn" disabled={cutsWhy !== null} aria-describedby="motion-cuts-why" onClick={() => void act(() =>
+                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, picked, view)
+                )}>고른 컷 다시 요청</button>
+                <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
+              </div>
+              <p id="motion-cuts-why" className="hint hint-warn why-slot">{cutsWhy ?? ''}</p>
+            </section>
+          ) : null}
+          {needsFrames ? (
+            <form className="motion-card" onSubmit={(event) => {
+              event.preventDefault()
+              void act(async () => {
+                const saved = await window.aixelMotions.plan(target, currentPlan)
+                setView(saved)
+                setPlan(null)
+                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : picked, saved)
+              })
+            }}>
+              <h2>컷 계획</h2>
+              <p className="motion-description">{view.request.description}</p>
+              <fieldset disabled={planWhy !== null}>
+                <label>만드는 방법
+                  <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
+                    <option value="draw">틀을 따라 새로 그리기</option>
+                    <option value="hold">기준 그림 한 장 움직이기</option>
+                  </select>
+                </label>
+                {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
+                <PlanTable plan={currentPlan} onChange={setPlan} />
+                {currentPlan.kind === 'draw' ? <RunChoiceFields pick={pick} /> : null}
+                <div className="motion-actions">
+                  <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
+                    setView(await window.aixelMotions.plan(target, currentPlan))
+                    setPlan(null)
+                    setStatus('컷 계획을 저장했습니다.')
+                  })}>계획 저장</button>
+                  <button type="submit" className="btn" disabled={drawWhy !== null} aria-describedby="motion-plan-why">계획 승인하고 컷 만들기</button>
+                </div>
+              </fieldset>
+              <p id="motion-plan-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
+            </form>
+          ) : null}
+          {view.canRetryDraw && !chosen ? (
+            <section className="motion-card">
+              <h2>동작 전체 다시 받기</h2>
+              <p className="hint">동작이 틀렸을 때 한 번 다시 받을 수 있습니다. 두 결과를 보고 어느 쪽을 쓸지 고릅니다.</p>
+              <label>동작이 틀린 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              <RunChoiceFields pick={pick} />
+              <div className="motion-actions">
+                <button type="button" className="btn" disabled={restartWhy !== null} aria-describedby="motion-restart-why" onClick={() => void act(() =>
+                  start({ kind: 'redo', redo: { kind: 'restart', reason } }, picked, view)
+                )}>전체 컷 다시 요청</button>
+              </div>
+              <p id="motion-restart-why" className="hint hint-warn why-slot">{restartWhy ?? ''}</p>
+            </section>
+          ) : null}
+          {view.draftHash && !needsFrames ? (
+            <section className="motion-card">
+              <h2>그림 검토</h2>
+              {view.review ? (
+                <>
+                  <p className="hint">{RUN_TOOL_LABELS[view.review.tool]} 검토</p>
+                  <p className="motion-review">{view.review.report}</p>
+                  {view.review.measurements.some(({ top }) => top === null) ? <p className="hint">빈 컷을 채운 뒤 검토를 다시 요청해 주세요.</p> : null}
+                  <details>
+                    <summary>컷별 높이와 그림 크기</summary>
+                    <ol>
+                      {view.review.measurements.map(({ top, bottom, areaPercent }, i) => (
+                        <li key={view.frames[i].id}>{top === null ? '빈 컷' : `위 ${top}행 · 아래 ${bottom}행 · 기준 그림 면적의 ${areaPercent}%`}</li>
+                      ))}
+                    </ol>
+                  </details>
+                </>
+              ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
+              <div className="motion-actions">
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
+                  start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
+                )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
+                <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
+                  const next = await window.aixelMotions.confirm(target, view.draftHash!)
+                  setView(next)
+                  setStatus(motionConfirmedText(next.name, next.version))
+                  onSummaryChange()
+                })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
+              </div>
+              {!view.review ? <p className="hint">그림 검토를 마치면 확정할 수 있습니다.</p> : null}
+            </section>
+          ) : null}
+          {view.version !== null ? (
+            <section className="motion-card">
+              <h2>게임으로 보내기</h2>
+              <p className="hint">확정한 동작 {view.versions.map((version) => `v${version}`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
+              <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
+                const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
+                if (!answer.ok) throw new Error(answer.error)
+                setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
+              })}>게임에 보내기</button>
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: MotionPlan) => void }) {
+  const hold = plan.kind === 'hold'
+  const update = (index: number, values: Partial<MotionPose>): void => {
+    onChange({ ...plan, rows: plan.rows.map((row, i) => i === index ? { ...row, ...values } : row) })
+  }
+  return (
+    <table className="motion-plan">
+      <thead><tr><th>컷</th><th>자세와 다음 변화</th><th>시간 (ms)</th>{hold ? <><th>오른쪽 (칸)</th><th>아래 (칸)</th><th>위 행</th><th>아래 행</th></> : null}</tr></thead>
+      <tbody>{plan.rows.map((row, i) => (
+        <tr key={i}>
+          <th scope="row">{i + 1}</th>
+          <td><input className="input" aria-label={`컷 ${i + 1} 자세`} required maxLength={400} value={row.pose} onChange={(e) => update(i, { pose: e.target.value })} /></td>
+          <td><input className="input motion-number" aria-label={`컷 ${i + 1} 시간`} required type="number" min={1} max={60000} value={Number.isNaN(row.durationMs) ? '' : row.durationMs} onChange={(e) => update(i, { durationMs: e.target.valueAsNumber })} /></td>
+          {hold ? (
+            <>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 오른쪽 이동`} required type="number" value={Number.isNaN(row.x) ? '' : row.x} onChange={(e) => update(i, { x: e.target.valueAsNumber })} /></td>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 이동`} required type="number" value={Number.isNaN(row.y) ? '' : row.y} onChange={(e) => update(i, { y: e.target.valueAsNumber })} /></td>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 위 행`} placeholder="0" type="number" min={0} value={row.topRow ?? ''} onChange={(e) => update(i, { topRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 행`} placeholder="허리" type="number" min={0} value={row.bottomRow ?? ''} onChange={(e) => update(i, { bottomRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
+            </>
+          ) : null}
+        </tr>
+      ))}</tbody>
+    </table>
+  )
+}
+
+function MotionPreview({ view }: { view: MotionView }) {
+  const [index, setIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const selected = Math.min(index, Math.max(0, view.frames.length - 1))
+  const frame = view.frames[selected]
+  const duration = frame?.durationMs
+  const count = view.frames.length
+  const loop = view.request.loop
+  useEffect(() => {
+    if (!playing || !duration) return
+    const timer = setTimeout(() => {
+      if (!loop && selected === count - 1) setPlaying(false)
+      else setIndex((selected + 1) % count)
+    }, duration)
+    return () => clearTimeout(timer)
+  }, [playing, duration, selected, count, loop])
+  return (
+    <section className="motion-card" aria-label="동작 미리보기">
+      <div className="motion-pictures">
+        <Single src={view.reference} label={`기준 그림 v${view.sourceVersion}`} backdrop="dark" marks={[]} paint={null} />
+        {frame ? <Single src={frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
+      </div>
+      {frame ? (
+        <>
+          <div className="motion-actions">
+            <button type="button" className="btn btn-sm" onClick={() => {
+              if (!playing && !loop && selected === count - 1) setIndex(0)
+              setPlaying(!playing)
+            }}>{playing ? '정지' : '재생'}</button>
+            <span className="hint">{selected + 1} / {count}컷</span>
+          </div>
+          <div className="motion-cuts">
+            {view.frames.map((item, i) => (
+              <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} onClick={() => { setPlaying(false); setIndex(i) }}>
+                <img src={item.preview} alt="" draggable={false} />
+                <span>{i + 1} · {item.durationMs}ms</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </section>
+  )
+}

@@ -219,13 +219,16 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
     setBusy(true)
     setSaid(null)
     const failed: string[] = []
+    const older: string[] = []
     try {
       for (const item of unsent) {
         const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version)
         if (!r.ok) failed.push(`${item.name}: ${r.error}`)
+        else if (r.olderSourceMotions?.length) older.push(`${item.name} (${r.olderSourceMotions.join(', ')})`)
       }
       const done = unsent.length - failed.length
-      setSaid(failed.length ? `${done}개를 보냈고 ${failed.length}개는 보내지 못했습니다. ${failed.join(' ')}` : `${done}개를 게임에 보냈습니다. game-workbench가 가져갈 수 있습니다.`)
+      const status = failed.length ? `${done}개를 보냈고 ${failed.length}개는 보내지 못했습니다. ${failed.join(' ')}` : `${done}개를 게임에 보냈습니다. game-workbench가 가져갈 수 있습니다.`
+      setSaid(older.length ? `${status} 옛 04 기준으로 확정한 동작도 함께 보냈습니다. ${older.join(', ')}` : status)
       onSent()
     } finally {
       setBusy(false)
@@ -252,7 +255,7 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
           ))}
           {unsent.map((item) => (
             <li key={`u-${item.assetId}`} className="dim">
-              {item.name} · 04 손질 v{item.version} 아직 안 보냄
+              {item.name} · 보낼 확정 판 있음
             </li>
           ))}
           {sent.length + unsent.length === 0 ? <li className="dim">아직 보낸 에셋이 없습니다.</li> : null}
@@ -262,7 +265,7 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
       <p className={said?.includes('보내지 못했') ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '04 손질에서 확정한 최신 판을 에셋마다 새 판으로 보냅니다.' : '04 손질에서 확정한 판은 모두 보냈습니다.')}
+        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '04 손질과 동작의 최신 확정 판을 에셋마다 묶어 보냅니다.' : '04 손질과 동작의 최신 확정 판을 모두 보냈습니다.')}
       </p>
     </section>
   )

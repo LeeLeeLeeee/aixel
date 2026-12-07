@@ -95,3 +95,7 @@ void app.whenReady().then(registerStageIpc)
 // 게임에 보내기 (M3).
 import { registerExportIpc } from './exports'
 void app.whenReady().then(registerExportIpc)
+
+// 동작 단계 (M4).
+import { registerMotionsIpc } from './motions'
+void app.whenReady().then(registerMotionsIpc)

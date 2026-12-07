@@ -1,0 +1,36 @@
+.motion-page { padding: 18px 24px 32px; }
+.motion-tabs, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.motion-tabs { margin-bottom: 16px; }
+.motion-tabs [aria-current], .motion-cuts [aria-pressed="true"] { border-color: currentColor; }
+.motion-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.motion-heading h1, .motion-card h1, .motion-card h2, .motion-card p, .motion-heading p { margin: 0; }
+.motion-heading h1, .motion-card h1 { font-size: 23px; }
+.motion-card h2 { font-size: 16px; }
+.motion-layout { display: grid; grid-template-columns: minmax(290px, 1.1fr) minmax(360px, 1fr); gap: 16px; align-items: start; }
+.motion-column { display: grid; gap: 16px; min-width: 0; }
+.motion-card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line, #45484e); border-radius: 9px; }
+.motion-card fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.motion-card label { display: grid; gap: 5px; }
+.motion-card label.check-line { display: flex; align-items: center; }
+.motion-card .run-choice { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.motion-card .run-choice .input { height: 32px; }
+.motion-card .why-slot { min-height: 2lh; }
+.motion-request { max-width: 520px; }
+.motion-plan { width: 100%; border-collapse: collapse; font-size: 12px; }
+.motion-plan th, .motion-plan td { padding: 4px 3px; text-align: left; }
+.motion-plan input { width: 100%; min-width: 0; }
+.motion-number { max-width: 78px; }
+.motion-plan .motion-number { min-width: 48px; }
+.motion-pictures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.motion-pictures .pic { height: 238px; min-height: 0; }
+.motion-cuts { display: flex; overflow: auto; gap: 6px; padding: 2px; }
+.motion-cuts button { display: grid; gap: 4px; min-width: 80px; place-items: center; font-size: 11px; }
+.motion-cuts img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+.motion-description, .motion-review { white-space: pre-wrap; overflow-wrap: anywhere; }
+.motion-review { max-height: 22rem; overflow: auto; }
+.motion-banner, .motion-status { margin: 0 0 12px; padding: 10px 12px; background: var(--panel, #292b30); border: 1px solid var(--line, #45484e); border-radius: 8px; }
+.motion-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 760px) {
+  .motion-layout { grid-template-columns: minmax(0, 1fr); }
+  .motion-page { padding-inline: 12px; }
+}

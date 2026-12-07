@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { sentText } from '../../src/shared/api'
 import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import {
-  assetStatus, brushCells, filterCounts, josa, nameFromRequest, overlapPicks, redoBlock, redoTask, ro, scopeText, stageChip, takesInputVersion,
+  assetStatus, brushCells, filterCounts, josa, motionConfirmedText, nameFromRequest, overlapPicks, redoBlock, redoTask, ro, scopeText, stageChip, takesInputVersion,
   todoOrder, workerFor, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -144,5 +145,14 @@ describe('redo requests', () => {
     expect(nameFromRequest('아주길어도중간을자르면안되는이름')).toBe('아주길어도중간을자르면안되는이름')
     expect([1, 2, 3, 6, 10].map((n) => `v${n}${ro(n)}`)).toEqual(['v1로', 'v2로', 'v3으로', 'v6으로', 'v10으로'])
     expect([1, 2, 3].map((n) => `v${n}${josa(n, '이', '가')}`)).toEqual(['v1이', 'v2가', 'v3이'])
+  })
+
+  it('names the motion version on confirm and send, with the particle the number takes', () => {
+    expect(motionConfirmedText('walk', 2)).toBe('walk v2를 확정했습니다.')
+    expect(motionConfirmedText('walk', 3)).toBe('walk v3을 확정했습니다.')
+    expect(sentText({ version: 1, exportVersion: 3 }, { name: 'walk', version: 2 }))
+      .toBe('walk v2를 기준 그림 v1과 함께 게임에 보낸 판 v3으로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다.')
+    expect(sentText({ version: 2, exportVersion: 4, olderSourceMotions: ['run v1'] }))
+      .toBe('v2를 게임에 보낸 판 v4로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다. 옛 04 기준으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 })

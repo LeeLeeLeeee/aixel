@@ -7,6 +7,7 @@ import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
+import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
@@ -15,10 +16,25 @@ import { withStageLock } from './stageLock'
  * A bundle published just before the app stopped counts too; the next send writes its missing mark.
  */
 export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
+  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  if (pending?.version === version) return pending.exportVersion
   const path = join(stage.dir, 'exported', `v${version}.json`)
   if (await exists(path)) return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
+  return null
+}
+
+/** New motion versions make the newest 04 version sendable again. Earlier versions keep their original marks. */
+export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
+  const sent = await exportedAs(stage, version)
+  if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== getMethod('pixel').exportStage) return sent
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
-  return pending?.version === version ? pending.exportVersion : null
+  for (const { stage: motion, latest } of await findMotions(stage.asset)) {
+    if (!latest) continue
+    const marked = pending?.motions?.[motion.stageId]?.version === latest.version
+      ? pending.exportVersion : await exportedAs(motion, latest.version)
+    if (marked !== sent) return null
+  }
+  return sent
 }
 
 /**
@@ -26,7 +42,7 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number }> {
+export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
     const stage = new StageStore(asset, getMethod(asset.meta.method).exportStage)
@@ -35,11 +51,10 @@ export async function sendToGame(lib: Library, assetId: string, version: number)
     if (latest.version !== version) {
       throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
-    const sent = await exportedAs(stage, version)
+    const sent = await bundleExportedAs(stage, version, true)
     if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
-    // The version checked above, not whatever is newest by then: the editor or the CLI may confirm meanwhile.
-    const { exportJson } = await writeExportBundle(lib, assetId, undefined, version)
-    return { version, exportVersion: exportJson.exportVersion }
+    const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, undefined, version)
+    return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
 }
 

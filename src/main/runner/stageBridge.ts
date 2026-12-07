@@ -6,6 +6,7 @@ import type { RunStartRequest, RunTarget, RunTask } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
+import type { BlobStore } from '../../core/blobs'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
 
@@ -55,6 +56,11 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
    */
   prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[] }>
+  prepareStageCli?(prepared: P, runDir: string): Promise<{
+    prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean
+  } | null>
+  completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null): Promise<PixelDocument | null>
+  motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */

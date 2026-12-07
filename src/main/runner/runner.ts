@@ -20,6 +20,7 @@ import type {
   RunTarget,
   RunView
 } from '../../shared/runs'
+import { isMotionStage } from '../../shared/motions'
 import { josa } from '../../shared/korean'
 import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
@@ -413,7 +414,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
-    if (task.kind === 'redo' && task.redo.kind === 'cuts') return '정한 컷만 다시는 동작 단계(M4)에서 붙습니다. 지금은 이유만 적고 다시, 칠한 곳만 다시, 처음부터 다시를 써 주세요'
+    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !(isMotionStage(request.target.stageId) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작 단계에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (worker.type === 'app') {
       if (worker.job === 'render') return '3D 렌더 작업은 M9에서 붙습니다'
@@ -507,20 +508,25 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     emit(l)
     const { view, request } = l.record
     const prepared = await preparedOf(l)
-    const key = opts.keys.issue({
-      runId: view.runId,
-      libraryRoot: view.target.root,
-      assets: [view.target.assetId],
-      stageId: view.target.stageId,
-      permission: l.record.aiDraft ? 'edit' : 'read',
-      ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {})
-    })
-    l.token = key.token
     if (l.cancelRequested) return finishCanceled(l)
     if (request.worker.type === 'app') return runScript(l, prepared)
     const choice = request.worker.choice
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = design ? await design(prepared, l.workDir) : null
+    const stageCli = await opts.bridge.prepareStageCli?.(prepared, l.workDir)
+    if (l.cancelRequested) return finishCanceled(l)
+    const { task } = request
+    if (!stageCli) {
+      l.token = opts.keys.issue({
+        runId: view.runId,
+        libraryRoot: view.target.root,
+        assets: [view.target.assetId],
+        stageId: view.target.stageId,
+        permission: l.record.aiDraft ? 'edit' : 'read',
+        ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
+        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {})
+      }).token
+    }
     if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
     const located: Located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
     if ('problem' in located) return finishFailed(l, located.problem, null)
@@ -531,13 +537,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return finishFailed(l, errorText(error), null)
     }
     const spec: LaunchSpec = {
-      prompt: designRun?.prompt ?? prepared.prompt,
+      prompt: stageCli?.prompt ?? designRun?.prompt ?? prepared.prompt,
       cwd: l.workDir,
-      mcpUrl: await opts.mcpUrl(),
-      token: key.token,
+      mcpUrl: stageCli ? '' : await opts.mcpUrl(),
+      token: l.token ?? '',
+      write: designRun || stageCli?.write ? [l.workDir] : [],
+      commands: choice.tool === 'claude' ? [stageCli?.command ?? designRun?.command].filter((command) => command !== undefined) : [],
       design: designRun !== null,
-      write: designRun ? [l.workDir] : [],
-      commands: designRun?.command && choice.tool === 'claude' ? [designRun.command] : [],
+      standalone: !!stageCli,
+      imagesOnly: stageCli?.imagesOnly,
+      images: stageCli?.images,
       choice
     }
     if (spec.commands.length > 0) {
@@ -549,45 +558,62 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (ruleProblem) return finishFailed(l, ruleProblem, null)
     }
     const args = choice.tool === 'claude' ? claudeArgs(spec) : codexArgs(spec)
-    if (choice.tool === 'codex') env[KEY_ENV] = key.token
+    if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
     if (l.cancelRequested) return finishCanceled(l)
-    const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    l.child = child
-    const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
-    const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
-    note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
-    emit(l)
-    splitLines(child.stdout!, (line) => {
-      writeOutput(l, line)
-      let changed = false
-      for (const e of read(line)) {
-        if (e.end) {
-          l.end = e.end
-          if (l.cancelRequested && !l.record.view.lateResultRefused) {
-            l.record.view = { ...l.record.view, lateResultRefused: true }
-            note(l, '취소한 뒤에 온 결과라 받지 않았습니다.')
+    const startProcess = (first?: string | null): void => {
+      if (l.killTimer) clearTimeout(l.killTimer)
+      l.killTimer = null
+      l.end = null
+      l.lastError = null
+      l.lastStderr = null
+      l.spawnError = null
+      if (stageCli?.repeatOnce) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
+        note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
+      }
+      const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      l.child = child
+      const finish = (): void => {
+        if (l.child !== child) return
+        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined, first)
+      }
+      const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
+      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
+      note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
+      emit(l)
+      splitLines(child.stdout!, (line) => {
+        writeOutput(l, line)
+        let changed = false
+        for (const e of read(line)) {
+          if (e.end) {
+            l.end = e.end
+            if (l.cancelRequested && !l.record.view.lateResultRefused) {
+              l.record.view = { ...l.record.view, lateResultRefused: true }
+              note(l, '취소한 뒤에 온 결과라 받지 않았습니다.')
+            }
+          }
+          if (e.error) l.lastError = e.error
+          if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
+          if (e.activity) {
+            note(l, e.activity)
+            changed = true
           }
         }
-        if (e.error) l.lastError = e.error
-        if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
-        if (e.activity) {
-          note(l, e.activity)
-          changed = true
-        }
-      }
-      if (changed && !ended(l.record.view.state)) emit(l)
-    })
-    splitLines(child.stderr!, (line) => {
-      writeOutput(l, `[stderr] ${line}`)
-      if (line.trim()) l.lastStderr = oneLine(line, 300)
-    })
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
-      if (child.pid === undefined) void finishProcess(l)
-    })
-    // Anything the CLI left running in its group would keep the pipes open.
-    child.on('exit', () => terminate(l))
-    child.on('close', () => void finishProcess(l))
+        if (changed && !ended(l.record.view.state)) emit(l)
+      })
+      splitLines(child.stderr!, (line) => {
+        writeOutput(l, `[stderr] ${line}`)
+        if (line.trim()) l.lastStderr = oneLine(line, 300)
+      })
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
+        if (child.pid === undefined) finish()
+      })
+      // Anything the CLI left running in its group would keep the pipes open.
+      child.on('exit', () => terminate(l))
+      child.on('close', () => finish())
+    }
+    startProcess()
   }
 
   const addRefused = (l: Live<P, S>, text: string): void => {
@@ -666,7 +692,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
-  const finishProcess = async (l: Live<P, S>): Promise<void> => {
+  const finishProcess = async (
+    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null
+  ): Promise<void> => {
     if (ended(l.record.view.state) || l.busy) return
     l.busy = true
     try {
@@ -681,6 +709,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await finishFailed(l, `프로그램이 ${how}.`, l.lastError ?? l.lastStderr)
       }
       if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
+      if (repeat) {
+        if (l.cancelRequested) return await finishCanceled(l)
+        repeat(l.end.message)
+        return
+      }
       const { view, request } = l.record
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
@@ -708,9 +741,25 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
         return await finishDone(l, l.end.message, 'accepted')
       }
-      await finishDone(l, l.end.message, l.record.aiDraft ? 'waiting' : 'accepted')
+      const guard = (): void => {
+        if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
+      }
+      const document = l.prepared && await opts.bridge.completeStageCli?.(l.prepared, l.workDir, l.end.message, guard, first)
+      if (l.cancelRequested) return await finishCanceled(l)
+      if (document) {
+        if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
+        const store = openAiDraft(l.prepared.asset, view.target.stageId, view.runId)
+        const draft = await store.readDraft()
+        // The run's copy has no origin of its own (createAiDraft); accepting takes its cells or document, not the origin.
+        await store.replaceDraft(document, `run:${view.runId}`, draft.origin ?? { inputs: [], startedFrom: null, runId: view.runId }, draft, guard)
+      }
+      if (first !== undefined) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 2 } }
+      }
+      await finishDone(l, first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
-      await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
+      if (l.cancelRequested) await finishCanceled(l)
+      else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
     } finally {
       l.busy = false
     }
@@ -752,6 +801,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { view } = l.record
     const asset = await openAsset(await openLibrary(view.target.root), view.target.assetId)
     const ctx = { blobs: asset.blobs }
+    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || previewDataUrl
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
@@ -768,7 +818,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       afterPreview: null
     }
     if (view.decision !== 'waiting') return empty
-    if (view.worker.type === 'app') return scriptResult(l, empty, mineDraft?.document ?? null, ctx)
+    if (view.worker.type === 'app') return scriptResult(l, empty, mineDraft?.document ?? null, ctx, preview)
     if (!l.record.aiDraft) return empty
     const aiStore = openAiDraft(asset, view.target.stageId, runId)
     const aiDraft = await aiStore.readDraft()
@@ -792,8 +842,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
-      beforePreview: await previewDataUrl(base, ctx),
-      afterPreview: await previewDataUrl(aiDraft.document, ctx)
+      beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
+      afterPreview: await preview(aiDraft.document, ctx)
     }
   }
 
@@ -804,15 +854,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return l.scriptResult
   }
 
-  const scriptResult = async (l: Live<P, S>, empty: RunResult, mine: PixelDocument | null, ctx: { blobs: BlobStore }): Promise<RunResult> => {
+  const scriptResult = async (l: Live<P, S>, empty: RunResult, mine: PixelDocument | null, ctx: { blobs: BlobStore }, preview: typeof previewDataUrl): Promise<RunResult> => {
     const out = (await readScriptResult(l)).document
     const cmp = mine ? await compareRun(mine, out, mine, ctx) : null
     return {
       ...empty,
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
-      beforePreview: mine ? await previewDataUrl(mine, ctx) : null,
-      afterPreview: await previewDataUrl(out, ctx)
+      beforePreview: mine ? await preview(mine, ctx) : null,
+      afterPreview: await preview(out, ctx)
     }
   }
 

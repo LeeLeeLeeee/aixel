@@ -361,6 +361,52 @@ describe('runner: the stage functions it calls', () => {
   })
 })
 
+describe('runner: stage runs without the aixel server (motion drawing and review)', () => {
+  it('a drawn document goes into the AI draft and is taken into the stage draft', async () => {
+    const s = await setup()
+    const base = (await s.stage.readDraft()).document
+    // The picture the stage builds from the run folder: the draft with one more red cell.
+    await createAiDraft(s.stage.asset, '04-touch', 'drawn', base)
+    const drawn = openAiDraft(s.stage.asset, '04-touch', 'drawn')
+    await paint(drawn, 0, 0, null, RED, 'run:drawn')
+    const document = (await drawn.readDraft()).document
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepareStageCli: async () => ({ prompt: '시트를 그려 주세요', write: true }),
+      completeStageCli: async (_p, _dir, _message, guard) => {
+        guard()
+        return document
+      }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, 'claude', await hashOf(s.stage)))
+    if (!started.ok) throw new Error(started.error)
+    const ended = await runner.settled(started.run.runId)
+    expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'waiting' })
+    const result = await runner.result(started.run.runId)
+    if (!result) throw new Error('no result')
+    const done = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+    expect(done.ok).toBe(true)
+    expect(await cell(s.stage, 0, 0)).toBe(RED)
+  })
+
+  it('codex gets the prompt after the pictures it is shown', async () => {
+    const s = await setup()
+    const picture = await writeSamplePng(await tempDir())
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareStageCli: async () => ({ prompt: '그림만 보고 답해 주세요', imagesOnly: true, images: [picture] }),
+      completeStageCli: async () => null
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, 'codex', null, { kind: 'check', question: '자연스러운가' }))
+    if (!started.ok) throw new Error(started.error)
+    const ended = await runner.settled(started.run.runId)
+    expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'accepted' })
+  })
+})
+
 describe('runner: owners, overlapping starts, decisions cut short (review)', () => {
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   const oneEdit = (waitAfterFirstMs = 0): string => JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs })
