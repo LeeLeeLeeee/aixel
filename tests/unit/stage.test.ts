@@ -1,12 +1,18 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, readdir, readFile, utimes } from 'node:fs/promises'
+import { builtinModules } from 'node:module'
 import { join } from 'node:path'
+import { build } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 async function setup(hooks?: ConstructorParameters<typeof StageStore>[2]): Promise<{ lib: Library; stage: StageStore<PixelDocument> }> {
@@ -116,4 +122,71 @@ describe('stage store', () => {
     expect((await stage.readVersion(1)).documentHash).toBe(v1.documentHash)
     expect(v2.documentHash).not.toBe(v1.documentHash)
   })
+  it('preserves v1 version hashes and reads old undo and redo records after migration', async () => {
+    const { lib, stage } = await setup()
+    const before = await stage.readDraft()
+    const change = await stage.applyEdit({ author: 'human', baseHash: documentHash(before.document), changes: [paintRed(0, 0, null)] })
+    if (!change) throw new Error('missing edit')
+    const after = await stage.readDraft()
+    const confirmed = await stage.commitVersion('human')
+    const legacy = ({ tags: _tags, ...doc }: PixelDocument) => ({ ...doc, schemaVersion: 1 })
+    const beforeHash = documentHash(legacy(before.document))
+    const afterHash = documentHash(legacy(after.document))
+    await writeJsonAtomic(join(stage.dir, 'draft.json'), { ...after, document: legacy(after.document) })
+    await writeJsonAtomic(join(stage.dir, 'versions/v1.json'), { ...confirmed, document: legacy(after.document), documentHash: afterHash })
+    await writeJsonAtomic(join(stage.dir, 'edits', `${change.id}.json`), { ...change, beforeHash, afterHash })
+
+    expect(await stage.readVersion(1)).toMatchObject({ documentHash: afterHash, document: { schemaVersion: 2, tags: [] } })
+    expect((await summarizeAssets(lib))[0].stateText).toBe('v1 확정')
+    expect((await stage.undo())?.id).toBe(change.id)
+    expect(await cellColor(stage, 0, 0)).toBeNull()
+    expect((await stage.redo())?.id).toBe(change.id)
+    expect(await cellColor(stage, 0, 0)).toBe(RED)
+  })
+
+  it('reclaims an old lock left by a stopped writer', async () => {
+    const { stage } = await setup()
+    const lock = join(stage.dir, '.lock')
+    const owner = join(lock, '2147483647-00000000-0000-0000-0000-000000000000')
+    await mkdir(owner, { recursive: true })
+    const old = new Date(Date.now() - 31_000)
+    await utimes(lock, old, old)
+    expect(await stage.undo()).toBeNull()
+    expect(await readdir(stage.dir)).not.toContain('.lock')
+  })
+
+  it('serializes writers in two processes and rejects the second edit with the same base hash', async () => {
+    const { lib, stage } = await setup()
+    const hash = documentHash((await stage.readDraft()).document)
+    const outDir = await tempDir()
+    await build({
+      configFile: false,
+      logLevel: 'silent',
+      build: {
+        outDir,
+        minify: false,
+        lib: { entry: join(__dirname, '../fixtures/stage-writer.ts'), formats: ['cjs'], fileName: () => 'stage-writer.cjs' },
+        rollupOptions: { external: [/^node:/, ...builtinModules] }
+      }
+    })
+    const children = [0, 1].map((x) => fork(join(outDir, 'stage-writer.cjs'), [lib.root, stage.asset.meta.assetId, hash, String(x)]))
+    try {
+      const ready = await Promise.all(children.map((child) => once(child, 'message')))
+      expect(ready.map(([message]) => message)).toEqual(['ready', 'ready'])
+      const results = Promise.all(children.map((child) => once(child, 'message')))
+      const exited = Promise.all(children.map((child) => once(child, 'exit')))
+      for (const child of children) child.send('write')
+      expect((await results).map(([message]) => message).sort()).toEqual(['saved', '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요'])
+      expect(await exited).toEqual([[0, null], [0, null]])
+      expect((await stage.readDraft()).history.done).toHaveLength(1)
+      expect((await readdir(join(stage.dir, 'edits')))).toHaveLength(1)
+      expect(await readdir(stage.dir)).not.toContain('.lock')
+      const colors = [await cellColor(stage, 0, 0), await cellColor(stage, 1, 0)]
+      expect(colors.filter((color) => color === RED)).toHaveLength(1)
+    } finally {
+      for (const child of children) {
+        if (child.exitCode === null) child.kill()
+      }
+    }
+  }, 15_000)
 })

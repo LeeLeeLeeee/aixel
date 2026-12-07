@@ -50,6 +50,8 @@ export interface DrawingMethod<D = unknown> {
   exportStage: string
   /** Open: check and type a stored document. Save is plain JSON of the returned value. */
   parseDocument(value: unknown): D
+  /** Hash used by old edit records for the same document, if applicable. */
+  legacyDocumentHash?(document: D): string | undefined
   /**
    * Apply one method-specific change (`type` other than `value`). `backward` undoes a recorded change.
    * Must check everything before changing anything and throw if any `before` does not match.

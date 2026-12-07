@@ -1,0 +1,84 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readdir, rmdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+
+const STALE_MS = 30_000
+const WAIT_MS = 60_000
+
+export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  const owner = `${process.pid}-${randomUUID()}`
+  const tokenPath = join(path, owner)
+  const deadline = Date.now() + WAIT_MS
+  while (true) {
+    if (await acquire(path, owner, tokenPath)) break
+    if (Date.now() >= deadline) throw new Error('작업본 저장이 끝나지 않았습니다. 잠시 뒤 다시 시도해 주세요')
+    await setTimeout(25)
+  }
+  try {
+    return await fn()
+  } finally {
+    await removeEmpty(tokenPath)
+    await removeEmpty(path)
+  }
+}
+
+async function acquire(path: string, owner: string, tokenPath: string): Promise<boolean> {
+  try {
+    await mkdir(path)
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error
+    await clearStale(path)
+    return false
+  }
+  try {
+    await mkdir(tokenPath)
+    // A process can be suspended after mkdir. A replacement holder may have won during that time.
+    const entries = await readdir(path)
+    if (entries.length === 1 && entries[0] === owner) return true
+    await removeEmpty(tokenPath)
+    await removeEmpty(path)
+    return false
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return false
+    await removeEmpty(tokenPath)
+    await removeEmpty(path)
+    throw error
+  }
+}
+
+async function clearStale(path: string): Promise<void> {
+  try {
+    if (Date.now() - (await stat(path)).mtimeMs < STALE_MS) return
+    const owners = await readdir(path)
+    for (const owner of owners) {
+      const match = /^(\d+)-[\da-f-]{36}$/.exec(owner)
+      if (match && !processIsAlive(Number(match[1]))) await removeEmpty(join(path, owner))
+    }
+    await removeEmpty(path)
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') throw error
+  }
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return errorCode(error) !== 'ESRCH'
+  }
+}
+
+async function removeEmpty(path: string): Promise<void> {
+  try {
+    await rmdir(path)
+  } catch (error) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(errorCode(error) ?? '')) throw error
+  }
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') return undefined
+  return error.code
+}
