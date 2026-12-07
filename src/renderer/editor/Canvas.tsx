@@ -1,0 +1,187 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Point, Rect } from '../../core/methods/pixel/tools'
+import type { EditorLayer, EditorView } from '../../shared/editor'
+import { cellsCanvas, colorSeenAt, compositeCells, drawComposite } from './paint'
+
+export type Look = 'plain' | 'shape' | 'grey'
+
+const FILTERS: Record<Look, string> = { plain: 'none', shape: 'brightness(0) invert(1)', grey: 'grayscale(1)' }
+
+interface Props {
+  view: EditorView
+  layers: Map<string, EditorLayer>
+  zoom: number
+  flip: boolean
+  grid: boolean
+  look: Look
+  fadeAbove: string | null
+  compare: boolean
+  selection: Rect | null
+  /** Space held or middle button: drag moves the view instead of drawing. */
+  onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
+  onWheelZoom: (delta: 1 | -1) => void
+}
+
+/** The zoomed canvas: layers, grid, selection, before/after slider and the cursor cell chip. */
+export function Canvas(props: Props): React.JSX.Element {
+  const { view, layers, zoom, flip } = props
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const artRef = useRef<HTMLCanvasElement>(null)
+  const beforeRef = useRef<HTMLCanvasElement>(null)
+  const [cursor, setCursor] = useState<Point | null>(null)
+  const [pos, setPos] = useState(50)
+  const [space, setSpace] = useState(false)
+  const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const width = view.width * zoom
+  const height = view.height * zoom
+
+  useEffect(() => {
+    const canvas = artRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const one = document.createElement('canvas')
+    one.width = view.width
+    one.height = view.height
+    const oneCtx = one.getContext('2d')
+    if (!oneCtx) return
+    drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove })
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, width, height)
+    ctx.drawImage(one, 0, 0, width, height)
+    if (!props.grid || zoom < 4) return
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
+    for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
+    for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove])
+
+  useEffect(() => {
+    const canvas = beforeRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || !view.compare) return
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, width, height)
+    ctx.drawImage(cellsCanvas(view.width, view.height, view.compare.cells), 0, 0, width, height)
+  }, [view, width, height, props.compare])
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent): void => {
+      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) setSpace(true)
+    }
+    const up = (e: KeyboardEvent): void => {
+      if (e.code === 'Space') setSpace(false)
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [])
+
+  const diffCount = useMemo(() => {
+    if (!view.compare) return 0
+    const now = compositeCells(view, layers)
+    return now.reduce((n, hex, i) => n + (hex !== view.compare?.cells[i] ? 1 : 0), 0)
+  }, [view, layers])
+
+  const cellOf = (e: React.PointerEvent): Point => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = Math.floor((e.clientX - rect.left) / zoom)
+    const y = Math.floor((e.clientY - rect.top) / zoom)
+    return { x: flip ? view.width - 1 - x : x, y }
+  }
+
+  const startPan = (e: React.PointerEvent): boolean => {
+    const box = scrollRef.current
+    if (!box || !(space || e.button === 1)) return false
+    pan.current = { x: e.clientX, y: e.clientY, left: box.scrollLeft, top: box.scrollTop }
+    return true
+  }
+
+  const onDown = (e: React.PointerEvent): void => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if (startPan(e)) return
+    if (e.button !== 0) return
+    props.onCell('down', cellOf(e), e.buttons)
+  }
+  const onMove = (e: React.PointerEvent): void => {
+    const cell = cellOf(e)
+    setCursor(cell)
+    const box = scrollRef.current
+    if (pan.current && box) {
+      box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
+      box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
+      return
+    }
+    if (e.buttons & 1) props.onCell('move', cell, e.buttons)
+  }
+  const onUp = (e: React.PointerEvent): void => {
+    if (pan.current) {
+      pan.current = null
+      return
+    }
+    if (e.button === 0) props.onCell('up', cellOf(e), e.buttons)
+  }
+
+  const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
+  const seen = inside ? colorSeenAt(view, layers, inside.x, inside.y) : null
+  const transform = flip ? 'scaleX(-1)' : 'none'
+  const filter = FILTERS[props.look]
+  const sel = props.selection
+  const lineLeft = Math.round((width * pos) / 100)
+
+  return (
+    <div className="ed-stage">
+      <div
+        ref={scrollRef}
+        className="ed-scroll"
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.metaKey) return
+          props.onWheelZoom(e.deltaY < 0 ? 1 : -1)
+        }}
+      >
+        <div className="ed-art" style={{ width, height, cursor: space ? 'grab' : 'crosshair' }}>
+          <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          {sel ? (
+            <div
+              aria-hidden="true"
+              className="ed-sel"
+              style={{ left: (flip ? view.width - sel.x - sel.width : sel.x) * zoom, top: sel.y * zoom, width: sel.width * zoom, height: sel.height * zoom }}
+            />
+          ) : null}
+          {props.compare && view.compare ? (
+            <>
+              <div className="ed-before" style={{ width: lineLeft, height }}>
+                <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+              </div>
+              <div aria-hidden="true" className="ed-line" style={{ left: lineLeft - 1, height }} />
+              <div aria-hidden="true" className="ed-grip" style={{ left: lineLeft - 16, top: height / 2 - 16 }}>
+                <svg width="16" height="16" viewBox="0 0 16 16">
+                  <path d="M6 4 L2.5 8 L6 12 M10 4 L13.5 8 L10 12" />
+                </svg>
+              </div>
+              <span className="ed-tag" style={{ left: 12 }}>고치기 전 · {view.compare.label}</span>
+              <span className="ed-tag" style={{ right: 12 }}>지금 작업본 · {diffCount}칸 다름</span>
+              <input
+                className="ed-slide"
+                type="range"
+                min={0}
+                max={100}
+                value={pos}
+                onChange={(e) => setPos(Number(e.target.value))}
+                aria-label="전후 비교 선 위치"
+              />
+            </>
+          ) : (
+            <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setCursor(null)} />
+          )}
+        </div>
+      </div>
+      <span className="ed-cursor mono">
+        {inside ? `칸 (${inside.x}, ${inside.y}) ·` : '칸 밖'}
+        {inside ? <span aria-hidden="true" className="ed-chip" style={{ background: seen ?? 'transparent' }} /> : null}
+        {inside ? (seen ?? '투명') : ''}
+      </span>
+    </div>
+  )
+}

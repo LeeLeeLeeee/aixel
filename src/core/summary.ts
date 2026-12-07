@@ -49,7 +49,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       method: method.id,
       methodLabel: method.label,
       stageLabel: STAGE_LABELS[method.exportStage] ?? method.exportStage,
-      stateText: stateText(latest?.version ?? null, latest?.documentHash ?? null, draft ? documentHash(draft.document) : null),
+      stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
       exportText: exported ? `내보낸 판 v${exported.version}` : '아직 안 내보냄',
       exportDate: exported?.date ?? null,
       previewPng: preview,

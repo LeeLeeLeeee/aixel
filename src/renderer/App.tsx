@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow, LibraryResult } from '../shared/api'
+import type { EditorTarget } from '../shared/editor'
 import icon from './assets/icon-64.png'
+import { Editor } from './editor/Editor'
 
 const THUMB = { width: 112, height: 72 }
 
 export function App(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [opening, setOpening] = useState(false)
+  const [editing, setEditing] = useState<EditorTarget | null>(null)
 
   useEffect(() => {
     void window.aixel.currentLibrary().then(setResult)
@@ -22,6 +25,17 @@ export function App(): React.JSX.Element {
   }
 
   const library = result?.ok ? result.library : null
+  if (editing) {
+    return (
+      <Editor
+        target={editing}
+        onBack={() => {
+          setEditing(null)
+          void window.aixel.currentLibrary().then(setResult)
+        }}
+      />
+    )
+  }
   return (
     <div className="app">
       <header className="top">
@@ -43,13 +57,13 @@ export function App(): React.JSX.Element {
         {result === null ? <p className="note">라이브러리를 읽는 중입니다…</p> : null}
         {result && !result.ok ? <p className="note">{result.error ? `라이브러리를 열지 못했습니다: ${result.error}` : '아직 연 라이브러리가 없습니다. 에셋을 모아 둘 폴더를 열어 주세요.'}</p> : null}
         {library && library.assets.length === 0 ? <p className="note">에셋이 없습니다. 지금은 명령 aixel import-picture로 그림 한 장을 들여올 수 있습니다.</p> : null}
-        {library && library.assets.length > 0 ? <AssetTable rows={library.assets} /> : null}
+        {library && library.assets.length > 0 ? <AssetTable rows={library.assets} onOpen={(assetId) => setEditing({ root: library.root, assetId })} /> : null}
       </main>
     </div>
   )
 }
 
-function AssetTable({ rows }: { rows: AssetRow[] }): React.JSX.Element {
+function AssetTable({ rows, onOpen }: { rows: AssetRow[]; onOpen: (assetId: string) => void }): React.JSX.Element {
   return (
     <table className="assets">
       <thead>
@@ -65,12 +79,14 @@ function AssetTable({ rows }: { rows: AssetRow[] }): React.JSX.Element {
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.assetId}>
+          <tr key={row.assetId} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(row.assetId)}>
             <td>
               <Thumb row={row} />
             </td>
             <td>
-              <div className="name">{row.name}</div>
+              <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(row.assetId)}>
+                {row.name}
+              </button>
               <div className="dim mono">{row.assetId.slice(0, 8)}</div>
             </td>
             <td>{row.kindLabel}</td>

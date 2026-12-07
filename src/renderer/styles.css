@@ -123,3 +123,20 @@ h1 {
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+.name-link {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: #525252;
+  text-underline-offset: 3px;
+}
+.name-link:disabled {
+  cursor: default;
+  text-decoration: none;
+}

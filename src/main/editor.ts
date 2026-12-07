@@ -1,0 +1,87 @@
+import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
+import { EDITOR_IPC } from '../shared/api'
+import type { EditorAction, EditorResult, EditorTarget } from '../shared/editor'
+import { ConflictError, EditorSession } from './editorService'
+
+/** Open editors by window. One window shows one asset at a time. */
+const sessions = new Map<number, EditorSession>()
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
+  const open = sessions.get(sender.id)
+  if (open && open.root === target.root && open.asset.meta.assetId === target.assetId) return open
+  open?.close()
+  sessions.delete(sender.id)
+  const next = await EditorSession.open(target.root, target.assetId)
+  sessions.set(sender.id, next)
+  next.watch(() => {
+    if (sender.isDestroyed()) return
+    void next.view().then((view) => {
+      const result: EditorResult = { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
+      sender.send(EDITOR_IPC.changed, result)
+    })
+  })
+  sender.once('destroyed', () => {
+    sessions.get(sender.id)?.close()
+    sessions.delete(sender.id)
+  })
+  return next
+}
+
+/** Runs `work`, then always answers with the draft as it is now, so a refused edit also refreshes the canvas. */
+async function run(sender: WebContents, target: EditorTarget, work: (s: EditorSession) => Promise<string | null | void>): Promise<EditorResult> {
+  let s: EditorSession
+  try {
+    s = await session(sender, target)
+  } catch (error) {
+    return { ok: false, error: message(error), view: null }
+  }
+  try {
+    const note = await work(s)
+    return { ok: true, view: await s.view(), message: note ?? null }
+  } catch (error) {
+    const view = await s.view().catch(() => null)
+    return { ok: false, error: error instanceof ConflictError ? error.message : `넣지 못했습니다: ${message(error)}`, view }
+  }
+}
+
+export function registerEditorIpc(): void {
+  ipcMain.handle(EDITOR_IPC.open, (e, target: EditorTarget) => run(e.sender, target, async () => null))
+  ipcMain.handle(EDITOR_IPC.act, (e, target: EditorTarget, action: EditorAction) => run(e.sender, target, (s) => s.act(action)))
+  ipcMain.handle(EDITOR_IPC.undo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.undo()) ?? '되돌릴 편집이 없습니다'))
+  ipcMain.handle(EDITOR_IPC.redo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.redo()) ?? '다시 할 편집이 없습니다'))
+  ipcMain.handle(EDITOR_IPC.addReference, (e, target: EditorTarget) =>
+    run(e.sender, target, async (s) => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      if (!win) throw new Error('창이 없습니다')
+      const picked = await dialog.showOpenDialog(win, { title: '밑그림으로 깔 PNG 고르기', properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] })
+      const path = picked.filePaths[0]
+      if (picked.canceled || !path) return null
+      await s.addReference(path)
+      return '밑그림을 맨 아래에 깔았습니다'
+    })
+  )
+  ipcMain.handle(EDITOR_IPC.commit, (e, target: EditorTarget, docHash: string) =>
+    run(e.sender, target, async (s) => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      if (!win) throw new Error('창이 없습니다')
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['판 확정', '그만두기'],
+        defaultId: 0,
+        cancelId: 1,
+        message: '지금 작업본을 새 판으로 확정할까요?',
+        detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
+      })
+      if (answer.response !== 0) return null
+      return `v${await s.commit(docHash)}로 확정했습니다`
+    })
+  )
+  ipcMain.handle(EDITOR_IPC.close, (e) => {
+    sessions.get(e.sender.id)?.close()
+    sessions.delete(e.sender.id)
+  })
+}

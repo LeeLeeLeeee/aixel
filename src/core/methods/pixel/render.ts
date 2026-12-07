@@ -11,13 +11,25 @@ interface Drawable {
   swap?: Record<string, string>
 }
 
+/**
+ * Where a cel sits in a frame's drawing order: layer index plus the cel's `z`; on a tie the smaller `z` goes
+ * first (Aseprite's rule). The editor's layer order uses the same key, so it shows what the PNG shows.
+ */
+export function celDrawOrder(index: number, z: number): [number, number] {
+  return [index + z, z]
+}
+
+export function compareDrawOrder(a: [number, number], b: [number, number]): number {
+  return a[0] - b[0] || a[1] - b[1]
+}
+
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
 export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[]): Promise<Rgba> {
   const drawables: Drawable[] = []
   doc.layers.forEach((layer, index) => {
     if (!layer.visible || !kinds.includes(layer.kind)) return
     if (layer.kind === 'reference') {
-      drawables.push({ order: [index, 0], image: layer.image, x: layer.x, y: layer.y })
+      drawables.push({ order: celDrawOrder(index, 0), image: layer.image, x: layer.x, y: layer.y })
       return
     }
     if (layer.kind === 'rig-part') {
@@ -29,9 +41,9 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       return
     }
     const cel = layer.cels[frameId]
-    if (cel) drawables.push({ order: [index + cel.z, index], image: cel.image, x: cel.x, y: cel.y })
+    if (cel) drawables.push({ order: celDrawOrder(index, cel.z), image: cel.image, x: cel.x, y: cel.y })
   })
-  drawables.sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1])
+  drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
   for (const d of drawables) paste(out, decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap)
   return out

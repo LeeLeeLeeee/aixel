@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
@@ -62,11 +62,11 @@ export function parseAssetMeta(value: unknown): AssetMeta {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile'] }
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile'] },
+  initialize?: (asset: AssetHandle) => Promise<void>
 ): Promise<AssetHandle> {
   const assetId = randomUUID()
   const dir = libraryPaths.asset(lib.root, assetId)
-  await mkdir(assetPaths.blobs(dir), { recursive: true })
   const meta: AssetMeta = {
     schemaVersion: 1,
     assetId,
@@ -78,8 +78,28 @@ export async function createAsset(
     motions: {},
     lastExportVersion: 0
   }
-  await writeJsonAtomic(assetPaths.meta(dir), meta)
-  return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+  const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
+  if (!initialize) {
+    await mkdir(assetPaths.blobs(dir), { recursive: true })
+    await writeJsonAtomic(assetPaths.meta(dir), meta)
+    return asset
+  }
+
+  const assets = libraryPaths.assets(lib.root)
+  await mkdir(assets, { recursive: true })
+  // Hidden directories are excluded from library listings.
+  const staged = join(assets, `.asset-${assetId}`)
+  await mkdir(staged)
+  try {
+    await mkdir(assetPaths.blobs(staged))
+    await writeJsonAtomic(assetPaths.meta(staged), meta)
+    await initialize({ ...asset, dir: staged, blobs: new BlobStore(assetPaths.blobs(staged)) })
+    await rename(staged, dir)
+    return asset
+  } catch (error) {
+    await rm(staged, { recursive: true, force: true })
+    throw error
+  }
 }
 
 export async function openAsset(lib: Library, assetId: string): Promise<AssetHandle> {

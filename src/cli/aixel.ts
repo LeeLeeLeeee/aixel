@@ -11,6 +11,8 @@ import { readPaletteFile } from '../core/palette'
 import { StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
+import { runExportPng } from './commands/export-png'
+import { runImportAseprite } from './commands/import-aseprite'
 
 const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
 
@@ -22,6 +24,8 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
       사람이 작업본을 확인하고 다음 판으로 확정합니다.
   aixel export <라이브러리> <assetId>
       확정한 마지막 판을 exports/<assetId>/ 내보내기 묶음으로 씁니다.
+  aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
+  aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
 ${AI_USAGE}`
 
@@ -99,6 +103,8 @@ async function run(argv: string[]): Promise<void> {
       console.log(`내보냈습니다: ${dir}\n내보내기 판 ${exportJson.exportVersion} · 파일 ${Object.keys(exportJson.files).join(', ')}`)
       return
     }
+    case 'import-aseprite': return runImportAseprite(positional, options)
+    case 'export-png': return runExportPng(positional, options)
     case 'list': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const rows = await summarizeAssets(lib)

@@ -35,3 +35,33 @@ export const IPC = {
   currentLibrary: 'library:current',
   openLibrary: 'library:open'
 } as const
+
+// Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
+
+import type { EditorAction, EditorResult, EditorTarget } from './editor'
+
+export interface AixelEditorApi {
+  openEditor(target: EditorTarget): Promise<EditorResult>
+  editorAct(target: EditorTarget, action: EditorAction): Promise<EditorResult>
+  editorUndo(target: EditorTarget): Promise<EditorResult>
+  editorRedo(target: EditorTarget): Promise<EditorResult>
+  /** Asks for a PNG and lays it at the bottom as a reference layer. */
+  editorAddReference(target: EditorTarget): Promise<EditorResult>
+  /** Asks the person, then locks the draft as the next version. */
+  /** `docHash` is the draft the person looked at; a draft changed since is not confirmed. */
+  editorCommit(target: EditorTarget, docHash: string): Promise<EditorResult>
+  editorClose(): Promise<void>
+  /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
+  onEditorChanged(listener: (result: EditorResult) => void): () => void
+}
+
+export const EDITOR_IPC = {
+  open: 'editor:open',
+  act: 'editor:act',
+  undo: 'editor:undo',
+  redo: 'editor:redo',
+  addReference: 'editor:add-reference',
+  commit: 'editor:commit',
+  close: 'editor:close',
+  changed: 'editor:changed'
+} as const

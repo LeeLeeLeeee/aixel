@@ -53,3 +53,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   void stopAiServer()
 })
+
+// Pixel editor (M1).
+import { registerEditorIpc } from './editor'
+void app.whenReady().then(registerEditorIpc)
