@@ -197,6 +197,7 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
 | `outline` | `shapes?` | `proposals.json`(모양 칸 제안) | `rigmotion.py rigoutline` |
 | `direction-fit` | `direction`, `candidate` | `<방향>.png` | `directions.py <방향> --from` |
 | `direction-check` | — | `checks.json`, `review/directions.png` | `directions.py --check` |
+| `turn` | `bone`, `degrees`(각도 글자 배열, 예: `["-15", "0", "15"]`), `rot`(이 컷 자세 `{뼈: 각도}`의 JSON 글자, 06은 `"{}"`) | `turn/<i>.png`(각도 차례, 캔버스 크기 1배) | `rig2d.compose`(편집기의 「±15° 돌려 보기」) |
 
 - 검사 결과 `checks.json`은 지금 단계들처럼 `StageCheck[]`로 바꿔 넣습니다. 06에서 막는 검사는 game-workbench와 같이 `recompose`(0칸)와 `crumbs`(0)입니다. `aseprite` 검사는 Aseprite를 쓰지 않으므로 뺍니다. 나머지(`joints`, `misassigned`, `emptyParts`, `whole`, `stub`, `flex`, `look`)는 알림입니다.
 - 「칸 하나를 누가 그렸나」(`rigwhere`)는 Python을 부르지 않고 코어가 문서의 자리에서 바로 셉니다.

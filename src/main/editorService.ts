@@ -13,13 +13,14 @@ import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, 
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
+import { partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
-import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorView } from '../shared/editor'
+import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -56,6 +57,29 @@ function lockedWhy(layer: Layer, rigOn: boolean): string | null {
   return null
 }
 
+/** 받침 of the word's last syllable, or null when it is not Hangul (an id like `torso.base`). */
+function lastBatchim(word: string): number | null {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  return code >= 0 && code < 11172 ? code % 28 : null
+}
+/** 을/를 after a word. */
+const eul = (word: string): string => `${word}${lastBatchim(word) ? '을' : '를'}`
+/** 으로/로 after a word (ㄹ받침도 로). */
+const euro = (word: string): string => {
+  const b = lastBatchim(word)
+  return `${word}${b && b !== 8 ? '으로' : '로'}`
+}
+
+/** The degrees 「±15° 돌려 보기」 turns the chosen part's joint by, on top of the cut's pose. */
+export const TURN_DEGREES = [-15, 0, 15]
+const TURN_OFF = '돌려 보기(Python)가 이 창에 아직 연결되지 않았습니다'
+
+/**
+ * M5: draws the whole figure with `bone` turned by each of `degrees` on top of `rot` (python/rig.py `turn` mode).
+ * Answers one canvas-sized 1x PNG per degree, in order. Writes nothing to the library.
+ */
+export type RigTurner = (req: { document: PixelDocument; layerId: string; bone: string; degrees: number[]; rot: Record<string, number> }) => Promise<Uint8Array[]>
+
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
 /**
@@ -71,6 +95,8 @@ export class EditorSession {
   private selected: string | null = null
   /** M5: runs the rig motion's Python build for 「이 자세로 다시 짓기」. Set by the app when it can. */
   rigBuilder: RigBuilder | null = null
+  /** M5: draws 「±15° 돌려 보기」 (06 부위, rig motion). Set by the app when it can. */
+  rigTurner: RigTurner | null = null
 
   private constructor(
     readonly root: string,
@@ -97,6 +123,26 @@ export class EditorSession {
 
   async document(): Promise<PixelDocument> {
     return (await this.stage.readDraft()).document
+  }
+
+  /** 「±15° 돌려 보기」: the shown cut with `partId`'s joint turned by each of TURN_DEGREES, as PNG data URLs. */
+  async turnPreview(partId: string): Promise<EditorTurnImage[]> {
+    if (!this.rigTurner) throw new Error(TURN_OFF)
+    const doc = await this.document()
+    const layer = findRigLayer(doc)
+    if (!layer) throw new Error('부위 리그가 없습니다')
+    const part = layer.parts.find((p) => p.id === partId)
+    if (!part) throw new Error(`없는 부위입니다: ${partId}`)
+    const bone = part.joint ?? layer.skeleton?.bones.find((b) => b.partId === partId)?.id
+    if (!bone) throw new Error(`${part.name}에는 도는 관절이 없습니다`)
+    const rot = rigStageKind(this.stage.stageId) === 'motion' ? { ...(layer.poses?.[this.shownFrame(doc)]?.rot ?? {}) } : {}
+    const pngs = await this.rigTurner({ document: doc, layerId: layer.id, bone, degrees: TURN_DEGREES, rot })
+    if (pngs.length !== TURN_DEGREES.length) throw new Error('돌려 본 그림 수가 각도 수와 다릅니다')
+    return TURN_DEGREES.map((deg, i) => ({
+      deg,
+      label: deg === 0 ? '0° · 지금' : `${part.name} ${deg > 0 ? '+' : '−'}${Math.abs(deg)}°`,
+      src: `data:image/png;base64,${Buffer.from(pngs[i]).toString('base64')}`
+    }))
   }
 
   private shownFrame(doc: PixelDocument): string {
@@ -219,6 +265,7 @@ export class EditorSession {
       pose: pose ? { rot: { ...pose.rot } } : null,
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 06 부위와 리그 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
       rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다',
       directionsText
     }
@@ -358,27 +405,27 @@ export class EditorSession {
     switch (action.type) {
       case 'rigPoint': {
         const word = action.which === 'anchor' ? '앵커' : '기준점'
-        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${word}를 (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigOrder':
-        return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${name(action.partId)}를 ${action.after > action.before ? '앞으로' : '뒤로'}` }
+        return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
         return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 칠함` }
       }
       case 'rigMoveCells':
-        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${name(action.to)}로 옮김` }
+        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
       case 'rigDuplicateShape': {
         const made = duplicateShape(doc, layer.id, action.shapeId, action.name)
-        return { changes: made.changes, reason: `모양 ${action.shapeId}를 ${made.shapeId}로 복제` }
+        return { changes: made.changes, reason: `모양 ${action.shapeId} 복제 → ${made.shapeId}` }
       }
       case 'rigDeleteShape':
         return { changes: deleteShape(doc, layer.id, action.shapeId), reason: `모양 ${action.shapeId} 지움` }
       case 'rigJoint': {
         const edit = { [action.name]: { before: action.before, after: action.after } }
         const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
-        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${action.name}를 (${action.after.x}, ${action.after.y})로 옮김` }
+        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name))} (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigRamp':
         return { changes: await setRamp(doc, this.ctx, action.name, action.before, action.after), reason: `램프 ${action.name} 고침` }
