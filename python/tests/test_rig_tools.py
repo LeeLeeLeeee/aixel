@@ -141,7 +141,7 @@ class RigToolsTest(unittest.TestCase):
         run_rig(self, self.root, "outline")
         self.assertEqual(self.read("out/proposals.json"), [])
 
-    def test_built_frame_can_fail_keep_and_outline_after_plan_passes(self):
+    def test_post_build_checks_keep_the_editable_motion(self):
         self.write("poses.json", {"tag": "motion", "poses": [
             {"frame": 1, "cut": "rest", "ms": 75},
             {"frame": 2, "cut": "turn", "ms": 145, "rot": {"hand": 90}},
@@ -166,7 +166,10 @@ class RigToolsTest(unittest.TestCase):
         self.assertFalse(report["pass"])
         self.assertEqual(report["failRules"], ["keep", "outline"])
         self.assertIn("drawn-check.json", files)
-        self.assertFalse(any(f.startswith("motions/") for f in files))
+        self.assertIn("cleanup.json", files)
+        self.assertIn("motions/motion.json", files)
+        motion = self.read("out/motions/motion.json")
+        self.assertEqual([frame["ms"] for frame in motion["frames"]], [75, 145])
 
         self.write(turned, original)
         run_rig(self, self.root, "outline", shapes=["hand.p090_0"])

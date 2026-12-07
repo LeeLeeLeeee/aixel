@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { MotionKind, MotionMeasurement, MotionPose } from '../../shared/motions'
+import type { RigPose } from '../../shared/rig'
 import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { BlobStore } from '../blobs'
@@ -19,11 +20,11 @@ import { blankImage, decodePng, encodePng, paste } from '../png'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
   latestReference, motionContext, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
-  recordMotionReview, retryPath, sameSource, validatePlan,
+  recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
   type MotionSettings, type MotionTool
 } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
-import { buildRigMotion, planRigMotion } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, planRigMotion } from './rigMotion'
 import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -180,6 +181,32 @@ async function rigBuildInput(prepared: PreparedMotionRun) {
   }
 }
 
+async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocument, folder: string) {
+  const { asset, settings, stage, draft } = prepared
+  const generation = await motionGeneration(stage, draft)
+  const { rows } = settings.plan
+  const rig = generation?.rig ?? settings.plan.rig
+  const layer = findRigLayer(document)
+  if (!rig || !layer) throw new Error('검사할 리그 자세와 그림이 없습니다.')
+  const originalIds = generation?.frameIds ?? rows.map((_, i) => `cut-${i + 1}`)
+  const cuts = document.frames.map(({ id }) => id)
+  const indices = cuts.map((id) => originalIds.indexOf(id))
+  const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+  const hit = rig.hit && cuts.includes(rig.hit.cutId) ? rig.hit : null
+  return inspectRigMotion({
+    asset, setup: (await readPinned(asset, prepared.inputs[0])).document, document, cuts,
+    plan: {
+      ...settings.plan,
+      rows: document.frames.map(({ durationMs }, i) => ({ pose: generation?.poses?.[indices[i]] ?? rows[indices[i]]?.pose ?? '', durationMs, x: 0, y: 0 })),
+      rig: {
+        ...rig, hit,
+        cuts: indices.map((index) => rig.cuts[index] ?? {}),
+        poses: cuts.map((id, i) => layer.poses?.[id] ?? rig.poses[indices[i]] ?? neutral)
+      }
+    }
+  }, folder, prepared)
+}
+
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   await mkdir(folder, { recursive: true })
@@ -299,8 +326,9 @@ export async function completeMotionCli(
     if (!answer.ok) throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
     await assertMotionStart(prepared)
     guard()
-    const { document } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
+    const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
     guard()
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
     return document
   }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
@@ -318,13 +346,16 @@ export async function completeMotionCli(
     }
     return document
   }
-  const count = prepared.draft!.document.frames.length
+  const document = prepared.draft!.document
+  const count = document.frames.length
   const report = compareReviews(parseReview(first, count), parseReview(message, count))
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
+  const rigFailures = prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
-    await recordMotionReview(prepared.stage, documentHash(prepared.draft!.document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
+    if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures)
+    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
   })
   return null
 }
@@ -400,7 +431,7 @@ export async function acceptMotion(
           throw new Error('리그 레이어 밖의 작업본이 바뀌어 결과를 넣지 않았습니다.')
         }
         if (documentHash(draft.document) === documentHash(document)) return
-        await writeJsonAtomic(producerPath(stage, runId), { tool: workerTool(prepared.worker), kind: 'rig' })
+        await writeJsonAtomic(producerPath(stage, runId), { ...await motionGeneration(stage, draft), tool: workerTool(prepared.worker), kind: 'rig' })
         await stage.saveEdit({ author: `run:${runId}`, reason: '고른 리그 컷 다시 짓기', baseHash: documentHash(draft.document), changes: [change], guard })
         return
       }
@@ -429,7 +460,7 @@ export async function acceptMotion(
     const kind = prepared.settings.plan.kind
     await writeJsonAtomic(producerPath(stage, runId), {
       tool: kind === 'draw' ? 'codex' : kind === 'rig' ? workerTool(prepared.worker) : null, kind, frameIds: document.frames.map(({ id }) => id),
-      poses: prepared.settings.plan.rows.map(({ pose }) => pose)
+      poses: prepared.settings.plan.rows.map(({ pose }) => pose), rig: prepared.settings.plan.rig
     })
     const replacement = structuredClone(document)
     if (draft) {

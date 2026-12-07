@@ -554,7 +554,8 @@ function parsePose(value: unknown, at: string): RigPose {
     move: pointRecord(raw.move, `${at}.move`),
     ik: pointRecord(raw.ik, `${at}.ik`),
     attach,
-    order: numbers(raw.order, `${at}.order`)
+    order: numbers(raw.order, `${at}.order`),
+    ...(raw.fixedParts === undefined ? {} : { fixedParts: asArray(raw.fixedParts, `${at}.fixedParts`).map((id) => asString(id, `${at}.fixedParts`)) })
   }
 }
 

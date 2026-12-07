@@ -12,6 +12,7 @@ import { asArray, asBool, asRecord, asString } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/rigChanges'
 import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { turnPoseJson, variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
@@ -72,44 +73,76 @@ async function writeMotionInputs(input: RigMotionBuild, folder: string) {
   ])
 }
 
-async function check(result: Awaited<ReturnType<typeof runRigPython>>) {
+async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>): Promise<string[]> {
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
-  if (!asBool(report.pass, '리그 자세 검사 결과')) {
-    throw new Error(asArray(report.fails, '리그 자세 검사 오류').map((entry) => asString(entry, '리그 자세 검사 항목')).join('\n'))
-  }
+  return asBool(report.pass, '리그 자세 검사 결과') ? [] :
+    asArray(report.fails, '리그 자세 검사 오류').map((entry) => asString(entry, '리그 자세 검사 항목'))
 }
 
 export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
   const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
-  await check(result)
+  const failures = await readFailures(result)
+  if (failures.length) throw new Error(failures.join('\n'))
   return [await result.path('sheet.png'), join(folder, 'base.png')]
 }
 
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */
-async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions): Promise<BuildOutput> {
+async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions, firstBuild = false) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
-  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts })
-  await check(result)
-  return {
+  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts, firstBuild })
+  const failures = await readFailures(result)
+  if (!result.files.includes('motions/motion.json')) throw new Error(failures.join('\n') || '리그 컷을 짓지 못했습니다.')
+  const built: BuildOutput = {
     parts: await result.json('parts/parts.json') as BuildOutput['parts'],
     motion: await result.json('motions/motion.json') as BuildOutput['motion'],
     variants: await Promise.all(result.files.filter((file) => /^parts\/(?!parts\.json$)[^/]+\.json$/.test(file))
       .map(async (file) => await result.json(file) as PartrigVariantJson))
   }
+  return { built, failures }
 }
 
 export async function buildRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
   const layer = hasRig(input.document)
-  const built = await buildRigOutput(input, folder, options)
-  const changes = await rebuildCuts(input.document, { blobs: input.asset.blobs }, { layerId: layer.id, cuts: input.cuts, plan: input.plan.rig, built })
+  const firstBuild = input.cuts.length === input.document.frames.length && Object.values(layer.frames).every((parts) => !parts.length)
+  const { built, failures } = await buildRigOutput(input, folder, options, firstBuild)
+  const changes = await rebuildCuts(input.document, { blobs: input.asset.blobs }, {
+    layerId: layer.id, cuts: input.cuts, plan: input.plan.rig, built, firstBuild
+  })
   const document = changes.reduce((doc, change) => {
     if (!isValueChange(change)) throw new Error('지원하지 않는 리그 변경입니다')
     return applyValueChange(doc, change, 'forward')
   }, input.document)
-  return { document, changes }
+  return { document, changes, failures }
+}
+
+/** Recheck the exact body on screen, including shape or placement edits made after the build. */
+export async function inspectRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions): Promise<string[]> {
+  const { asset, document } = input
+  const layer = hasRig(document)
+  const fx = new Set(layer.parts.filter((part) => part.role === 'fx').map((part) => part.id))
+  const frames = document.frames.map(({ id }) => layer.visible ? layer.frames[id]?.filter((p) => !fx.has(p.partId)) ?? [] : [])
+  const byId = new Map(layer.shapes.map((shape) => [shape.id, variantOf(shape)]))
+  const placed = frames.map((parts) => parts.map(({ partId, shapeId, x, y, z }) => ({
+    part: partId, variant: byId.get(shapeId), pos: [x, y], z
+  })))
+  const bodied = { ...layer, frames: Object.fromEntries(document.frames.map(({ id }, i) => [id, frames[i]])) }
+  const body = { ...document, layers: document.layers.map((item) => item === layer ? bodied : item) }
+  await writeMotionInputs(input, folder)
+  await writeJsonAtomic(join(folder, 'draft-placements.json'), placed)
+  const files = await Promise.all(document.frames.map(async ({ id }, i) => {
+    const name = `draft-${i + 1}.png`
+    const image = await renderFrame(body, { blobs: asset.blobs }, id, BODY_KINDS)
+    await writeFile(join(folder, name), encodePng(image))
+    return name
+  }))
+  const keep = characterKeepColors(await readCharacterSpec(asset))
+  const report = await runRigPython(folder, 'inspect', sourceHash(input, keep), options, { keep, frames: files })
+  const pending = new Set(layer.needsRebuild)
+  const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [`${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.`] : [])
+  return [...dirty, ...await readFailures(report)]
 }
 
 export async function renderRigTurns(
@@ -146,7 +179,7 @@ export function createRigBuilder(root: string, options: PythonOptions, aiDraft?:
     if (rig.poses.some((pose) => !pose)) throw new Error('컷을 지을 자세가 없습니다. 동작 계획을 확인해 주세요')
     const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-build-'))
     try {
-      const built = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options)
+      const { built } = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options)
       return { plan: rig, built }
     } finally {
       await rm(folder, { recursive: true, force: true })

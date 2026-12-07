@@ -154,7 +154,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   const omittedLayout = omittedLayoutOf(motions, doc.document)
   const motionFields = Object.fromEntries(motions.filter((m) => Object.keys(m.extra).length).map((m) => [m.name, m.extra]))
   const displayName = typeof layout.displayName === 'string' && layout.displayName.trim() ? layout.displayName.trim() : name
-  if (displayName !== name) notes.push(`표시 이름 「${displayName}」은 게임이 정하는 값이라 제작 이름은 ${name}으로 했습니다`)
+  if (displayName !== name) notes.push(`게임에 표시하는 이름은 「${displayName}」입니다. 제작 이름은 「${name}」으로 옮겼습니다`)
 
   const rigInGame = await readGameRig(dir, seen)
   const rig = await readMigrationRig(makeDir, dir, name, originals)

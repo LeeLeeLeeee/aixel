@@ -7,7 +7,7 @@ export async function runMigrate(library: string, folder: string, name: string, 
   try {
     if (options.format === 'partrig') {
       const result = await migratePartrig(lib, folder, name, options.rig)
-      console.log(`옮겼습니다: ${name} → assetId ${result.assetId}`)
+      console.log(`옮겼습니다: ${name} → assetId ${result.assetId}\n06 부위 v1 확정 · 내보내기 판 ${result.exportVersion}`)
       for (const motion of result.motions) console.log(`- ${motion.name} ${motion.frames}컷 · ${result.against}와 픽셀·시간 같음`)
       return
     }

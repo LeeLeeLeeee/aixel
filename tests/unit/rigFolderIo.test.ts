@@ -5,6 +5,7 @@ import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type RigP
 import { applyValueChange, type EditChange, type ValueChange } from '../../src/core/edits'
 import { moveCells, paintShape, rebuildCuts, rigScope, scopeProblem, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { pixelMethod } from '../../src/core/methods/pixel'
+import { partrigMotionPlan, partrigSetup } from '../../src/core/methods/pixel/partrigPose'
 import { renderFrame } from '../../src/core/methods/pixel/render'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import {
@@ -164,7 +165,7 @@ describe('rig folder converters', () => {
               ] },
               { label: 'wave:2', ms: 120, parts: [
                 { part: 'torso', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [1, 2] },
-                { part: 'arm', variant: 'p090_0', z: -1, anchor: 'torso.arm', offset: [0, 0], pos: [2, 2] }
+                { part: 'arm', variant: 'p090_0', z: -1, anchor: 'torso.arm', offset: [1, 0], pos: [3, 2] }
               ] }
             ]
           }
@@ -200,6 +201,11 @@ describe('rig folder converters', () => {
     ])
     expect(written.variants.find((v) => v.variant === 'p090_0')).toMatchObject({ rows: ['33'], angle: 90 })
     expect(written.variants.find((v) => v.part === 'torso')).toMatchObject({ rows: ['12', '11'], anchors: { arm: [1, 0] } })
+    const setup = partrigSetup(read.layer, written.parts, 'setup')
+    expect(setup.skeleton.bones).toMatchObject([{ id: 'torso', parent: null }, { id: 'arm', parent: 'torso' }])
+    expect(setup.parts[1].anchor).toEqual({ x: 2, y: 2 })
+    const plan = partrigMotionPlan({ repeat: 0 }, read.layer, setup.skeleton)
+    expect(plan.poses[1]).toMatchObject({ attach: { arm: 'arm.p090_0' }, move: { arm: { x: 1, y: 0 } }, order: { arm: -1 } })
   })
 
   it('reads schema 2 and keeps old edit hashes valid', () => {

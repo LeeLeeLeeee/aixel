@@ -335,6 +335,12 @@ function MotionDetail({
                   </details>
                 </>
               ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
+              {view.rigFailures?.length ? (
+                <div>
+                  <p className="hint hint-warn">리그 검사에서 고칠 곳이 나왔습니다. 편집기에서 손질한 뒤 검토를 다시 요청해 주세요.</p>
+                  <ul>{view.rigFailures.map((failure, i) => <li key={i}>{failure}</li>)}</ul>
+                </div>
+              ) : null}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)

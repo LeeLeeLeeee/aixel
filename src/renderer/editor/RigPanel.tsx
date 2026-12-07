@@ -111,6 +111,7 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
               })
             }
           />
+          {part.parentName ? <span className="dim-text">부모 부위에 붙는 점</span> : null}
         </dd>
         <dt>기준점</dt>
         <dd>
@@ -127,7 +128,7 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
               })
             }
           />
-          <span className="dim-text">{part.parentName ? '' : '몸 전체가 도는 점'}</span>
+          <span className="dim-text">{part.parentName ? '이 부위가 도는 점' : '몸 전체가 도는 점'}</span>
         </dd>
         <dt>앞뒤 순서</dt>
         <dd>

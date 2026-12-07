@@ -433,7 +433,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
         {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
       </select>
       <p className="hint" id="new-directions-hint">
-        {topView ? DIRECTION_OPTIONS[directions ?? ''].hint : `${chosen ? '옆모습 게임' : '프로필 없이 만드는 캐릭터'}은 방향 세트를 쓰지 않아 고를 수 없습니다.`}
+        {topView ? DIRECTION_OPTIONS[directions ?? ''].hint : `${chosen ? '옆모습 게임은' : '프로필 없이 만드는 캐릭터는'} 방향 세트를 쓰지 않아 고를 수 없습니다.`}
       </p>
       <div className="field-label">크기 (비우면 위 기준)</div>
       <div className="size-row">

@@ -56,6 +56,7 @@ export interface MotionView extends MotionSummary {
   producer: 'claude' | 'codex' | null
   needsSourceChoice: boolean
   canRetryDraw: boolean
+  rigFailures?: string[]
   canConfirm: boolean
 }
 
