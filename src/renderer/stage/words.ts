@@ -78,6 +78,13 @@ export function workerLabel(worker: RunWorker): string {
   return RUN_TOOL_LABELS[worker.choice.tool]
 }
 
+export function workerScope(worker: RunWorker): string {
+  const label = workerLabel(worker)
+  if (worker.type === 'app' || worker.choice.tool === 'agy') return label
+  const { account, model } = worker.choice
+  return `${label} · 계정 ${account ?? 'CLI 기본값'} · 모델 ${model ?? 'CLI 기본값'}`
+}
+
 /** One sentence: what the person should do next on this stage, or what is going on. */
 export function stageTodo(stage: StageView, run: RunView | null, labels: Map<string, string>): string {
   const label = stage.def.label

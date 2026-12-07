@@ -7,8 +7,9 @@ import {
   checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, type PrepareStageOptions
 } from '../core/stages'
-import type { RunActResult, RunStartRequest, RunView } from '../shared/runs'
-import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings } from '../shared/stageSetup'
+import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
+import { listAccounts } from './runner/executable'
 import { STAGE_IPC, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -24,8 +25,30 @@ export function configureStageRuns(service: StageRuns): void {
 }
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
-const defaultSettings: StageSettings = { pythonPath: 'python3', agyDesign: false }
+const defaultSettings: StageSettings = { pythonPath: 'python3', agyDesign: false, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
 let pythonProbe: { path: string; result: Promise<StagePythonStatus> } | undefined
+
+function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
+  const read = (tool: keyof StageSettings['runDefaults']) => {
+    const account = value?.[tool]?.account
+    const model = value?.[tool]?.model
+    return {
+      account: typeof account === 'string' ? account.trim() || null : null,
+      model: typeof model === 'string' ? model.trim() || null : null
+    }
+  }
+  return { claude: read('claude'), codex: read('codex') }
+}
+
+function settingsView(settings: StageSettings): StageSettingsView {
+  return {
+    ...settings,
+    accounts: {
+      claude: listAccounts('claude', undefined, settings.runDefaults.claude.account),
+      codex: listAccounts('codex', undefined, settings.runDefaults.codex.account)
+    }
+  }
+}
 
 async function getSettings(): Promise<StageSettings> {
   const file = settingsPath()
@@ -33,7 +56,8 @@ async function getSettings(): Promise<StageSettings> {
   const saved = await readJson(file) as Partial<StageSettings>
   return {
     pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
-    agyDesign: saved.agyDesign === true
+    agyDesign: saved.agyDesign === true,
+    runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
 
@@ -176,12 +200,18 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(STAGE_SETUP_IPC.settings, () => getSettings())
+  ipcMain.handle(STAGE_SETUP_IPC.settings, async () => settingsView(await getSettings()))
   ipcMain.handle(STAGE_SETUP_IPC.saveSettings, async (_event, settings: StageSettings) => {
-    const saved = { pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath, agyDesign: settings.agyDesign === true }
+    const saved = {
+      pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
+      agyDesign: settings.agyDesign === true,
+      runDefaults: readRunDefaults(settings.runDefaults)
+    }
+    const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model)
+    if (why) throw new Error(why)
     await writeJsonAtomic(settingsPath(), saved)
     void probePython(saved.pythonPath)
-    return saved
+    return settingsView(saved)
   })
   ipcMain.handle(STAGE_SETUP_IPC.python, async () => {
     const { pythonPath } = await getSettings()

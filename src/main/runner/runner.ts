@@ -21,7 +21,7 @@ import type {
   RunView
 } from '../../shared/runs'
 import { josa } from '../../shared/korean'
-import { RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
 import type { KeyRing } from '../../core/ai/keys'
 import type { BlobStore } from '../../core/blobs'
@@ -34,7 +34,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
-import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, modelProblem, type LaunchSpec } from './launch'
+import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, type LaunchSpec } from './launch'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 

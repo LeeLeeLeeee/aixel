@@ -113,22 +113,23 @@ export async function toolEnv(executable: string, base: NodeJS.ProcessEnv = proc
 const ACCOUNT_ENV: Partial<Record<RunTool, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' }
 
 export interface ToolAccount {
-  /** `claude`, `claude-b`, … : the folder name without the dot. */
+  /** The folder name without the dot, or the absolute path of a custom folder. */
   name: string
   home: string
   standard: boolean
 }
 
-/** The accounts found in the home folder for one CLI. agy has only its own. */
-export function listAccounts(tool: RunTool, home = homedir()): ToolAccount[] {
-  if (!ACCOUNT_ENV[tool]) return []
+/** The accounts found in the home folder and any custom CLI folders. */
+export function listAccounts(tool: RunTool, home = homedir(), savedHome?: string | null): ToolAccount[] {
+  const variable = ACCOUNT_ENV[tool]
+  if (!variable) return []
   let names: string[] = []
   try {
     names = readdirSync(home)
   } catch {
-    return []
+    // The CLI may still use a custom configuration folder.
   }
-  return names
+  const accounts = names
     .filter((n) => n === `.${tool}` || new RegExp(`^\\.${tool}-[\\w-]+$`).test(n))
     .filter((n) => {
       try {
@@ -139,6 +140,15 @@ export function listAccounts(tool: RunTool, home = homedir()): ToolAccount[] {
     })
     .sort()
     .map((n) => ({ name: n.slice(1), home: join(home, n), standard: n === `.${tool}` }))
+  for (const path of [process.env[variable], savedHome]) {
+    if (!path || !isAbsolute(path) || accounts.some((account) => account.home === path)) continue
+    try {
+      if (statSync(path).isDirectory()) accounts.push({ name: path, home: path, standard: false })
+    } catch {
+      continue
+    }
+  }
+  return accounts
 }
 
 /**

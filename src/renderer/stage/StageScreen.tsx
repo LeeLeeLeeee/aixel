@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { OverlapCell, RunLog, RunResult, RunTool, RunView } from '../../shared/runs'
+import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
-import { allowedTool, saveChoice, savedChoice } from '../common/choice'
+import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, RunPick, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
-  stageRun, stageSub, takesInputVersion, workerFor, workerLabel, type RedoForm
+  stageRun, stageSub, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
 
@@ -153,8 +153,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const now = useNow(going)
 
   const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
-  const [tool, setTool] = useState<RunTool>(savedChoice().tool)
-  const [agy, setAgy] = useState(false)
+  const pickedWorker = useRunChoice(stage.def.candidates)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -166,10 +165,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sending = useRef(false)
   const [log, setLog] = useState<RunLog | null>(null)
   const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
-
-  useEffect(() => {
-    void window.aixelStageSetup.getSettings().then((s) => setAgy(s.agyDesign))
-  }, [])
 
   // The result of a done run waits for the person; read it again when the draft or the run changes.
   const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
@@ -240,25 +235,25 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 실행 요청 ──
-  const tools: RunTool[] = stage.def.candidates && agy ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
-  // What the list shows is what is saved and sent: a tool not allowed here (agy turned off, 04) falls back.
-  const shownTool = allowedTool(tool, tools)
+  const worker = workerFor(stage.def, pickedWorker.choice)
   const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
   const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
   const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
-  const scope = scopeText(stage, task, inputText, stage.def.runner === 'script' ? '스크립트' : workerLabel({ type: 'cli', choice: { tool: shownTool, account: null, model: null, effort: null } }))
-  const sendWhy = firstRun
+  const scope = scopeText(stage, task, inputText, workerScope(worker))
+  const stageWhy = firstRun
     ? going ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
+  const sendWhy = stageWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (): Promise<void> => {
     // A second press before the run shows up must not register a second run.
-    if (sending.current) return
+    if (sending.current || sendWhy) return
     sending.current = true
     p.setBusy(true)
     try {
+      if (worker.type === 'cli') saveTool(worker.choice.tool)
       const started = await window.aixelRuns.startRun({
-        target, task, worker: workerFor(stage.def, saveChoice(shownTool)), seenDraftHash: stage.draft?.documentHash ?? null,
+        target, task, worker, seenDraftHash: stage.draft?.documentHash ?? null,
         ...(inputVersion !== null ? { inputVersion } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
@@ -273,7 +268,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const runScope = (r: RunView): string => {
     const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
     const inText = r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
-    return scopeText(stage, r.task, inText, workerLabel(r.worker))
+    return scopeText(stage, r.task, inText, workerScope(r.worker))
   }
   const runReason = (r: RunView): string | null => (r.task.kind === 'redo' ? r.task.redo.reason : r.task.kind === 'check' ? r.task.question : null)
 
@@ -496,13 +491,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
 
   // ── 오른쪽 카드 ──
-  const pick = <RunPick stage={stage} tool={shownTool} tools={tools} onTool={setTool} />
+  const pick = worker.type === 'app'
+    ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
+    : <RunChoiceFields pick={pickedWorker} />
   const action = (() => {
     if (run && going) return <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (run && waiting && !stage.def.candidates) {
       return (
         <ResultCard
           run={run}
+          scope={runScope(run)}
           result={result}
           error={resultError}
           onReload={() => setReread(reread + 1)}
@@ -527,7 +525,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     )
     return (
       <>
-        {stopped?.state === 'failed' ? <StoppedCard run={stopped} /> : null}
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
         {card}
       </>
     )

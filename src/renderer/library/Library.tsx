@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
-import { RUN_TOOL_LABELS, type RunTool, type RunView } from '../../shared/runs'
+import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import type { CharacterSize } from '../../shared/stageSetup'
-import { allowedTool, saveChoice, savedChoice } from '../common/choice'
+import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
@@ -213,8 +213,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
-  const [tool, setTool] = useState<RunTool>(savedChoice().tool)
-  const [agy, setAgy] = useState(false)
+  const pick = useRunChoice(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
@@ -225,26 +224,25 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       setProfiles(r.profiles)
       setGameId(r.profiles[0]?.gameId ?? '')
     })
-    void window.aixelStageSetup.getSettings().then((s) => setAgy(s.agyDesign))
   }, [root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : null
-  const tools: RunTool[] = agy ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
-  const shownTool = allowedTool(tool, tools)
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : pick.why
 
   const make = async (): Promise<void> => {
+    if (why) return
     setBusy(true)
     setError(null)
     try {
       const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed })
       if (!made.ok) return setError(made.error)
+      saveTool(pick.choice.tool)
       const started = await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: { kind: 'stage', design: { count: 3 } },
-        worker: { type: 'cli', choice: saveChoice(shownTool) },
+        worker: { type: 'cli', choice: pick.choice },
         seenDraftHash: null
       })
       setRequest('')
@@ -324,18 +322,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
           ))}
         </div>
         <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
-        <div className="run-pick">
-          <label className="field-label" htmlFor="new-tool">
-            시안을 그릴 AI
-          </label>
-          <select id="new-tool" className="input input-sm" value={shownTool} onChange={(e) => setTool(e.target.value as RunTool)}>
-            {tools.map((t) => (
-              <option key={t} value={t}>
-                {RUN_TOOL_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </div>
+        <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
         <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
           에셋 만들기
         </button>

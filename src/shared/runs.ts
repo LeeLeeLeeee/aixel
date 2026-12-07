@@ -13,6 +13,15 @@ export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
 export type RunTool = (typeof RUN_TOOLS)[number]
 export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }
 
+/** A model name as one CLI argument: null is the program's default. */
+export function modelProblem(model: string | null): string | null {
+  if (model === null) return null
+  if (model.trim() === '' || /\s/.test(model)) return '모델 이름에는 띄어쓰기를 넣을 수 없습니다'
+  if (model.startsWith('-')) return '모델 이름은 -로 시작할 수 없습니다'
+  if (/\p{Cc}/u.test(model)) return '모델 이름에 보이지 않는 제어 문자가 있습니다'
+  return null
+}
+
 /** A CLI with its account and model. null = the program's own default; no argument is passed. */
 export interface RunChoice {
   tool: RunTool
