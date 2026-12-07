@@ -73,6 +73,24 @@ export interface PictureSetPick {
   loop: boolean
 }
 
+export function pickPictureSet(set: PictureSet, pick: PictureSetPick): PictureSetPick {
+  const frameAt = (id: PictureSet['baseDirection'], frame: number) => {
+    const picture = Number.isSafeInteger(frame) && frame >= 0 ? set.directions.find((row) => row.id === id)?.frames[frame] : undefined
+    if (!picture) throw new Error(`새 판에 ${id} ${frame + 1}번째 컷이 없습니다. 방향과 컷을 다시 골라 주세요.`)
+    return picture
+  }
+  frameAt(pick.design.direction, pick.design.frame)
+  if (pick.design.direction !== set.baseDirection) throw new Error('기준 방향에서 시작 그림을 다시 골라 주세요.')
+  if (!pick.directions.length || new Set(pick.directions.map(({ id }) => id)).size !== pick.directions.length) {
+    throw new Error('쓸 방향을 중복 없이 골라 주세요')
+  }
+  const directions = pick.directions.map(({ id, frames }) => {
+    if (!frames.length || new Set(frames.map(({ frame }) => frame)).size !== frames.length) throw new Error('쓸 컷을 중복 없이 골라 주세요')
+    return { id, frames: frames.map(({ frame }) => ({ frame, durationMs: frameAt(id, frame).durationMs })) }
+  })
+  return { design: pick.design, directions, loop: set.loop }
+}
+
 // ── 넘기는 것 ──────────────────────────────────────────────
 
 /** What a source asset's confirmed version gives another asset. The source's drawing method makes it. */

@@ -680,7 +680,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
       // A check (다시 검사) makes no picture: nothing waits to be accepted.
       if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
-      else if (result.keptDraft) await finishDone(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', 'accepted')
+      else if (result.keptDraft) await finishFailed(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', null)
       else await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)

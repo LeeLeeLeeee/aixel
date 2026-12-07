@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { AssetInputView, PictureSet, PictureSetPick } from '../../shared/assetInputs'
+import { pickPictureSet, type AssetInputView, type PictureSet, type PictureSetPick } from '../../shared/assetInputs'
 import type { UpstreamChange } from '../../shared/stages'
 import { allPictures, PicturePickFields } from '../library/InputFields'
 
@@ -41,8 +41,16 @@ function InputRow({ root, input, change, why, onChoose }: {
     if (next?.version?.hash !== change?.latest.hash || next?.output?.shape !== 'picture-set') {
       return setStatus('새 판이 다시 바뀌었습니다. 화면을 다시 열어 주세요.')
     }
-    setSelection({ set: next.output.set, pick: allPictures(next.output.set) })
-    setStatus('새 판에서 쓸 방향과 컷을 골라 주세요.')
+    try {
+      if (!input.pick) throw new Error('새 판에서 쓸 방향과 컷을 골라 주세요.')
+      pickPictureSet(next.output.set, input.pick)
+    } catch (error) {
+      setSelection({ set: next.output.set, pick: allPictures(next.output.set) })
+      setStatus(error instanceof Error ? error.message : '새 판에서 쓸 방향과 컷을 골라 주세요.')
+      return
+    }
+    setStatus('')
+    await onChoose(key, 'restart')
   }
   return (
     <div className="kind-form">
@@ -51,16 +59,18 @@ function InputRow({ root, input, change, why, onChoose }: {
       {input.pick?.directions.map(({ id, frames }) => (
         <p className="hint" key={id}>{id} {frames.map(({ frame }) => frame + 1).join('·')}컷 · {frames.map(({ durationMs }) => durationMs).join(', ')}ms · {input.pick?.loop ? '반복' : '한 번'}</p>
       ))}
-      {change?.key && change.asset ? (
-        <>
-          <p className="hint hint-warn">{change.asset.text}</p>
-          {selection ? <PicturePickFields set={selection.set} pick={selection.pick} onPick={(pick) => setSelection({ ...selection, pick })} /> : null}
-          <div className="run-actions">
-            <button type="button" className="btn btn-sm" disabled={!!why} onClick={() => void onChoose(change.key!, 'keep')}>그대로 쓰기</button>
-            <button type="button" className="btn btn-sm" disabled={!!why} onClick={() => void restart(change.key!)}>{selection ? '고른 컷으로 다시' : '새 판에서 다시'}</button>
-          </div>
-        </>
-      ) : null}
+      <div className="asset-input-actions">
+        {change?.key && change.asset ? (
+          <>
+            <p className="hint hint-warn">{change.asset.text}</p>
+            {selection ? <PicturePickFields set={selection.set} pick={selection.pick} onPick={(pick) => setSelection({ ...selection, pick })} /> : null}
+            <div className="run-actions">
+              <button type="button" className="btn btn-sm" disabled={!!why} onClick={() => void onChoose(change.key!, 'keep')}>그대로 쓰기</button>
+              <button type="button" className="btn btn-sm" disabled={!!why} onClick={() => void restart(change.key!)}>{selection ? '고른 컷으로 다시' : '새 판에서 다시'}</button>
+            </div>
+          </>
+        ) : null}
+      </div>
       <p className="hint hint-warn why-slot">{input.problem ?? why ?? status}</p>
     </div>
   )

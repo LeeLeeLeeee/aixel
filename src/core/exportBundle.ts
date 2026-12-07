@@ -50,8 +50,10 @@ export interface ExportJson extends KindExportFields {
   materials?: TilesetExportFields['materials']
 }
 
-/** Test seams: before the bundle is published, and right after (a crash there leaves only the pending note). */
-export interface ExportHooks {
+export interface ExportOptions {
+  resourceRoot?: string
+  pythonPath?: string
+  /** Test hooks around bundle publication. */
   beforePublish?: (tmpDir: string) => void | Promise<void>
   afterPublish?: () => void | Promise<void>
 }
@@ -101,9 +103,9 @@ export async function pendingExport(lib: Library, assetId: string, stageDir: str
  * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
  * take the same export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
-  return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, hooks, version))
+  return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, options, version))
 }
 
 async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
@@ -136,7 +138,7 @@ async function writeDirections(asset: AssetHandle, out: MethodExport, doc: Pixel
   }
 }
 
-async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+async function writeLocked(lib: Library, assetId: string, options: ExportOptions | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, await exportStageOf(asset))
@@ -155,7 +157,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     baseSource = await new StageStore(asset, input.stageId).readVersion(input.version)
     if (baseSource.documentHash !== input.hash) throw new Error('06 판이 사용한 04 기준 그림의 해시가 다릅니다')
   }
-  const exportKind = kindExporter(asset)
+  const exportKind = kindExporter(asset, options)
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
@@ -240,7 +242,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
-    await hooks?.beforePublish?.(tmpDir)
+    await options?.beforePublish?.(tmpDir)
     const pending: PendingExport = {
       version: version.version, exportVersion, documentHash: version.documentHash,
       ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
@@ -248,7 +250,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
     published = true
-    await hooks?.afterPublish?.()
+    await options?.afterPublish?.()
     await markExported(asset, stage.dir, pending)
     return { dir: finalDir, exportJson, olderSourceMotions }
   } catch (error) {

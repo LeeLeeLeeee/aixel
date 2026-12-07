@@ -63,7 +63,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
     <label>한 칸 크기 (px)<input className="input" min={8} max={64} type="number" placeholder={String(defaultSize(profile))}
       value={form.size} onChange={(e) => onChange({ ...form, size: e.target.value })} /></label>
     {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰' : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
-      <select className="input" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
+      <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
         <option value="">게임 시점 따르기</option>
         {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select>
@@ -77,7 +77,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       </select></label>
     </> : null}
     {kind === 'tileset' ? <>
-      <label>타일 구성<select className="input" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
+      <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
         <option value={16}>16장 · 꼭짓점</option><option value={47}>47장 · 여덟 이웃</option>
       </select></label>
       {(['upper', 'lower'] as const).map((side) => {
@@ -86,7 +86,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           ? [chosen, ...usable] : usable
         return <div key={side}>
         <label>{side === 'upper' ? '위 재질 (땅)' : '아래 재질 (빈 곳)'}
-          <select className="input" value={chosen ? `${chosen.assetId}/${chosen.version?.version}` : ''} onChange={(e) => {
+          <select className="input" aria-label={side === 'upper' ? '위 재질 (땅)' : '아래 재질 (빈 곳)'} value={chosen ? `${chosen.assetId}/${chosen.version?.version}` : ''} onChange={(e) => {
             const row = choices.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value)
             onChange({ ...form, [`${side}Asset`]: row ?? null })
           }}>
