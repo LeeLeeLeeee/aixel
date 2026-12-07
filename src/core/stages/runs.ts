@@ -360,9 +360,9 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
   })
 }
 
-/** Only the default size grows: a profile's size and one the person typed stay as they are. */
+/** 02 can grow an automatic canvas, including one based on a game profile. */
 function canWiden(spec: CharacterSpec): boolean {
-  return spec.defaults.source === 'default' && !spec.defaults.personSize
+  return !spec.defaults.personSize
 }
 
 /** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
@@ -414,10 +414,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
-  const command = claude
-    ? `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    : `내장 이미지 생성에 ${promptFile}의 전체 글${refs.length ? '과 위 참조 PNG를' : '을'} 전달하세요. 시안 PNG를 ${out}/candidate-1.png부터 candidate-${design.count}.png까지 각각 저장하세요.`
-  return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
+  if (claude) {
+    const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
+  }
+  const steps = [
+    `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${refs.length ? '아래에 적힌 참조 PNG를 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
+    '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
+    `3. 파일 보기 도구로 생성한 PNG를 열어 아래 기준을 확인합니다. 통과한 PNG는 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+    '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
+  ]
+  return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
 }
 
 export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string }[]> {
@@ -457,6 +464,5 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
     })
     files.push({ file, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}) })
   }
-  if (!files.length) throw new Error('실행 폴더의 out에 시안 PNG가 없습니다')
   return files
 }

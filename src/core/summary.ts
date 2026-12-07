@@ -1,5 +1,5 @@
 import { openAsset, type AssetKind } from './asset'
-import { listAssetIds, profileState, profileText, type Library } from './library'
+import { listAssetIds, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
@@ -23,7 +23,7 @@ export interface AssetSummary {
   previewPng: Buffer | null
   /** The game profile the asset was made with, and whether the library's copy has changed since. */
   profileText: string | null
-  /** The library's profile is not the version the asset was made with (or cannot be read). */
+  /** The game rules have changed, or the profile cannot be read. */
   profileChanged: boolean
   problem: string | null
 }
@@ -45,7 +45,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const shown = draft?.document ?? latest?.document ?? null
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
     const exported = await lastExport(lib, assetId)
-    const profile = await profileState(lib, asset.meta.profile)
+    const profile = await assetProfileState(asset)
     return {
       assetId,
       name: asset.meta.name,

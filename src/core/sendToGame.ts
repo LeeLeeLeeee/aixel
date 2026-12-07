@@ -5,7 +5,7 @@ import { openAsset } from './asset'
 import { pendingExport, writeExportBundle } from './exportBundle'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
-import { libraryPaths, profileState, profileText, type Library } from './library'
+import { libraryPaths, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
@@ -76,7 +76,7 @@ export async function lastExport(lib: Library, assetId: string): Promise<{ expor
 
 export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameState> {
   const asset = await openAsset(lib, assetId)
-  const state = await profileState(lib, asset.meta.profile)
+  const state = await assetProfileState(asset)
   const text = profileText(state)
   return { profile: text === null ? null : { text, changed: state.state !== 'same' }, exported: await lastExport(lib, assetId) }
 }

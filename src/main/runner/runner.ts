@@ -543,6 +543,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       token: l.token ?? '',
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: choice.tool === 'claude' ? [stageCli?.command ?? designRun?.command].filter((command) => command !== undefined) : [],
+      design: designRun !== null,
       standalone: !!stageCli,
       imagesOnly: stageCli?.imagesOnly,
       images: stageCli?.images,
@@ -718,6 +719,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
         const tool = request.worker.type === 'cli' ? request.worker.choice.tool : undefined
+        if (outputs.length === 0) {
+          const missing = '실행 폴더의 out에 시안 PNG가 없습니다.'
+          if (tool === 'codex') {
+            const detail = l.end.message || l.lastError || missing
+            return await finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(detail, 350))
+          }
+          return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing)
+        }
         const added = await opts.bridge.appendDesignCandidates(
           view.target,
           outputs.map((o) => {

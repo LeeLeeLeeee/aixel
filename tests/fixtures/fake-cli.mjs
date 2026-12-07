@@ -2,7 +2,7 @@
 // A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
-// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, exitCode?, noEnd? }
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd? }
 import { strictEqual } from 'node:assert'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -73,6 +73,7 @@ for (const [i, cells] of plan.edits.entries()) {
   }
   if (i === 0 && plan.waitAfterFirstMs) await sleep(plan.waitAfterFirstMs)
 }
+if (codex && plan.message) out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message } })
 if (!plan.noEnd) {
   out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '가짜 실행을 끝냈습니다' })
 }
