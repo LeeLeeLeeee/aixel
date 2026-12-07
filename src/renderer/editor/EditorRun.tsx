@@ -21,7 +21,7 @@ export function EditorRun({ target, stage, run, docHash, onStarted }: {
   const worker: RunWorker = { type: 'cli', choice: pick.choice }
   const task: RunTask = { kind: 'redo', redo: { kind: 'reason', reason: reason.trim() } }
   const why = stage
-    ? redoBlock(stage, { kind: 'reason', reason, painted: [], count: 1, inputVersion: null }, run) ?? pick.why
+    ? redoBlock(stage, { kind: 'reason', reason, painted: [], count: 1, inputVersion: null, cuts: [] }, run) ?? pick.why
     : '단계를 읽는 중입니다…'
 
   const send = async (): Promise<void> => {

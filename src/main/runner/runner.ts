@@ -870,6 +870,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
+      ...(cmp.finish ? { finish: cmp.finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx)
     }
@@ -889,6 +890,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       ...empty,
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
+      ...(cmp?.finish ? { finish: cmp.finish } : {}),
       beforePreview: mine ? await preview(mine, ctx) : null,
       afterPreview: await preview(out, ctx)
     }
@@ -967,10 +969,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         guard
       )
       const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
+      const values = [taken.rig ? '리그 편집' : '', taken.finish ? '마무리 값' : ''].filter(Boolean).join('과 ')
       const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
-        : taken.taken > 0 && taken.rig ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 리그 편집)`
+        : taken.taken > 0 && values ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 ${values})`
           : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`
-            : `실행 ${view.number}의 리그 편집을 받아들였습니다`
+            : `실행 ${view.number}의 ${values}을 받아들였습니다` // 「편집」, 「값」 both take 을.
       return await decide(l, 'accepted', accepted)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be

@@ -104,7 +104,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   }
   const toggle = (id: string): void => onChecked(checked.includes(id) ? checked.filter((c) => c !== id) : view.frames.map((f) => f.id).filter((f) => f === id || checked.includes(f)))
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
-  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요' : null
+  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 06 자세, 04 프레임 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요' : null
   const structureWhy = view.rig?.structureWhy ?? null
   const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null)
   const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null)

@@ -1,5 +1,6 @@
 import { rm, rmdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import type { FinishChange } from '../shared/kinds'
 import type { CellPoint } from '../shared/stages'
 import type { OverlapCell, OverlapPick, RunCell } from '../shared/runs'
 import type { AssetHandle } from './asset'
@@ -13,6 +14,7 @@ import { parsePixelDocument, type Cel, type FxLayer, type PixelDocument, type Pi
 import { layerGrid } from './methods/pixel/grid'
 import { cutNumbers, rigScope } from './methods/pixel/rigChanges'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { compareFinish, finishTake, readFinish } from './kinds/finishChanges'
 import { encodePng } from './png'
 import { documentHash, StageStore } from './stage'
 
@@ -71,6 +73,9 @@ export interface RunComparison {
   /** M5: what the AI changed in the rig (rig layers, ramps, palette). Taken whole, and only when the person's rig is
    * still as the run found it (no merging of rig edits in M5). */
   rig: RigComparison
+  /** M6a: what the AI changed in the finishing values (m6a-kinds.md 2-5), or null. Taken whole with the cells, and
+   * only when the person's values are still as the run found them. */
+  finish: FinishChange | null
 }
 
 export interface RigComparison {
@@ -114,7 +119,10 @@ function sameCel(a: Cel | undefined, b: Cel | undefined): boolean {
  * `base` is the copy's start, `ai` the AI draft now, `mine` the stage draft now.
  */
 export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: PixelDocument, ctx: MethodContext): Promise<RunComparison> {
-  const out: RunComparison = { aiCells: [], mineCount: 0, overlaps: [], problems: [], rig: compareRig(base, ai, mine) }
+  const out: RunComparison = {
+    aiCells: [], mineCount: 0, overlaps: [], problems: [], rig: compareRig(base, ai, mine),
+    finish: compareFinish(readFinish(base), readFinish(ai), readFinish(mine))
+  }
   if (ai.width !== base.width || ai.height !== base.height || mine.width !== base.width || mine.height !== base.height) {
     out.problems.push(`캔버스 크기가 달라 칸으로 견줄 수 없습니다(처음 ${base.width}×${base.height}, AI ${ai.width}×${ai.height}, 지금 ${mine.width}×${mine.height})`)
     return out
@@ -197,16 +205,17 @@ export interface TakeRunInput {
   reason: string
   /** Runs under the stage lock before anything is written (the run must still be acceptable). */
   guard?: () => void
-  /** Take the cells and drop the AI's rig edit (the person changed the rig meanwhile, promise 7). */
+  /** Take the cells and drop the AI's rig edit and finishing values (the person changed them meanwhile, promise 7, 2-5). */
   cellsOnly?: boolean
 }
 
 /**
  * Puts the AI's cells into the stage draft as one edit bundle by the run: every AI-only cell, and each overlap
- * the person picked `ai` for. The person's own cells stay. Missing picks refuse it; so does a stage draft that
- * changed since `draftHash` (the core checks it under the lock, with each cell's colour as `before`).
+ * the person picked `ai` for, with the AI's rig edit and finishing values when the person left those alone. The
+ * person's own cells stay. Missing picks refuse it; so does a stage draft that changed since `draftHash` (the core
+ * checks it under the lock, with each cell's colour and the finishing values as `before`).
  */
-export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number; rig: boolean; skipped: number }> {
+export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle | null; taken: number; rig: boolean; finish: boolean; skipped: number }> {
   const draft = await input.stage.readDraft()
   const mine = draft.document
   if (documentHash(mine) !== input.draftHash) throw new Error('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요')
@@ -229,7 +238,10 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   const take = withRig ? wanted : wanted.filter((c) => c.ai === null || mine.palette.includes(c.ai))
   const skipped = wanted.length - take.length
   const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
-  if (take.length === 0 && rigChanges.length === 0) return { bundle: null, taken: 0, rig: false, skipped }
+  if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
+  const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
+  const valueChanges = finishChange ? [...rigChanges, finishChange] : rigChanges
+  if (take.length === 0 && valueChanges.length === 0) return { bundle: null, taken: 0, rig: false, finish: false, skipped }
   const groups = new Map<string, CellsChange>()
   for (const c of take) {
     const key = `${c.layerId}|${c.frameId}`
@@ -242,10 +254,10 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     reason: input.reason,
     baseHash: input.draftHash,
     // Palette first, so cells in a colour the AI's ramp edit added are inside the palette when they go in.
-    changes: [...rigChanges, ...groups.values()],
+    changes: [...valueChanges, ...groups.values()],
     guard: input.guard
   })
-  return { bundle: saved?.bundle ?? null, taken: take.length, rig: rigChanges.length > 0, skipped }
+  return { bundle: saved?.bundle ?? null, taken: take.length, rig: rigChanges.length > 0, finish: finishChange !== null, skipped }
 }
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue

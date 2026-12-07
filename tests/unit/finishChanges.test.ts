@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyValueChange } from '../../src/core/edits'
 import { compareFinish, finishEdit, finishProblem, finishScopeProblem, finishTake, readFinish } from '../../src/core/kinds/finishChanges'
+import { parsePixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { KindFinish, PoseCell, WeaponPose } from '../../src/shared/kinds'
 import { DARK, RED } from './helpers'
@@ -53,5 +54,14 @@ describe('M6a 마무리 값 (finishChanges)', () => {
     const mine = applyValueChange(doc, finishEdit(doc, grip(7, 20)), 'forward')
     expect(finishTake(grip(7, 20), grip(8, 21), mine)).toEqual({ type: 'value', path: ['finish'], before: grip(7, 20), after: grip(8, 21) })
     expect(finishTake(null, grip(8, 21), mine)).toBeNull()
+  })
+
+  it('문서를 읽을 때 마무리 값을 그대로 두고, 없는 컷을 가리키는 자세는 거절합니다', () => {
+    const prop: KindFinish = { kind: 'prop', anchor: { x: 16, y: 32 }, collision: { x: 0, y: 30, width: 32, height: 2 }, light: { color: '#ffcc66', radius: 4.5, at: { x: 16, y: 8 } } }
+    for (const finish of [grip(7, 20), prop, poses(pose({ x: 1, y: 2 }, null)), { kind: 'effect', anchor: { x: 24, y: 20 }, loop: false } satisfies KindFinish]) {
+      expect(parsePixelDocument(JSON.parse(JSON.stringify({ ...doc, finish }))).finish).toEqual(finish)
+    }
+    expect(parsePixelDocument(JSON.parse(JSON.stringify(doc))).finish).toBeUndefined()
+    expect(() => parsePixelDocument({ ...doc, finish: poses({ frameId: 'nope', grip: null, tip: null }) })).toThrow('문서에 없는 컷 nope')
   })
 })

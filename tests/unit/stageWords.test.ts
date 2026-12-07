@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { sentText } from '../../src/shared/api'
 import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
+import type { KindPanelView } from '../../src/shared/kinds'
 import {
-  assetStatus, brushCells, filterCounts, josa, motionConfirmedText, nameFromRequest, overlapPicks, redoBlock, redoTask, ro, scopeText, stageChip, takesInputVersion,
+  assetStatus, brushCells, filterCounts, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -38,7 +39,7 @@ function run(extra: Partial<RunView> = {}): RunView {
   }
 }
 
-const form = (extra: Partial<RedoForm> = {}): RedoForm => ({ kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, ...extra })
+const form = (extra: Partial<RedoForm> = {}): RedoForm => ({ kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [], ...extra })
 
 describe('stage words', () => {
   it('library row works on the first stage not confirmed and says what to do', () => {
@@ -154,5 +155,26 @@ describe('redo requests', () => {
       .toBe('walk v2를 기준 그림 v1과 함께 게임에 보낸 판 v3으로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다.')
     expect(sentText({ version: 2, exportVersion: 4, olderSourceMotions: ['run v1'] }))
       .toBe('v2를 게임에 보낸 판 v4로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다. 옛 04 기준으로 확정한 동작도 함께 보냈습니다 (run v1).')
+  })
+
+  it('06 자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {
+    const POSES = def('06-poses', '06 자세', { inputs: ['05-item'], editable: true, kindPanel: 'poses' })
+    const panel = (finish: KindPanelView['finish']): KindPanelView => ({ panel: 'poses', firstRun: true, finish, suggestedCollision: null, tileSize: null, review: [] })
+    const cell = (frameId: string) => ({ frameId, grip: null, tip: null })
+    const drawn: KindPanelView['finish'] = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
+    expect(scopeText(view(POSES, { kindPanel: panel(null) }), { kind: 'stage' }, '05 마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(05 마무리 v1에서 시작) · Codex')
+    const withPoses = view(POSES, { draft, kindPanel: panel(drawn) })
+    expect(scopeText(withPoses, { kind: 'stage' }, '05 마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(05 마무리 v1에서 시작) · Codex')
+    expect(poseCuts(withPoses).map(({ frameId }) => frameId)).toEqual(['p1', 'p2', 'p3', 'p4'])
+    expect(takesCuts(withPoses)).toBe(true)
+    expect(redoBlock(withPoses, form({ kind: 'cuts', reason: '칼끝이 짧음' }), null)).toBe('다시 그릴 자세를 하나 이상 골라 주세요.')
+    const task = redoTask(withPoses, form({ kind: 'cuts', reason: '칼끝이 짧음', cuts: ['p2', 'p3'] }))
+    expect(task).toEqual({ kind: 'redo', redo: { kind: 'cuts', reason: '칼끝이 짧음', frameIds: ['p2', 'p3'] } })
+    expect(scopeText(withPoses, task, null, 'Codex')).toBe('고른 컷 2장의 그림과 점 · 지금 작업본에서 · Codex')
+    expect(takesCuts(view(TOUCH))).toBe(false)
+    // The points are still empty: the plain redo marks them, no reason needed, as a stage run.
+    expect(redoBlock(withPoses, form(), null)).toBeNull()
+    expect(redoTask(withPoses, form())).toEqual({ kind: 'stage' })
+    expect(redoTask(withPoses, form({ reason: '칼끝을 더 위로' }))).toEqual({ kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   })
 })

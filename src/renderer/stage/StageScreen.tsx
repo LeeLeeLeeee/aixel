@@ -11,7 +11,7 @@ import {
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
-import { KindCard } from './kinds/KindCard'
+import { KindCard, type FinishEditing } from './kinds/KindCard'
 import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import {
@@ -27,6 +27,8 @@ export interface StageScreenProps {
   assetName: string
   stageId: string
   note: string | null
+  /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
+  cuts?: string[]
   onLibrary: () => void
   onStage: (stageId: string) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
@@ -34,7 +36,7 @@ export interface StageScreenProps {
   onMotions: () => void
 }
 
-const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null }
+const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
 const DIRECTION_CHOICES = [
   [['n', '위'], ['e', '오른쪽'], ['s', '아래'], ['w', '왼쪽']],
   [['ne', '오른쪽 위'], ['sw', '왼쪽 아래'], ['nw', '왼쪽 위']]
@@ -200,7 +202,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const stopped = run ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
-  const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
   const [directions, setDirections] = useState<Direction[]>([])
   const [hiddenParts, setHiddenParts] = useState('')
   const [passReason, setPassReason] = useState('')
@@ -485,6 +487,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.applyStage(await window.aixelStages.chooseUpstream(target, inputStageId, choice), stage.def.id)
     } finally {
       p.setBusy(false)
+    }
+  }
+  // M6a: values typed in the kind panel go in as one edit on the draft the person sees.
+  const finishEditing: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
+    why: !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null,
+    onSave: (finish) => {
+      const hash = stage.draft?.documentHash
+      if (!hash) return
+      p.setBusy(true)
+      void window.aixelStages.setFinish(target, finish, hash).then((r) => p.applyStage(r, stage.def.id)).finally(() => p.setBusy(false))
     }
   }
   const pickCandidate = async (id: string): Promise<void> => {
@@ -817,7 +829,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setSelectedCheck(selectedCheck === id ? null : id)
             setPassReason('')
           }} recheck={recheck} />
-          {stage.kindPanel ? <KindCard view={stage.kindPanel} /> : null}
+          {stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>

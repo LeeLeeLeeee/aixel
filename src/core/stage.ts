@@ -259,6 +259,8 @@ export class StageStore<D = unknown> {
       if (!this.matchesDocumentHash(draft.document, bundle.afterHash)) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
       let doc = draft.document
       for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+      // Read back as saved, like saveEdit: a value edit that started from a missing field leaves null, which saving drops.
+      doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.beforeHash)) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
       expect?.guard?.()
       await this.writeDraft({
@@ -279,6 +281,7 @@ export class StageStore<D = unknown> {
       if (!this.matchesDocumentHash(draft.document, bundle.beforeHash)) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
       let doc = draft.document
       for (const change of bundle.changes) doc = (await this.applyOne(doc, change, 'forward')).doc
+      doc = this.method.parseDocument(doc)
       if (!this.matchesDocumentHash(doc, bundle.afterHash)) throw new Error('다시 한 결과가 기록의 바꾼 뒤 상태와 다릅니다')
       await this.writeDraft({
         ...draft,

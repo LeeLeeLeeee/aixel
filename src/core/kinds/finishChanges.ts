@@ -5,17 +5,17 @@
  * Callers:
  * - `finish_read` and `finish_set` (M6a-tools, `src/core/ai/finishTools.ts`): `readFinish`, then `finishProblem` and
  *   `finishScopeProblem` before `StageStore.saveEdit` with `[finishEdit(doc, next)]`.
- * - Accepting an AI run (`src/core/aiDraft.ts`, after M5): `compareFinish` fills `RunResult.finish`; `finishTake` gives
+ * - Accepting an AI run (`src/core/aiDraft.ts` `compareRun`, `takeRun`): `compareFinish` fills `RunResult.finish`; `finishTake` gives
  *   the change to add to the run's edit bundle, or null.
- * - `setFinish` from the screen (`AixelStagesApi.setFinish`, after M5): `finishProblem`, then `finishEdit`.
+ * - `setFinish` from the screen (`AixelStagesApi.setFinish` → `stages/state.ts` `setFinish`): `finishProblem`, then `finishEdit`.
  */
 
 import { canonicalJson } from '../hash'
 import type { ValueChange } from '../edits'
-import type { JsonValue } from '../json'
+import { asBool, asInt, asRecord, asString, type JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
-import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type RunScope } from '../../shared/kinds'
+import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
 import type { CellPoint } from '../../shared/stages'
 
@@ -27,6 +27,47 @@ const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
 /** What a finish of each kind is called in sentences. */
 const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값' }
 const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트' }
+
+const point = (value: unknown, what: string): CellPoint => {
+  const raw = asRecord(value, what)
+  return { x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`) }
+}
+const maybePoint = (value: unknown, what: string): CellPoint | null => (value === null ? null : point(value, what))
+
+function propLight(value: unknown): { color: string; radius: number; at: CellPoint } {
+  const light = asRecord(value, 'finish.light')
+  if (typeof light.radius !== 'number' || !Number.isFinite(light.radius)) throw new Error('finish.light.radius: 수가 아닙니다')
+  return { color: asString(light.color, 'finish.light.color'), radius: light.radius, at: point(light.at, 'finish.light.at') }
+}
+
+/**
+ * Reads a document's `finish` (m6a-kinds.md 1-3) for `parsePixelDocument`: the shape only, and pose cuts that are in
+ * the document. Whether points sit inside the picture is `finishProblem`'s job, when a value is set.
+ */
+export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
+  const raw = asRecord(value, 'finish')
+  if (raw.kind === 'item') return { kind: 'item', grip: maybePoint(raw.grip, 'finish.grip') }
+  if (raw.kind === 'effect') return { kind: 'effect', anchor: point(raw.anchor, 'finish.anchor'), loop: asBool(raw.loop, 'finish.loop') }
+  if (raw.kind === 'prop') {
+    const box = asRecord(raw.collision, 'finish.collision')
+    return {
+      kind: 'prop',
+      anchor: point(raw.anchor, 'finish.anchor'),
+      collision: { x: asInt(box.x, 'finish.collision.x'), y: asInt(box.y, 'finish.collision.y'), width: asInt(box.width, 'finish.collision.width', 1), height: asInt(box.height, 'finish.collision.height', 1) },
+      light: raw.light === null ? null : propLight(raw.light)
+    }
+  }
+  if (raw.kind !== 'poses') throw new Error(`finish: 모르는 종류 ${String(raw.kind)}`)
+  const poses = asRecord(raw.poses, 'finish.poses')
+  const cell = (pose: WeaponPose): PoseCell => {
+    const what = `finish.poses.${pose}`
+    const one = asRecord(poses[pose], what)
+    const frameId = asString(one.frameId, `${what}.frameId`)
+    if (!frameIds.has(frameId)) throw new Error(`${what}.frameId: 문서에 없는 컷 ${frameId}`)
+    return { frameId, grip: maybePoint(one.grip, `${what}.grip`), tip: maybePoint(one.tip, `${what}.tip`) }
+  }
+  return { kind: 'poses', poses: { held: cell('held'), raised: cell('raised'), swing_a: cell('swing_a'), swing_b: cell('swing_b') } }
+}
 
 export function readFinish(doc: PixelDocument): KindFinish | null {
   return doc.finish ?? null

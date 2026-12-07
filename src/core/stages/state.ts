@@ -12,8 +12,9 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionSetsToAdd as directionSetsAdded, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES } from '../../shared/kinds'
-import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
+import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
+import { finishEdit, finishProblem } from '../kinds/finishChanges'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
@@ -288,15 +289,18 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   }
   checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
+  checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
 /**
- * A kind stage before its first run (KindPanelView.firstRun): a finishing stage whose script never judged a draft, or
+ * A kind stage before its first run (KindPanelView.firstRun): 06 자세 before its poses are drawn, a finishing stage whose script never judged a draft, or
  * 04 프레임 holding only the copied 02 picture of a several-frame request. A one-frame request is complete as copied.
  */
 async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDocument | null): Promise<boolean> {
   if (versions > 0) return false
+  // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
+  if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
   if (KIND_JUDGED_STAGES.includes(ctx.id)) return !(await judgedOnce(ctx))
   const wanted = await effectFrameCount(ctx.asset, ctx.def)
   return wanted !== null && wanted > 1 && (draft?.frames.length ?? 1) === 1
@@ -373,7 +377,8 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
           sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null,
-    kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null))
+    kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
+      (draft ?? latest)?.document.finish ?? null)
   }
 }
 
@@ -444,3 +449,20 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
   })
   return viewStage(ctx)
 }
+
+/**
+ * M6a (2-3): the finishing values moved on the stage screen, as one undoable value edit on `['finish']`. `draftHash`
+ * is the draft the person moved them on; a draft changed since is refused under the stage lock.
+ */
+export async function setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (!ctx.def.kindPanel) throw new Error('이 단계에는 마무리 값이 없습니다')
+  const draft = await readDraft(ctx)
+  if (!draft) throw new Error('마무리 값을 넣을 작업본이 없습니다. 먼저 단계를 실행해 주세요')
+  if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
+  const problem = finishProblem(draft.document, finish, ctx.def.kindPanel)
+  if (problem) throw new Error(problem)
+  await store(ctx).saveEdit({ author: 'human', reason: '마무리 값 옮김', baseHash: draftHash, changes: [finishEdit(draft.document, finish)] })
+  return viewStage(ctx)
+}
+

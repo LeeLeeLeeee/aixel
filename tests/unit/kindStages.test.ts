@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest'
 import type { KindRequestFile } from '../../src/core/kinds/registry'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
+import { confirmStage, createCharacter, listStages, openStage, setFinish } from '../../src/core/stages'
+import { takeRun } from '../../src/core/aiDraft'
+import { applyValueChange } from '../../src/core/edits'
+import { finishEdit } from '../../src/core/kinds/finishChanges'
+import { documentHash } from '../../src/core/stage'
+import type { KindFinish } from '../../src/shared/kinds'
 import { stageContext } from '../../src/core/stages/character'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -144,5 +149,67 @@ describe('M6a 종류 단계', () => {
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
     expect(await sharedExportStage([chest])).toBe('05-prop')
     await expect(sharedExportStage([hero, chest])).rejects.toThrow('에셋마다 기본 단계가 다릅니다(기사 04-touch, 시험 물건 05-prop)')
+  })
+
+  it('화면에서 고친 마무리 값은 작업본에 편집 하나로 들어가고, 바뀐 작업본이나 다른 종류의 값은 거절합니다', async () => {
+    const { asset, target } = await make(item(true))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(32, 32, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const opened = await openStage(target('05-item'))
+    const hash = opened.draft!.documentHash
+    const grip: KindFinish = { kind: 'item', grip: { x: 3, y: 4 } }
+    await expect(setFinish(target('05-item'), { kind: 'effect', anchor: { x: 1, y: 1 }, loop: true }, hash)).rejects.toThrow('이 단계에는 아이템의 마무리 값만 넣습니다')
+    await expect(setFinish(target('05-item'), grip, 'old')).rejects.toThrow('화면을 연 뒤 작업본이 바뀌었습니다')
+    const set = await setFinish(target('05-item'), grip, hash)
+    expect(set.kindPanel?.finish).toEqual(grip)
+    const store = new StageStore<PixelDocument>(asset, '05-item')
+    expect((await store.readDraft()).document.finish).toEqual(grip) // read back through parsePixelDocument
+    await store.undo()
+    expect((await openStage(target('05-item'))).kindPanel?.finish).toBeNull()
+  })
+
+  it('AI가 정한 잡는 점은 사람이 그사이 옮기지 않았을 때만 받아들이며 칸만 받을 수도 있습니다', async () => {
+    const { asset } = await make(item(true))
+    const stage = new StageStore<PixelDocument>(asset, '05-item')
+    const base = applyValueChange(pixelDocument(32, 32, [DARK, RED]), finishEdit(pixelDocument(32, 32, [DARK, RED]), { kind: 'item', grip: { x: 7, y: 20 } }), 'forward')
+    await stage.createDraft(base, 'human', { inputs: [], startedFrom: null })
+    const ai = applyValueChange(base, finishEdit(base, { kind: 'item', grip: { x: 8, y: 21 } }), 'forward')
+    const input = { stage, base, ai, ctx: { blobs: asset.blobs }, runId: 'r1', draftHash: documentHash(base), picks: [], reason: '받아들임' }
+    const taken = await takeRun(input)
+    expect([taken.taken, taken.finish]).toEqual([0, true])
+    expect((await stage.readDraft()).document.finish).toEqual({ kind: 'item', grip: { x: 8, y: 21 } })
+
+    const moved = (await stage.saveEdit({ author: 'human', baseHash: documentHash((await stage.readDraft()).document), changes: [finishEdit(ai, { kind: 'item', grip: { x: 2, y: 2 } })] }))!.document
+    const again = { ...input, draftHash: documentHash(moved) }
+    await expect(takeRun(again)).rejects.toThrow('잡는 점을 옮겨서 AI가 정한 값을 넣지 않았습니다')
+    expect(await takeRun({ ...again, cellsOnly: true })).toMatchObject({ bundle: null, finish: false })
+  })
+
+  it('06 자세는 네 자세에 점 여덟 개가 모두 있어야 확정됩니다', async () => {
+    const lib = await tempLibrary()
+    const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
+    const { asset } = await createKindAsset({ root: lib.root, name: '칼', request: '짧은 칼', gameId: null, settings: item(true, hero.meta.assetId) })
+    const doc = pixelDocument(32, 32, [DARK, RED])
+    doc.frames = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, durationMs: 100 }))
+    const cell = (frameId: string, at: { x: number; y: number } | null) => ({ frameId, grip: at, tip: at })
+    doc.finish = { kind: 'poses', poses: { held: cell('p1', null), raised: cell('p2', null), swing_a: cell('p3', null), swing_b: cell('p4', null) } }
+    const poses = new StageStore<PixelDocument>(asset, '06-poses')
+    await poses.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '06-poses' }
+    const empty = await openStage(target)
+    expect(empty.checks?.checks.find(({ id }) => id === 'pose-points')).toMatchObject({ ok: false, amount: '0/8점', text: '네 자세에 잡는 점과 끝점을 찍어 주세요.' })
+    expect(empty.kindPanel?.finish).toEqual(doc.finish)
+    const full: KindFinish = { kind: 'poses', poses: { held: cell('p1', { x: 1, y: 1 }), raised: cell('p2', { x: 2, y: 2 }), swing_a: cell('p3', { x: 3, y: 3 }), swing_b: cell('p4', { x: 4, y: 4 }) } }
+    const marked = await setFinish(target, full, empty.draft!.documentHash)
+    expect(marked.checks?.checks.find(({ id }) => id === 'pose-points')).toMatchObject({ ok: true, amount: '8/8점' })
+  })
+
+  it('부위 리그 캐릭터는 06 부위를, 리그 없는 캐릭터는 04 손질을 보냅니다', async () => {
+    const lib = await tempLibrary()
+    const { asset: plain } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
+    const { asset: rigged } = await createCharacter(lib.root, { name: '도적', request: '도적', gameId: null, partRig: 'biped' })
+    expect([await exportStageOf(plain), await exportStageOf(rigged)]).toEqual(['04-touch', '06-parts'])
+    expect((await listStages({ root: lib.root, assetId: rigged.meta.assetId })).graph.exportStage).toBe('06-parts')
   })
 })

@@ -3,7 +3,7 @@ import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../s
 import { wordJosa } from '../../shared/korean'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import { cellKey, CHIP_WORDS, elapsedText, josa, ro, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -166,7 +166,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   onKeepAll: (choice: 'mine' | 'ai') => void
   picksMissing: number
   busy: boolean
-  /** `cellsOnly`: the person changed the rig meanwhile, so only the AI's cells go in and its rig edit is dropped. */
+  /** `cellsOnly`: the person changed the rig or the finishing values meanwhile, so only the AI's cells go in. */
   onAccept: (cellsOnly: boolean) => void
   onDiscard: () => void
   painted: boolean
@@ -174,9 +174,12 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
   const rigBlocked = result?.rig?.blocked ?? null
-  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : rigBlocked && changed === 0 ? `${rigBlocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const finishBlocked = result?.finish && !result.finish.takeable ? result.finish.why : null
+  const blocked = rigBlocked ?? finishBlocked
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : blocked && changed === 0 ? `${blocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
   const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
-    : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+    : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
+      : finishBlocked ? '칸만 받으면 AI가 정한 마무리 값은 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
       <div className="card-head">
@@ -242,6 +245,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         </>
       ) : null}
       {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
+      {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값: {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ' · 받아들이면 함께 들어갑니다'}</p> : null}
       {!script && result && result.overlaps.length === 0 ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
@@ -249,8 +253,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
           버리기
         </button>
-        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(rigBlocked !== null)}>
-          {rigBlocked ? '칸만 받기' : '받아들이기'}
+        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(blocked !== null)}>
+          {blocked ? '칸만 받기' : '받아들이기'}
         </button>
       </div>
       <p className="hint">{acceptWhy ?? acceptText}</p>
@@ -299,6 +303,7 @@ export interface InputChoice {
 const REDO_TABS: { kind: RedoKind; label: string }[] = [
   { kind: 'reason', label: '이유만 적고 다시' },
   { kind: 'painted', label: '칠한 곳만 다시' },
+  { kind: 'cuts', label: '정한 컷만 다시' },
   { kind: 'restart', label: '처음부터 다시' }
 ]
 
@@ -309,8 +314,14 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       : `같은 요청에 이유를 붙여 시안 ${form.count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
   }
   if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
+  if (form.kind === 'cuts') {
+    return stage.kindPanel?.panel === 'poses'
+      ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비운 뒤 다시 찍습니다. 다른 자세는 그대로입니다.'
+      : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
+  }
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
+  if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
 }
 
@@ -392,7 +403,9 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
-  const tabs = stage.def.candidates ? REDO_TABS.filter((t) => t.kind !== 'painted') : REDO_TABS
+  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture.
+  const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage)))
+  const poses = poseCuts(stage)
   return (
     <section className="card">
       <h3>다시 요청</h3>
@@ -406,13 +419,26 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <p className="hint tab-text">{tabText(stage, form, input)}</p>
       <textarea
         className="input textarea textarea-sm"
-        placeholder={form.kind === 'restart' ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
+        placeholder={form.kind === 'restart' || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
       {/* Keeps the version row's height on every tab, so switching tabs moves nothing below it. */}
-      <div className={stage.def.candidates || (input && input.versions.length > 0) ? 'pick-row pick-row-kept' : 'pick-row'}>
+      <div className={stage.def.candidates || (input && input.versions.length > 0) || poses.length > 0 ? 'pick-row pick-row-kept' : 'pick-row'}>
         {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+        {form.kind === 'cuts' && poses.length > 0 ? (
+          <span className="seg" role="group" aria-label="다시 그릴 자세">
+            {poses.map(({ frameId, label }) => {
+              const on = form.cuts.includes(frameId)
+              return (
+                <button key={frameId} type="button" aria-pressed={on}
+                  onClick={() => setForm({ ...form, cuts: on ? form.cuts.filter((id) => id !== frameId) : [...form.cuts, frameId] })}>
+                  {label}
+                </button>
+              )
+            })}
+          </span>
+        ) : null}
         {form.kind === 'restart' && input && input.versions.length > 0 && !stage.def.candidates ? (
           <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} />
         ) : null}

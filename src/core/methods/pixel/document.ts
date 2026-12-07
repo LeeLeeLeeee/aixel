@@ -2,6 +2,7 @@ import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
 import type { KindFinish } from '../../../shared/kinds'
+import { parseFinish } from '../../kinds/finishChanges'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 
 export type { DirectionSet, RigCellMove, RigPose }
@@ -226,7 +227,7 @@ export interface PixelDocument {
   /**
    * M6a: the finishing values of an item, prop or effect (docs/contracts/m6a-kinds.md 1-3). Missing or null: none yet.
    * Changed only by value edits on `['finish']` (`src/core/kinds/finishChanges.ts`), so confirm, the document hash
-   * and undo treat it like cells. Reading it in `parsePixelDocument` comes once M5 is merged.
+   * and undo treat it like cells. Read by `parseFinish`; kept as the saved value.
    */
   finish?: KindFinish | null
   /** M5 (schema 3). Colour ramps (램프: 한 재질의 밝기 단계), dark to light. Every colour is in `palette`. */
@@ -270,6 +271,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   }
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
+  if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   return doc
 }
 

@@ -1,4 +1,5 @@
-import { WEAPON_POSES, WEAPON_POSE_LABELS, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { useState } from 'react'
+import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 
 const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '아직 없음')
@@ -24,11 +25,126 @@ const TITLES: Record<KindPanelView['panel'], string> = {
   item: '마무리 · 아이템', poses: '자세 넷', prop: '마무리 · 소품', 'effect-frames': '이펙트 프레임', effect: '마무리 · 이펙트'
 }
 
+// ── 값 고치기 ──
+
+/** One value the person can type: a point 「x, y」 (empty: none yet, poses only), a box 「x, y, 너비, 높이」, or 반복. */
+interface Field {
+  key: string
+  label: string
+  kind: 'point' | 'box' | 'loop'
+  /** A point that may stay empty (06 before its points are marked). */
+  empty: boolean
+  value: string
+}
+
+const pointText = (p: CellPoint | null): string => (p ? `${p.x}, ${p.y}` : '')
+const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.height}`
+
+function fieldsOf(finish: KindFinish): Field[] {
+  const point = (key: string, label: string, p: CellPoint | null, empty = false): Field => ({ key, label, kind: 'point', empty, value: pointText(p) })
+  if (finish.kind === 'item') return finish.grip ? [point('grip', '잡는 점', finish.grip)] : []
+  if (finish.kind === 'poses') {
+    return WEAPON_POSES.flatMap((pose) => [
+      point(`${pose}.grip`, `${WEAPON_POSE_LABELS[pose]} · 잡는 점`, finish.poses[pose].grip, true),
+      point(`${pose}.tip`, `${WEAPON_POSE_LABELS[pose]} · 끝점`, finish.poses[pose].tip, true)
+    ])
+  }
+  if (finish.kind === 'prop') {
+    return [
+      point('anchor', '기준점', finish.anchor),
+      { key: 'collision', label: '부딪히는 영역', kind: 'box', empty: false, value: boxText(finish.collision) },
+      ...(finish.light ? [point('light', '빛 자리', finish.light.at)] : [])
+    ]
+  }
+  return [point('anchor', '기준점', finish.anchor), { key: 'loop', label: '반복', kind: 'loop', empty: false, value: String(finish.loop) }]
+}
+
+/** Whole numbers from 「7, 20」 or 「7 20」, or null when the text is not `count` of them. */
+function numbers(text: string, count: number): number[] | null {
+  const parts = text.trim().split(/[\s,]+/).filter(Boolean)
+  if (parts.length !== count || parts.some((part) => !/^-?\d+$/.test(part))) return null
+  return parts.map(Number)
+}
+
+/** The finish with the typed values, or why it cannot be read. */
+function build(finish: KindFinish, fields: Field[], values: Record<string, string>): KindFinish | string {
+  const next = structuredClone(finish)
+  for (const field of fields) {
+    const text = values[field.key] ?? field.value
+    if (field.kind === 'loop') {
+      if (next.kind === 'effect') next.loop = text === 'true'
+      continue
+    }
+    if (field.kind === 'box') {
+      const box = numbers(text, 4)
+      if (!box) return `${field.label}은 「x, y, 너비, 높이」 네 정수로 적어 주세요.`
+      if (next.kind === 'prop') next.collision = { x: box[0], y: box[1], width: box[2], height: box[3] }
+      continue
+    }
+    const xy = field.empty && !text.trim() ? null : numbers(text, 2)
+    if (!xy && !(field.empty && !text.trim())) return `${field.label}은 「x, y」 두 정수로 적어 주세요.`
+    const at = xy ? { x: xy[0], y: xy[1] } : null
+    if (next.kind === 'item') next.grip = at
+    if (next.kind === 'poses') {
+      const [pose, which] = field.key.split('.')
+      const cell = next.poses[WEAPON_POSES.find((p) => p === pose) ?? 'held']
+      if (which === 'grip') cell.grip = at
+      else cell.tip = at
+    }
+    if (next.kind === 'prop' && at) {
+      if (field.key === 'anchor') next.anchor = at
+      else if (next.light) next.light = { ...next.light, at }
+    }
+    if (next.kind === 'effect' && at) next.anchor = at
+  }
+  return next
+}
+
+export interface FinishEditing {
+  /** Why the values cannot be saved now (no draft yet, busy), or null. */
+  why: string | null
+  onSave: (finish: KindFinish) => void
+}
+
+/** Typed finishing values, saved as one undoable edit (`setFinish`). Resets when the stage's values change. */
+function FinishForm({ finish, edit }: { finish: KindFinish; edit: FinishEditing }): React.JSX.Element | null {
+  const fields = fieldsOf(finish)
+  const [values, setValues] = useState<Record<string, string>>({})
+  if (fields.length === 0) return null
+  const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
+  const next = build(finish, fields, values)
+  const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '값을 고치면 저장할 수 있습니다.')
+  return (
+    <div className="kind-form">
+      {fields.map((field) => (
+        <label key={field.key} className="kind-field">
+          <span className="hint">{field.label}</span>
+          {field.kind === 'loop' ? (
+            <select className="input input-sm" value={values[field.key] ?? field.value} onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}>
+              <option value="true">반복</option>
+              <option value="false">한 번</option>
+            </select>
+          ) : (
+            <input className="input input-sm mono" value={values[field.key] ?? field.value} placeholder={field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
+              onChange={(e) => setValues({ ...values, [field.key]: e.target.value })} />
+          )}
+        </label>
+      ))}
+      <div className="run-actions">
+        <button type="button" className="btn btn-sm" disabled={why !== null} onClick={() => typeof next !== 'string' && edit.onSave(next)}>
+          마무리 값 저장
+        </button>
+      </div>
+      <p className="hint why-slot">{why ?? '저장하면 작업본에 편집 하나로 들어가고, 편집기의 되돌리기로 되돌릴 수 있습니다.'}</p>
+    </div>
+  )
+}
+
 /**
- * The kind panel of 05 마무리, 06 자세 and 04 프레임 (`StageView.kindPanel`): the finishing values in words and the
- * review pictures the finishing script drew. Moving points on the picture comes with the document's `finish` (1-3절).
+ * The kind panel of 05 마무리, 06 자세 and 04 프레임 (`StageView.kindPanel`): the finishing values in words, a form to
+ * change them (`setFinish`), and the review pictures the finishing script drew.
  */
-export function KindCard({ view }: { view: KindPanelView }): React.JSX.Element {
+export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEditing | null }): React.JSX.Element {
   const suggested = view.suggestedCollision
   return (
     <section className="card kind-card">
@@ -53,6 +169,7 @@ export function KindCard({ view }: { view: KindPanelView }): React.JSX.Element {
           </div>
         ) : null}
       </dl>
+      {view.finish && edit ? <FinishForm key={JSON.stringify(view.finish)} finish={view.finish} edit={edit} /> : null}
       {view.review.length ? (
         <div className="kind-review">
           {view.review.map(({ label, image }) => (

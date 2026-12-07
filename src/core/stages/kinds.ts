@@ -13,7 +13,7 @@ import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
 import { RIG_STAGES } from '../../shared/rig'
-import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
 import { pngUrl } from './pictures'
@@ -114,12 +114,28 @@ export function effectFramesCheck(wanted: number | null, frames: number, frameId
   }]
 }
 
-/** What the kind panel beside the picture shows. `finish` stays null until the document carries it (1-3절, after M5). */
-export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean): Promise<KindPanelView | undefined> {
+/** 06 자세 is confirmed only with all eight points marked on four different cuts (2-4절). */
+export function posesPointsCheck(def: StageDef, finish: KindFinish | null | undefined, frameId: string): StageCheck[] {
+  if (def.kindPanel !== 'poses') return []
+  const cells = finish?.kind === 'poses' ? WEAPON_POSES.map((pose) => finish.poses[pose]) : []
+  const marked = cells.reduce((n, cell) => n + (cell.grip ? 1 : 0) + (cell.tip ? 1 : 0), 0)
+  const distinct = new Set(cells.map((cell) => cell.frameId)).size === WEAPON_POSES.length
+  const ok = marked === WEAPON_POSES.length * 2 && distinct
+  const text = cells.length === 0 ? '06 자세를 실행해 네 자세를 그려 주세요.'
+    : !distinct ? '네 자세가 서로 다른 컷을 가리켜야 합니다.'
+      : ok ? '네 자세에 잡는 점과 끝점이 모두 있습니다.' : '네 자세에 잡는 점과 끝점을 찍어 주세요.'
+  return [{
+    id: 'pose-points', label: '자세의 점', level: 'block', ok, text,
+    amount: `${marked}/${WEAPON_POSES.length * 2}점`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
+export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
   return {
-    panel: def.kindPanel, firstRun, finish: null,
+    panel: def.kindPanel, firstRun, finish,
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))
