@@ -97,6 +97,7 @@ const motionsApi: AixelMotionsApi = {
   create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
+  keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
   confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash)
 }
 

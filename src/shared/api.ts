@@ -82,7 +82,7 @@ export interface AssetGameInfo {
   exported: { exportVersion: number; at: string } | null
 }
 
-export type SendResult = { ok: true; version: number; exportVersion: number; message: string } | { ok: false; error: string }
+export type SendResult = { ok: true; version: number; exportVersion: number; message: string; olderSourceMotions?: string[] } | { ok: false; error: string }
 
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */

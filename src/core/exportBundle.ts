@@ -11,21 +11,21 @@ import { BASE_PICTURE, motionFrames } from './methods/pixel'
 import { parsePixelDocument } from './methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste } from './png'
-import { findMotions } from './stages/motions'
+import { findMotions, sameSource } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
 export const EXPORT_BUNDLE_VERSION = 2
 
-/** `exports/<assetId>/export.json` (export bundle spec v2). */
+/** `exports/<assetId>/export.json` (export bundle spec v1 or v2). */
 export interface ExportJson {
-  version: 2
+  version: 1 | 2
   libraryId: string
   assetId: string
   exportVersion: number
   kind: AssetKind
   name: string
-  motions: Record<string, { motionId: string; cutIds: string[] }>
+  motions: Record<string, { motionId: string; cutIds?: string[] }>
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
@@ -83,12 +83,12 @@ export async function pendingExport(lib: Library, assetId: string, stageDir: str
  * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
  * take the same export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson }> {
+export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, hooks, version))
 }
 
-async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson }> {
+async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, method.exportStage)
@@ -101,6 +101,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
   const motionVersions: NonNullable<PendingExport['motions']> = {}
+  const olderSourceMotions: string[] = []
   if (asset.meta.method === 'pixel') {
     const doc = parsePixelDocument(version.document)
     const tagged = motionFrames(doc)
@@ -114,6 +115,9 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     for (const { stage, settings, latest } of await findMotions(asset)) {
       if (!latest) continue
       const { name, loop } = settings.request
+      if (!sameSource(latest.inputs[0], { version: version.version, hash: version.documentHash })) {
+        olderSourceMotions.push(name)
+      }
       if (names.has(name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${name}`)
       names.add(name.toLowerCase())
       const { document } = latest
@@ -131,7 +135,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     }
   } else {
     for (const name of out.motions.map((name) => name.normalize('NFC'))) {
-      motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: [] }
+      motions[name] = { motionId: motionIdFor(asset.meta, name) }
     }
   }
   await saveAssetMeta(asset)
@@ -156,7 +160,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
     const exportJson: ExportJson = {
-      version: EXPORT_BUNDLE_VERSION,
+      version: asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1,
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,
@@ -179,7 +183,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     published = true
     await hooks?.afterPublish?.()
     await markExported(asset, stage.dir, pending)
-    return { dir: finalDir, exportJson }
+    return { dir: finalDir, exportJson, olderSourceMotions }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })
     // Once published, the pending note is how the next run knows which version went out.

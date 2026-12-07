@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
@@ -33,14 +33,24 @@ test('plans and accepts a motion, then opens the cut-specific request from the e
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const reviewCalls = join(temp, 'review-calls.txt')
+    const reviewResult = JSON.stringify({
+      type: 'result', subtype: 'success',
+      result: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] })
+    })
+    await writeFile(join(temp, 'claude'), `#!/bin/sh
+printf '%s\\n' "$$" >> "$AIXEL_TEST_REVIEW_CALLS"
+printf '%s\\n' '${reviewResult}'
+`, { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
-      env: { ...process.env, AIXEL_LIBRARY: lib.root }
+      env: { ...process.env, AIXEL_LIBRARY: lib.root, AIXEL_TEST_REVIEW_CALLS: reviewCalls, PATH: `${temp}${delimiter}${process.env.PATH ?? ''}` }
     })
     try {
       expect(await realpath(await app.evaluate(({ app }) => app.getPath('userData')))).toBe(await realpath(userData))
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'claude'))
       await page.getByRole('button', { name: '인형', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByLabel('동작 이름').fill('가볍게 뛰기')
@@ -52,14 +62,19 @@ test('plans and accepts a motion, then opens the cut-specific request from the e
       await page.getByLabel('컷 1 자세').fill('발을 바닥에 댑니다')
       await page.getByLabel('컷 2 자세').fill('몸을 위로 올립니다')
       await page.getByLabel('컷 2 아래 이동').fill('-2')
+      await page.getByLabel('컷 2 아래 행').fill('16')
       await page.getByLabel('컷 3 자세').fill('원래 높이로 돌아옵니다')
       if (shots) await page.screenshot({ path: join(shots, '2-motion-plan.png') })
-      await page.getByRole('button', { name: '컷 만들기' }).click()
+      await page.getByRole('button', { name: '계획 승인하고 컷 만들기' }).click()
       const accept = page.getByRole('button', { name: '받아들이기' })
       await expect(accept).toBeEnabled({ timeout: 20000 })
       if (shots) await page.screenshot({ path: join(shots, '3-motion-result.png') })
       await accept.click()
       await expect(page.getByRole('button', { name: '동작 확정' })).toBeDisabled()
+      await page.getByRole('button', { name: 'Claude에게 검토 요청' }).click()
+      await expect(page.getByText('두 번 모두 짚은 곳', { exact: false })).toBeVisible({ timeout: 20000 })
+      expect(new Set((await readFile(reviewCalls, 'utf8')).trim().split('\n')).size).toBe(2)
+      await expect(page.getByRole('button', { name: '동작 확정' })).toBeEnabled()
       await page.getByRole('button', { name: '편집기에서 손질' }).click()
       await expect(page.locator('.ed-tl-title')).toContainText('가볍게 뛰기 · 3컷')
       await page.getByRole('checkbox', { name: '컷 2 고르기' }).check()

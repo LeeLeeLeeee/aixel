@@ -16,6 +16,8 @@ export interface MotionPose {
   durationMs: number
   x: number
   y: number
+  topRow?: number
+  bottomRow?: number
 }
 
 export interface MotionPlan {
@@ -48,12 +50,14 @@ export interface MotionView extends MotionSummary {
   versions: number[]
   review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[] } | null
   producer: 'claude' | 'codex' | null
+  needsSourceChoice: boolean
+  canRetryDraw: boolean
   canConfirm: boolean
 }
 
 export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
-  plan: 'motions:plan', rebase: 'motions:rebase', confirm: 'motions:confirm'
+  plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm'
 } as const
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -64,5 +68,6 @@ export interface AixelMotionsApi {
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
+  keep(target: StageTarget): Promise<MotionView>
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
 }

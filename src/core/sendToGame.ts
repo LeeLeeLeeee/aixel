@@ -23,12 +23,26 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
   return null
 }
 
+/** New motion versions make the newest 04 version sendable again. Earlier versions keep their original marks. */
+export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
+  const sent = await exportedAs(stage, version)
+  if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== getMethod('pixel').exportStage) return sent
+  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  for (const { stage: motion, latest } of await findMotions(stage.asset)) {
+    if (!latest) continue
+    const marked = pending?.motions?.[motion.stageId]?.version === latest.version
+      ? pending.exportVersion : await exportedAs(motion, latest.version)
+    if (marked !== sent) return null
+  }
+  return sent
+}
+
 /**
  * 게임에 보내기: the whole asset at its newest confirmed version of the export stage becomes the next bundle version.
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number }> {
+export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
     const stage = new StageStore(asset, getMethod(asset.meta.method).exportStage)
@@ -37,17 +51,10 @@ export async function sendToGame(lib: Library, assetId: string, version: number)
     if (latest.version !== version) {
       throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
-    const sent = await exportedAs(stage, version)
-    if (sent !== null) {
-      const pending = await pendingExport(lib, assetId, stage.dir)
-      const changed = await Promise.all((await findMotions(asset)).map(async ({ stage: motion, latest }) =>
-        latest && (pending?.motions?.[motion.stageId]?.version === latest.version ? pending.exportVersion : await exportedAs(motion, latest.version)) !== sent
-      ))
-      if (!changed.some(Boolean)) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
-    }
-    // The version checked above, not whatever is newest by then: the editor or the CLI may confirm meanwhile.
-    const { exportJson } = await writeExportBundle(lib, assetId, undefined, version)
-    return { version, exportVersion: exportJson.exportVersion }
+    const sent = await bundleExportedAs(stage, version, true)
+    if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
+    const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, undefined, version)
+    return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
 }
 

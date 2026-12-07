@@ -7,9 +7,10 @@ import { importPicture } from '../../src/core/importPicture'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { openStage } from '../../src/core/stages/state'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { addFrame, addTag } from '../../src/core/methods/pixel/frameChanges'
-import { latestReference, createMotion, confirmMotion, openMotion, rebaseMotion, saveMotionPlan } from '../../src/core/stages/motions'
+import { addFrame, addTag, moveFrame } from '../../src/core/methods/pixel/frameChanges'
+import { latestReference, createMotion, confirmMotion, keepMotionSource, openMotion, rebaseMotion, saveMotionPlan } from '../../src/core/stages/motions'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, restoreMotionRun, runHoldMotion, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -17,6 +18,10 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const cli = (tool: 'codex' | 'claude'): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
 const appWorker = { type: 'app', job: 'script', name: '한 장 움직이기' } as const
 const noop = (): void => {}
+const review = (summary: string, frame: number) => JSON.stringify({
+  requested: true, natural: false, summary,
+  issues: [{ kind: 'rhythm', part: '몸통', frame, obvious: true, note: summary }]
+})
 
 async function fixture(kind: 'hold' | 'draw') {
   const lib = await tempLibrary()
@@ -55,6 +60,9 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     const shifted = decodePng(await readFile(join(temp, 'hold', 'frame-2.png')))
     expect(pixelAt(shifted, 6, 3)).toBe(DARK)
     expect(pixelAt(shifted, 5, 4)).toBeNull()
+    expect(pixelAt(shifted, 6, 7)).toBe(DARK)
+    expect(pixelAt(shifted, 5, 11)).toBe(DARK)
+    expect(pixelAt(shifted, 11, 11)).toBeNull()
 
     await acceptMotion(prepared, document, 'hold-run')
     const view = await openMotion(target)
@@ -63,17 +71,25 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     const imageDir = join(temp, 'blind')
     const spec = await prepareMotionCli(check, imageDir)
     expect(spec?.imagesOnly).toBe(true)
+    expect(spec?.repeatOnce).toBe(true)
     expect(spec?.images).toHaveLength(3)
     expect((await readdir(imageDir)).every((file) => file.endsWith('.png'))).toBe(true)
-    expect(spec?.prompt).not.toContain('한 걸음을')
-    await completeMotionCli(check, imageDir, '두 번째 컷이 한 칸 위로 움직입니다.', noop)
-    expect((await openMotion(target)).review?.measurements).toEqual([
+    expect(spec?.prompt).toContain('한 걸음을')
+    expect(spec?.prompt).toContain('1번 120ms, 2번 80ms')
+    expect(spec?.prompt).not.toContain('한 칸 움직이는 컷')
+    await expect(completeMotionCli(check, imageDir, review('둘째 답', 2), noop)).rejects.toThrow('두 그림 검토')
+    await completeMotionCli(check, imageDir, review('둘째 답', 2), noop, review('첫 답', 1))
+    const checked = (await openMotion(target)).review
+    expect(checked?.report).toContain('두 번 모두 짚은 곳\n- 1번 컷 · 몸통 · 첫 답 / 2번 컷 · 몸통 · 둘째 답')
+    expect(checked?.measurements).toEqual([
       { top: 4, bottom: 11, areaPercent: 100 },
-      { top: 3, bottom: 10, areaPercent: 100 }
+      { top: 3, bottom: 11, areaPercent: 110 }
     ])
     expect((await confirmMotion(target, view.draftHash!)).version).toBe(1)
 
+    expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBeNull()
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 2 })
+    expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBe(2)
     const bundle = join(lib.root, 'exports', assetId)
     const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))
     expect(manifest.version).toBe(2)
@@ -92,12 +108,32 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     expect((await latestReference(base.asset))?.version).toBe(2)
     expect((await openMotion(target)).upstreamChanged).toBe(true)
     await expect(prepare({ kind: 'check', question: '' }, cli('claude'), view.draftHash)).rejects.toThrow('앞이 바뀌었습니다')
+    const keeping = await keepMotionSource(target)
+    expect([keeping.sourceVersion, keeping.needsSourceChoice, keeping.draftHash]).toEqual([1, false, view.draftHash])
+    await stage.applyEdit({ author: 'human', reason: '동작 시간', baseHash: keeping.draftHash!, changes: [
+      { type: 'value', path: ['frames', 0, 'durationMs'], before: 120, after: 150 }
+    ] })
+    const edited = await openMotion(target)
+    const checkOld = await prepare({ kind: 'check', question: '' }, cli('claude'), edited.draftHash)
+    await prepareMotionCli(checkOld, imageDir)
+    await completeMotionCli(checkOld, imageDir, review('둘째 답', 2), noop, review('첫 답', 1))
+    expect((await confirmMotion(target, edited.draftHash!)).version).toBe(2)
+    expect((await stage.latestVersion())?.inputs[0].version).toBe(1)
+    expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 3, olderSourceMotions: ['걷기'] })
+
     await rebaseMotion(target)
-    expect((await prepare({ kind: 'stage' }, appWorker, view.draftHash)).aiDraft?.document.frames.map(({ id }) => id)).toEqual(ids)
+    const replacement = await prepare({ kind: 'stage' }, appWorker, edited.draftHash)
+    expect(replacement.aiDraft?.document.frames.map(({ id }) => id)).toEqual(ids)
+    const generated = await runHoldMotion(replacement, join(temp, 'rebased'), {})
+    await acceptMotion(replacement, generated.document, 'rebase-run')
+    const next = (await stage.readDraft()).document
+    expect(next.layers.filter((layer) => layer.kind === 'reference').map(({ name, visible }) => [name, visible])).toEqual([
+      ['이전 손질본 · 2번 컷', false], ['이전 손질본 · 1번 컷', false]
+    ])
   })
 
   it('fits a generated sheet at one scale and preserves the relative height of lifted cuts', async () => {
-    const { temp, prepare, target } = await fixture('draw')
+    const { temp, prepare, target, stage } = await fixture('draw')
     const dir = join(temp, 'draw')
     const prepared = await prepare({ kind: 'stage' }, cli('claude'))
     const spec = await prepareMotionCli(prepared, dir)
@@ -123,6 +159,39 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     const view = await openMotion(target)
     expect(view.producer).toBe('codex')
     await expect(prepare({ kind: 'check', question: '' }, cli('codex'), view.draftHash)).rejects.toThrow('다른 모델')
+
+    const frameId = view.frames[1].id
+    const selected = await prepare({ kind: 'redo', redo: { kind: 'cuts', frameIds: [frameId], reason: '두 번째 자세를 고쳐 주세요' } },
+      cli('claude'), view.draftHash)
+    const selectedDir = join(temp, 'selected')
+    const selectedSpec = await prepareMotionCli(selected, selectedDir)
+    expect(selectedSpec?.prompt).toContain('투명 가로 시트 PNG')
+    expect(JSON.parse(await readFile(join(selectedDir, 'motion.json'), 'utf8')).rows.map(({ number }: { number: number }) => number)).toEqual([2])
+    const corrected = blankImage(32, 32)
+    for (let y = 7; y < 23; y++) for (let x = 10; x < 22; x++) setPixel(corrected, x, y, DARK)
+    await writeFile(join(selectedDir, 'out', 'candidate-1.png'), encodePng(corrected))
+    const edited = (await completeMotionCli(selected, selectedDir, '완성', noop))!
+    expect(edited.frames).toEqual(result!.frames)
+    expect(edited.tags).toEqual(result!.tags)
+    const originalLayer = result!.layers[0]
+    const editedLayer = edited.layers[0]
+    if (originalLayer.kind !== 'pixel' || editedLayer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+    expect(editedLayer.cels[view.frames[0].id]).toEqual(originalLayer.cels[view.frames[0].id])
+    expect(editedLayer.cels[frameId]).not.toEqual(originalLayer.cels[frameId])
+    await acceptMotion(selected, edited, 'selected-run')
+    expect((await stage.readDraft()).document).toEqual(edited)
+
+    await stage.applyEdit({ author: 'human', reason: '컷 순서', baseHash: documentHash(edited), changes: moveFrame(edited, frameId, 0) })
+    const reordered = await openMotion(target)
+    const retryTask = { kind: 'redo', redo: { kind: 'restart', reason: '동작의 방향을 바꿉니다' } } as const
+    const retry = await prepare(retryTask, cli('claude'), reordered.draftHash)
+    expect(retry.aiDraft?.document.frames.every(({ id }) => !view.frames.some((frame) => frame.id === id))).toBe(true)
+    const retryDir = join(temp, 'retry')
+    await prepareMotionCli(retry, retryDir)
+    await writeFile(join(retryDir, 'out', 'candidate-1.png'), encodePng(sheet))
+    await completeMotionCli(retry, retryDir, '완성', noop)
+    expect((await openMotion(target)).draftHash).toBe(reordered.draftHash)
+    await expect(prepare(retryTask, cli('claude'), reordered.draftHash)).rejects.toThrow('이미 한 번 다시 받았습니다')
   })
 
   it('uses the tagged base cut of an imported multi-cut reference', async () => {

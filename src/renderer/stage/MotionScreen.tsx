@@ -176,7 +176,17 @@ function MotionDetail({
       {view.upstreamChanged ? (
         <div className="motion-banner">
           <strong>앞이 바뀜</strong>
-          <span>04 손질 v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion ? '새 기준으로 만들 동작 계획을 확인해 주세요.' : '새 기준을 골라도 지금 동작은 새 결과를 받아들일 때까지 유지됩니다.'}</span>
+          <span>
+            04 손질 v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
+              ? '새 결과를 받아들이면 이전 손질본을 편집기의 참고 레이어에 남깁니다.'
+              : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 v${view.sourceVersion} 기준으로 이어갑니다.`}
+          </span>
+          {view.draftHash && (view.needsSourceChoice || needsFrames) ? (
+            <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
+              setView(await window.aixelMotions.keep(target))
+              setPlan(null)
+            })}>옛 기준 그대로 쓰기</button>
+          ) : null}
           {view.selectedSourceVersion !== view.latestSourceVersion ? (
             <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => setView(await window.aixelMotions.rebase(target)))}>새 기준 고르기</button>
           ) : null}
@@ -223,7 +233,7 @@ function MotionDetail({
               <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
               <div className="motion-actions">
                 <ToolPicker tool={tool} onChange={setTool} />
-                <button type="button" className="btn" disabled={!canRun || view.upstreamChanged || !reason.trim()} onClick={() => void act(() =>
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice || needsFrames || !reason.trim()} onClick={() => void act(() =>
                   start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, cli(tool), view)
                 )}>고른 컷 다시 요청</button>
                 <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
@@ -249,6 +259,7 @@ function MotionDetail({
                     <option value="hold">기준 그림 한 장 움직이기</option>
                   </select>
                 </label>
+                {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 <PlanTable plan={currentPlan} onChange={setPlan} />
                 <div className="motion-actions">
                   {currentPlan.kind === 'draw' ? <ToolPicker tool={tool} onChange={setTool} /> : null}
@@ -257,10 +268,23 @@ function MotionDetail({
                     setPlan(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
-                  <button type="submit" className="btn">컷 만들기</button>
+                  <button type="submit" className="btn">계획 승인하고 컷 만들기</button>
                 </div>
               </fieldset>
             </form>
+          ) : null}
+          {view.canRetryDraw && !chosen ? (
+            <section className="motion-card">
+              <h2>동작 전체 다시 받기</h2>
+              <p className="hint">동작이 틀렸을 때 한 번 다시 받을 수 있습니다. 두 결과를 보고 어느 쪽을 쓸지 고릅니다.</p>
+              <label>동작이 틀린 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              <div className="motion-actions">
+                <ToolPicker tool={tool} onChange={setTool} />
+                <button type="button" className="btn" disabled={!canRun || !reason.trim()} onClick={() => void act(() =>
+                  start({ kind: 'redo', redo: { kind: 'restart', reason } }, cli(tool), view)
+                )}>전체 컷 다시 요청</button>
+              </div>
+            </section>
           ) : null}
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
@@ -281,7 +305,7 @@ function MotionDetail({
                 </>
               ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
               <div className="motion-actions">
-                <button type="button" className="btn" disabled={!canRun || view.upstreamChanged} onClick={() => void act(() =>
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
                 )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
                 <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
@@ -289,7 +313,7 @@ function MotionDetail({
                   setView(next)
                   setStatus(`${next.name} v${next.version}을 확정했습니다.`)
                   onSummaryChange()
-                })}>동작 확정</button>
+                })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
               </div>
               {!view.review ? <p className="hint">그림 검토를 마치면 확정할 수 있습니다.</p> : null}
             </section>
@@ -298,7 +322,7 @@ function MotionDetail({
             <section className="motion-card">
               <h2>게임으로 보내기</h2>
               <p className="hint">확정한 동작 {view.versions.map((version) => `v${version}`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
-              <button type="button" className="btn" disabled={!canRun || view.upstreamChanged} onClick={() => void act(async () => {
+              <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
                 const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
                 if (!answer.ok) throw new Error(answer.error)
                 setStatus(answer.message)
@@ -332,7 +356,7 @@ function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: Moti
   }
   return (
     <table className="motion-plan">
-      <thead><tr><th>컷</th><th>자세와 다음 변화</th><th>시간 (ms)</th>{hold ? <><th>오른쪽 (칸)</th><th>아래 (칸)</th></> : null}</tr></thead>
+      <thead><tr><th>컷</th><th>자세와 다음 변화</th><th>시간 (ms)</th>{hold ? <><th>오른쪽 (칸)</th><th>아래 (칸)</th><th>위 행</th><th>아래 행</th></> : null}</tr></thead>
       <tbody>{plan.rows.map((row, i) => (
         <tr key={i}>
           <th scope="row">{i + 1}</th>
@@ -342,6 +366,8 @@ function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: Moti
             <>
               <td><input className="input motion-number" aria-label={`컷 ${i + 1} 오른쪽 이동`} required type="number" value={Number.isNaN(row.x) ? '' : row.x} onChange={(e) => update(i, { x: e.target.valueAsNumber })} /></td>
               <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 이동`} required type="number" value={Number.isNaN(row.y) ? '' : row.y} onChange={(e) => update(i, { y: e.target.valueAsNumber })} /></td>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 위 행`} placeholder="0" type="number" min={0} value={row.topRow ?? ''} onChange={(e) => update(i, { topRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
+              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 행`} placeholder="허리" type="number" min={0} value={row.bottomRow ?? ''} onChange={(e) => update(i, { bottomRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
             </>
           ) : null}
         </tr>

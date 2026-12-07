@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { isMotionStage, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
+import { isMotionStage, type MotionKind, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -20,12 +20,25 @@ export interface MotionSettings {
   request: MotionRequest
   plan: MotionPlan
   source: InputRef
+  keptThrough?: InputRef
 }
 
 export const motionStageId = (id: string): string => `motion-${id}`
 const settingsPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'motion.json')
 const reviewPath = (stage: StageStore<PixelDocument>, hash: string): string => join(stage.dir, 'reviews', `${hash}.json`)
 export const producerPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'producers', `${runId}.json`)
+
+export const retryPath = (stage: StageStore<PixelDocument>, source: InputRef): string => join(stage.dir, 'retries', `v${source.version}.json`)
+
+export const sameSource = (a: Pick<InputRef, 'version' | 'hash'> | undefined, b: Pick<InputRef, 'version' | 'hash'>): boolean =>
+  a?.version === b.version && a.hash === b.hash
+
+export async function motionGeneration(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null) {
+  const runId = draft?.origin?.runId
+  if (!runId) return null
+  const path = producerPath(stage, runId)
+  return await exists(path) ? await readJson(path) as { kind?: MotionKind; frameIds?: string[]; poses?: string[] } : null
+}
 
 export function latestReference(asset: AssetHandle) {
   return new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
@@ -92,7 +105,10 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     (async () => await stage.hasDraft() ? await stage.readDraft() : null)(), stage.latestVersion()
   ])
   const used = draft?.origin?.inputs[0] ?? settings.source
-  const upstreamChanged = used.version !== latest?.version
+  const newest = latest && versionRef(asset, latest)
+  const upstreamChanged = !!newest && !sameSource(used, newest)
+  const needsSourceChoice = upstreamChanged && !sameSource(settings.keptThrough, newest)
+  const generation = await motionGeneration(stage, draft)
   const draftHash = draft ? documentHash(draft.document) : null
   const reviewFile = draftHash && reviewPath(stage, reviewKey(draftHash, used))
   const review = reviewFile && await exists(reviewFile) ? await readJson(reviewFile) as MotionView['review'] : null
@@ -104,7 +120,11 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     reference: pngUrl(encodePng(await motionReferenceImage(asset, (await readPinned(asset, used)).document))),
     draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
-    canConfirm: !!review && !review.measurements.some((measurement) => measurement.top === null) && !upstreamChanged &&
+    needsSourceChoice,
+    canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
+      (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
+    canConfirm: !!review && !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
+      sameSource(used, settings.source) &&
       (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   }
 }
@@ -143,11 +163,18 @@ export function validatePlan(settings: MotionSettings, plan: MotionPlan): Motion
   if (!['hold', 'draw'].includes(plan.kind) || !Array.isArray(plan.rows) || plan.rows.length !== settings.request.frameCount) {
     throw new Error('요청한 컷 수에 맞춰 계획을 작성해 주세요')
   }
-  const rows = plan.rows.map(({ pose, durationMs, x, y }) => {
+  const rows = plan.rows.map(({ pose, durationMs, x, y, topRow, bottomRow }) => {
     if (typeof pose !== 'string' || !pose.trim() || pose.length > 400) throw new Error('모든 컷의 자세를 1~400자로 적어 주세요')
     if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > 60000) throw new Error('컷 시간은 1~60000ms 사이여야 합니다')
     if (plan.kind === 'hold' && [x, y].some((n) => !Number.isInteger(n) || Math.abs(n) > 4096)) throw new Error('칸 이동은 정수로 입력해 주세요')
-    return { pose: pose.trim(), durationMs, x: plan.kind === 'hold' ? x : 0, y: plan.kind === 'hold' ? y : 0 }
+    if (plan.kind === 'hold' && (
+      [topRow, bottomRow].some((n) => n !== undefined && (!Number.isInteger(n) || n < 0 || n > 4095)) ||
+      (topRow !== undefined && bottomRow !== undefined && topRow > bottomRow)
+    )) throw new Error('옮길 행은 위에서 아래 순으로 적어 주세요.')
+    return {
+      pose: pose.trim(), durationMs, x: plan.kind === 'hold' ? x : 0, y: plan.kind === 'hold' ? y : 0,
+      ...(plan.kind === 'hold' && { topRow, bottomRow })
+    }
   })
   return { kind: plan.kind, rows }
 }
@@ -167,7 +194,21 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
     const settings = await readMotion(stage)
     const latest = await latestReference(asset)
     if (!latest) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요')
-    await writeJsonAtomic(settingsPath(stage), { ...settings, source: versionRef(asset, latest) })
+    const { keptThrough: _kept, ...rest } = settings
+    await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest) })
+  })
+  return openMotion(target)
+}
+
+export async function keepMotionSource(target: StageTarget): Promise<MotionView> {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, async () => {
+    const settings = await readMotion(stage)
+    const latest = await latestReference(asset)
+    if (!latest) throw new Error('04 손질에서 기준 그림을 먼저 확정해 주세요')
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    const source = draft?.origin?.inputs[0] ?? settings.source
+    await writeJsonAtomic(settingsPath(stage), { ...settings, source, keptThrough: versionRef(asset, latest) })
   })
   return openMotion(target)
 }

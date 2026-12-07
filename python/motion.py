@@ -35,13 +35,36 @@ def enlarge(image, path):
 
 def move(source, row):
     x, y = row["x"], row["y"]
-    left, top, right, bottom = bounds(source)
-    width, height = source.size
-    if left + x < 0 or top + y < 0 or right + x > width or bottom + y > height:
-        raise ValueError("계획에서 기준 그림이 캔버스 밖으로 나갑니다.")
-    result = Image.new("RGBA", source.size)
-    result.paste(source, (x, y))
-    return result
+    if x == 0 and y == 0:
+        return source.copy()
+    _, top, _, bottom = bounds(source)
+    width = source.width
+    floor = bottom - 1
+    first = row.get("topRow", 0)
+    last = row.get("bottomRow", min((top + floor) // 2, floor - 1))
+    if floor == 0 and "topRow" not in row and "bottomRow" not in row:
+        return source.copy()
+    if not 0 <= first <= last < floor:
+        raise ValueError("옮길 행은 기준 그림의 바닥보다 위에 있어야 합니다.")
+
+    base = np.array(source)
+    frame = base.copy()
+    frame[first:last + 1] = 0
+    rows, cols = np.nonzero(base[first:last + 1, :, 3])
+    rows = rows + first
+    if (np.any(cols + x < 0) or np.any(cols + x >= width) or
+            np.any(rows + y < 0) or np.any(rows + y >= floor)):
+        raise ValueError("옮긴 그림이 캔버스 밖으로 나가거나 바닥을 덮습니다.")
+    frame[rows + y, cols + x] = base[rows, cols]
+
+    # Fill only openings inside the old figure, using its original colours (clip.py hold).
+    on = frame[..., 3] > 0
+    acc = np.logical_or.accumulate
+    above, below = acc(on, axis=0), acc(on[::-1], axis=0)[::-1]
+    left, right = acc(on, axis=1), acc(on[:, ::-1], axis=1)[:, ::-1]
+    gap = ~on & (base[..., 3] > 0) & ((above & below) | (left & right))
+    frame[gap] = base[gap]
+    return Image.fromarray(frame)
 
 
 def figure_box(array):

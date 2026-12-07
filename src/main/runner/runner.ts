@@ -555,43 +555,60 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const args = choice.tool === 'claude' ? claudeArgs(spec) : codexArgs(spec)
     if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
     if (l.cancelRequested) return finishCanceled(l)
-    const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    l.child = child
-    const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
-    const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
-    note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
-    emit(l)
-    splitLines(child.stdout!, (line) => {
-      writeOutput(l, line)
-      let changed = false
-      for (const e of read(line)) {
-        if (e.end) {
-          l.end = e.end
-          if (l.cancelRequested && !l.record.view.lateResultRefused) {
-            l.record.view = { ...l.record.view, lateResultRefused: true }
-            note(l, '취소한 뒤에 온 결과라 받지 않았습니다.')
+    const startProcess = (first?: string | null): void => {
+      if (l.killTimer) clearTimeout(l.killTimer)
+      l.killTimer = null
+      l.end = null
+      l.lastError = null
+      l.lastStderr = null
+      l.spawnError = null
+      if (stageCli?.repeatOnce) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
+        note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
+      }
+      const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      l.child = child
+      const finish = (): void => {
+        if (l.child !== child) return
+        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined, first)
+      }
+      const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
+      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
+      note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
+      emit(l)
+      splitLines(child.stdout!, (line) => {
+        writeOutput(l, line)
+        let changed = false
+        for (const e of read(line)) {
+          if (e.end) {
+            l.end = e.end
+            if (l.cancelRequested && !l.record.view.lateResultRefused) {
+              l.record.view = { ...l.record.view, lateResultRefused: true }
+              note(l, '취소한 뒤에 온 결과라 받지 않았습니다.')
+            }
+          }
+          if (e.error) l.lastError = e.error
+          if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
+          if (e.activity) {
+            note(l, e.activity)
+            changed = true
           }
         }
-        if (e.error) l.lastError = e.error
-        if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
-        if (e.activity) {
-          note(l, e.activity)
-          changed = true
-        }
-      }
-      if (changed && !ended(l.record.view.state)) emit(l)
-    })
-    splitLines(child.stderr!, (line) => {
-      writeOutput(l, `[stderr] ${line}`)
-      if (line.trim()) l.lastStderr = oneLine(line, 300)
-    })
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
-      if (child.pid === undefined) void finishProcess(l)
-    })
-    // Anything the CLI left running in its group would keep the pipes open.
-    child.on('exit', () => terminate(l))
-    child.on('close', () => void finishProcess(l))
+        if (changed && !ended(l.record.view.state)) emit(l)
+      })
+      splitLines(child.stderr!, (line) => {
+        writeOutput(l, `[stderr] ${line}`)
+        if (line.trim()) l.lastStderr = oneLine(line, 300)
+      })
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
+        if (child.pid === undefined) finish()
+      })
+      // Anything the CLI left running in its group would keep the pipes open.
+      child.on('exit', () => terminate(l))
+      child.on('close', () => finish())
+    }
+    startProcess()
   }
 
   const addRefused = (l: Live<P, S>, text: string): void => {
@@ -670,7 +687,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
-  const finishProcess = async (l: Live<P, S>): Promise<void> => {
+  const finishProcess = async (
+    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null
+  ): Promise<void> => {
     if (ended(l.record.view.state) || l.busy) return
     l.busy = true
     try {
@@ -685,6 +704,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await finishFailed(l, `프로그램이 ${how}.`, l.lastError ?? l.lastStderr)
       }
       if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
+      if (repeat) {
+        if (l.cancelRequested) return await finishCanceled(l)
+        repeat(l.end.message)
+        return
+      }
       const { view, request } = l.record
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
@@ -707,7 +731,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const guard = (): void => {
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
-      const document = l.prepared && await opts.bridge.completeStageCli?.(l.prepared, l.workDir, l.end.message, guard)
+      const document = l.prepared && await opts.bridge.completeStageCli?.(l.prepared, l.workDir, l.end.message, guard, first)
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
@@ -716,7 +740,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (!draft.origin) throw new Error('AI 작업본의 입력 판을 찾을 수 없습니다.')
         await store.replaceDraft(document, `run:${view.runId}`, draft.origin, draft, guard)
       }
-      await finishDone(l, l.end.message, l.record.aiDraft ? 'waiting' : 'accepted')
+      if (first !== undefined) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 2 } }
+      }
+      await finishDone(l, first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
@@ -802,7 +829,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
-      beforePreview: await preview(base, ctx),
+      beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx)
     }
   }
