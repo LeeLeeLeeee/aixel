@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BlobStore } from '../../src/core/blobs'
-import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type RigPartLayer, type RigShape } from '../../src/core/methods/pixel/document'
+import { applyValueChange, type EditChange, type ValueChange } from '../../src/core/edits'
+import { moveCells, paintShape, rebuildCuts, rigScope, scopeProblem, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { renderFrame } from '../../src/core/methods/pixel/render'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
@@ -176,5 +178,74 @@ describe('rig folder converters', () => {
     const doc = parsePixelDocument(v2)
     expect(doc.schemaVersion).toBe(3)
     expect(pixelMethod.legacyDocumentHashes?.(doc)).toContain(hashJson(v2))
+  })
+})
+
+describe('rig edits', () => {
+  async function setup() {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, ctx, { layerId: 'rig', frameId: 'f1' })
+    const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: 6, height: 6, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }, { id: 'f2', durationMs: 100 }], tags: [], layers: [layer] }
+    return { ctx, doc }
+  }
+  const apply = (doc: PixelDocument, changes: EditChange[]): PixelDocument => changes.reduce((d, c) => applyValueChange(d, c as ValueChange, 'forward'), doc)
+
+  it('moves an anchor by moving the parent shape anchors and recomputing following places', async () => {
+    const { doc } = await setup()
+    const layer = doc.layers[0] as RigPartLayer
+    const withFollow = { ...layer, frames: { ...layer.frames, f2: layer.frames.f1.map((p) => (p.partId === 'arm_near_up' ? { ...p, offset: { x: 0, y: 0 } } : p)) } }
+    const start = { ...doc, layers: [withFollow] }
+    const after = apply(start, setPartPoint(start, 'rig', 'arm_near_up', 'anchor', { before: { x: 3, y: 2 }, after: { x: 3, y: 3 } }))
+    const rig = after.layers[0] as RigPartLayer
+    expect(rig.shapes.find((s) => s.id === 'torso.base')?.anchors?.arm_near_up).toEqual({ x: 2, y: 3 })
+    expect(rig.frames.f2.find((p) => p.partId === 'arm_near_up')).toMatchObject({ x: 3, y: 3 })
+    expect(rig.frames.f1.find((p) => p.partId === 'arm_near_up')).toMatchObject({ x: 3, y: 2 })
+    expect(() => setPartPoint(start, 'rig', 'arm_near_up', 'anchor', { before: { x: 0, y: 0 }, after: { x: 1, y: 1 } })).toThrow('before')
+  })
+
+  it('paints only hidden cells of a setup shape and refuses moves that change the composite', async () => {
+    const base = await setup()
+    const ctx = base.ctx
+    const rigLayer = base.doc.layers[0] as RigPartLayer
+    // The arm moved one cell left covers torso canvas (2, 2) = torso shape (1, 2); (0, 2) stays visible.
+    const doc = { ...base.doc, layers: [{ ...rigLayer, frames: { f1: rigLayer.frames.f1.map((p) => (p.partId === 'arm_near_up' ? { ...p, x: 2 } : p)) } }] }
+    const ok = await paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 1, y: 2, before: DARK, after: RED }], { mode: 'setup' })
+    expect(ok).toHaveLength(1)
+    await expect(paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 0, y: 2, before: DARK, after: RED }], { mode: 'setup' })).rejects.toThrow('보이는 칸')
+    const moved = apply(doc, await moveCells(doc, ctx, 'rig', 'f1', 'arm_near_up', [{ x: 1, y: 3, from: 'torso' }]))
+    expect((moved.layers[0] as RigPartLayer).moves?.at(-1)).toEqual({ part: 'arm_near_up', cells: [[1, 3]] })
+  })
+
+  it('rebuilds cuts, reusing shapes of the same angle and never replacing touched ones', async () => {
+    const { ctx, doc } = await setup()
+    const layer = doc.layers[0] as RigPartLayer
+    const touched: RigShape = { ...layer.shapes[1], id: 'arm_near_up.p090_0', name: 'p090_0', angle: 90, touched: true }
+    const start = { ...doc, layers: [{ ...layer, shapes: [...layer.shapes, touched] }] }
+    const pose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+    const changes = await rebuildCuts(start, ctx, {
+      layerId: 'rig',
+      cuts: ['f2'],
+      plan: { poses: [pose, { ...pose, rot: { arm_near_up: 90 } }], cuts: [{}, {}], loop: false, ground: 'floor', travel: 0, hit: null },
+      built: {
+        parts: { char: 'test', canvas: [6, 6], ground_y: 5, facing: 'right', symbols: { '.': 'transparent', '1': DARK, '2': RED, '3': LIGHT }, layers: [] },
+        variants: [
+          { part: 'arm_near_up', variant: 'p090_0', tile_size: [2, 1], ref: [0, 0], anchors: {}, rows: ['22'], angle: 90 },
+          { part: 'torso', variant: 'p010_0', tile_size: [1, 1], ref: [0, 0], anchors: {}, rows: ['1'], angle: 10 }
+        ],
+        motion: { tag: 'm', direction: 'forward', repeat: 0, frames: [{ label: 'f2', ms: 100, parts: [
+          { part: 'torso', variant: 'p010_0', z: 0, anchor: null, offset: [0, 0], pos: [1, 0] },
+          { part: 'arm_near_up', variant: 'p090_0', z: 0, anchor: 'torso.arm_near_up', offset: [0, 0], pos: [3, 2] }
+        ] }] }
+      }
+    })
+    const rig = apply(start, changes).layers[0] as RigPartLayer
+    expect(rig.shapes.find((s) => s.id === 'arm_near_up.p090_0')).toEqual(touched)
+    expect(rig.shapes.find((s) => s.id === 'torso.p010_0')?.angle).toBe(10)
+    expect(rig.frames.f2.map((p) => p.shapeId)).toEqual(['torso.p010_0', 'arm_near_up.p090_0'])
+    expect(rig.poses?.f2.rot).toEqual({ arm_near_up: 90 })
+    expect(rig.frames.f1).toEqual(layer.frames.f1)
+    const scope = rigScope(start, apply(start, changes))
+    expect([...scope.cuts]).toEqual(['f2'])
+    expect(scopeProblem(start, scope, { cuts: ['f1'] })).toContain('범위 밖 컷 2')
   })
 })
