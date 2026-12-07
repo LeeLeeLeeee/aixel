@@ -20,7 +20,7 @@ import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
-import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorView } from '../shared/editor'
+import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -70,6 +70,16 @@ const euro = (word: string): string => {
   return `${word}${b && b !== 8 ? '으로' : '로'}`
 }
 
+/** The degrees 「±15° 돌려 보기」 turns the chosen part's joint by, on top of the cut's pose. */
+export const TURN_DEGREES = [-15, 0, 15]
+const TURN_OFF = '돌려 보기(Python)가 이 창에 아직 연결되지 않았습니다'
+
+/**
+ * M5: draws the whole figure with `bone` turned by each of `degrees` on top of `rot` (python/rig.py `turn` mode).
+ * Answers one canvas-sized 1x PNG per degree, in order. Writes nothing to the library.
+ */
+export type RigTurner = (req: { document: PixelDocument; layerId: string; bone: string; degrees: number[]; rot: Record<string, number> }) => Promise<Uint8Array[]>
+
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
 /**
@@ -85,6 +95,8 @@ export class EditorSession {
   private selected: string | null = null
   /** M5: runs the rig motion's Python build for 「이 자세로 다시 짓기」. Set by the app when it can. */
   rigBuilder: RigBuilder | null = null
+  /** M5: draws 「±15° 돌려 보기」 (06 부위, rig motion). Set by the app when it can. */
+  rigTurner: RigTurner | null = null
 
   private constructor(
     readonly root: string,
@@ -111,6 +123,26 @@ export class EditorSession {
 
   async document(): Promise<PixelDocument> {
     return (await this.stage.readDraft()).document
+  }
+
+  /** 「±15° 돌려 보기」: the shown cut with `partId`'s joint turned by each of TURN_DEGREES, as PNG data URLs. */
+  async turnPreview(partId: string): Promise<EditorTurnImage[]> {
+    if (!this.rigTurner) throw new Error(TURN_OFF)
+    const doc = await this.document()
+    const layer = findRigLayer(doc)
+    if (!layer) throw new Error('부위 리그가 없습니다')
+    const part = layer.parts.find((p) => p.id === partId)
+    if (!part) throw new Error(`없는 부위입니다: ${partId}`)
+    const bone = part.joint ?? layer.skeleton?.bones.find((b) => b.partId === partId)?.id
+    if (!bone) throw new Error(`${part.name}에는 도는 관절이 없습니다`)
+    const rot = rigStageKind(this.stage.stageId) === 'motion' ? { ...(layer.poses?.[this.shownFrame(doc)]?.rot ?? {}) } : {}
+    const pngs = await this.rigTurner({ document: doc, layerId: layer.id, bone, degrees: TURN_DEGREES, rot })
+    if (pngs.length !== TURN_DEGREES.length) throw new Error('돌려 본 그림 수가 각도 수와 다릅니다')
+    return TURN_DEGREES.map((deg, i) => ({
+      deg,
+      label: deg === 0 ? '0° · 지금' : `${part.name} ${deg > 0 ? '+' : '−'}${Math.abs(deg)}°`,
+      src: `data:image/png;base64,${Buffer.from(pngs[i]).toString('base64')}`
+    }))
   }
 
   private shownFrame(doc: PixelDocument): string {
@@ -233,6 +265,7 @@ export class EditorSession {
       pose: pose ? { rot: { ...pose.rot } } : null,
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 06 부위와 리그 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
       rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다',
       directionsText
     }

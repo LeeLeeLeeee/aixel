@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('aixel', api)
 
 // Pixel editor (M1).
 import { EDITOR_IPC, type AixelEditorApi } from '../shared/api'
-import type { EditorResult } from '../shared/editor'
+import type { EditorResult, EditorTurnResult } from '../shared/editor'
 
 const editorApi: AixelEditorApi = {
   openEditor: (target) => ipcRenderer.invoke(EDITOR_IPC.open, target) as Promise<EditorResult>,
@@ -20,6 +20,7 @@ const editorApi: AixelEditorApi = {
   editorAddReference: (target) => ipcRenderer.invoke(EDITOR_IPC.addReference, target) as Promise<EditorResult>,
   editorCommit: (target, docHash) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
+  editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
   onEditorChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
     ipcRenderer.on(EDITOR_IPC.changed, handler)

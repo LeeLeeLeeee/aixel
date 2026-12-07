@@ -36,6 +36,8 @@ export type RigPyMode =
   | 'direction-fit'
   /** 07: height, foot line, margins, palette and outline checks of every drawn direction → `out/checks.json`. */
   | 'direction-check'
+  /** Editor: the whole figure with one bone turned by each of `degrees` on top of `rot` (the cut's pose) → `out/turn/<i>.png`, canvas size, 1x. */
+  | 'turn'
 
 /**
  * `in.json`. `args` per mode is written next to the mode in docs/contracts/m5-rig.md (3절). `sourceHash` is the

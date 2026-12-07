@@ -143,9 +143,22 @@ export interface EditorRig {
   needsRebuild: string | null
   /** Why 「이 자세로 다시 짓기」 is off, or null. */
   rebuildWhy: string | null
+  /** M5. Why 「±15° 돌려 보기」 is off, or null. */
+  turnWhy: string | null
   /** 07: `기준 e · 따로 그린 n(컷 2), w는 e를 뒤집음`. */
   directionsText: string | null
 }
+
+/** M5. One picture of 「±15° 돌려 보기」: the whole figure with the chosen part turned by `deg`. */
+export interface EditorTurnImage {
+  deg: number
+  /** `몸통 −15°`, `0° · 지금`. */
+  label: string
+  /** PNG data URL, canvas size, 1x. */
+  src: string
+}
+
+export type EditorTurnResult = { ok: true; images: EditorTurnImage[] } | { ok: false; error: string }
 
 export type EditorAction =
   | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string }
