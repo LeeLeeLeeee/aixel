@@ -127,7 +127,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     let baseDocument: PixelDocument | null = null
     let aiDraft: AiDraftSource = null
     if (ctx.id === DESIGN && task.kind !== 'check') {
-      const count = task.design?.count ?? 3
+      // The legacy stage bridge receives only stage, redo and check tasks.
+      const count = (task as Extract<RunTask, { kind: 'stage' | 'redo' }>).design?.count ?? 3
       const fromDraft = redo?.kind === 'reason' || redo?.kind === 'painted'
       const fromCandidate = task.kind === 'redo' ? task.design?.fromCandidate ?? (fromDraft ? old?.candidateId ?? null : null) : null
       if (!Number.isInteger(count) || count < 1 || count > 9) throw new Error('새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다')

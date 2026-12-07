@@ -50,11 +50,18 @@ export interface RunTarget {
  *   confirmed input version).
  * - `redo`: one of the four redo kinds. On 01 `design` says how many new candidates and from which one.
  * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
+ * - `method`: the asset's drawing method validates the payload and prepares the run.
  */
 export type RunTask =
   | { kind: 'stage'; design?: { count: number } }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
   | { kind: 'check'; question: string }
+  | MethodRunTask
+
+export interface MethodRunTask {
+  kind: 'method'
+  payload: unknown
+}
 
 export interface RunStartRequest {
   target: RunTarget
@@ -170,6 +177,8 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  /** Comparison data owned by the drawing method. */
+  detail?: unknown
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────
@@ -189,6 +198,8 @@ export interface RunAcceptRequest {
   draftHash: string
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
+  /** Acceptance data validated by the drawing method. */
+  detail?: unknown
 }
 
 export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }

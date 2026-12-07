@@ -21,6 +21,8 @@ export interface KeyGrant {
    * Left out: every cut.
    */
   cuts?: string[]
+  /** Validated by the drawing method at preparation; the caller cannot supply it. */
+  methodScope?: unknown
 }
 
 export interface RunKey extends KeyGrant {

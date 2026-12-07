@@ -1,6 +1,10 @@
+import type { MethodRunTask, RunResult, RunView } from '../shared/runs'
+import type { KeyPermission } from './ai/keys'
+import type { AiTool } from './ai/tools'
 import type { AssetMeta } from './asset'
 import type { BlobStore } from './blobs'
-import type { EditChange } from './edits'
+import type { EditBundle, EditChange } from './edits'
+import type { InputRef } from './stage'
 
 /**
  * The small seam between the app base and a drawing method (plan 4-2). The base never looks inside a document;
@@ -43,6 +47,33 @@ export interface MethodExport {
   rig: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
 }
 
+export interface MethodRunContext extends MethodContext {
+  run: Pick<RunView, 'runId' | 'target' | 'worker' | 'baseHash'>
+  inputs: readonly InputRef[]
+  /** Directory for this run's input and output files. */
+  directory: string
+}
+
+export interface MethodRunComparisonContext extends MethodRunContext {
+  /** The scope returned by prepare and saved with the run. */
+  scope: unknown
+  /** Stage edits since the start snapshot, including undo/redo. Null if the history cannot be traced. */
+  mineEdits: readonly { bundle: EditBundle; direction: 'forward' | 'backward' }[] | null
+}
+
+export interface MethodRuns<D> {
+  /** Validates the payload and may write inputs in the run directory. */
+  prepare(task: MethodRunTask, doc: D | null, ctx: MethodRunContext): Promise<{ scope: unknown; permission: KeyPermission; prompt: string }>
+  /** The base also filters by key permission and checks that the key is live on each call. */
+  tools(scope: unknown): readonly AiTool[]
+  compare(base: D, ai: D, mine: D, ctx: MethodRunComparisonContext): Promise<{
+    summary: Pick<RunResult, 'beforePreview' | 'afterPreview'>
+    detail: unknown
+  }>
+  /** Validates acceptance detail under the stage lock. The base applies the returned changes as one edit. */
+  take(base: D, ai: D, mine: D, detail: unknown, ctx: MethodRunComparisonContext): Promise<EditChange[]>
+}
+
 export interface DrawingMethod<D = unknown> {
   id: string
   label: string
@@ -52,6 +83,10 @@ export interface DrawingMethod<D = unknown> {
   parseDocument(value: unknown): D
   /** Hash used by old edit records for the same document, if applicable. */
   legacyDocumentHash?(document: D): string | undefined
+  /** Snapshot used both for confirmed versions and for comparing the draft with a confirmed version. */
+  versionDocument?(doc: D): D
+  /** Method-owned tasks. Existing pixel runs use the stage bridge. */
+  runs?: MethodRuns<D>
   /**
    * Apply one method-specific change (`type` other than `value`). `backward` undoes a recorded change.
    * Must check everything before changing anything and throw if any `before` does not match.

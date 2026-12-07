@@ -241,6 +241,8 @@ export interface EffectJson {
     durations: number[]
     loop: boolean
     anchor: { x: number; y: number }
+    /** Omitted by older bundles, which use pixel display. */
+    display?: 'pixel' | 'smooth'
   }
 }
 

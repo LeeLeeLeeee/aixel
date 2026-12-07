@@ -1,6 +1,7 @@
 /** Plain data for the 2D drawing method. See docs/contracts/m8-paint.md. */
 import type { ItemSettings, KindAssetRequest, KindSettings, PropJson, EffectJson } from './kinds'
-import type { RunAcceptRequest, RunChoice, RunStartRequest } from './runs'
+import type { EditorTarget } from './editor'
+import type { MethodRunTask, RunAcceptRequest, RunChoice, RunResult, RunStartRequest } from './runs'
 
 export type PaintStageId = '01-design' | '02-refine' | '03-remove-background' | '04-fit'
 
@@ -36,12 +37,15 @@ export interface PaintTile extends PaintPoint {
   png: PaintPngRef
 }
 
-export interface PaintLayer {
+export interface PaintLayerSettings {
   id: string
   name: string
   visible: boolean
   opacity: number
   blend: 'normal'
+}
+
+export interface PaintLayer extends PaintLayerSettings {
   tiles: PaintTile[]
 }
 
@@ -67,6 +71,17 @@ export interface PaintDocument {
   layout: PaintLayout | null
 }
 
+/** The editor sends finished tile PNGs. Upload does not change the draft. */
+export interface PaintPutTilesRequest {
+  target: EditorTarget & { stageId: PaintStageId }
+  baseHash: string
+  tiles: (PaintPoint & { png: Uint8Array })[]
+}
+
+export interface PaintPutTilesResult {
+  tiles: (PaintPoint & { png: PaintPngRef | null })[]
+}
+
 export interface PaintTileChange extends PaintPoint {
   before: PaintPngRef | null
   after: PaintPngRef | null
@@ -74,30 +89,47 @@ export interface PaintTileChange extends PaintPoint {
 
 /** Each variant records enough to apply and undo the change exactly. */
 export type PaintChange =
-  | {
+  | ({
       type: 'paint-tiles'
-      operation: 'brush' | 'eraser' | 'transform' | 'masked-redraw'
       layerId: string
       tiles: PaintTileChange[]
-    }
+    } & (
+      | { operation: 'brush' | 'eraser' | 'masked-redraw' }
+      | { operation: 'transform'; source: PaintRect; destination: PaintRect }
+    ))
   | { type: 'paint-selection'; before: PaintTile[] | null; after: PaintTile[] | null }
   | { type: 'paint-redraw-mask'; before: PaintRedrawMask | null; after: PaintRedrawMask | null }
-  | { type: 'paint-layers'; before: PaintLayer[]; after: PaintLayer[] }
+  | { type: 'paint-layers'; before: PaintLayerSettings[]; after: PaintLayerSettings[] }
+  | { type: 'paint-layer-presence'; index: number; before: null; after: PaintLayer }
+  | { type: 'paint-layer-presence'; index: number; before: PaintLayer; after: null }
   | { type: 'paint-layout'; before: PaintLayout | null; after: PaintLayout | null }
 
-export interface PaintMaskedRunRequest extends Omit<RunStartRequest, 'task' | 'target' | 'worker' | 'seenDraftHash'> {
+export interface PaintMaskedRunTask extends MethodRunTask {
+  payload: {
+    kind: 'paint-masked'
+    reason: string
+    /** Inward blend width in canvas pixels. Default 0, range 0–32. */
+    featherPx?: number
+  }
+}
+
+export interface PaintMaskedRunRequest extends RunStartRequest {
   target: RunStartRequest['target'] & { stageId: '02-refine' }
-  task: { kind: 'paint-masked'; reason: string }
+  task: PaintMaskedRunTask
   worker: { type: 'cli'; choice: RunChoice & { tool: 'claude' | 'codex' } }
   seenDraftHash: string
 }
 
-/** Both are fixed when the run starts and bound to its key. */
+/** Fixed at run start and stored in the method's key scope. */
 export interface PaintWriteScope {
+  /** The redraw mask intersected with the current selection, if any. */
   mask: PaintRedrawMask
   bounds: PaintRect
-  /** Where the crop sits inside the 1024 × 1024 generator input. */
+  /** Padded crop, clipped to the canvas. */
+  sourceBounds: PaintRect
+  /** Where sourceBounds sits inside the 1024 × 1024 generator input. */
   generatorBox: PaintRect
+  featherPx: number
 }
 
 export interface PaintReadRequest {
@@ -127,6 +159,7 @@ export interface PaintApplyMaskedResult {
   changedPixels: number
   beforePreview: string
   afterPreview: string
+  alignmentWarning: string | null
 }
 
 export interface PaintOverlap extends PaintPoint {
@@ -134,28 +167,37 @@ export interface PaintOverlap extends PaintPoint {
   pixels: number
 }
 
-export interface PaintRunResult extends Pick<RunAcceptRequest, 'runId' | 'draftHash' | 'aiHash'> {
-  kind: 'paint'
-  beforePreview: string
-  afterPreview: string
+export interface PaintRunDetail {
   /** The overlap pixels highlighted on a canvas preview. */
   overlapPreview: string | null
   aiPixels: number
   minePixels: number
   overlaps: PaintOverlap[]
   blockedWhy: string | null
+  alignmentWarning: string | null
 }
 
-export interface PaintRunAcceptRequest extends Omit<RunAcceptRequest, 'picks'> {
-  kind: 'paint'
-  picks: (PaintPoint & { keep: 'mine' | 'ai' })[]
+export interface PaintRunResult extends RunResult {
+  detail: PaintRunDetail
+}
+
+export interface PaintRunAcceptRequest extends RunAcceptRequest {
+  picks: []
+  detail: { picks: (PaintPoint & { keep: 'mine' | 'ai' })[] }
 }
 
 /** Paths are relative to the run folder. TS writes input.json; Python writes result.json. */
 export type PaintScriptInput =
-  | { kind: 'remove-background'; composite: 'in/composite.png'; erase: 'in/erase.png' | null }
+  | ({
+      kind: 'remove-background'
+      composite: 'in/composite.png'
+    } & (
+      | { mode: 'keep' }
+      | { mode: 'auto'; erase?: 'in/erase.png'; keep?: 'in/keep.png' }
+    ))
   | {
       kind: 'fit'
+      /** Each file is already cropped to sourceBounds by TypeScript. */
       layers: { id: string; file: string }[]
       canvas: PaintSize
       sourceBounds: PaintRect
@@ -163,5 +205,11 @@ export type PaintScriptInput =
     }
 
 export type PaintScriptResult =
-  | { kind: 'remove-background'; erase: 'out/erase.png' }
+  | {
+      kind: 'remove-background'
+      /** Alpha 0 retains a pixel, 255 erases it, and intermediate values remove partial coverage. */
+      erase: 'out/erase.png'
+      /** Background RGB for removing colour spill from partially erased pixels. */
+      matte: [number, number, number] | null
+    }
   | { kind: 'fit'; layers: { id: string; file: string }[] }

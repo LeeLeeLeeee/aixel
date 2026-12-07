@@ -115,7 +115,8 @@ export function paintedText(cells: CellPoint[]): string {
 export function taskText(task: RunTask): string {
   if (task.kind === 'check') return `읽기만 하고 답합니다. 질문: ${task.question}\n그림을 고치지 않습니다.`
   if (task.kind === 'stage') return '이 단계의 지침대로 작업본을 고칩니다.'
-  const redo = task.redo
+  // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.
+  const redo = (task as Extract<RunTask, { kind: 'redo' }>).redo
   if (redo.kind === 'reason') return `사람이 다시 요청했습니다. 이유: ${redo.reason}\n그림 전체를 보고 이 이유에 맞게 고칩니다.`
   if (redo.kind === 'painted') {
     return `사람이 고칠 곳을 칠해 다시 요청했습니다. 이유: ${redo.reason}\n칠한 칸(${redo.cells.length}칸, 합친 그림 기준) 안만 고치고, 밖은 건드리지 않습니다.\n${paintedText(redo.cells)}`
