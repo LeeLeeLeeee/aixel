@@ -2,7 +2,7 @@
 // A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
-// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd? }
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead? }
 import { strictEqual } from 'node:assert'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,7 +27,14 @@ if (codex && args.includes('-i') && !args.slice(args.indexOf('-i')).includes('--
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
 const standalone = codex ? args.includes('--ignore-user-config') : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
 if (standalone) {
-  out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '가짜 실행을 끝냈습니다' })
+  // A Claude picture-only review opens each picture it may read (Read(/<path>) rules), unless FAKE_PLAN.skipRead.
+  const reads = codex || plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))
+  for (const [i, file] of reads.entries()) {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `read-${i}`, name: 'Read', input: { file_path: file } }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `read-${i}`, content: [{ type: 'image' }] }] } })
+  }
+  if (codex && plan.message) out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message } })
+  out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: plan.message ?? '가짜 실행을 끝냈습니다' })
   process.exit(0)
 }
 

@@ -447,7 +447,7 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null }: {
   stage: StageView
   text: string
   label: string
@@ -455,13 +455,15 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }
   busy: boolean
   onConfirm: () => void
   onEdit: (() => void) | null
+  /** Why 직접 고치기 is off (the stage has no draft of its own yet). */
+  editWhy?: string | null
 }): React.JSX.Element {
   return (
     <section className="card confirm-card">
       <p className="confirm-text">{why ?? text}</p>
       <div className={onEdit ? 'two-btn' : 'one-btn'}>
         {onEdit ? (
-          <button type="button" className="btn" onClick={onEdit}>
+          <button type="button" className="btn" disabled={editWhy !== null} aria-describedby="confirm-edit-why" onClick={onEdit}>
             직접 고치기
           </button>
         ) : null}
@@ -469,6 +471,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }
           {label}
         </button>
       </div>
+      {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
     </section>
   )
 }

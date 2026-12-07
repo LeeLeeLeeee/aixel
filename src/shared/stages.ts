@@ -56,6 +56,8 @@ export interface StageGraph {
   directionSet?: DirectionSetName | null
   /** Sets 「방향 그림 더하기」 may add now; empty when the asset cannot take one (side view, already has one). */
   directionSetsToAdd?: DirectionSetName[]
+  /** Sets the game's view or the body rules out, each with why (shown beside 「방향 그림 더하기」). */
+  directionSetsBlocked?: { set: DirectionSetName; why: string }[]
 }
 
 // ── 판 ────────────────────────────────────────────────────

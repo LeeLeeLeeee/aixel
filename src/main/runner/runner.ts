@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type {
   RunAcceptRequest,
   RunActResult,
@@ -39,7 +39,7 @@ import { body } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
-import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, type LaunchSpec } from './launch'
+import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
@@ -122,6 +122,8 @@ interface Live<P, S> {
   end: LineEvent['end'] | null
   lastError: string | null
   lastStderr: string | null
+  /** Picture-only review: the pictures this process was asked to look at, and the ones Claude opened. */
+  looking: { images: string[]; opened: Set<string> } | null
   spawnError: string | null
   cancelRequested: boolean
   scriptResult: S | null
@@ -129,6 +131,19 @@ interface Live<P, S> {
   ended: Promise<void>
   resolveEnded: () => void
   killTimer: NodeJS.Timeout | null
+}
+
+/**
+ * Why a picture-only review did not see its pictures, or null: it said so (both CLIs), or Claude never opened
+ * one of them with Read (Claude -p has no attachments; Codex gets them with -i).
+ */
+function notSeen(looking: { images: string[]; opened: Set<string> }, worker: RunRecord['request']['worker'], answer: string | null): string | null {
+  const said = unseenReason(answer)
+  if (said) return said
+  if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return null
+  const missed = looking.images.filter((file) => !looking.opened.has(file))
+  if (!missed.length) return null
+  return `열지 않은 그림 ${missed.length}장: ${missed.map((file) => basename(file)).join(', ')}`
 }
 
 const now = (): string => new Date().toISOString()
@@ -256,6 +271,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       end: null,
       lastError: null,
       lastStderr: null,
+      looking: null,
       spawnError: null,
       cancelRequested: false,
       scriptResult: null,
@@ -589,7 +605,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: answers.length, total: groupReviews.length } }
         note(l, `부위 그림 검토 ${answers.length + 1}/${groupReviews.length}`)
       }
-      const args = toolArgs(group ? { ...spec, ...group } : spec)
+      const shown = group ? { ...spec, ...group } : spec
+      l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set() } : null
+      const args = toolArgs(shown)
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       l.child = child
       const finish = (): void => {
@@ -620,6 +638,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
           }
           if (e.error) l.lastError = e.error
+          if (e.opened) l.looking?.opened.add(resolve(l.workDir, e.opened))
           if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
           if (e.activity) {
             note(l, e.activity)
@@ -736,6 +755,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await finishFailed(l, `프로그램이 ${how}.`, l.lastError ?? l.lastStderr)
       }
       if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
+      const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
+      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', blind)
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
         repeat(l.end.message)

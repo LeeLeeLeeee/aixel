@@ -287,9 +287,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const worker = workerFor(stage.def, pickedWorker.choice)
   const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
   const directionStage = stage.def.id === DIRECTIONS_STAGE
-  // 05, 06, 07 open their own draft in the editor (the part rig screen) once there is one; an empty one has nothing to open.
+  // 직접 고치기 always opens this stage's own draft (05, 06, 07 too: the part rig screen); with none yet it says why.
   const ownDraft = stage.draft !== null || stage.versions.length > 0
-  const editStageId = ownDraft && (RIG_STAGES.some((s) => s === stage.def.id) || directionStage) ? stage.def.id : '04-touch'
+  const editWhy = ownDraft ? null : stage.def.runner === 'human' ? '앞 단계를 확정하면 고칠 작업본이 생깁니다.' : '이 단계를 한 번 실행하면 고칠 작업본이 생깁니다.'
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task = directionStage && directions.length ? { kind: 'stage' as const, directions } : ordinaryTask
@@ -733,8 +733,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {stage.def.id === exportStage || directionStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {stage.def.id === exportStage && p.graph.directionSetsToAdd?.length ? (
-          <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        {stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+          <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
+            setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -849,7 +850,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
               onConfirm={() => void sendToGame()}
-              onEdit={() => p.onEditor(editStageId)}
+              onEdit={() => p.onEditor(stage.def.id)}
+              editWhy={editWhy}
             />
           ) : (
             <ConfirmCard
@@ -859,7 +861,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               why={stage.confirmWhy}
               busy={p.busy}
               onConfirm={() => void confirm()}
-              onEdit={stage.def.editable ? () => p.onEditor(editStageId) : null}
+              onEdit={stage.def.editable ? () => p.onEditor(stage.def.id) : null}
+              editWhy={editWhy}
             />
           )}
         </aside>
@@ -869,10 +872,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
 }
 
 /** 「방향 그림 더하기」: gives a character asked without directions a direction set, which adds 07 after this stage. */
-function AddDirections(p: { root: string; assetId: string; sets: DirectionSetName[]; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
-  const [set, setSet] = useState<DirectionSetName>(p.sets[0])
+function AddDirections(p: {
+  root: string; assetId: string; sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[]
+  setMessage: (m: string | null) => void; onAdded: () => void
+}): React.JSX.Element {
+  const [picked, setSet] = useState<DirectionSetName | null>(p.sets[0] ?? null)
   const [adding, setAdding] = useState(false)
+  const set = picked !== null && p.sets.includes(picked) ? picked : p.sets[0] ?? null
+  // The sets it cannot add stay in words beside the button (the game's view, parts with a quarter view).
+  const why = p.blocked.map((b) => `${DIRECTION_SET_LABELS[b.set]}: ${b.why}`).join(' · ')
   const add = async (): Promise<void> => {
+    if (set === null) return
     setAdding(true)
     const r = await window.aixelStages.addDirections({ root: p.root, assetId: p.assetId }, set)
     setAdding(false)
@@ -883,14 +893,15 @@ function AddDirections(p: { root: string; assetId: string; sets: DirectionSetNam
   return (
     <span className="hint">
       {p.sets.length > 1 ? (
-        <select className="input input-sm" aria-label="더할 방향 세트" value={set} onChange={(e) => setSet(e.target.value as DirectionSetName)}>
+        <select className="input input-sm" aria-label="더할 방향 세트" value={set ?? ''} onChange={(e) => setSet(e.target.value as DirectionSetName)}>
           {p.sets.map((name) => <option key={name} value={name}>{DIRECTION_SET_LABELS[name]}</option>)}
         </select>
       ) : null}
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>
-        방향 그림 더하기{p.sets.length > 1 ? '' : ` · ${DIRECTION_SET_LABELS[set]}`}
+      <button type="button" className="btn btn-sm" disabled={adding || set === null} aria-describedby={why ? 'add-directions-why' : undefined} onClick={() => void add()}>
+        방향 그림 더하기{p.sets.length > 1 || set === null ? '' : ` · ${DIRECTION_SET_LABELS[set]}`}
       </button>
       {adding ? ' 더하는 중…' : null}
+      {why ? <span id="add-directions-why"> {why}</span> : null}
     </span>
   )
 }

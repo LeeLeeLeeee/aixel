@@ -7,7 +7,7 @@ import { libraryPaths, openLibrary, readProfile, type Library } from '../library
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
-import { DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, directionSetWhy, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -35,28 +35,53 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   return { kind, method, stages: graph, directionSet: directionSet ?? null }
 }
 
-/**
- * Why the asset cannot take this direction set (game-workbench `directionAttachmentProblem`): the set follows the
- * game's view, so a side view takes none, and a quarter view does not go with parts. `view` is the request's.
- */
-export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
+/** Why the asset can take no direction set at all, whatever the set, or null. */
+function directionAssetProblem(meta: DirectionMeta): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 방향 그림을 더할 수 있습니다'
   if (meta.directionSet) return '이미 방향 세트가 있습니다'
   if (meta.assetFields?.directions !== undefined) return '게임에서 옮겨 온 방향 그림이 이미 있습니다'
-  if (defaults.view === 'side') return '옆모습 게임은 방향 세트를 쓰지 않습니다'
-  if (set === 'quarter' && defaults.camera !== undefined && defaults.camera !== 'quarter') return '쿼터뷰 게임에서만 쿼터뷰 방향 세트를 고를 수 있습니다'
-  if (set === 'quarter' && meta.partRig) return '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다'
   return null
 }
 
-export function directionSetsToAdd(meta: DirectionMeta, defaults: DirectionDefaults): DirectionSetName[] {
-  return DIRECTION_SET_NAMES.filter((set) => directionSetProblem(meta, defaults, set) === null)
+/**
+ * Why the asset cannot take this direction set (game-workbench `directionAttachmentProblem`): the set is the game's
+ * view (`camera`), so a side view takes none, and a quarter view does not go with parts. `defaults` are the request's.
+ */
+export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
+  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set)
+}
+
+/**
+ * 「방향 그림 더하기」 choices: the sets it may add, and the others with why. Both empty when the asset takes none
+ * (not a pixel character, already has a set, side view): there is nothing to offer.
+ */
+export function directionChoices(meta: DirectionMeta, defaults: DirectionDefaults): { sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[] } {
+  if (directionAssetProblem(meta) || defaults.view === 'side' || defaults.camera === 'side') return { sets: [], blocked: [] }
+  const sets = DIRECTION_SET_NAMES.filter((set) => directionSetProblem(meta, defaults, set) === null)
+  const blocked = DIRECTION_SET_NAMES.flatMap((set) => {
+    const why = directionSetProblem(meta, defaults, set)
+    return why === null ? [] : [{ set, why }]
+  })
+  return { sets, blocked }
+}
+
+/**
+ * The view an asset's direction set follows: its request's defaults, and for one made before profiles carried
+ * `camera`, the camera of the game's profile as it is now.
+ */
+export async function directionDefaults(asset: AssetHandle): Promise<DirectionDefaults> {
+  const { defaults } = await readCharacterSpec(asset)
+  if (defaults.camera !== undefined) return defaults
+  const gameId = defaults.gameId ?? asset.meta.profile?.gameId ?? null
+  if (gameId === null) return defaults
+  const camera = await readProfile(asset.lib, gameId).then((profile) => profile.camera, () => undefined)
+  return camera === undefined ? defaults : { view: defaults.view, camera }
 }
 
 /** 「방향 그림 더하기」: gives the asset a direction set, so 07 joins its stages after 04 (or 06). */
 export async function addDirections(target: StageAssetTarget, set: DirectionSetName): Promise<void> {
   const asset = await stageAsset(target)
-  const problem = directionSetProblem(asset.meta, (await readCharacterSpec(asset)).defaults, parseDirectionSet(set))
+  const problem = directionSetProblem(asset.meta, await directionDefaults(asset), parseDirectionSet(set))
   if (problem) throw new Error(problem)
   asset.meta.directionSet = set
   await saveAssetMeta(asset)
