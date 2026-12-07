@@ -13,3 +13,9 @@ export function saveChoice(tool: RunTool): RunChoice {
   localStorage.setItem(KEY, tool)
   return { tool, account: null, model: null, effort: null }
 }
+
+/** The tool to show, save and send: the picked one while it is allowed here, else Codex, else the first allowed. */
+export function allowedTool(tool: RunTool, tools: RunTool[]): RunTool {
+  if (tools.includes(tool)) return tool
+  return tools.includes('codex') ? 'codex' : tools[0]
+}

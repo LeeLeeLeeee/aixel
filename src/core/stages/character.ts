@@ -6,6 +6,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { libraryPaths, openLibrary, readProfile } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
+import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -47,6 +48,7 @@ export interface CharacterRequest {
   name: string
   request: string
   gameId: string | null
+  size?: CharacterSize | null
 }
 
 export interface CharacterSpec {
@@ -70,6 +72,16 @@ export function defaultsFor(profile: GameProfile | null): StageDefaults {
   return { source: 'profile', gameId: profile.gameId, view: profile.view, canvas, characterHeight, palette, maxColors: palette?.length ?? NO_PROFILE_DEFAULTS.maxColors }
 }
 
+/** The size the person typed in the request replaces the profile's or the default one. */
+export function withSize(defaults: StageDefaults, size: CharacterSize | null): StageDefaults {
+  if (!size) return defaults
+  const { width, height, characterHeight } = size
+  const whole = [width, height, characterHeight].every((n) => Number.isInteger(n) && n > 0 && n <= 512)
+  if (!whole) throw new Error('크기는 1부터 512까지의 정수 칸으로 적어 주세요')
+  if (width < 3 || height < characterHeight + 2) throw new Error('캔버스는 캐릭터 키보다 2칸 이상 높고 가로 3칸 이상이어야 합니다')
+  return { ...defaults, canvas: { width, height }, characterHeight, personSize: true }
+}
+
 export async function createCharacter(root: string, input: CharacterRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
   const name = input.name.trim()
   const request = input.request.trim()
@@ -79,7 +91,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
-  const defaults = defaultsFor(profile)
+  const defaults = withSize(defaultsFor(profile), input.size ?? null)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) {
@@ -95,6 +107,10 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references } satisfies CharacterSpec)
   })
   return { asset, defaults }
+}
+
+export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec): Promise<void> {
+  await writeJsonAtomic(join(asset.dir, 'character-request.json'), spec)
 }
 
 export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {

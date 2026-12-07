@@ -4,6 +4,7 @@
  */
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
+import { josa } from '../../shared/korean'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -265,8 +266,4 @@ export function nameFromRequest(request: string): string {
   return first.length > 16 ? first.slice(0, 16).trim() : first
 }
 
-const BATCHIM = [0, 1, 3, 6, 7, 8]
-/** Particle after a number read in Korean: josa(3, '이', '가') → 이 (삼이), josa(2, '이', '가') → 가 (이가). */
-export function josa(n: number, withBatchim: string, without: string): string {
-  return BATCHIM.includes(Math.abs(n) % 10) ? withBatchim : without
-}
+export { josa }

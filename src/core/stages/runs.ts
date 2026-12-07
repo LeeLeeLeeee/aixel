@@ -10,7 +10,7 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, type CharacterSpec, type StageContext } from './character'
+import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { body, pixelDocument } from './pictures'
 import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
@@ -281,9 +281,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const inputPalette = fromDesign ? palette : baseDocument.palette
+  const widen = fromDesign && canWiden(prepared.spec)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
-    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors,
+    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen,
     palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs
@@ -314,7 +315,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const colors = new Set(report.palette)
   if ((inputPalette && hashJson(report.palette) !== hashJson(inputPalette)) ||
       (!inputPalette && colors.size > maxColors) ||
-      image.width !== baseDocument.width || image.height !== baseDocument.height) {
+      image.height !== baseDocument.height || !(image.width === baseDocument.width ||
+        (widen && image.width > baseDocument.width && image.width % 8 === 0))) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
   for (let y = 0; y < image.height; y++) {
@@ -346,7 +348,26 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     const { ctx } = prepared
     await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals })
     await replaceRunDraft(prepared, result.document, runId, guard)
+    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document') await recordCanvas(ctx, result.document)
   })
+}
+
+/** Only the default size grows: a profile's size and one the person typed stay as they are. */
+function canWiden(spec: CharacterSpec): boolean {
+  return spec.defaults.source === 'default' && !spec.defaults.personSize
+}
+
+/** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
+async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise<void> {
+  const spec = await readCharacterSpec(ctx.asset)
+  if (!canWiden(spec)) return
+  const { canvas, widenedFrom } = spec.defaults
+  const base = widenedFrom ?? canvas
+  if (document.width === canvas.width && document.height === canvas.height) return
+  const wide = document.width !== base.width || document.height !== base.height
+  const { widenedFrom: _old, ...rest } = spec.defaults
+  const defaults: CharacterSpec['defaults'] = wide ? { ...rest, canvas: { width: document.width, height: document.height }, widenedFrom: base } : { ...rest, canvas: base }
+  await writeCharacterSpec(ctx.asset, { ...spec, defaults })
 }
 
 export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number }> {

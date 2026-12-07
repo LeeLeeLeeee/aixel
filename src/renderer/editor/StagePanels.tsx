@@ -5,14 +5,20 @@ import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 
 const TOUCH = '04-touch'
 
-/** The 04 손질 stage of the open asset (checks, proposals, its run), kept up to date. */
-export function useTouchStage(target: EditorTarget): StageView | null {
+/** The 04 손질 stage of the open asset (checks, proposals, its run), read again after every saved edit (docHash). */
+export function useTouchStage(target: EditorTarget, docHash: string | null): StageView | null {
   const [stage, setStage] = useState<StageView | null>(null)
   useEffect(() => {
     let live = true
     void window.aixelStages.openStage({ ...target, stageId: TOUCH }).then((r) => live && r.stage && setStage(r.stage))
+    return () => {
+      live = false
+    }
+  }, [target, docHash])
+  useEffect(() => {
+    let live = true
     const off = window.aixelStages.onStageChanged((s) => {
-      if (s.assetId === target.assetId && s.def.id === TOUCH) setStage(s)
+      if (live && s.assetId === target.assetId && s.def.id === TOUCH) setStage(s)
     })
     return () => {
       live = false
@@ -68,12 +74,15 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, selected, onSelect, proposal, index, onTake, onSkip }: {
+export function CheckPanel({ stage, selected, onSelect, proposal, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
   selected: string | null
   onSelect: (id: string) => void
+  /** The proposal being walked through, the cell shown now and how many cells of it are left to see. */
   proposal: Proposal | null
-  index: number
+  cell: Proposal['cells'][number] | null
+  remaining: number
+  onProposal: (id: string) => void
   onTake: () => void
   onSkip: () => void
 }): React.JSX.Element {
@@ -81,7 +90,7 @@ export function CheckPanel({ stage, selected, onSelect, proposal, index, onTake,
   const blocks = (stage?.checks?.checks ?? []).filter((c) => c.level === 'block')
   const failing = blocks.filter((c) => !c.ok).length
   const head = !stage?.checks ? '아직 검사한 것이 없습니다' : failing > 0 ? `확정을 막는 검사 ${failing}개 · 확정 전에 고쳐 주세요` : `확정을 막는 검사 ${blocks.length}개 · 모두 통과`
-  const cell = proposal?.cells[index] ?? null
+  const proposals = stage?.proposals ?? []
   return (
     <section className="ed-checks">
       <div className="ed-history-head">
@@ -109,7 +118,7 @@ export function CheckPanel({ stage, selected, onSelect, proposal, index, onTake,
             <span aria-hidden="true">→</span>
             <Swatch color={cell.after} />
             <span className="ed-proposal-text">
-              {proposal.cells.length}칸 중 {index + 1}번째 · ({cell.x}, {cell.y})
+              남은 {remaining}칸 · ({cell.x}, {cell.y})
             </span>
             <button type="button" className="ed-btn-sm" onClick={onTake}>
               이 칸 받기
@@ -118,8 +127,17 @@ export function CheckPanel({ stage, selected, onSelect, proposal, index, onTake,
               건너뛰기
             </button>
           </>
+        ) : proposals.length === 0 ? (
+          <span className="dim-text">{proposal ? '이 제안의 칸을 모두 봤습니다' : '정리 제안이 없습니다'}</span>
         ) : (
-          <span className="dim-text">{proposal ? '이 제안의 칸을 모두 봤습니다' : '「정리 제안 있음」 줄을 누르면 제안을 한 칸씩 받거나 건너뜁니다'}</span>
+          <>
+            <span className="dim-text">{proposal ? '이 제안의 칸을 모두 봤습니다 ·' : '정리 제안 ·'}</span>
+            {proposals.map((p) => (
+              <button key={p.id} type="button" className="ed-btn-sm" onClick={() => onProposal(p.id)}>
+                {p.label} {p.cells.length}칸
+              </button>
+            ))}
+          </>
         )}
       </div>
     </section>

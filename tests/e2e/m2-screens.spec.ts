@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { decodePng, pixelAt } from '../../src/core/png'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
@@ -23,6 +24,13 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const box = (page: Page, label: string) => page.locator('.strip-box', { hasText: label })
+
+/** The colour the right-hand picture of the slider shows at a cell (the result as accepting would leave it). */
+async function shownColor(page: Page, cell: { x: number; y: number }): Promise<string | null> {
+  const src = await page.locator('.pic-area .pic-layer').nth(1).locator('img').getAttribute('src')
+  if (!src?.startsWith('data:image/png;base64,')) return 'no picture'
+  return pixelAt(decodePng(Buffer.from(src.slice('data:image/png;base64,'.length), 'base64')), cell.x, cell.y)
+}
 
 test('M2: a new character through 01–04, runs, overlap, cancel, upstream change', async () => {
   test.setTimeout(600_000)
@@ -70,6 +78,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '2-0-stage-design')
     await page.getByRole('button', { name: '시안 2로 확정' }).click()
     await expect(box(page, '01 디자인')).toContainText('v1 확정')
+    // Right after confirming, the picked candidate is that version, not 확정 전.
+    await expect(page.locator('.versions')).toContainText('v1로 확정함')
 
     // 02 픽셀: the Python script, then accept and confirm; 03 is queued by itself.
     await box(page, '02 픽셀').click()
@@ -136,8 +146,13 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '2-2-stage-running')
     await expect(page.getByText('겹친 칸 1개를 먼저 고르세요 · 실행 중에 내가 고친 칸입니다')).toBeVisible({ timeout: 60_000 })
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeDisabled()
+    // The right-hand picture is what accepting leaves: the person's colour until the overlap is picked.
+    await expect.poll(() => shownColor(page, cell)).toBe(others[1])
     await shot(page, '2-3-stage-result')
+    await page.locator('.overlap-row').getByRole('button', { name: /AI 것/ }).click()
+    await expect.poll(() => shownColor(page, cell)).toBe(others[0])
     await page.locator('.overlap-row').getByRole('button', { name: /내 것/ }).click()
+    await expect.poll(() => shownColor(page, cell)).toBe(others[1])
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled()
     await shot(page, '2-3a-overlap-mine')
     await page.getByRole('button', { name: '받아들이기' }).click()
@@ -161,6 +176,22 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '3-1-editor-touch')
     await page.locator('.ed-check-row').first().click()
     await shot(page, '3-1a-editor-check')
+    // 정리 제안 from 03: open it from its own button, take one cell, then the next cell is the one after it.
+    const offer = page.locator('.ed-proposal').getByRole('button', { name: /둘레와 색이 다른 칸 \d+칸/ })
+    await page.locator('.ed-check-row').first().click()
+    await offer.click()
+    const remaining = async () => Number((await page.locator('.ed-proposal-text').textContent())?.match(/남은 (\d+)칸/)?.[1])
+    const left = await remaining()
+    expect(left).toBeGreaterThan(1)
+    await shot(page, '3-1a-proposal')
+    await page.getByRole('button', { name: '이 칸 받기' }).click()
+    await expect.poll(remaining).toBe(left - 1)
+    await page.getByRole('button', { name: '건너뛰기' }).click()
+    await expect.poll(remaining).toBe(left - 2)
+    await page.getByRole('button', { name: '이 칸 받기' }).click()
+    await expect.poll(remaining).toBe(left - 3)
+    await expect(page.locator('.ed-history')).toContainText('둘레에서 가장 많은 색으로 맞춥니다')
+    await shot(page, '3-1b-proposal-taken2')
     await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
     await page.getByRole('button', { name: 'v1로 확정' }).click()
@@ -179,6 +210,10 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: 'v2로 확정' }).click()
     await box(page, '04 손질').click()
     await expect(page.locator('.card', { hasText: '앞이 바뀜' })).toBeVisible({ timeout: 15_000 })
+    // The picture compares the two 03 versions; the summary and the message speak of the same two.
+    await expect(page.locator('.pic-summary')).toContainText('03 정리 v1과 v2가 다른 칸')
+    await expect(page.locator('.stage-message')).toContainText('03 정리에 새 판 v2가 생겼습니다')
+    await expect(page.getByRole('button', { name: '밀어 보기' })).toBeDisabled()
     await shot(page, '2-5-stage-changed')
 
     // 02를 고른 채 03만 다시: 03 처음부터 다시 from 02 v1.

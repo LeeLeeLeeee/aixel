@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { RUN_TOOL_LABELS, type RunTool, type RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
-import { saveChoice, savedChoice } from '../common/choice'
+import type { CharacterSize } from '../../shared/stageSetup'
+import { allowedTool, saveChoice, savedChoice } from '../common/choice'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
@@ -197,6 +198,16 @@ function profileText(p: StageDefaults): string {
   return `${p.gameId ?? '프로필'} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
 }
 
+const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
+
+/** The typed size, null when all three are empty, 'partial' when only some are. */
+function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>): CharacterSize | null | 'partial' {
+  const values = [size.width, size.height, size.characterHeight]
+  if (values.every((v) => v === '')) return null
+  if (values.some((v) => v === '')) return 'partial'
+  return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
+}
+
 function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => void }): React.JSX.Element {
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
@@ -206,6 +217,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [agy, setAgy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
 
   useEffect(() => {
     void window.aixelStageSetup.listProfiles(root).then((r) => {
@@ -218,23 +230,26 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : busy ? '만드는 중입니다…' : null
+  const typed = sizeFrom(size)
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : null
   const tools: RunTool[] = agy ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
+  const shownTool = allowedTool(tool, tools)
 
   const make = async (): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null })
+      const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed })
       if (!made.ok) return setError(made.error)
       const started = await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: { kind: 'stage', design: { count: 3 } },
-        worker: { type: 'cli', choice: saveChoice(tool) },
+        worker: { type: 'cli', choice: saveChoice(shownTool) },
         seenDraftHash: null
       })
       setRequest('')
       setName('')
+      setSize({ width: '', height: '', characterHeight: '' })
       onMade({ assetId: made.assetId, stageId: '01-design', note: started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
     } finally {
       setBusy(false)
@@ -291,13 +306,29 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
         <p className="hint">
           {chosen
             ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필은 에셋 안에 복사해 둡니다.`
-            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다.'}
+            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
         </p>
+        <div className="field-label">크기 (비우면 위 기준)</div>
+        <div className="size-row">
+          {SIZE_FIELDS.map(([key, label]) => (
+            <label key={key} className="size-field">
+              <span className="hint">{label}</span>
+              <input
+                className="input input-sm"
+                inputMode="numeric"
+                aria-label={`크기 ${label}`}
+                value={size[key]}
+                onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         <div className="run-pick">
           <label className="field-label" htmlFor="new-tool">
             시안을 그릴 AI
           </label>
-          <select id="new-tool" className="input input-sm" value={tool} onChange={(e) => setTool(e.target.value as RunTool)}>
+          <select id="new-tool" className="input input-sm" value={shownTool} onChange={(e) => setTool(e.target.value as RunTool)}>
             {tools.map((t) => (
               <option key={t} value={t}>
                 {RUN_TOOL_LABELS[t]}

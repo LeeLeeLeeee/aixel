@@ -87,3 +87,42 @@ export function fitScale(size: { width: number; height: number }, box: { width: 
   const fit = Math.min(box.width / size.width, box.height / size.height)
   return fit >= 1 ? Math.floor(fit) : fit
 }
+
+export interface PaintCell {
+  x: number
+  y: number
+  /** `#rrggbb`, or null to clear. */
+  color: string | null
+}
+
+/** A picture with some cells painted over (the result as accepting would leave it); the picture itself when none. */
+export function usePaintedPreview(src: string | null, paints: PaintCell[]): string | null {
+  const key = `${src ?? ''}|${paints.map((p) => `${p.x},${p.y}=${p.color ?? ''}`).join(';')}`
+  const [out, setOut] = useState<{ key: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!src || paints.length === 0) return
+    let live = true
+    void loadImage(src).then((img) => {
+      if (!live) return
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(img, 0, 0)
+      for (const p of paints) {
+        ctx.clearRect(p.x, p.y, 1, 1)
+        if (!p.color) continue
+        ctx.fillStyle = p.color
+        ctx.fillRect(p.x, p.y, 1, 1)
+      }
+      setOut({ key, url: canvas.toDataURL('image/png') })
+    }, () => undefined)
+    return () => {
+      live = false
+    }
+    // key stands for src and paints
+  }, [key])
+  if (!src || paints.length === 0) return src
+  return out?.key === key ? out.url : null
+}

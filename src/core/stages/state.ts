@@ -12,6 +12,7 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
@@ -155,7 +156,9 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
   if (!input) throw new Error('앞 단계를 먼저 확정해 주세요')
   if (ctx.id === PIXEL) {
     const { defaults } = await readCharacterSpec(ctx.asset)
-    return pixelDocument(defaults.canvas.width, defaults.canvas.height, defaults.palette ?? [])
+    // Each fresh 02 starts from the size before any widening; the script widens again if the body needs it.
+    const canvas = defaults.widenedFrom ?? defaults.canvas
+    return pixelDocument(canvas.width, canvas.height, defaults.palette ?? [])
   }
   return (await readPinned(ctx.asset, input)).document
 }
@@ -175,7 +178,8 @@ function artifactPath(ctx: StageContext, hash: string): string {
 }
 
 export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, artifacts: StageArtifacts): Promise<void> {
-  await writeJsonAtomic(artifactPath(ctx, documentHash(doc)), artifacts)
+  const judged = documentHash(doc)
+  await writeJsonAtomic(artifactPath(ctx, judged), { documentHash: judged, ...artifacts })
 }
 
 async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
@@ -195,7 +199,10 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
           x < image.width && y < image.height && pixelAt(image, x, y) === before && (after === null || doc.palette.includes(after)))
         return cells.length ? [{ ...proposal, cells }] : []
       })
-      saved = { checks: documentHash(doc) === input.hash ? original.checks : [], proposals }
+      // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
+      const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
+      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned), new Set(proposals.map(({ id }) => id))) : original.checks
+      saved = { checks, proposals }
     }
   }
   const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs })

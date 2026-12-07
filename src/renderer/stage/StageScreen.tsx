@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { OverlapCell, RunLog, RunResult, RunTool, RunView } from '../../shared/runs'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
-import { saveChoice, savedChoice } from '../common/choice'
-import { useDiffCells, useImageSize } from '../common/images'
+import { allowedTool, saveChoice, savedChoice } from '../common/choice'
+import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
   ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, RunPick, StartCard, StoppedCard, UpstreamCard, ZoomCard,
@@ -31,7 +31,7 @@ const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3
 
 type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
 
-function refText(ref: InputVersionRef | null, labels: Map<string, string>): string | null {
+function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
   if (!ref) return null
   return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
 }
@@ -161,6 +161,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
   const [brush, setBrush] = useState<{ erase: boolean; size: number }>({ erase: false, size: 2 })
   const [result, setResult] = useState<RunResult | null>(null)
+  const [resultError, setResultError] = useState<string | null>(null)
+  const [reread, setReread] = useState(0)
+  const sending = useRef(false)
   const [log, setLog] = useState<RunLog | null>(null)
   const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
 
@@ -171,17 +174,21 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The result of a done run waits for the person; read it again when the draft or the run changes.
   const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
   useEffect(() => {
+    setResultError(null)
     if (!run || !waiting) return setResult(null)
     let live = true
     void window.aixelRuns.runResult(run.runId).then((r) => {
       if (!live) return
-      if (!r.ok) return p.setMessage(r.error)
+      if (!r.ok) {
+        setResult(null)
+        return setResultError(r.error)
+      }
       setResult(r.result)
     })
     return () => {
       live = false
     }
-  }, [runKey])
+  }, [runKey, reread])
   useEffect(() => setKeep(new Map()), [result?.aiHash, result?.draftHash])
 
   const logKey = run && going ? `${run.runId}/${run.progress.lastLine}/${run.state}` : ''
@@ -234,35 +241,50 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 실행 요청 ──
   const tools: RunTool[] = stage.def.candidates && agy ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
+  // What the list shows is what is saved and sent: a tool not allowed here (agy turned off, 04) falls back.
+  const shownTool = allowedTool(tool, tools)
   const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
   const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
   const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
-  const scope = scopeText(stage, task, inputText, stage.def.runner === 'script' ? '스크립트' : workerLabel({ type: 'cli', choice: { tool, account: null, model: null, effort: null } }))
+  const scope = scopeText(stage, task, inputText, stage.def.runner === 'script' ? '스크립트' : workerLabel({ type: 'cli', choice: { tool: shownTool, account: null, model: null, effort: null } }))
   const sendWhy = firstRun
     ? going ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
   const send = async (): Promise<void> => {
+    // A second press before the run shows up must not register a second run.
+    if (sending.current) return
+    sending.current = true
     p.setBusy(true)
     try {
       const started = await window.aixelRuns.startRun({
-        target, task, worker: workerFor(stage.def, saveChoice(tool)), seenDraftHash: stage.draft?.documentHash ?? null,
+        target, task, worker: workerFor(stage.def, saveChoice(shownTool)), seenDraftHash: stage.draft?.documentHash ?? null,
         ...(inputVersion !== null ? { inputVersion } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? 'reason' : form.kind, count: form.count })
     } finally {
+      sending.current = false
       p.setBusy(false)
     }
   }
 
   const runScope = (r: RunView): string => {
-    const inText = r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? inputText : null
+    const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
+    const inText = r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
     return scopeText(stage, r.task, inText, workerLabel(r.worker))
   }
   const runReason = (r: RunView): string | null => (r.task.kind === 'redo' ? r.task.redo.reason : r.task.kind === 'check' ? r.task.question : null)
 
+  // The picture accepting would leave: the draft now (with what the person changed meanwhile), the AI's own cells,
+  // and each overlap as picked (not picked yet: the person's colour, as it is now).
+  const mergedOnDraft = !!result && !!stage.draft && (result.mineCount > 0 || result.overlaps.length > 0)
+  const mergePaints: PaintCell[] = mergedOnDraft && result
+    ? [...result.aiCells.map((c) => ({ x: c.x, y: c.y, color: c.ai })),
+      ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').map((c) => ({ x: c.x, y: c.y, color: c.ai }))]
+    : []
+  const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
   const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
   const accept = async (): Promise<void> => {
@@ -312,13 +334,21 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 글 ──
+  // The two input versions are on screen (side by side) only while no run is going or waiting.
+  const upstreamShown = stage.state === 'upstream-changed' && !!stage.upstream[0] && !going && !waiting
   const next = nextVersion(stage)
+  // The draft or the picked candidate may be exactly the latest version: then it is 확정, not 확정 전.
+  const isLatest = latest !== null &&
+    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : latest.documentHash === stage.draft?.documentHash)
+  const sameAsLatest = stage.state === 'confirmed' && isLatest
   const chip = stageChip(stage, run)
   const titleLine = (() => {
     if (stage.def.candidates) {
       const n = stage.design?.candidates.length ?? 0
+      if (sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
       return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
     }
+    if (sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
     if (stage.draft) {
       const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, p.labels) ?? '빈 그림'}에서 시작`
       return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
@@ -336,36 +366,41 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (run && waiting) {
       return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${run.message ? ` · 남긴 말: ${run.message}` : ''} · 받아들이기 전에는 작업본이 바뀌지 않습니다.`
     }
+    if (upstreamShown && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      const name = p.labels.get(c.stageId) ?? c.stageId
+      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+    }
     if (stopped?.state === 'canceled') {
       return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
     }
     if (stopped?.state === 'failed') return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
-    if (stage.state === 'upstream-changed' && stage.upstream[0]) {
-      const c = stage.upstream[0]
-      const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name}에 새 판 v${c.latest.version}이 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}으로 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
-    }
     const lastRun = runs.find((r) => r.runId === latest?.runId)
     if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
     return stage.redoWhy ?? ''
   })()
 
   // ── 그림 ──
-  const resultMarks: Mark[] = (result?.overlaps ?? []).map((cell: OverlapCell, i) => ({ key: `o${i}`, cell, label: i === 0 ? '겹친 칸' : null, strong: true }))
+  const resultMarks: Mark[] = [
+    ...(result?.overlaps ?? []).map((cell: OverlapCell, i) => ({ key: `o${i}`, cell, label: i === 0 ? '겹친 칸' : null, strong: true })),
+    // 칠한 곳만 다시: cells the AI changed outside the painted area, marked apart from the overlaps.
+    ...(result?.outsidePainted ?? []).slice(0, 40).map((cell, i) => ({ key: `p${i}`, cell, label: i === 0 ? '칠한 곳 밖' : null, strong: false }))
+  ]
   const picture = (() => {
     if (stage.def.candidates) {
       return <Candidates stage={stage} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
     }
     if (waiting && result && result.afterPreview) {
-      const before = result.beforePreview ?? stage.draft?.preview ?? null
-      const afterLabel = result.overlaps.length > 0 ? (picksMissing > 0 ? 'AI 작업본 · 겹친 칸 고르기 전' : 'AI 작업본 · 겹친 칸 고름') : 'AI 작업본'
+      const before = stage.draft?.preview ?? result.beforePreview ?? null
+      const beforeLabel = stage.draft ? '지금 작업본' : 'AI가 받은 그림'
+      const afterLabel = picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
       return split ? (
-        <SideBySide left={before} right={result.afterPreview} leftLabel="AI가 받은 작업본" rightLabel={afterLabel} leftMarks={[]} rightMarks={resultMarks} backdrop={backdrop} caption={null} />
+        <SideBySide left={before} right={merged} leftLabel={beforeLabel} rightLabel={afterLabel} leftMarks={[]} rightMarks={resultMarks} backdrop={backdrop} caption={null} />
       ) : (
-        <Slider before={before} after={result.afterPreview} beforeLabel="AI가 받은 작업본" afterLabel={afterLabel} marks={resultMarks} backdrop={backdrop} />
+        <Slider before={before} after={merged} beforeLabel={beforeLabel} afterLabel={afterLabel} marks={resultMarks} backdrop={backdrop} />
       )
     }
-    if (stage.state === 'upstream-changed' && stage.upstream[0] && !going) {
+    if (upstreamShown && stage.upstream[0]) {
       const c = stage.upstream[0]
       const from = stages.find((s) => s.def.id === c.stageId)
       const used = from?.versions.find((v) => v.version === c.used.version)?.preview ?? null
@@ -415,6 +450,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
 
   const summary = (() => {
+    if (upstreamShown && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      const name = p.labels.get(c.stageId) ?? c.stageId
+      return `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
+    }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
       const first = list.filter((c) => !c.fromCandidate).length
@@ -428,7 +468,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
 
   // ── 오른쪽 카드 ──
-  const pick = <RunPick stage={stage} tool={tool} tools={tools} onTool={setTool} />
+  const pick = <RunPick stage={stage} tool={shownTool} tools={tools} onTool={setTool} />
   const action = (() => {
     if (run && going) return <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (run && waiting && !stage.def.candidates) {
@@ -436,6 +476,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <ResultCard
           run={run}
           result={result}
+          error={resultError}
+          onReload={() => setReread(reread + 1)}
           keep={keep}
           onKeep={(cell, choice) => setKeep(new Map(keep).set(cellKey(cell), choice))}
           picksMissing={picksMissing}
@@ -451,7 +493,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
       <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
@@ -535,10 +577,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
             ) : (
               <>
                 <div className="seg">
-                  <button type="button" aria-pressed={!split} onClick={() => setSplit(false)} disabled={stage.def.candidates}>
+                  <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
                     밀어 보기
                   </button>
-                  <button type="button" aria-pressed={split} onClick={() => setSplit(true)} disabled={stage.def.candidates}>
+                  <button type="button" aria-pressed={split || upstreamShown} onClick={() => setSplit(true)} disabled={stage.def.candidates || upstreamShown}>
                     나란히
                   </button>
                 </div>
@@ -556,16 +598,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
             <span className="pic-summary">{summary}</span>
           </div>
           <VersionStrip
+            confirmedAs={isLatest ? latest?.version ?? null : null}
             stage={stage}
             labels={p.labels}
             startedPreview={startedPreview}
-            compare={compare}
+            compare={upstreamShown ? null : compare}
             onCompare={setCompareWith}
+            locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
           />
         </main>
         <aside className="stage-side">
           <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} />
-          <ZoomCard src={waiting && result?.afterPreview && !chosen ? result.afterPreview : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           <ConfirmCard
             stage={stage}
@@ -609,13 +653,18 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
   )
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare }: {
+function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
   compare: CompareWith | null
   onCompare: (c: CompareWith) => void
+  /** Why the version buttons are off now (another comparison is on screen), or null. */
+  locked: string | null
+  /** The version the draft or picked candidate is (확정 직후), or null while there is something to confirm. */
+  confirmedAs: number | null
 }): React.JSX.Element {
+  const state = confirmedAs ? `v${confirmedAs}${ro(confirmedAs)} 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
   const fromOther = startedFrom && startedFrom.stageId !== stage.def.id ? startedFrom : null
   if (stage.def.candidates) {
@@ -627,7 +676,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare }: {
           <span>
             <span className="strong">고른 시안</span>
             <span className="ver-line">{picked ? `시안 ${picked.number}` : '아직 고르지 않음'}</span>
-            <span className="ver-line">{picked ? '확정 전' : ' '}</span>
+            <span className="ver-line">{picked ? state : ' '}</span>
           </span>
         </div>
         <p className="hint">
@@ -646,14 +695,14 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare }: {
           <span>
             <span className="strong">작업본</span>
             <span className="ver-line">{refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작'}</span>
-            <span className="ver-line">{stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · 확정 전</span>
+            <span className="ver-line">{stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · {state}</span>
           </span>
         </div>
       ) : null}
       {[...stage.versions].reverse().slice(0, 3).map((v) => {
         const on = compare?.kind === 'version' && compare.version === v.version
         return (
-          <button key={v.version} type="button" className="ver-card" aria-pressed={on} onClick={() => onCompare({ kind: 'version', version: v.version })}>
+          <button key={v.version} type="button" className="ver-card" aria-pressed={on} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'version', version: v.version })}>
             <Mini src={v.preview} width={56} height={60} />
             <span>
               <span className="strong">
@@ -667,7 +716,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare }: {
         )
       })}
       {fromOther ? (
-        <button type="button" className="ver-card" aria-pressed={compare?.kind === 'input'} onClick={() => onCompare({ kind: 'input' })}>
+        <button type="button" className="ver-card" aria-pressed={compare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
           <Mini src={startedPreview} width={56} height={60} />
           <span>
             <span className="strong">
@@ -680,6 +729,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare }: {
         </button>
       ) : null}
       {stage.versions.length === 0 && !stage.draft ? <p className="hint">아직 확정한 판이 없습니다.</p> : null}
+      {locked ? <p className="hint">{locked}</p> : null}
     </div>
   )
 }

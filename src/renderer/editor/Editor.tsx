@@ -68,6 +68,10 @@ function fitZoom(view: EditorView, box: HTMLElement | null): number {
 }
 
 /** `onStage` opens the stage screen (확정은 거기서); null for an asset without stages, which confirms here. */
+function cellKey(c: { x: number; y: number }): string {
+  return `${c.x},${c.y}`
+}
+
 export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBack: () => void; onStage: (() => void) | null }): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -93,11 +97,16 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
    */
   const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const touch = useTouchStage(target)
+  const touch = useTouchStage(target, view?.docHash ?? null)
   const runs = useAssetRuns(target.root, target.assetId)
   const others = useOtherCharacters(target)
   const [checkId, setCheckId] = useState<string | null>(null)
-  const [proposalAt, setProposalAt] = useState(0)
+  // 정리 제안: the one being walked through, cells skipped, and cells taken whose save has not come back in 04 yet.
+  const [proposalId, setProposalId] = useState<string | null>(null)
+  const [skipped, setSkipped] = useState<Set<string>>(new Set())
+  const [taken, setTaken] = useState<Set<string>>(new Set())
+  const touchHash = touch?.draft?.documentHash ?? null
+  useEffect(() => setTaken(new Set()), [touchHash])
 
   const accept = useCallback((result: EditorResult) => {
     if (result.view) setView(result.view)
@@ -143,10 +152,13 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
   }, [view, composite])
   const checks = numbered(touch)
   const chosen = checks.find((c) => c.check.id === checkId) ?? null
-  const proposal = chosen?.check.proposalId ? (touch?.proposals.find((p) => p.id === chosen.check.proposalId) ?? null) : null
+  const proposal = proposalId ? (touch?.proposals.find((p) => p.id === proposalId) ?? null) : null
+  // Found by place, not by index: the 04 list drops a cell once it is taken.
+  const proposalLeft = proposal ? proposal.cells.filter((c) => !skipped.has(cellKey(c)) && !taken.has(cellKey(c))) : []
+  const proposalCell = proposalLeft[0] ?? null
   const marks = (() => {
     if (proposal) {
-      return proposal.cells.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === proposalAt ? `제안 ${proposalAt + 1}/${proposal.cells.length}` : null }))
+      return proposalLeft.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === 0 ? `제안 · 남은 ${proposalLeft.length}칸` : null }))
     }
     if (!chosen) return []
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
@@ -451,19 +463,30 @@ export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBa
                 stage={touch}
                 selected={checkId}
                 onSelect={(id) => {
-                  setCheckId(checkId === id ? null : id)
-                  setProposalAt(0)
+                  const next = checkId === id ? null : id
+                  setCheckId(next)
+                  setProposalId(checks.find((c) => c.check.id === next)?.check.proposalId ?? null)
+                  setSkipped(new Set())
                 }}
                 proposal={proposal}
-                index={proposalAt}
-                onTake={() => {
-                  const cell = proposal?.cells[proposalAt]
-                  if (!proposal || !cell) return
-                  if (proposal.frameId !== view.frameId) return setNote({ text: '이 제안은 지금 보이는 프레임의 것이 아닙니다', refused: true })
-                  act({ type: 'cells', layerId: proposal.layerId, cells: [cell], reason: proposal.reason })
-                  setProposalAt(proposalAt + 1)
+                cell={proposalCell}
+                remaining={proposalLeft.length}
+                onProposal={(id) => {
+                  setProposalId(id)
+                  setCheckId(checks.find((c) => c.check.proposalId === id)?.check.id ?? null)
+                  setSkipped(new Set())
                 }}
-                onSkip={() => setProposalAt(proposalAt + 1)}
+                onTake={() => {
+                  if (!proposal || !proposalCell) return
+                  if (proposal.frameId !== view.frameId) return setNote({ text: '이 제안은 지금 보이는 프레임의 것이 아닙니다', refused: true })
+                  const key = cellKey(proposalCell)
+                  send(async () => {
+                    const result = await window.aixelEditor.editorAct(target, { type: 'cells', layerId: proposal.layerId, cells: [proposalCell], reason: proposal.reason })
+                    if (result.ok) setTaken((t) => new Set(t).add(key))
+                    return result
+                  })
+                }}
+                onSkip={() => proposalCell && setSkipped(new Set(skipped).add(cellKey(proposalCell)))}
               />
             ) : null}
           </div>

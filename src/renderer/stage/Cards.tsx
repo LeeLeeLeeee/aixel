@@ -132,9 +132,12 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, result, keep, onKeep, picksMissing, busy, onAccept, onDiscard, painted }: {
+export function ResultCard({ run, result, error, onReload, keep, onKeep, picksMissing, busy, onAccept, onDiscard, painted }: {
   run: RunView
   result: RunResult | null
+  /** Why the result could not be read; discarding still works without it. */
+  error: string | null
+  onReload: () => void
   keep: Map<string, 'mine' | 'ai'>
   onKeep: (cell: OverlapCell, choice: 'mine' | 'ai') => void
   picksMissing: number
@@ -144,7 +147,7 @@ export function ResultCard({ run, result, keep, onKeep, picksMissing, busy, onAc
   painted: boolean
 }): React.JSX.Element {
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
-  const acceptWhy = !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
   return (
     <section className="card">
       <div className="card-head">
@@ -155,6 +158,14 @@ export function ResultCard({ run, result, keep, onKeep, picksMissing, busy, onAc
           바뀐 칸 {changed}개{painted && result ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
         </span>
       </div>
+      {error ? (
+        <div className="act-row">
+          <span className="hint hint-warn">결과를 읽지 못했습니다 · {error}</span>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={onReload}>
+            다시 읽기
+          </button>
+        </div>
+      ) : null}
       {result && result.edits.length > 0 ? (
         <ul className="edit-list">
           {result.edits.map((edit, i) => (
@@ -198,7 +209,7 @@ export function ResultCard({ run, result, keep, onKeep, picksMissing, busy, onAc
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
       <div className="two-btn">
-        <button type="button" className="btn" disabled={busy || !result} onClick={onDiscard}>
+        <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
           버리기
         </button>
         <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={onAccept}>

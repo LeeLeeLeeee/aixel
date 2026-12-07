@@ -380,3 +380,7 @@ h1 {
 .lib-side .run-pick select {
   margin-top: 12px;
 }
+
+/* 새 에셋 요청의 크기 칸 */
+.size-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.size-field { display: flex; flex-direction: column; gap: 2px; }

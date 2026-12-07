@@ -21,6 +21,8 @@ export interface PreparedRun {
   /** The stage draft as it was when the run was made ready (null: none yet). */
   draft: DraftFile<PixelDocument> | null
   aiDraft: AiDraftStart
+  /** Input versions the run uses, pinned at start (stages fill it in). */
+  inputs?: InputRef[]
 }
 
 export interface DesignOutput {
