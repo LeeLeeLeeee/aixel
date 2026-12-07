@@ -110,7 +110,7 @@ export function Editor({
    * The drag in progress. A pencil or eraser stroke keeps the layer, colour and cells it started on: its `before`
    * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
    */
-  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
+  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null; frameId?: string } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const touch = useTouchStage(target, view?.docHash ?? null)
   const runs = useAssetRuns(target.root, target.assetId)
@@ -206,12 +206,15 @@ export function Editor({
   )
   const act = useCallback((action: EditorAction) => send(() => window.aixelEditor.editorAct(target, action)), [send, target])
 
-  /** Shows the cells at once, then saves them as one edit bundle. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[]): void => {
+  /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
+  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {
     if (!view || cells.length === 0) return
-    const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
-    setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
-    act({ type: 'cells', layerId: layer.id, cells, frameId: view.frameId })
+    const cut = frameId ?? view.frameId
+    if (cut === view.frameId) {
+      const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
+      setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
+    }
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut })
   }
 
   const drawable = (): EditorLayer | null => {
@@ -256,14 +259,15 @@ export function Editor({
       return
     }
     if (tool === 'pencil' || tool === 'eraser') {
-      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null }
+      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null, frameId: view.frameId }
       else stroke.current?.samples.push(cell)
       const current = stroke.current
       if (!current) return
-      const { samples, layer: from, paint = null } = current
-      const usable = from && !from.lockedWhy && (paint || tool === 'eraser')
+      // The stroke stays on the cut it started on, even if , or . shows another cut before the pointer lifts.
+      const { samples, layer: from, paint = null, frameId } = current
+      const usable = from && !from.lockedWhy && (paint || tool === 'eraser') && frameId === view.frameId
       if (kind !== 'up') {
-        if (usable) setLive({ layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) })
+        setLive(usable ? { layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) } : null)
         return
       }
       stroke.current = null
@@ -271,7 +275,7 @@ export function Editor({
       if (!from) return void drawable()
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
       if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint))
+      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint), frameId)
     }
     if (kind !== 'down') return
     const layer = drawable()
@@ -319,7 +323,9 @@ export function Editor({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLInputElement) return
+      // Typing boxes, lists (the motion range) and the motion dialog keep their own keys; arrows there never move cells.
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
       if (mod && key === 'z') {
@@ -453,10 +459,10 @@ export function Editor({
               <ToggleButton
                 label="앞 컷 겹쳐 보기"
                 on={onion && onionCells !== null}
-                w={124}
+                w={136}
                 set={() => setOnion(!onion)}
                 disabledWhy={onionCells === null ? '첫 컷이라 앞 컷이 없습니다' : undefined}
-                offWord="앞 컷 없음"
+                offWord="없음"
               />
             ) : null}
             <div className="ed-zoom">

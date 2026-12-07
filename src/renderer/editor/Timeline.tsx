@@ -8,7 +8,7 @@ import { cellsCanvas } from './paint'
  * more than one cut or the stage is a motion (6-1 「지금 하는 일에 필요한 것만」).
  */
 
-const THUMB_W = 72
+const THUMB_W = 64
 const THUMB_H = 52
 
 function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (string | null)[], boxW: number, boxH: number): void {
@@ -25,11 +25,35 @@ function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (str
   ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, w, h)
 }
 
-/** The cuts a play goes through: the first motion holding the cut being edited, else every cut. */
-export function playRange(view: EditorView): { frames: EditorFrame[]; label: string } {
-  const tag = view.tags.find((t) => t.fromIndex <= index(view) && index(view) <= t.toIndex)
-  if (!tag) return { frames: view.frames, label: `컷 ${view.frames.length}개` }
-  return { frames: view.frames.slice(tag.fromIndex, tag.toIndex + 1), label: `${tag.name} · ${tag.toIndex - tag.fromIndex + 1}컷` }
+/** The motions holding the cut being edited. */
+export function tagsAt(view: EditorView): EditorTag[] {
+  return view.tags.filter((t) => t.fromIndex <= index(view) && index(view) <= t.toIndex)
+}
+
+/**
+ * The cuts a play goes through: the chosen motion if it holds the cut being edited, else the first that does,
+ * else every cut. A motion played once stops after its last cut, as the game plays it.
+ */
+export function playRange(view: EditorView, chosen: string | null = null): { frames: EditorFrame[]; label: string; once: boolean } {
+  const holding = tagsAt(view)
+  const tag = holding.find((t) => t.name === chosen) ?? holding[0]
+  if (!tag) return { frames: view.frames, label: `컷 ${view.frames.length}개`, once: false }
+  return { frames: view.frames.slice(tag.fromIndex, tag.toIndex + 1), label: `${tag.name} · ${tag.toIndex - tag.fromIndex + 1}컷`, once: tag.repeat !== 0 }
+}
+
+/** Motions whose cuts overlap share one bar, each name its own button, so none hides another. */
+function tagGroups(tags: EditorTag[]): { fromIndex: number; toIndex: number; tags: EditorTag[] }[] {
+  const groups: { fromIndex: number; toIndex: number; tags: EditorTag[] }[] = []
+  for (const tag of [...tags].sort((a, b) => a.fromIndex - b.fromIndex)) {
+    const last = groups[groups.length - 1]
+    if (last && tag.fromIndex <= last.toIndex) {
+      last.toIndex = Math.max(last.toIndex, tag.toIndex)
+      last.tags.push(tag)
+      continue
+    }
+    groups.push({ fromIndex: tag.fromIndex, toIndex: tag.toIndex, tags: [tag] })
+  }
+  return groups
 }
 
 export function index(view: EditorView): number {
@@ -53,8 +77,10 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const [at, setAt] = useState(0)
   const [light, setLight] = useState(false)
   const [tagEdit, setTagEdit] = useState<{ name: string | null; draft: TagDraft } | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   const previewRef = useRef<HTMLCanvasElement>(null)
-  const range = playRange(view)
+  const range = playRange(view, chosen)
+  const holding = tagsAt(view)
   const current = index(view)
   const cut = view.frames[current]
   const loopMs = range.frames.reduce((sum, f) => sum + f.durationMs, 0)
@@ -63,9 +89,10 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   useEffect(() => {
     if (!playing || range.frames.length === 0) return
     const frame = range.frames[at % range.frames.length]
-    const timer = setTimeout(() => setAt((n) => (n + 1) % range.frames.length), frame.durationMs)
+    const last = at % range.frames.length === range.frames.length - 1
+    const timer = setTimeout(() => (last && range.once ? setPlaying(false) : setAt((n) => (n + 1) % range.frames.length)), frame.durationMs)
     return () => clearTimeout(timer)
-  }, [playing, at, range.frames])
+  }, [playing, at, range.frames, range.once])
 
   useEffect(() => drawFit(previewRef.current, view, shown.cells, 72, 64), [view, shown])
 
@@ -79,6 +106,10 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
   const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요' : null
   const deleteWhy = view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null
+  const moveWhy = view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null
+  /** Each row of buttons has its own line of reasons under it, so no reason is cut off behind another. */
+  const rowWhy = [deleteWhy, view.restoreWhy].filter((w): w is string => w !== null).join(' · ')
+  const redoLine = `${checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : (redoWhy ?? '')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
 
   const openTag = (tag: EditorTag | null): void => {
     if (tag) return setTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
@@ -98,7 +129,17 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
         </button>
       </div>
       <div className="ed-tl-nav">
-        <strong className="ed-tl-title">{range.label} · 1배</strong>
+        {holding.length > 1 ? (
+          <select className="ed-tl-title ed-tl-pick" aria-label="재생할 동작" value={holding.find((t) => t.name === chosen)?.name ?? holding[0].name} onChange={(e) => setChosen(e.target.value)}>
+            {holding.map((t) => (
+              <option key={t.name} value={t.name}>
+                {t.name} · {t.toIndex - t.fromIndex + 1}컷 · 1배
+              </option>
+            ))}
+          </select>
+        ) : (
+          <strong className="ed-tl-title">{range.label} · 1배</strong>
+        )}
         <div className="ed-tl-buttons">
           <button type="button" className="ed-tl-step" aria-label="앞 컷" onClick={() => step(-1)}>
             ‹
@@ -122,21 +163,24 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
       </div>
       <div className="ed-tl-strip">
         <div className="ed-tl-tags">
-          {view.tags.map((tag) => (
-            <button
-              key={tag.name}
-              type="button"
-              className="ed-tl-tag"
-              style={{ left: tag.fromIndex * (THUMB_W + 4), width: (tag.toIndex - tag.fromIndex + 1) * (THUMB_W + 4) - 4 }}
-              title="동작 이름, 범위, 반복 고치기"
-              onClick={() => openTag(tag)}
-            >
-              {tag.name} · {tag.repeat === 0 ? '반복' : '한 번'}
-            </button>
+          {tagGroups(view.tags).map((group) => (
+            <div key={group.tags[0].name} className="ed-tl-tagrow" style={{ left: group.fromIndex * (THUMB_W + 4), width: (group.toIndex - group.fromIndex + 1) * (THUMB_W + 4) - 4 }}>
+              {group.tags.map((tag) => (
+                <button
+                  key={tag.name}
+                  type="button"
+                  className="ed-tl-tag"
+                  title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1} · 누르면 이름, 범위, 반복을 고칩니다`}
+                  onClick={() => {
+                    setChosen(tag.name)
+                    openTag(tag)
+                  }}
+                >
+                  {group.tags.length > 1 ? `${tag.name} ${tag.fromIndex + 1}–${tag.toIndex + 1}` : tag.name} · {tag.repeat === 0 ? '반복' : '한 번'}
+                </button>
+              ))}
+            </div>
           ))}
-          <button type="button" className="ed-tl-newtag" style={{ left: view.frames.length * (THUMB_W + 4) }} onClick={() => openTag(null)}>
-            동작 만들기
-          </button>
         </div>
         <div className="ed-tl-cuts">
           {view.frames.map((frame, i) => (
@@ -171,6 +215,9 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             이 컷 되돌리기
           </button>
         </div>
+        <span className="dim-text ed-tl-why" title={rowWhy}>
+          {rowWhy}
+        </span>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={current === 0} title={current === 0 ? '첫 컷입니다' : undefined} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
             ← 앞으로
@@ -188,16 +235,20 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             빈 컷 추가
           </button>
         </div>
+        <span className="dim-text ed-tl-why" title={moveWhy ?? ''}>
+          {moveWhy}
+        </span>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
           </button>
+          <button type="button" className="btn btn-sm" title="고른 컷(없으면 편집 중인 컷)으로 동작을 만듭니다" onClick={() => openTag(null)}>
+            동작 만들기
+          </button>
         </div>
-        <span className="dim-text ed-tl-why">
-          {checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : redoWhy}
-          {aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}
+        <span className="dim-text ed-tl-why" title={redoLine}>
+          {redoLine}
         </span>
-        <span className="dim-text ed-tl-why">{view.restoreWhy ? `되돌리기 꺼짐 · ${view.restoreWhy}` : deleteWhy ? `삭제 꺼짐 · ${deleteWhy}` : ''}</span>
       </div>
       {tagEdit ? (
         <TagEditor
@@ -233,17 +284,27 @@ function Cut(props: {
 }): React.JSX.Element {
   const { view, frame, n, editing } = props
   const ref = useRef<HTMLCanvasElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(String(frame.durationMs))
+  /** Set by Escape before the box loses focus, so the blur that follows saves nothing. */
+  const cancelled = useRef(false)
+  useEffect(() => {
+    if (editing) box.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [editing])
   useEffect(() => drawFit(ref.current, view, frame.cells, THUMB_W - 8, THUMB_H - 6), [view, frame.cells])
   useEffect(() => setText(String(frame.durationMs)), [frame.durationMs])
   const done = (): void => {
+    if (cancelled.current) {
+      cancelled.current = false
+      return setText(String(frame.durationMs))
+    }
     const ms = Number(text.trim())
     if (String(ms) === String(frame.durationMs)) return
     props.onDuration(ms)
     setText(String(frame.durationMs))
   }
   return (
-    <div className="ed-tl-cutbox">
+    <div className="ed-tl-cutbox" ref={box}>
       <button
         type="button"
         className="ed-tl-thumb"
@@ -269,7 +330,7 @@ function Cut(props: {
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
             if (e.key === 'Escape') {
-              setText(String(frame.durationMs))
+              cancelled.current = true
               e.currentTarget.blur()
             }
           }}
