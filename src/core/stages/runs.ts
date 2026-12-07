@@ -406,14 +406,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     }
   }
   const promptFile = join(dirPath, 'prompt.txt')
-  const drawingPrompt = [prepared.prompt, ...refs.map(({ name, file }) => `${name} — ${file}`)].join('\n\n')
+  const references = refs.length
+    ? refs.map(({ name, file }) => `${name} — ${file}`).join('\n')
+    : '참조 없음: 요청 글만으로 그립니다.'
+  const drawingPrompt = [prepared.prompt, references].join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
   const command = claude
     ? `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    : `내장 이미지 생성에 ${promptFile}의 전체 글과 위 참고 PNG를 전달하세요. 시안 PNG를 ${out}/candidate-1.png부터 candidate-${design.count}.png까지 각각 저장하세요.`
+    : `내장 이미지 생성에 ${promptFile}의 전체 글${refs.length ? '과 위 참조 PNG를' : '을'} 전달하세요. 시안 PNG를 ${out}/candidate-1.png부터 candidate-${design.count}.png까지 각각 저장하세요.`
   return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
 }
 

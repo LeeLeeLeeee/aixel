@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
+import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
 import { MotionScreen } from './stage/MotionScreen'
@@ -15,6 +16,10 @@ type Screen =
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
+  return <StageSettingsProvider><Screens /></StageSettingsProvider>
+}
+
+function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
 

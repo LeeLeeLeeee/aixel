@@ -1,0 +1,75 @@
+import { useState } from 'react'
+import { modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunChoice, type RunTool } from '../../shared/runs'
+import { useStageSettings } from './StageSettings'
+
+const KEY = 'aixel.runTool'
+
+export function saveTool(tool: RunTool): void {
+  localStorage.setItem(KEY, tool)
+}
+
+export function useRunChoice(allowAgy = false) {
+  const { settings, error } = useStageSettings()
+  const [tool, setTool] = useState<RunTool>(() => {
+    const last = localStorage.getItem(KEY)
+    return RUN_TOOLS.find((t) => t === last) ?? 'codex'
+  })
+  const [overrides, setOverrides] = useState<Partial<Record<RunTool, { account?: string; model?: string }>>>({})
+  const tools: RunTool[] = allowAgy && settings?.agyDesign ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
+  const shownTool = tools.includes(tool) ? tool : 'codex'
+  const defaults = shownTool === 'agy' ? null : settings?.runDefaults[shownTool]
+  const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []
+  const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
+  const model = overrides[shownTool]?.model ?? defaults?.model ?? ''
+  const choice: RunChoice = { tool: shownTool, account: account || null, model: model.trim() || null, effort: null }
+  const why = !settings ? error ?? '실행 설정을 읽는 중입니다…'
+    : account && !accounts.some((item) => item.name === account) ? '계정 폴더를 찾지 못했습니다. 다른 계정을 골라 주세요.'
+      : modelProblem(choice.model)
+  const change = (values: { account?: string; model?: string }): void =>
+    setOverrides((current) => ({ ...current, [shownTool]: { ...current[shownTool], ...values } }))
+  return { choice, tools, accounts, model, why, ready: settings !== null, setTool, change }
+}
+
+export function AccountSelect({ value, accounts, onChange, disabled }: {
+  value: string
+  accounts: { name: string; home: string }[]
+  onChange: (value: string) => void
+  disabled?: boolean
+}): React.JSX.Element {
+  return (
+    <select className="input input-sm" value={value} title={accounts.find((account) => account.name === value)?.home} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">CLI 기본 계정</option>
+      {accounts.map(({ name, home }) => <option key={name} value={name} title={home}>{name}</option>)}
+      {value && !accounts.some((item) => item.name === value) ? <option value={value} disabled>{value} (폴더 없음)</option> : null}
+    </select>
+  )
+}
+
+export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
+  pick: ReturnType<typeof useRunChoice>
+  toolLabel?: string
+  toolId?: string
+}): React.JSX.Element {
+  return (
+    <div className="run-choice">
+      <label className="run-pick">
+        <span className="hint">{toolLabel}</span>
+        <select id={toolId} className="input input-sm" value={pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool)} disabled={!pick.ready}>
+          {pick.tools.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}
+        </select>
+      </label>
+      {pick.choice.tool !== 'agy' ? (
+        <>
+          <label className="run-pick">
+            <span className="hint">계정</span>
+            <AccountSelect value={pick.choice.account ?? ''} accounts={pick.accounts} onChange={(account) => pick.change({ account })} disabled={!pick.ready} />
+          </label>
+          <label className="run-pick">
+            <span className="hint">모델</span>
+            <input className="input input-sm" placeholder="CLI 기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready} />
+          </label>
+        </>
+      ) : null}
+    </div>
+  )
+}

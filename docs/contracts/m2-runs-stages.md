@@ -26,6 +26,7 @@ M2의 세 조각이 같이 지키는 타입입니다. 실행기(M2-run)와 단�
 | `RunView`, `RunProgress`, `RunFailure` | 실행기 | 화면, CLI |
 | `RunResult`, `RunCell`, `OverlapCell` | 실행기. 겹친 칸은 코어 `src/core/aiDraft.ts`가 찾음 | 화면 |
 | `RunAcceptRequest`, `OverlapPick` | 화면 | 실행기 |
+| `RunAcceptResult` | 실행 IPC. 성공하면 갱신한 단계 화면을 함께 보냄 | 화면 |
 | `RunQueueView`, `RunLog` | 실행기 | 화면(라이브러리 실행 줄, 자세히), CLI |
 
 ## 정한 것
@@ -42,6 +43,7 @@ M2의 세 조각이 같이 지키는 타입입니다. 실행기(M2-run)와 단�
   - `mineCount`: 그사이 사람만 고친 칸 수. 그대로 남습니다.
   - `overlaps`: 둘 다 고쳐 색이 다른 칸. 받아들이기 전에 칸마다 `mine`이나 `ai`를 골라야 합니다.
 - **받아들이기는 해시를 확인합니다.** `RunAcceptRequest`의 `aiHash`와 `draftHash`가 지금과 다르면, 또는 겹친 칸 가운데 고르지 않은 칸이 있으면 거절합니다. 사람이 결과를 본 뒤 작업본이 바뀌어도 모르고 덮지 않습니다.
+- **다음 요청은 갱신된 해시를 씁니다.** 화면은 `acceptRun` 응답의 `stage`에서 작업본 해시를 바로 읽습니다. 02·03의 스크립트 결과가 최신 확정 판과 같으면 기존 판을 유지합니다.
 - **취소와 늦은 결과:** 취소하거나 같은 단계에 다시 요청하면 이전 실행은 `canceled`가 되고 열쇠가 끊깁니다. 그 뒤에 온 결과는 받지 않고 `lateResultRefused: true`로 남깁니다. 실패하거나 취소된 실행의 AI 작업본은 버리고 기록만 남깁니다.
 - **대기열은 CLI 실행과 앱 안 작업이 같이 씁니다.** `RunWorker`가 `cli`(Claude, Codex, agy와 계정, 모델)이거나 `app`(Python 단계 스크립트, M9의 렌더)입니다. 취소 규칙도 같습니다.
 - **게임 프로필이 없으면 `NO_PROFILE_DEFAULTS`를 씁니다:** 옆모습, 64×64 캔버스, 캐릭터 키 48칸, 팔레트는 고른 디자인에서 32색 안으로 제안. 값은 game-workbench의 사람 틀 키(64)와 작은 틀(48)을 보고 정한 제안입니다. 단계 담당이 실제로 돌려 보고 바꿔도 됩니다.

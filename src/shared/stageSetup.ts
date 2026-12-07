@@ -1,3 +1,4 @@
+import type { RunChoice } from './runs'
 import type { StageDefaults } from './stages'
 
 export interface CharacterSize {
@@ -6,9 +7,18 @@ export interface CharacterSize {
   characterHeight: number
 }
 
+export const ACCOUNT_TOOLS = ['claude', 'codex'] as const
+export type AccountTool = (typeof ACCOUNT_TOOLS)[number]
+export type RunDefaults = Pick<RunChoice, 'account' | 'model'>
+
 export interface StageSettings {
   pythonPath: string
   agyDesign: boolean
+  runDefaults: Record<AccountTool, RunDefaults>
+}
+
+export interface StageSettingsView extends StageSettings {
+  accounts: Record<AccountTool, { name: string; home: string }[]>
 }
 
 export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
@@ -22,8 +32,8 @@ export interface AixelStageSetupApi {
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>
-  getSettings(): Promise<StageSettings>
-  setSettings(settings: StageSettings): Promise<StageSettings>
+  getSettings(): Promise<StageSettingsView>
+  setSettings(settings: StageSettings): Promise<StageSettingsView>
   checkPython(): Promise<StagePythonStatus>
 }
 

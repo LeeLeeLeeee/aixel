@@ -20,6 +20,7 @@ import {
 import type { EditorAction, EditorLayer, EditorResult, EditorTarget, EditorView } from '../../shared/editor'
 import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
+import { EditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CheckPanel, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
@@ -395,6 +396,7 @@ export function Editor({
             ) : (
               <span className="ed-run-text">{runText ?? ''}</span>
             )}
+            <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} onStarted={(text) => setNote({ text, refused: false })} />
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <button type="button" className="ed-commit" onClick={onStage}>
               단계 화면에서 확인

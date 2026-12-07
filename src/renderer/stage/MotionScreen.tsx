@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react'
 import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
-import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunWorker } from '../../shared/runs'
+import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
-import { allowedTool, saveChoice, savedChoice } from '../common/choice'
+import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { Single, Slider } from './Picture'
 import './stage.css'
 import './motion.css'
 
-type MotionTool = 'claude' | 'codex'
-const TOOLS: MotionTool[] = ['claude', 'codex']
 const NEW_REQUEST: MotionRequest = { name: '', description: '', frameCount: 4, loop: true }
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
-const cli = (tool: MotionTool): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
+/** The other model's own CLI defaults: the account and model picked here belong to the tool that made the cuts. */
+const cli = (tool: RunTool): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
 
 interface Props {
   root: string
@@ -109,7 +108,8 @@ function MotionDetail({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [result, setResult] = useState<RunResult | null>(null)
-  const [tool, setTool] = useState(() => allowedTool(savedChoice().tool, TOOLS) as MotionTool)
+  const pick = useRunChoice()
+  const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
   const run = useAssetRuns(root, assetId).find((item) => item.target.stageId === stageId)
   const pending = run?.state === 'queued' || run?.state === 'running'
@@ -148,8 +148,9 @@ function MotionDetail({
   const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
   const canRun = !busy && !pending && !waiting
   const chosen = frameIds?.length ? frameIds : null
-  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : tool
+  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
+    if (worker === picked) saveTool(pick.choice.tool)
     const answer = await window.aixelRuns.startRun({ target, task, worker, seenDraftHash: motion.draftHash })
     if (!answer.ok) throw new Error(answer.error)
     if (task.kind === 'redo') onOpen(stageId)
@@ -232,9 +233,9 @@ function MotionDetail({
               <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
               <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
               <div className="motion-actions">
-                <ToolPicker tool={tool} onChange={setTool} />
-                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice || needsFrames || !reason.trim()} onClick={() => void act(() =>
-                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, cli(tool), view)
+                <ToolPicker pick={pick} />
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice || needsFrames || !reason.trim() || pick.why !== null} onClick={() => void act(() =>
+                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, picked, view)
                 )}>고른 컷 다시 요청</button>
                 <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
               </div>
@@ -247,7 +248,7 @@ function MotionDetail({
                 const saved = await window.aixelMotions.plan(target, currentPlan)
                 setView(saved)
                 setPlan(null)
-                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : cli(tool), saved)
+                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : picked, saved)
               })
             }}>
               <h2>컷 계획</h2>
@@ -262,13 +263,13 @@ function MotionDetail({
                 {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 <PlanTable plan={currentPlan} onChange={setPlan} />
                 <div className="motion-actions">
-                  {currentPlan.kind === 'draw' ? <ToolPicker tool={tool} onChange={setTool} /> : null}
+                  {currentPlan.kind === 'draw' ? <ToolPicker pick={pick} /> : null}
                   <button type="button" className="btn" onClick={() => void act(async () => {
                     setView(await window.aixelMotions.plan(target, currentPlan))
                     setPlan(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
-                  <button type="submit" className="btn">계획 승인하고 컷 만들기</button>
+                  <button type="submit" className="btn" disabled={currentPlan.kind === 'draw' && pick.why !== null}>계획 승인하고 컷 만들기</button>
                 </div>
               </fieldset>
             </form>
@@ -279,9 +280,9 @@ function MotionDetail({
               <p className="hint">동작이 틀렸을 때 한 번 다시 받을 수 있습니다. 두 결과를 보고 어느 쪽을 쓸지 고릅니다.</p>
               <label>동작이 틀린 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
               <div className="motion-actions">
-                <ToolPicker tool={tool} onChange={setTool} />
-                <button type="button" className="btn" disabled={!canRun || !reason.trim()} onClick={() => void act(() =>
-                  start({ kind: 'redo', redo: { kind: 'restart', reason } }, cli(tool), view)
+                <ToolPicker pick={pick} />
+                <button type="button" className="btn" disabled={!canRun || !reason.trim() || pick.why !== null} onClick={() => void act(() =>
+                  start({ kind: 'redo', redo: { kind: 'restart', reason } }, picked, view)
                 )}>전체 컷 다시 요청</button>
               </div>
             </section>
@@ -335,17 +336,12 @@ function MotionDetail({
   )
 }
 
-function ToolPicker({ tool, onChange }: { tool: MotionTool; onChange: (tool: MotionTool) => void }) {
+function ToolPicker({ pick }: { pick: ReturnType<typeof useRunChoice> }) {
   return (
-    <label>실행할 AI
-      <select className="input" value={tool} onChange={(e) => {
-        const picked = e.target.value === 'claude' ? 'claude' : 'codex'
-        saveChoice(picked)
-        onChange(picked)
-      }}>
-        {TOOLS.map((choice) => <option key={choice} value={choice}>{RUN_TOOL_LABELS[choice]}</option>)}
-      </select>
-    </label>
+    <div>
+      <RunChoiceFields pick={pick} />
+      {pick.why ? <p className="hint hint-warn">{pick.why}</p> : null}
+    </div>
   )
 }
 

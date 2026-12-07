@@ -112,12 +112,3 @@ export function codexArgs(spec: LaunchSpec): string[] {
     `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone ? DRAW_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
-
-/** A model name as one CLI argument: empty is the program's default, else why it cannot be used. */
-export function modelProblem(model: string | null): string | null {
-  if (model === null) return null
-  if (model.trim() === '' || /\s/.test(model)) return '모델 이름에는 띄어쓰기를 넣을 수 없습니다'
-  if (model.startsWith('-')) return '모델 이름은 -로 시작할 수 없습니다'
-  if (/\p{Cc}/u.test(model)) return '모델 이름에 보이지 않는 제어 문자가 있습니다'
-  return null
-}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { RunQueueView, RunView } from '../../shared/runs'
-import type { StagePythonStatus, StageSettings } from '../../shared/stageSetup'
+import { modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
+import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
+import { AccountSelect } from './RunChoice'
+import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
 import { queueText } from '../stage/words'
 
@@ -79,25 +81,35 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
 }
 
 function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
-  const [saved, setSaved] = useState<StageSettings | null>(null)
-  const [path, setPath] = useState('')
-  const [agy, setAgy] = useState(false)
+  const { settings, error, saveSettings } = useStageSettings()
+  const [edited, setEdited] = useState<StageSettings | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const [python, setPython] = useState<StagePythonStatus | null>(null)
+  const draft = edited ?? settings
   useEffect(() => {
-    void window.aixelStageSetup.getSettings().then((s) => {
-      setSaved(s)
-      setPath(s.pythonPath)
-      setAgy(s.agyDesign)
-    })
-    void window.aixelStageSetup.checkPython().then(setPython)
+    void window.aixelStageSetup.checkPython().then(setPython, () => setPython({ ok: false, error: 'Python 설정을 읽을 수 없습니다.' }))
   }, [])
-  const changed = saved !== null && (path !== saved.pythonPath || agy !== saved.agyDesign)
+  const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null))
+  const changed = !!edited && !!settings && (
+    edited.pythonPath !== settings.pythonPath || edited.agyDesign !== settings.agyDesign ||
+    ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
+      edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
+  )
   const save = async (): Promise<void> => {
-    const next = await window.aixelStageSetup.setSettings({ pythonPath: path, agyDesign: agy })
-    setSaved(next)
-    setPath(next.pythonPath)
-    setPython(null)
-    setPython(await window.aixelStageSetup.checkPython())
+    if (!draft) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await saveSettings(draft)
+      setEdited(null)
+      setPython(null)
+      setPython(await window.aixelStageSetup.checkPython())
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
   }
   return (
     <div className="settings" role="dialog" aria-label="설정">
@@ -107,21 +119,46 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
           닫기
         </button>
       </div>
-      <label className="field-label" htmlFor="python-path">
-        Python 경로 (02 픽셀, 03 정리 스크립트)
-      </label>
-      <input id="python-path" className="input" value={path} onChange={(e) => setPath(e.target.value)} />
-      <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
-      <label className="check-line">
-        <input type="checkbox" checked={agy} onChange={(e) => setAgy(e.target.checked)} />
-        01 디자인 시안을 agy로도 받기
-      </label>
-      <div className="settings-foot">
-        <span className="hint">{changed ? '바꾼 것이 있습니다' : '저장한 그대로입니다'}</span>
-        <button type="button" className="btn btn-sm" disabled={!changed} onClick={() => void save()}>
-          저장
-        </button>
-      </div>
+      {draft && settings ? (
+        <>
+          <label className="field-label" htmlFor="python-path">
+            Python 경로 (02 픽셀, 03 정리 스크립트)
+          </label>
+          <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
+          <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
+          <label className="check-line">
+            <input type="checkbox" checked={draft.agyDesign} onChange={(e) => setEdited({ ...draft, agyDesign: e.target.checked })} disabled={saving} />
+            01 디자인 시안을 agy로도 받기
+          </label>
+          {ACCOUNT_TOOLS.map((tool) => {
+            const defaults = draft.runDefaults[tool]
+            const update = (values: Partial<typeof defaults>): void =>
+              setEdited({ ...draft, runDefaults: { ...draft.runDefaults, [tool]: { ...defaults, ...values } } })
+            return (
+              <fieldset key={tool} className="settings-tool" disabled={saving}>
+                <legend>{RUN_TOOL_LABELS[tool]}</legend>
+                <div className="run-choice">
+                  <label className="run-pick">
+                    <span className="hint">기본 계정</span>
+                    <AccountSelect value={defaults.account ?? ''} accounts={settings.accounts[tool]} onChange={(account) => update({ account: account || null })} />
+                  </label>
+                  <label className="run-pick">
+                    <span className="hint">기본 모델</span>
+                    <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
+                  </label>
+                </div>
+                <p className="hint">{tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'} · {tool === 'claude' ? '~/.claude, ~/.claude-*' : '~/.codex, ~/.codex-*'}</p>
+              </fieldset>
+            )
+          })}
+          <div className="settings-foot">
+            <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '바꾼 것이 있습니다' : '저장한 그대로입니다')}</span>
+            <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>
+              저장
+            </button>
+          </div>
+        </>
+      ) : <p className="hint">{error ?? '설정을 읽는 중입니다…'}</p>}
     </div>
   )
 }
