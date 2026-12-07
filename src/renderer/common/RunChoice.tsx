@@ -38,7 +38,7 @@ export function AccountSelect({ value, accounts, onChange, disabled }: {
 }): React.JSX.Element {
   return (
     <select className="input input-sm" value={value} title={accounts.find((account) => account.name === value)?.home} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
-      <option value="">CLI 기본 계정</option>
+      <option value="">기본 계정</option>
       {accounts.map(({ name, home }) => <option key={name} value={name} title={home}>{name}</option>)}
       {value && !accounts.some((item) => item.name === value) ? <option value={value} disabled>{value} (폴더 없음)</option> : null}
     </select>
@@ -66,7 +66,7 @@ export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
           </label>
           <label className="run-pick">
             <span className="hint">모델</span>
-            <input className="input input-sm" placeholder="CLI 기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready} />
+            <input className="input input-sm" placeholder="기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready} />
           </label>
         </>
       ) : null}

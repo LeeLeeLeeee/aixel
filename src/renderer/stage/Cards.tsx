@@ -361,8 +361,8 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
       {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
       <p className="strong">범위: {scope}</p>
-      <div className="act-row">
-        {pick}
+      {pick}
+      <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
           {stage.def.candidates ? '시안 요청' : '실행'}
         </button>
@@ -407,8 +407,8 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
         ) : null}
       </div>
       <p className="strong">범위: {scope}</p>
-      <div className="act-row">
-        {pick}
+      {pick}
+      <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
           다시 요청
         </button>

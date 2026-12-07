@@ -58,12 +58,12 @@ export function EditorRun({ target, stage, run, docHash, onStarted }: {
         <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">
           <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
           <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <RunChoiceFields pick={pick} />
           {stage ? <p className="strong">범위: {scopeText(stage, task, null, workerScope(worker))}</p> : null}
-          <div className="settings-foot">
-            <span className="hint" role="status">{error ?? why ?? (busy ? '보내는 중입니다…' : '')}</span>
+          <RunChoiceFields pick={pick} />
+          <div className="run-actions">
             <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
           </div>
+          <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중입니다…' : '')}</p>
         </div>
       ) : null}
     </>

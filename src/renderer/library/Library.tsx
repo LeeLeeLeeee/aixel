@@ -438,10 +438,12 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
         </div>
       )}
       <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
-      <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-        에셋 만들기
-      </button>
-      <p className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
+      <div className="run-actions">
+        <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
+          에셋 만들기
+        </button>
+      </div>
+      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
     </section>
   )
 }

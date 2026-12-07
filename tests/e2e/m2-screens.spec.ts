@@ -186,7 +186,20 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const before = grid.cells[filled]
     const others = doc.palette.filter((c) => c !== before)
     await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before, after: others[0] }]], waitAfterFirstMs: 6000 }))
+    // Every run form: AI, 계정 and 모델 on one line, the button under them, and the why slot keeps the button in place.
+    const redoButton = page.getByRole('button', { name: '다시 요청', exact: true })
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('')
+    await expect(page.getByText('무엇이 아쉬운지 적어야 보낼 수 있습니다.')).toBeVisible()
+    const toolBox = (await page.getByRole('combobox', { name: '실행할 AI', exact: true }).boundingBox())!
+    const accountBox = (await page.getByRole('combobox', { name: '계정', exact: true }).boundingBox())!
+    const modelBox = (await page.getByLabel('모델', { exact: true }).boundingBox())!
+    const redoBox = (await redoButton.boundingBox())!
+    expect(accountBox.y).toBe(toolBox.y)
+    expect(modelBox.y).toBe(toolBox.y)
+    expect(redoBox.y).toBeGreaterThan(modelBox.y + modelBox.height)
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('눈을 한 칸 넓혀 주세요')
+    await expect(redoButton).toBeEnabled()
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-default-model')
     await page.getByRole('combobox', { name: '계정', exact: true }).selectOption('')
     await page.getByLabel('모델', { exact: true }).fill('test-redo-model')
