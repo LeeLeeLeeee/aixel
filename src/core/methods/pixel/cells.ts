@@ -2,16 +2,12 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange } from '../../edits'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import type { MethodContext } from '../../method'
-import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../../png'
+import { blankImage, decodePng, encodePng, isHexColor, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { Cel, FxLayer, PixelDocument, PixelLayer } from './document'
+import type { CellEdit } from './tools/grid'
 
-export interface CellEdit {
-  x: number
-  y: number
-  /** Colour the cell must have now (`null` = transparent). If any differs, nothing changes. */
-  before: string | null
-  after: string | null
-}
+/** `before` is the colour the cell must have now (`null` = transparent). If any differs, nothing changes. */
+export type { CellEdit }
 
 /**
  * Pixel edit of one layer and frame. `celBefore`/`celAfter` are filled in when applied, so undo and redo put
@@ -66,15 +62,21 @@ export async function applyCellsChange(
   const palette = new Set(doc.palette)
   const outside = change.cells.filter((c) => c.after !== null && !palette.has(c.after))
   if (outside.length > 0) throw new Error(`팔레트 밖 색은 쓸 수 없습니다: ${[...new Set(outside.map((c) => c.after))].join(', ')}`)
-  const cel = current ?? { image: { hash: '', ext: 'png' }, x: 0, y: 0, z: 0 }
-  const image = current ? decodePng(await ctx.blobs.get(current.image)) : blankImage(doc.width, doc.height)
+  for (const c of change.cells) {
+    if (c.x < 0 || c.y < 0 || c.x >= doc.width || c.y >= doc.height) throw new Error(`캔버스 밖 칸: (${c.x}, ${c.y})`)
+  }
+  let cel = current ?? { image: { hash: '', ext: 'png' }, x: 0, y: 0, z: 0 }
+  let image = current ? decodePng(await ctx.blobs.get(current.image)) : blankImage(doc.width, doc.height)
+  if (change.cells.some((c) => !insideCel(image, cel, c.x, c.y))) {
+    // A cel cut to its picture (as .aseprite stores them) grows to hold both its old picture and the new cells,
+    // so pixels it had outside the canvas are kept.
+    const widened = widen(image, cel, change.cells)
+    image = widened.image
+    cel = { ...cel, x: widened.x, y: widened.y }
+  }
   const mismatched: string[] = []
   for (const c of change.cells) {
-    const lx = c.x - cel.x
-    const ly = c.y - cel.y
-    if (c.x < 0 || c.y < 0 || c.x >= doc.width || c.y >= doc.height) throw new Error(`캔버스 밖 칸: (${c.x}, ${c.y})`)
-    if (lx < 0 || ly < 0 || lx >= image.width || ly >= image.height) throw new Error(`셀 그림 밖 칸: (${c.x}, ${c.y})`)
-    const now = pixelAt(image, lx, ly)
+    const now = insideCel(image, cel, c.x, c.y) ? pixelAt(image, c.x - cel.x, c.y - cel.y) : null
     if (now !== c.before) mismatched.push(`(${c.x}, ${c.y}) 지금 ${now ?? '투명'}`)
   }
   if (mismatched.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${mismatched.slice(0, 8).join(', ')}`)
@@ -85,6 +87,22 @@ export async function applyCellsChange(
     doc: withCel(doc, layerIndex, layer, change.frameId, next),
     recorded: { ...change, celBefore: current, celAfter: next } as CellsChange
   }
+}
+
+function insideCel(image: Rgba, cel: Cel, x: number, y: number): boolean {
+  const lx = x - cel.x
+  const ly = y - cel.y
+  return lx >= 0 && ly >= 0 && lx < image.width && ly < image.height
+}
+
+function widen(image: Rgba, cel: Cel, cells: CellEdit[]): { image: Rgba; x: number; y: number } {
+  const xs = [cel.x, cel.x + image.width - 1, ...cells.map((c) => c.x)]
+  const ys = [cel.y, cel.y + image.height - 1, ...cells.map((c) => c.y)]
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  const out = blankImage(Math.max(...xs) - x + 1, Math.max(...ys) - y + 1)
+  paste(out, image, cel.x - x, cel.y - y)
+  return { image: out, x, y }
 }
 
 function replay(

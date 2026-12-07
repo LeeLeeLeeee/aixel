@@ -47,3 +47,7 @@ void app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
+
+// Pixel editor (M1).
+import { registerEditorIpc } from './editor'
+void app.whenReady().then(registerEditorIpc)

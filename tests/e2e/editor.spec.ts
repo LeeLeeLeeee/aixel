@@ -1,0 +1,183 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
+import { layerGrid } from '../../src/core/methods/pixel/grid'
+import type { AixelEditorApi } from '../../src/shared/api'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+const GREEN = '#8ea26a'
+
+// Opens the built app, opens an asset in the editor, draws, undoes, and sees an AI edit from outside.
+// AIXEL_E2E_PICTURE uses a real picture (copy) instead of the small sample; AIXEL_E2E_SHOTS saves screenshots there.
+test('editor draws, undoes, refuses a clashing edit and shows outside edits', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-ed-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    let png = process.env.AIXEL_E2E_PICTURE
+    if (!png) {
+      const image = blankImage(24, 16)
+      for (let i = 4; i < 12; i++) setPixel(image, i, 8, DARK)
+      png = join(temp, '기준그림.png')
+      await writeFile(png, encodePng(image))
+    }
+    const { assetId, palette } = await importPicture(lib, png, { name: '생쥐 2' })
+    const extra = [RED, GREEN].filter((c) => !palette.includes(c))
+    const ai = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    if (extra.length > 0) {
+      const d = await ai.readDraft()
+      await ai.applyEdit({
+        author: 'tool:test',
+        reason: '시험 색',
+        baseHash: documentHash(d.document),
+        changes: [{ type: 'value', path: ['palette'], before: d.document.palette, after: [...d.document.palette, ...extra] }]
+      })
+    }
+
+    // A reference picture with one colour that is not in the palette, then a confirmed v1 to compare with.
+    const refImage = blankImage(8, 8)
+    setPixel(refImage, 0, 6, '#96a662')
+    const refBlob = await ai.asset.blobs.put(encodePng(refImage), 'png')
+    const withRef = await ai.readDraft()
+    await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '01 디자인 v2').changes })
+    await ai.commitVersion('human')
+
+    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '생쥐 2' }).click()
+    await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    const base = (extra.length > 0 ? 1 : 0) + 1
+    await expect(page.locator('.ed-history-row')).toHaveCount(base)
+
+    // Pick red, draw one cell at (0, 0).
+    await page.getByRole('button', { name: RED, exact: true }).click()
+    const hit = page.locator('.ed-hit')
+    const box = await hit.boundingBox()
+    if (!box) throw new Error('no canvas')
+    const zoomText = await page.locator('.ed-zoom span').innerText()
+    const zoom = Number.parseInt(zoomText, 10)
+    const at = (x: number, y: number): [number, number] => [box.x + x * zoom + zoom / 2, box.y + y * zoom + zoom / 2]
+    await page.mouse.move(...at(0, 0))
+    await page.mouse.down()
+    await page.mouse.move(...at(3, 0))
+    await page.mouse.up()
+    await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
+    await expect(page.locator('.ed-history-row').first()).toContainText('4칸')
+    await expect(page.locator('.ed-cursor')).toContainText('칸 (3, 0)')
+
+    // An AI run paints (1, 1) from outside: the window reads it again.
+    let d = await ai.readDraft()
+    await ai.applyEdit({ author: 'run:r7-codex', reason: '눈을 한 칸 넓힘', baseHash: documentHash(d.document), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 1, y: 1, before: null, after: GREEN }] } as never] })
+    await expect(page.locator('.ed-msg')).toContainText('다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(base + 2)
+    await expect(page.locator('.ed-history-row').first()).toContainText('실행 r7-codex')
+
+    // A person's edit computed from the picture before an AI edit to the same cell is refused by the before check.
+    // (Sent through the window's API so the timing is certain; the window re-reads the AI edit on its own.)
+    d = await ai.readDraft()
+    await ai.applyEdit({ author: 'run:r7-codex', reason: '배 아래 칸', baseHash: documentHash(d.document), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 2, y: 2, before: null, after: GREEN }] } as never] })
+    await expect(page.locator('.ed-history-row')).toHaveCount(base + 3)
+    const target = { root: lib.root, assetId }
+    const clash = await page.evaluate(
+      (t) => (globalThis as unknown as { aixelEditor: AixelEditorApi }).aixelEditor.editorAct(t, { type: 'cells', layerId: 'body', cells: [{ x: 2, y: 2, before: null, after: '#c0602e' }] }),
+      target
+    )
+    expect(clash.ok).toBe(false)
+    if (!clash.ok) expect(clash.error).toContain('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    if (shots) await page.screenshot({ path: join(shots, 'editor-outside-change.png') })
+
+    // Undo takes back the newest entry, whoever made it.
+    const rows = await page.locator('.ed-history-row').count()
+    await page.getByRole('button', { name: '되돌리기' }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows - 1)
+    await page.getByRole('button', { name: '다시 하기' }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows)
+
+    // Select the drawn line and move it one cell down with the arrow key: one more history entry.
+    await page.getByRole('button', { name: '사각형 선택' }).click()
+    await page.mouse.move(...at(0, 0))
+    await page.mouse.down()
+    await page.mouse.move(...at(3, 0))
+    await page.mouse.up()
+    await expect(page.locator('.ed-sel')).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows + 1)
+    await expect(page.locator('.ed-history-row').first()).toContainText('손으로 고침')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '연필' }).click()
+
+    // A stroke keeps the cells it started on: an AI edit to one of them while the button is held is refused,
+    // not painted over, even though the window re-read the AI edit before the button came up.
+    d = await ai.readDraft()
+    const bodyLayer = d.document.layers.find((l) => l.id === 'body')
+    if (!bodyLayer) throw new Error('no body layer')
+    const was = (await layerGrid(d.document, { blobs: ai.asset.blobs }, bodyLayer, 'f1')).cells[6]
+    await page.mouse.move(...at(5, 0))
+    await page.mouse.down()
+    await page.mouse.move(...at(6, 0))
+    await ai.applyEdit({ author: 'run:r7-codex', reason: '획 도중', baseHash: documentHash(d.document), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 6, y: 0, before: was, after: was === GREEN ? DARK : GREEN }] } as never] })
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
+    await page.mouse.up()
+    await expect(page.locator('.ed-msg')).toContainText('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
+
+    // Grid off, flip on (design 3-1e).
+    await page.getByRole('button', { name: /격자/ }).click()
+    await page.getByRole('button', { name: /좌우 뒤집어 보기/ }).click()
+    if (shots) await page.screenshot({ path: join(shots, 'editor-grid-off-flip-on.png') })
+    await page.getByRole('button', { name: /좌우 뒤집어 보기/ }).click()
+    await page.getByRole('button', { name: /격자/ }).click()
+
+    // The picker refuses a reference colour outside the palette and offers the nearest one (design 3-1d).
+    await page.getByRole('button', { name: '스포이트' }).click()
+    await page.mouse.click(...at(0, 6))
+    await expect(page.locator('.ed-pal-note')).toContainText('#96a662는 팔레트에 없어 칠할 수 없습니다')
+    if (shots) await page.screenshot({ path: join(shots, 'editor-picker-refused.png') })
+    await page.getByRole('button', { name: '가장 가까운 색 쓰기' }).click()
+    await expect(page.locator('.ed-pal-note')).toContainText('가장 가까운 색')
+    if (shots) await page.screenshot({ path: join(shots, 'editor-nearest-colour.png') })
+
+    // Before/after slider against the confirmed v1.
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+    await expect(page.locator('.ed-tag').last()).toContainText('칸 다름')
+    if (shots) await page.screenshot({ path: join(shots, 'editor-compare.png') })
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+
+    // While comparing, arrows and Delete do not change cells, even with a selection made before.
+    await page.getByRole('button', { name: '사각형 선택' }).click()
+    await page.mouse.move(...at(0, 1))
+    await page.mouse.down()
+    await page.mouse.move(...at(3, 1))
+    await page.mouse.up()
+    const kept = await page.locator('.ed-history-row').count()
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Delete')
+    await expect(page.locator('.ed-msg')).toContainText('전후 비교 중에는 칸을 바꾸지 않습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(kept)
+    await page.getByRole('button', { name: /전후 비교/ }).click()
+    await page.keyboard.press('Escape')
+
+    // Add a colour that is not in the palette yet, then the picker refuses a reference colour and offers the nearest.
+    await page.getByRole('button', { name: '색 추가' }).click()
+    await page.getByLabel('색 값').fill('#2a5a7b')
+    await page.getByRole('button', { name: '넣기' }).click()
+    await expect(page.getByRole('button', { name: '#2a5a7b', exact: true })).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 'editor-touch.png') })
+    await app.close()
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

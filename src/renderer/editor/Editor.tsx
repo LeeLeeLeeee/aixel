@@ -1,0 +1,462 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  cellAt,
+  clearRect,
+  colorsOutside,
+  copyRect,
+  floodFill,
+  moveRect,
+  nearestColor,
+  pasteEdits,
+  rectFromCorners,
+  replaceColor,
+  strokeEdits,
+  withEdits,
+  type CellEdit,
+  type Clip,
+  type Point,
+  type Rect
+} from '../../core/methods/pixel/tools'
+import type { EditorAction, EditorLayer, EditorResult, EditorTarget, EditorView } from '../../shared/editor'
+import icon from '../assets/icon-64.png'
+import { Canvas, type Look } from './Canvas'
+import { compositeCells, colorSeenAt, gridOf } from './paint'
+import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import './editor.css'
+
+type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select'
+
+const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[] = [
+  { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
+  { id: 'eraser', label: '지우개', key: 'e', d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
+  { id: 'picker', label: '스포이트', key: 'i', d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
+  {
+    id: 'fill',
+    label: '채우기',
+    key: 'g',
+    d: 'M9 3.5 L15.5 10 L9.5 16 L3.5 10 L8 5.5 M3.5 10 H15.5 M17 12.5 C18 14 18 15.5 17 15.5 C16 15.5 16 14 17 12.5',
+    hint: '채우기 (G) · 이어진 같은 색 칸을 칠함, 선택이 있으면 그 안만'
+  },
+  { id: 'swap', label: '색 바꾸기', key: 'r', d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 누른 칸의 색을 레이어 전체에서, 선택이 있으면 그 안에서 바꿈' },
+  {
+    id: 'select',
+    label: '사각형 선택',
+    key: 'm',
+    d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
+    hint: '사각형 선택 (M) · 화살표로 한 칸씩 옮김, ⌘C ⌘V 복사와 붙여넣기, Delete 지우기, Esc 풀기'
+  }
+]
+
+const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
+
+interface Note {
+  text: string
+  refused: boolean
+}
+
+function firstEditable(view: EditorView): string | null {
+  return [...view.layers].reverse().find((l) => l.lockedWhy === null)?.id ?? null
+}
+
+function fitZoom(view: EditorView, box: HTMLElement | null): number {
+  if (!box) return 8
+  const z = Math.floor(Math.min((box.clientWidth - 48) / view.width, (box.clientHeight - 48) / view.height))
+  return Math.max(1, Math.min(32, z))
+}
+
+export function Editor({ target, onBack }: { target: EditorTarget; onBack: () => void }): React.JSX.Element {
+  const [view, setView] = useState<EditorView | null>(null)
+  const [openError, setOpenError] = useState<string | null>(null)
+  const [note, setNote] = useState<Note | null>(null)
+  const [tool, setTool] = useState<Tool>('pencil')
+  const [color, setColor] = useState<string | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [look, setLook] = useState<Look>('plain')
+  const [flip, setFlip] = useState(false)
+  const [grid, setGrid] = useState(true)
+  const [compare, setCompare] = useState(false)
+  const [hiddenView, setHiddenView] = useState(false)
+  const [zoom, setZoom] = useState(0)
+  const [selection, setSelection] = useState<Rect | null>(null)
+  const [clip, setClip] = useState<Clip | null>(null)
+  const [palNote, setPalNote] = useState<PaletteNote>({ kind: 'none' })
+  /** The stroke being drawn, shown before it is saved. */
+  const [live, setLive] = useState<{ layerId: string; cells: CellEdit[] } | null>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  /**
+   * The drag in progress. A pencil or eraser stroke keeps the layer, colour and cells it started on: its `before`
+   * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
+   */
+  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
+  const queue = useRef<Promise<void>>(Promise.resolve())
+
+  const accept = useCallback((result: EditorResult) => {
+    if (result.view) setView(result.view)
+    if (!result.ok) setNote({ text: result.error, refused: true })
+    else if (result.message) setNote({ text: result.message, refused: false })
+  }, [])
+
+  useEffect(() => {
+    void window.aixelEditor.openEditor(target).then((result) => {
+      if (!result.ok && !result.view) setOpenError(result.error)
+      accept(result)
+    })
+    const off = window.aixelEditor.onEditorChanged(accept)
+    return () => {
+      off()
+      void window.aixelEditor.editorClose()
+    }
+  }, [target, accept])
+
+  // First open: zoom to fit, pick the front-most layer that can be drawn and the first palette colour.
+  useEffect(() => {
+    if (!view) return
+    if (zoom === 0) setZoom(fitZoom(view, stageRef.current))
+    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(firstEditable(view))
+    if (color === null) setColor(view.palette[0] ?? null)
+  }, [view, zoom, activeId, color])
+
+  const layers = useMemo(() => new Map((view?.layers ?? []).map((l) => [l.id, l])), [view])
+  const shown = useMemo(() => {
+    const layer = live ? layers.get(live.layerId) : undefined
+    if (!view || !live || !layer) return layers
+    const next = new Map(layers)
+    next.set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
+    return next
+  }, [view, layers, live])
+  const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
+  const active = activeId ? (layers.get(activeId) ?? null) : null
+  /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
+  const paintColor = view && color && view.palette.includes(color) ? color : null
+
+  /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
+  const send = useCallback(
+    (call: () => Promise<EditorResult>) => {
+      queue.current = queue.current.then(async () => accept(await call()))
+    },
+    [accept]
+  )
+  const act = useCallback((action: EditorAction) => send(() => window.aixelEditor.editorAct(target, action)), [send, target])
+
+  /** Shows the cells at once, then saves them as one edit bundle. */
+  const applyCells = (layer: EditorLayer, cells: CellEdit[]): void => {
+    if (!view || cells.length === 0) return
+    const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
+    setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
+    act({ type: 'cells', layerId: layer.id, cells })
+  }
+
+  const drawable = (): EditorLayer | null => {
+    if (!active) {
+      setNote({ text: '그릴 레이어가 없습니다. 레이어를 하나 만들어 주세요', refused: true })
+      return null
+    }
+    if (active.lockedWhy) {
+      setNote({ text: active.lockedWhy, refused: true })
+      return null
+    }
+    return active
+  }
+
+  const pick = (cell: Point): void => {
+    if (!view) return
+    const seen = colorSeenAt(view, layers, cell.x, cell.y)
+    if (seen === null) {
+      setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
+      return
+    }
+    if (view.palette.includes(seen)) {
+      setColor(seen)
+      setPalNote({ kind: 'none' })
+      return
+    }
+    const from = [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
+    setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
+  }
+
+  const onCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
+    if (!view) return
+    if (tool === 'picker') {
+      if (kind !== 'move') pick(cell)
+      return
+    }
+    if (tool === 'select') {
+      if (kind === 'down') stroke.current = { samples: [], start: cell }
+      const start = stroke.current?.start
+      if (start) setSelection(rectFromCorners({ width: view.width, height: view.height, cells: [] }, start, cell))
+      if (kind === 'up') stroke.current = null
+      return
+    }
+    if (tool === 'pencil' || tool === 'eraser') {
+      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null }
+      else stroke.current?.samples.push(cell)
+      const current = stroke.current
+      if (!current) return
+      const { samples, layer: from, paint = null } = current
+      const usable = from && !from.lockedWhy && (paint || tool === 'eraser')
+      if (kind !== 'up') {
+        if (usable) setLive({ layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) })
+        return
+      }
+      stroke.current = null
+      setLive(null)
+      if (!from) return void drawable()
+      if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
+      if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint))
+    }
+    if (kind !== 'down') return
+    const layer = drawable()
+    if (!layer) return
+    if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+    const g = gridOf(view, layer)
+    if (tool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, paintColor, selection ?? undefined))
+    const from = cellAt(g, cell.x, cell.y)
+    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
+    const edits = replaceColor(g, from, paintColor, selection ?? undefined)
+    if (edits.length > 0) setNote({ text: `${from} → ${paintColor} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
+    applyCells(layer, edits)
+  }
+
+  const moveBy = (dx: number, dy: number): void => {
+    const layer = drawable()
+    if (!view || !layer) return
+    const rect = selection ?? { x: 0, y: 0, width: view.width, height: view.height }
+    const result = moveRect(gridOf(view, layer), rect, dx, dy)
+    if (!result.ok) return setNote({ text: result.reason, refused: true })
+    if (selection) setSelection(result.rect)
+    applyCells(layer, result.edits)
+  }
+
+  const copy = (): void => {
+    if (!view || !active) return
+    const rect = selection ?? { x: 0, y: 0, width: view.width, height: view.height }
+    setClip(copyRect(gridOf(view, active), rect))
+    setNote({ text: `「${active.name}」의 ${rect.width}×${rect.height}칸을 복사했습니다`, refused: false })
+  }
+
+  const paste = (): void => {
+    const layer = drawable()
+    if (!view || !layer || !clip) return
+    const outside = colorsOutside(clip, view.palette)
+    if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 붙이지 않았습니다: ${outside.slice(0, 4).join(', ')}`, refused: true })
+    const at = selection ? { x: selection.x, y: selection.y } : clip.origin
+    setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
+    setTool('select')
+    applyCells(layer, pasteEdits(gridOf(view, layer), clip, at))
+  }
+
+  const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
+  const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.target instanceof HTMLInputElement) return
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+      if (mod && key === 'z') {
+        e.preventDefault()
+        return e.shiftKey ? redo() : undo()
+      }
+      if (mod && key === 'c') return copy()
+      const changesCells = (mod && key === 'v') || key in ARROWS || key === 'delete' || key === 'backspace'
+      if (compare && changesCells) {
+        // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
+        if (!(key in ARROWS)) setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })
+        return
+      }
+      if (mod && key === 'v') return paste()
+      if (mod) return
+      const arrow = ARROWS[key]
+      if (arrow) {
+        e.preventDefault()
+        return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
+      }
+      if (key === 'escape') return setSelection(null)
+      if ((key === 'delete' || key === 'backspace') && selection && view) {
+        const layer = drawable()
+        if (layer) applyCells(layer, clearRect(gridOf(view, layer), selection))
+        return
+      }
+      const t = TOOLS.find((x) => x.key === key)
+      if (t) setTool(t.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  if (!view) {
+    return (
+      <div className="app">
+        <EditorHeader name="" stage="" onBack={onBack} />
+        <p className="note ed-open-note">{openError ? `편집기를 열지 못했습니다: ${openError}` : '작업본을 읽는 중입니다…'}</p>
+      </div>
+    )
+  }
+
+  const hint = compare ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요' : (TOOLS.find((t) => t.id === tool)?.hint ?? '')
+  const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
+    { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
+    { label: '격자', on: grid, w: 60, set: () => setGrid(!grid) },
+    { label: '전후 비교', on: compare, w: 120, set: () => setCompare(!compare), disabledWhy: view.compare ? undefined : '확정한 판이 없어 견줄 것이 없습니다' }
+  ]
+
+  return (
+    <div className="app ed-app">
+      <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
+        <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
+        <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target, view.docHash))}>
+          판 확정
+        </button>
+      </EditorHeader>
+      <div className="ed-body">
+        <nav className="ed-tools" aria-label="도구">
+          <span className="ed-tools-label">도구</span>
+          {TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={tool === t.id}
+              className="ed-tool"
+              style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
+              onClick={() => setTool(t.id)}
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                <path d={t.d} />
+              </svg>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="ed-center">
+          <div className="ed-viewbar">
+            <span className="dim-text">보기</span>
+            <div className="ed-seg">
+              {(
+                [
+                  ['plain', '그대로'],
+                  ['shape', '실루엣'],
+                  ['grey', '흑백']
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={look === id}
+                  style={{ background: look === id ? '#404040' : 'transparent', color: look === id ? '#ffffff' : '#a3a3a3' }}
+                  onClick={() => setLook(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {toggles.map((o) => (
+              <ToggleButton key={o.label} {...o} />
+            ))}
+            <div aria-hidden="true" className="ed-divider" />
+            <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
+            <div className="ed-zoom">
+              <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom - 1))}>
+                −
+              </button>
+              <span>{zoom}배</span>
+              <button type="button" aria-label="크게 보기" disabled={zoom >= 48} onClick={() => setZoom(Math.min(48, zoom + 1))}>
+                +
+              </button>
+            </div>
+          </div>
+          <div className="ed-canvas-area" ref={stageRef}>
+            {zoom > 0 ? (
+              <Canvas
+                view={view}
+                layers={shown}
+                zoom={zoom}
+                flip={flip}
+                grid={grid}
+                look={look}
+                fadeAbove={hiddenView ? activeId : null}
+                compare={compare}
+                selection={selection}
+                onCell={onCell}
+                onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
+              />
+            ) : null}
+          </div>
+          <div className="ed-status">
+            <span className="ed-hint">{hint}</span>
+            <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
+              {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
+            </span>
+          </div>
+          <OneXPreview view={view} cells={composite} />
+          <HistoryPanel rows={view.history} canUndo={view.canUndo} canRedo={view.canRedo} onUndo={undo} onRedo={redo} />
+        </section>
+        <aside className="ed-side">
+          <PalettePanel
+            view={view}
+            color={paintColor}
+            note={palNote}
+            onPick={(hex) => {
+              setColor(hex)
+              setPalNote(palNote.kind === 'refused' && hex === palNote.nearest ? { kind: 'nearest', color: hex } : { kind: 'none' })
+            }}
+            onNote={setPalNote}
+            onAdd={(hex) => {
+              act({ type: 'addColor', color: hex })
+              setColor(hex)
+            }}
+            onEdit={(from, to) => {
+              act({ type: 'editColor', from, to })
+              setColor(to)
+            }}
+          />
+          <LayersPanel
+            view={view}
+            activeId={activeId}
+            onActive={setActiveId}
+            onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
+            onMove={(layer, delta) => act({ type: 'moveLayer', layerId: layer.id, delta })}
+            onRename={(layer, name) => act({ type: 'renameLayer', layerId: layer.id, name })}
+            onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
+            onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
+          />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }): React.JSX.Element {
+  const disabled = o.disabledWhy !== undefined
+  return (
+    <button
+      type="button"
+      aria-pressed={o.on}
+      disabled={disabled}
+      title={o.disabledWhy}
+      className="ed-toggle"
+      style={{ width: o.w, background: o.on ? '#404040' : 'transparent', color: o.on ? '#ffffff' : disabled ? '#8f8f8f' : '#a3a3a3' }}
+      onClick={o.set}
+    >
+      {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{disabled ? '판 없음' : o.on ? '켬' : '끔'}</span>
+    </button>
+  )
+}
+
+function EditorHeader({ name, stage, onBack, children }: { name: string; stage: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
+  return (
+    <header className="top">
+      <img src={icon} alt="" width={24} height={24} />
+      <span className="brand">aixel</span>
+      <span className="crumb-sep">/</span>
+      <button type="button" className="ed-crumb-link" onClick={onBack}>
+        라이브러리
+      </button>
+      <span className="crumb-sep">/</span>
+      <span className="ed-crumb-dim">{name}</span>
+      <span className="crumb-sep">/</span>
+      <h1 className="ed-title">{stage ? `${stage} · 손질 화면` : '손질 화면'}</h1>
+      <div className="ed-head-right">{children}</div>
+    </header>
+  )
+}
