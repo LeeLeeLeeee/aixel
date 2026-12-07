@@ -37,6 +37,8 @@ export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFi
 
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
 export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
+  const method = getMethod(asset.meta.method)
+  if (method.graph) return method.graph(asset)
   const request = await readKindRequest(asset)
   if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)

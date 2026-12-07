@@ -7,6 +7,7 @@ import { importPicture } from '../core/importPicture'
 import { createLibrary, openLibrary } from '../core/library'
 import { confirmStage } from '../core/stages'
 import { exportStageOf, stageGraph } from '../core/stages/kinds'
+import { importPictureSet } from '../core/methods/pictureSet/import'
 import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { documentHash, StageStore } from '../core/stage'
@@ -22,6 +23,8 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel import-picture <라이브러리> <그림.png> [--name 이름] [--kind character] [--palette 팔레트.gpl|asset.json]
       그림 한 장을 새 픽셀 에셋의 04 손질 작업본으로 들여옵니다. 확정은 하지 않습니다.
       같은 폴더에 asset.json이 있으면 이름(displayName)과 팔레트(palette.colors)를 거기서 읽습니다.
+  aixel import-set <라이브러리> <PNG 또는 폴더> [--name 이름] [--kind character] [--asset assetId]
+      그림 세트를 01 가져오기 작업본으로 들여옵니다. 확정은 하지 않습니다.
   aixel confirm <라이브러리> <assetId>
       사람이 작업본을 확인하고 다음 판으로 확정합니다.
   aixel export <라이브러리> <assetId>
@@ -94,6 +97,14 @@ async function run(argv: string[]): Promise<void> {
       const palette = options.palette ? await readPaletteFile(options.palette) : side.palette ?? undefined
       const result = await importPicture(lib, png, { name, kind, palette })
       console.log(`들여왔습니다: ${name}\nassetId ${result.assetId}\n팔레트 ${result.palette.length}색 · 04 손질 작업본 · 확정 전`)
+      return
+    }
+    case 'import-set': {
+      const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
+      const kind = options.kind ?? 'character'
+      if (!isAssetKind(kind)) throw new Error(`모르는 종류: ${kind}`)
+      const asset = await importPictureSet(lib, need(positional, 1, 'PNG 또는 폴더'), { name: options.name, kind, assetId: options.asset })
+      console.log(`들여왔습니다: ${asset.meta.name}\nassetId ${asset.meta.assetId}\n01 가져오기 작업본 · 확정 전`)
       return
     }
     case 'confirm': {

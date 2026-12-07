@@ -5,6 +5,8 @@ import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChang
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
+import { getMethod } from '../method'
+import { viewMethodStage } from './methodStage'
 import { checkPixelDocument } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
@@ -382,7 +384,18 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   }
 }
 
+async function ownMethodStage(target: StageTarget) {
+  const asset = await stageAsset(target)
+  const graph = getMethod(asset.meta.method).graph?.(asset)
+  if (!graph) return null
+  const def = graph.stages.find(({ id }) => id === target.stageId)
+  if (!def) throw new Error('이 에셋에 해당 단계가 없습니다')
+  return { asset, def }
+}
+
 export async function openStage(target: StageTarget): Promise<StageView> {
+  const methodStage = await ownMethodStage(target)
+  if (methodStage) return viewMethodStage(methodStage.asset, methodStage.def)
   const ctx = await stageContext(target)
   await ensureTouch(ctx)
   return viewStage(ctx)
@@ -392,12 +405,22 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
-  if (!graph.stages.length) return { graph, stages }
+  if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const directionSetsToAdd = directionSetsAdded(asset.meta, (await readCharacterSpec(asset)).defaults)
   return { graph: { ...graph, directionSetsToAdd }, stages }
 }
 
 export async function confirmStage(target: StageTarget, seenHash: string): Promise<StageView> {
+  const methodStage = await ownMethodStage(target)
+  if (methodStage) {
+    const { asset, def } = methodStage
+    return graphLock(asset, async () => {
+      const view = await viewMethodStage(asset, def)
+      if (view.confirmWhy) throw new Error(view.confirmWhy)
+      await new StageStore(asset, def.id).commitVersion('human', undefined, seenHash)
+      return viewMethodStage(asset, def)
+    })
+  }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)

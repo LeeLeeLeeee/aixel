@@ -1,6 +1,7 @@
 import { openAsset, type AssetHandle, type AssetKind } from './asset'
 import { listAssetIds, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
+import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './methods/pictureSet'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, stageGraph } from './stages/kinds'
@@ -8,7 +9,7 @@ import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 
 /** Stage names people read. Kinds and methods add theirs as stages are built (M2). */
-const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
+const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', [PICTURE_SET_STAGE]: '01 가져오기' }
 
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {
@@ -50,15 +51,18 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
+    const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
+    const methodLabel = output?.shape === 'picture-set'
+      ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
     return {
       assetId,
       name: asset.meta.name,
       kind: asset.meta.kind,
       method: method.id,
-      methodLabel: method.label,
+      methodLabel,
       stageLabel: STAGE_LABELS[exportStage] ?? KIND_STAGE_LABELS[exportStage] ?? exportStage,
       stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
-      exportText: exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
+      exportText: method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
       exportDate: exported?.at ?? null,
       exportVersion: exported?.exportVersion ?? null,
       previewPng: preview,
