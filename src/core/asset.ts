@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BlobStore } from './blobs'
+import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
@@ -32,6 +32,10 @@ export interface AssetMeta {
    * document has rig parts of its own, the bundle's `export.json.rig` gives this, so the game keeps showing it.
    */
   rigInGame?: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
+  /** Top-level make fields of a migrated game `asset.json` the editor does not edit yet (`directions`), written back as they are. */
+  assetFields?: Record<string, unknown>
+  /** Files a carried field points at (a motion's `keyPoses.file`): bundle path → blob, written into the bundle as they are. */
+  carriedFiles?: Record<string, BlobRef>
 }
 
 export function isAssetKind(value: unknown): value is AssetKind {
@@ -68,7 +72,9 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
-    ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) })
+    ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
+    ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
+    ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) })
   }
 }
 
@@ -77,6 +83,14 @@ function parseRigSummary(value: unknown): NonNullable<AssetMeta['rigInGame']> {
   const body = raw.body
   if (body !== null && body !== 'biped' && body !== 'quadruped' && body !== 'custom') throw new Error(`meta.json rigInGame.body: 모르는 몸 종류 ${String(body)}`)
   return { body, weaponPart: asBool(raw.weaponPart, 'rigInGame.weaponPart'), hasPartRig: asBool(raw.hasPartRig, 'rigInGame.hasPartRig') }
+}
+
+function parseCarriedFiles(value: unknown): Record<string, BlobRef> {
+  const raw = asRecord(value, 'meta.json carriedFiles')
+  return Object.fromEntries(Object.entries(raw).map(([path, ref]) => {
+    if (!isBlobRef(ref)) throw new Error(`meta.json carriedFiles.${path}: 저장 파일 참조가 아닙니다`)
+    return [path, ref]
+  }))
 }
 
 function parseMotionFields(value: unknown): Record<string, Record<string, unknown>> {

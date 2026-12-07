@@ -57,7 +57,8 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
         ...fields(motion.name)
       }
     }
-    const assetJson: Record<string, unknown> = { version: 1, kind: 'character', motions: layout }
+    for (const [path, ref] of Object.entries(meta.carriedFiles ?? {})) files.push({ path, bytes: await ctx.blobs.get(ref) })
+    const assetJson: Record<string, unknown> = { ...meta.assetFields, version: 1, kind: 'character', motions: layout }
     if (doc.palette.length >= 2 && doc.palette.length <= 256) assetJson.palette = { file: null, colors: doc.palette }
     const rigParts = doc.layers.flatMap((l) => (l.kind === 'rig-part' ? l.parts : []))
     return {

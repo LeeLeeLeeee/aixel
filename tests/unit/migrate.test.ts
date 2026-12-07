@@ -24,6 +24,9 @@ function sheet(frames: Rgba[]): Buffer {
  * A game copy with one registered character `hero`: the base picture and a two-frame `walk` whose last hand edit is
  * the `linked.aseprite` fixture (two 3×2 frames). `change` lets a test make the game differ from the hand edit.
  */
+const keyPoses = { file: 'references/walk.png', columns: 2, frames: [1, 2] }
+const directions = { set: 'top-down', base: 'e', drawn: ['e'], flip: { w: 'e' } }
+
 async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?: number[] } = {}) {
   const game = await tempDir()
   const dir = join(game, 'assets', 'characters', 'hero')
@@ -37,11 +40,13 @@ async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?
   change.walkPng?.(frames)
   await writeFile(join(dir, 'walk.png'), sheet(frames))
   await writeFile(join(dir, 'walk.aseprite'), aseprite)
+  await mkdir(join(dir, 'references'), { recursive: true })
+  await writeFile(join(dir, 'references', 'walk.png'), await readFile(fixture('linked-2.png')))
   await writeJsonAtomic(join(dir, 'asset.json'), {
-    version: 1, kind: 'character', displayName: '나그네', role: 'enemy',
+    version: 1, kind: 'character', displayName: '나그네', role: 'enemy', directions,
     motions: {
       기준그림: { frameWidth: 3, frameHeight: 2, frameCount: 1 },
-      walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses: [1] }
+      walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses }
     }
   })
   await writeJsonAtomic(join(dir, '06-parts', 'rig.json'), { body: 'biped', slots: [{ name: 'hand_near', part: 'sword_blade' }, { name: 'torso', part: 'torso' }] })
@@ -68,25 +73,31 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     })
     expect(Object.keys(lock?.motions ?? {})).toEqual(['기준그림', 'walk'])
     expect(lock?.gameFiles['walk.png']).toBe(sha256(await readFile(join(dir, 'walk.png'))))
-    expect(Object.keys(lock?.gameFiles ?? {}).sort()).toEqual(['06-parts/rig.json', 'asset.json', 'walk.aseprite', 'walk.png', '기준그림.png'].sort())
+    expect(Object.keys(lock?.gameFiles ?? {}).sort()).toEqual(['06-parts/rig.json', 'asset.json', 'references/walk.png', 'walk.aseprite', 'walk.png', '기준그림.png'].sort())
 
     const bundle = libraryPaths.export(lib.root, result.assetId)
-    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { motions: Record<string, { motionId: string }>; name: string; rig: unknown }
+    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { motions: Record<string, { motionId: string }>; name: string; rig: unknown; files: Record<string, string> }
+    // The import compares a later bundle with the files of this one (PNG bytes are re-encoded).
+    expect(lock?.bundleFiles).toEqual(exportJson.files)
+    // The key pose picture under references/ travels with the bundle, byte for byte.
+    expect(exportJson.files['references/walk.png']).toBe(lock?.gameFiles['references/walk.png'])
+    expect(sha256(await readFile(join(bundle, 'references', 'walk.png')))).toBe(exportJson.files['references/walk.png'])
     expect(exportJson.name).toBe('hero')
     // The part rig is still in the game (M5 moves it): the bundle keeps the game's rig summary.
     expect(exportJson.rig).toEqual({ body: 'biped', weaponPart: true, hasPartRig: true })
     expect(Object.fromEntries(Object.entries(exportJson.motions).map(([k, v]) => [k, v.motionId]))).toEqual(lock?.motions)
-    const assetJson = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Record<string, unknown> }
+    const assetJson = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Record<string, unknown>; directions: unknown }
+    expect(assetJson.directions).toEqual(directions)
     // Only make fields: the game's displayName and role stay in the game.
     expect(assetJson).not.toHaveProperty('displayName')
     expect(assetJson).not.toHaveProperty('role')
-    expect(assetJson.motions.walk).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 2, durations, loop: true, keyPoses: [1] })
+    expect(assetJson.motions.walk).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 2, durations, loop: true, keyPoses })
     const inGame = decodePng(await readFile(join(dir, 'walk.png')))
     const out = decodePng(await readFile(join(bundle, 'walk.png')))
     for (let y = 0; y < inGame.height; y++) for (let x = 0; x < inGame.width; x++) expect(pixelAt(out, x, y)).toBe(pixelAt(inGame, x, y))
 
     const asset = await openAsset(lib, result.assetId)
-    expect(asset.meta.motionFields).toEqual({ walk: { keyPoses: [1] } })
+    expect(asset.meta.motionFields).toEqual({ walk: { keyPoses } })
     await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('이미 aixel로 옮긴 에셋')
   })
 
@@ -98,6 +109,17 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     expect((error as MigrationDeferred).differences).toEqual([
       { motion: 'walk', frame: 2, against: 'assets/characters/hero/walk.aseprite', text: '1칸이 다릅니다' }
     ])
+    expect(await listAssetIds(lib)).toEqual([])
+    expect(await readLock(game, 'hero')).toBeNull()
+  })
+
+  it('refuses a keyPoses the game import could not read, writing nothing', async () => {
+    const lib = await tempLibrary()
+    const { game, dir } = await gameCopy()
+    const layout = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8')) as { motions: { walk: Record<string, unknown> } }
+    layout.motions.walk.keyPoses = [1]
+    await writeJsonAtomic(join(dir, 'asset.json'), layout)
+    await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('게임 형식(file, columns, frames)과 다릅니다')
     expect(await listAssetIds(lib)).toEqual([])
     expect(await readLock(game, 'hero')).toBeNull()
   })

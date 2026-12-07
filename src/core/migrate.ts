@@ -34,6 +34,9 @@ export interface AixelLock {
   motions: Record<string, string>
   /** Files in `registeredDir` at migration time (hidden files left out) → SHA-256. */
   gameFiles: Record<string, string>
+  /** The files of the bundle the migration published (`export.json.files`, path → SHA-256). The bundle re-encodes the
+   * game's PNGs, so the import compares a later bundle with these to tell which files aixel changed since. */
+  bundleFiles: Record<string, string>
 }
 
 /** One difference between the migrated asset and the game's last hand-edited pictures. Any one defers the migration. */
@@ -129,6 +132,8 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   }
   if (differences.length) throw new MigrationDeferred(differences, notes)
 
+  const carried = await readCarriedFiles(dir, registeredDir, motions)
+  const assetFields = layout.directions === undefined ? null : { directions: layout.directions }
   const palette = paletteFor(layout, motions, notes)
   const doc = await buildDocument(motions, width, height, palette)
   const motionFields = Object.fromEntries(motions.filter((m) => Object.keys(m.extra).length).map((m) => [m.name, m.extra]))
@@ -142,6 +147,11 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     for (const cel of doc.images) await staged.blobs.put(cel, 'png')
     if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
     if (rigInGame) staged.meta.rigInGame = rigInGame
+    if (assetFields) staged.meta.assetFields = assetFields
+    if (carried.size) {
+      staged.meta.carriedFiles = {}
+      for (const [path, bytes] of carried) staged.meta.carriedFiles[path] = await staged.blobs.put(bytes, 'png')
+    }
     await saveAssetMeta(staged)
     await new StageStore<PixelDocument>(staged, PIXEL_EXPORT_STAGE).createDraft(doc.document, 'tool:migrate')
   })
@@ -149,7 +159,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   // The person who runs `aixel migrate` confirms: the comparison above is what they look at.
   const version = await new StageStore<PixelDocument>(asset, PIXEL_EXPORT_STAGE).commitVersion('human')
   const { dir: bundleDir, exportJson } = await writeExportBundle(lib, asset.meta.assetId)
-  const bundleDifferences = await compareBundle(bundleDir, exportJson, motions)
+  const bundleDifferences = [...await compareBundle(bundleDir, exportJson, motions), ...await compareCarried(bundleDir, exportJson, carried, assetFields)]
   if (bundleDifferences.length) throw new MigrationDeferred(bundleDifferences, [...notes, `라이브러리 에셋 ${asset.meta.assetId}는 만들어졌지만 게임 사본에 잠금 파일을 쓰지 않았습니다`])
 
   const lock: AixelLock = {
@@ -162,7 +172,8 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     migratedAt: new Date().toISOString(),
     exportVersion: exportJson.exportVersion,
     motions: Object.fromEntries(Object.entries(exportJson.motions).map(([motion, { motionId }]) => [motion, motionId])),
-    gameFiles
+    gameFiles,
+    bundleFiles: exportJson.files
   }
   await writeJsonAtomic(lockPath, lock)
   return {
@@ -361,6 +372,53 @@ async function compareBundle(bundleDir: string, exportJson: ExportJson, motions:
       out.push({ motion: motion.name, frame: null, against, text: `시간이 다릅니다(${JSON.stringify(entry.durations)})` })
     }
     if (motion.count > 1 && motion.loop !== null && entry.loop !== motion.loop) out.push({ motion: motion.name, frame: null, against, text: `반복 여부가 다릅니다(${String(entry.loop)})` })
+  }
+  return out
+}
+
+/**
+ * The pictures a motion's `keyPoses.file` points at, read from the registered folder (even under `references/`) so
+ * the bundle carries them. The shape is checked with the game's rules: the import refuses a `keyPoses` it cannot read.
+ */
+async function readCarriedFiles(dir: string, registeredDir: string, motions: GameMotion[]): Promise<Map<string, Buffer>> {
+  const out = new Map<string, Buffer>()
+  const sheets = new Set(['asset.json', ...motions.map((m) => `${m.name}.png`.toLowerCase())])
+  for (const motion of motions) {
+    const value = motion.extra.keyPoses
+    if (value === undefined) continue
+    const where = `${registeredDir}/asset.json motions.${motion.name}.keyPoses`
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${where}: 게임 형식(file, columns, frames)과 다릅니다`)
+    const poses = value as Record<string, unknown> // checked just above: a plain object
+    const file = typeof poses.file === 'string' ? poses.file.normalize('NFC') : ''
+    const frames = Array.isArray(poses.frames) ? poses.frames : []
+    const ascending = frames.every((f: unknown, i) => typeof f === 'number' && Number.isInteger(f) && f >= 1 && f <= motion.count && (i === 0 || f > Number(frames[i - 1])))
+    if (!file.toLowerCase().endsWith('.png') || file.split(/[\\/]/).some((part) => !part || part === '.' || part === '..') ||
+        file.includes('\\') || /_(n|albedo)\.png$/i.test(file) || sheets.has(file.toLowerCase())) {
+      throw new Error(`${where}.file: 묶음에 넣을 수 없는 경로입니다(${String(poses.file)})`)
+    }
+    if (!Number.isInteger(poses.columns) || Number(poses.columns) < 1 || !frames.length || Number(poses.columns) > frames.length || !ascending) {
+      throw new Error(`${where}: 게임 형식(file, columns, frames)과 다릅니다`)
+    }
+    if (out.has(file)) continue
+    const path = join(dir, ...file.split('/'))
+    if (!(await exists(path))) throw new Error(`${where}.file이 가리키는 그림이 없습니다: ${registeredDir}/${file}`)
+    const bytes = await readFile(path)
+    decodePng(bytes)
+    out.set(file, bytes)
+  }
+  return out
+}
+
+/** The carried pictures and top-level fields must reach the bundle unchanged. */
+async function compareCarried(bundleDir: string, exportJson: ExportJson, carried: Map<string, Buffer>, assetFields: Record<string, unknown> | null): Promise<MigrationDifference[]> {
+  const out: MigrationDifference[] = []
+  for (const [path, bytes] of carried) {
+    if (exportJson.files[path] !== sha256(bytes)) out.push({ motion: path, frame: null, against: `묶음 v${exportJson.exportVersion} ${path}`, text: '자세 그림이 게임과 다릅니다' })
+  }
+  if (!assetFields) return out
+  const assetJson = asRecord(await readJson(join(bundleDir, 'asset.json')), '묶음 asset.json')
+  for (const [key, value] of Object.entries(assetFields)) {
+    if (JSON.stringify(assetJson[key]) !== JSON.stringify(value)) out.push({ motion: key, frame: null, against: `묶음 v${exportJson.exportVersion} asset.json`, text: `${key} 값이 게임과 다릅니다` })
   }
   return out
 }
