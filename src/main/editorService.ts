@@ -7,17 +7,22 @@ import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
-import type { Layer, PixelDocument } from '../core/methods/pixel/document'
+import type { Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
+import { setRamp } from '../core/methods/pixel/docChanges'
+import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { rigDrawOrder } from '../core/methods/pixel/render'
+import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
+import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
-import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorTag, EditorView } from '../shared/editor'
+import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorView } from '../shared/editor'
 
 const DEFAULT_STAGE = '04-touch'
-const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
+const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
 const MOTION_STAGE = /^motion-/
 
 function stageLabel(stageId: string): string {
@@ -45,11 +50,13 @@ function whoLabel(author: Author): string {
   return `도구 · ${author.slice(5)}`
 }
 
-function lockedWhy(layer: Layer): string | null {
+function lockedWhy(layer: Layer, rigOn: boolean): string | null {
   if (layer.kind === 'reference') return '밑그림 레이어는 밑에 깔아 보기만 하고 고치지 않습니다'
-  if (layer.kind === 'rig-part') return '부위 레이어는 부위 화면에서 고칩니다'
+  if (layer.kind === 'rig-part' && !rigOn) return '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다'
   return null
 }
+
+const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
 /**
  * One open editor: an asset's 04 손질 draft. People's edits are applied on top of whatever the draft is now, so
@@ -62,6 +69,8 @@ export class EditorSession {
   private lastHash = ''
   /** The cut the window shows; falls back to the first when it is gone (deleted, undone). */
   private selected: string | null = null
+  /** M5: runs the rig motion's Python build for 「이 자세로 다시 짓기」. Set by the app when it can. */
+  rigBuilder: RigBuilder | null = null
 
   private constructor(
     readonly root: string,
@@ -98,10 +107,11 @@ export class EditorSession {
     const draft = await this.stage.readDraft()
     const doc = draft.document
     const frameId = this.shownFrame(doc)
+    const rig = await this.rigView(doc, frameId)
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
-      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer), cells: grid.cells })
+      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), cells: grid.cells })
     }
     const history: EditorHistoryRow[] = []
     for (const id of draft.history.done.slice(-HISTORY_ROWS).reverse()) {
@@ -145,8 +155,108 @@ export class EditorSession {
       commitWhy: same ? `작업본이 v${latest?.version} 확정 판과 같아 확정할 것이 없습니다` : null,
       compare: latest && versionHasCut
         ? { label: `확정한 판 v${latest.version}`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
-        : null
+        : null,
+      rig
     }
+  }
+
+  /** The asset's meta `partRig`: whether it moves by parts (M5-tools keeps it in meta.json). */
+  private partRig(): string | null {
+    return this.asset.meta.partRig ?? null
+  }
+
+  private async rigView(doc: PixelDocument, frameId: string): Promise<EditorRig | null> {
+    const partRig = this.partRig()
+    const layer = findRigLayer(doc)
+    if (!partRig || !layer) return null
+    const size = doc.width * doc.height
+    const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
+    const placements = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? [])
+    const owners: (string | null)[] = new Array<string | null>(size).fill(null)
+    const cellsOf = new Map<string, (string | null)[]>()
+    for (const p of placements) {
+      const shape = shapes.get(p.shapeId)
+      if (!shape) continue
+      const image = decodePng(await this.asset.blobs.get(shape.image))
+      const cells: (string | null)[] = new Array<string | null>(size).fill(null)
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
+          const cx = p.x + x
+          const cy = p.y + y
+          if (cx < 0 || cy < 0 || cx >= doc.width || cy >= doc.height) continue
+          const i = (y * image.width + x) * 4
+          if (image.data[i + 3] === 0) continue
+          const hex = `#${[image.data[i], image.data[i + 1], image.data[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`
+          cells[cy * doc.width + cx] = hex
+          owners[cy * doc.width + cx] = p.partId
+        }
+      }
+      cellsOf.set(p.partId, cells)
+    }
+    const parts = this.rigParts(doc, layer, frameId, cellsOf)
+    const kind = rigStageKind(this.stage.stageId)
+    const sk = layer.skeleton
+    const joints = sk
+      ? [
+          ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y })),
+          ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y })),
+          ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y }))
+        ]
+      : []
+    const pose = layer.poses?.[frameId]
+    const dirs = doc.directions
+    const directionsText = dirs
+      ? [`기준 ${dirs.base}`, ...Object.entries(dirs.drawn).map(([d, cut]) => `${d}(컷 ${cut ? cutIndex(doc, cut) + 1 : '?'})`), ...Object.entries(dirs.flip).map(([d, to]) => `${d}는 ${to}를 뒤집음`)].join(' · ')
+      : null
+    return {
+      layerId: layer.id,
+      stage: kind,
+      partRig: partRig,
+      parts,
+      owners,
+      joints,
+      ramps: (doc.ramps ?? []).map((r) => ({ name: r.name, colors: [...r.colors] })),
+      pose: pose ? { rot: { ...pose.rot } } : null,
+      bones: sk ? sk.bones.map((b) => b.id) : [],
+      needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다',
+      directionsText
+    }
+  }
+
+  private rigParts(doc: PixelDocument, layer: RigPartLayer, frameId: string, cellsOf: Map<string, (string | null)[]>): EditorRigPart[] {
+    const names = new Map(layer.parts.map((p) => [p.id, p.name]))
+    const children = (parent: string | null): typeof layer.parts => layer.parts.filter((p) => p.parent === parent)
+    const out: EditorRigPart[] = []
+    const visit = (parent: string | null, depth: number): void => {
+      for (const part of children(parent)) {
+        const placed = (layer.frames[frameId] ?? []).find((p) => p.partId === part.id) ?? null
+        const base = layer.shapes.find((s) => s.id === part.baseShape)
+        const hidden = base?.hidden
+        out.push({
+          id: part.id,
+          name: part.name,
+          depth,
+          parentName: part.parent ? names.get(part.parent) ?? part.parent : null,
+          anchor: { ...part.anchor },
+          pivot: { ...part.pivot },
+          order: layer.parts.indexOf(part),
+          placed: placed ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z } : null,
+          cells: cellsOf.get(part.id) ?? new Array<string | null>(doc.width * doc.height).fill(null),
+          shapes: layer.shapes
+            .filter((s) => s.partId === part.id)
+            .map((s) => {
+              const used = cutsUsingShape(doc, layer, s.id)
+              return { id: s.id, name: s.name, angle: s.angle ? `${s.angle > 0 ? '+' : ''}${s.angle}°` : null, touched: s.touched === true, usedIn: used.length > 0 ? `컷 ${cutNumbers(doc, used)}` : '', deleteWhy: shapeDeleteBlocker(doc, layer, s.id) }
+            }),
+          hiddenText: hidden ? `${hidden.hiddenCells}칸 · ${HIDDEN_WORDS[hidden.state]}${hidden.emptyCells > 0 ? ` · 빈 칸 ${hidden.emptyCells}` : ''}` : null,
+          ramps: part.ramps ?? []
+        })
+        visit(part.id, depth + 1)
+      }
+    }
+    visit(null, 0)
+    return out
   }
 
   private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number): string | null {
@@ -229,6 +339,55 @@ export class EditorSession {
       case 'addLayer': {
         const { changes } = addLayer(doc, action.kind, action.name)
         return { changes, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
+      }
+      default:
+        return this.rigChangesFor(doc, action)
+    }
+  }
+
+  private rigLayerOf(doc: PixelDocument): RigPartLayer {
+    const layer = findRigLayer(doc)
+    if (!layer || !this.partRig()) throw new Error('부위로 움직이는 캐릭터가 아니라 부위를 고칠 수 없습니다')
+    return layer
+  }
+
+  private async rigChangesFor(doc: PixelDocument, action: Extract<EditorAction, { type: `rig${string}` }>): Promise<Built> {
+    const layer = this.rigLayerOf(doc)
+    const name = (partId: string): string => layer.parts.find((p) => p.id === partId)?.name ?? partId
+    const kind = rigStageKind(this.stage.stageId)
+    switch (action.type) {
+      case 'rigPoint': {
+        const word = action.which === 'anchor' ? '앵커' : '기준점'
+        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${word}를 (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+      }
+      case 'rigOrder':
+        return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${name(action.partId)}를 ${action.after > action.before ? '앞으로' : '뒤로'}` }
+      case 'rigPaint': {
+        const shape = layer.shapes.find((s) => s.id === action.shapeId)
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
+        return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 칠함` }
+      }
+      case 'rigMoveCells':
+        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${name(action.to)}로 옮김` }
+      case 'rigDuplicateShape': {
+        const made = duplicateShape(doc, layer.id, action.shapeId, action.name)
+        return { changes: made.changes, reason: `모양 ${action.shapeId}를 ${made.shapeId}로 복제` }
+      }
+      case 'rigDeleteShape':
+        return { changes: deleteShape(doc, layer.id, action.shapeId), reason: `모양 ${action.shapeId} 지움` }
+      case 'rigJoint': {
+        const edit = { [action.name]: { before: action.before, after: action.after } }
+        const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
+        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${action.name}를 (${action.after.x}, ${action.after.y})로 옮김` }
+      }
+      case 'rigRamp':
+        return { changes: await setRamp(doc, this.ctx, action.name, action.before, action.after), reason: `램프 ${action.name} 고침` }
+      case 'rigPose': {
+        if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+        const now = layer.poses?.[action.frameId]
+        const pose: RigPose = { rot: { ...action.rot }, world: now?.world ?? {}, move: now?.move ?? {}, ik: now?.ik ?? {}, attach: now?.attach ?? {}, order: now?.order ?? {} }
+        const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts: [action.frameId], poses: { [action.frameId]: pose } })
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음` }
       }
     }
   }

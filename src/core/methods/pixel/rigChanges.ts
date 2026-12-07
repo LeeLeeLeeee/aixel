@@ -386,7 +386,7 @@ export function renameShape(doc: PixelDocument, layerId: string, shapeId: string
 /** Why a shape cannot be deleted, or null. */
 export function shapeDeleteBlocker(doc: PixelDocument, layer: RigPartLayer, shapeId: string): string | null {
   const used = cutsUsingShape(doc, layer, shapeId)
-  if (used.length > 0) return `컷 ${cutNumbers(doc, used)}이(가) 쓰고 있습니다`
+  if (used.length > 0) return `이 모양을 쓰는 컷이 있습니다(컷 ${cutNumbers(doc, used)})`
   if (layer.parts.some((p) => p.baseShape === shapeId)) return '부위의 기준 모양입니다'
   return null
 }
