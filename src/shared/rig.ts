@@ -181,6 +181,8 @@ export interface DirectionPicture {
   kind: 'base' | 'drawn' | 'flip'
   /** data: URL of the PNG. */
   preview: string
+  /** The document frame a drawn direction is (its checks name it), or null for the base and flipped pictures. */
+  frameId?: string | null
 }
 
 // ── AI 도구 (MCP) ───────────────────────────────────────────

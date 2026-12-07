@@ -88,6 +88,8 @@ export interface StageVersionRow {
   exportVersion?: number | null
   /** data: URL of the preview PNG, or null while it is not drawn yet. */
   preview: string | null
+  /** 07 방향: this version's pictures per direction, base first (판 비교 shows them in a row). */
+  directionPictures?: DirectionPicture[] | null
 }
 
 // ── 단계 상태 ──────────────────────────────────────────────

@@ -776,7 +776,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         const how = signal ? `신호 ${signal}로 끝났습니다` : `끝 코드 ${code ?? '없음'}로 끝났습니다`
         return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(l.lastError ?? l.lastStderr, l.looking))
       }
-      if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
+      if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(l.lastStderr, l.looking))
       const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
       if (repeat) {

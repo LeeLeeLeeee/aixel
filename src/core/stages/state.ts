@@ -330,7 +330,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
-        preview: await preview(ctx.asset, version.document)
+        preview: await preview(ctx.asset, version.document),
+        directionPictures: ctx.id === DIRECTIONS_STAGE
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,

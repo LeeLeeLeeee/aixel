@@ -444,6 +444,12 @@ describe('runner: picture-only reviews must see their pictures', () => {
     expect(ended).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.' } })
     expect(ended?.failure?.detail).toMatch(/^최대 턴 수에 도달해 멈췄습니다\. · 열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
   })
+
+  it('a Read error stays in the detail when claude exits 0 without an end report', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.', noEnd: true })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '프로그램이 끝 보고 없이 끝났습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
+  })
 })
 
 describe('runner: owners, overlapping starts, decisions cut short (review)', () => {

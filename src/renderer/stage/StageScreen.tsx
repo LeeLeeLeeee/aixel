@@ -264,6 +264,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparePreview = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.preview ?? null : startedPreview
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판' : '판'} v${compare.version}` : refText(startedFrom, labels) ?? ''
   const shownPreview = stage.draft?.preview ?? latest?.preview ?? null
+  // 07 판 비교: the compared version's row; the input it started from is the base picture alone.
+  const baseDirection = stage.directionPictures?.find((d) => d.kind === 'base')?.direction ?? null
+  const compareRowLabel = compare?.kind === 'version' ? `${compareLabel} · 방향마다` : `${compareLabel} · 기준 그림`
+  const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
+    : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
   const diff = useDiffCells(comparePreview, stage.draft?.preview ?? null)
 
@@ -271,6 +276,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const numbered = numberChecks(stage.checks)
   const allNumbered = [...numbered.failing, ...numbered.notices]
   const chosen = allNumbered.find((n) => checkKey(n.check) === selectedCheck) ?? null
+  // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
+  const checkPreview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
   const checkMarks: Mark[] = chosen
     ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
     : []
@@ -558,7 +565,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
     }
     if (waiting && result?.directionPictures) {
-      return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop} />
+      return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop}
+        compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} />
     }
     if (waiting && result && result.afterPreview) {
       const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
@@ -605,7 +613,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (stage.directionPictures?.length) {
-      return <DirectionStrip pictures={stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop} />
+      // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
+      const same = !stage.draft && compare?.kind === 'version' && compare.version === latest?.version
+      return (
+        <DirectionStrip pictures={stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
+          compare={comparedPictures && !same ? { pictures: comparedPictures, label: compareRowLabel } : null}
+          marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
+      )
     }
     if (stage.draft && comparePreview && !going) {
       return split ? (
@@ -860,7 +874,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               ) : null}
             </section>
           ) : null}
-          <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           {sendable ? (
             <ConfirmCard

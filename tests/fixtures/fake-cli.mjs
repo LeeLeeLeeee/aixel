@@ -37,7 +37,8 @@ if (standalone) {
       : { type: 'tool_result', tool_use_id: `read-${i}`, content: [{ type: 'image' }] }] } })
   }
   if (codex && plan.message) out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message } })
-  if (!codex && plan.readError) out({ type: 'result', subtype: 'error_max_turns', is_error: true })
+  // FAKE_PLAN.noEnd with readError: Claude exits 0 without its end report.
+  if (!codex && plan.readError) { if (!plan.noEnd) out({ type: 'result', subtype: 'error_max_turns', is_error: true }) }
   else out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: plan.message ?? '가짜 실행을 끝냈습니다' })
   process.exit(0)
 }

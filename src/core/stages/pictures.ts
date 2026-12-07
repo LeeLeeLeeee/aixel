@@ -79,7 +79,7 @@ export async function directionPictures(asset: AssetHandle, doc: PixelDocument, 
     if (name === directions.base) continue
     const drawn = directions.drawn[name] !== undefined ? images.get(name) : undefined
     if (drawn) {
-      out.push({ direction: name, kind: 'drawn', preview: url(drawn) })
+      out.push({ direction: name, kind: 'drawn', preview: url(drawn), frameId: directions.drawn[name] })
       continue
     }
     const source = directions.flip[name]

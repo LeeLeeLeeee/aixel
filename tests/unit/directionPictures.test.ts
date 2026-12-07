@@ -40,6 +40,8 @@ describe('07 방향 그림을 방향마다 보인다', () => {
 
     const pictures = await directionPictures(asset, directions, setup)
     expect(pictures?.map(({ direction, kind }) => `${direction}:${kind}`)).toEqual(['s:base', 'e:drawn', 'n:drawn', 'w:flip'])
+    // A drawn direction names its frame, so a check on that frame is shown (and zoomed) on that picture.
+    expect(pictures?.map(({ frameId }) => frameId ?? null)).toEqual([null, 'dir-e', 'dir-n', null])
     const [base, east, north, west] = pictures!
     expect(colour(base.preview, 0, 0)).toBe(RED)
     expect(colour(north.preview, 1, 1)).toBe(LIGHT)
