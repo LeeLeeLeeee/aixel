@@ -9,6 +9,8 @@ import { stageContext } from '../../src/core/stages/character'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { saveStageArtifacts } from '../../src/core/stages/state'
+import { summarizeAssets } from '../../src/core/summary'
+import { sharedExportStage } from '../../src/cli/commands/mcp'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempLibrary } from './helpers'
@@ -94,5 +96,53 @@ describe('M6a 종류 단계', () => {
     const confirmed = await confirmStage(target('05-item'), judged.draft!.documentHash)
     expect(confirmed.versions.map(({ version }) => version)).toEqual([1])
     expect(await exportStageOf(asset)).toBe('05-item')
+  })
+
+  it('마무리 검사 뒤 작업본을 바꾸면 「다시 검사 필요」로 막고 첫 실행이 아닙니다', async () => {
+    const { asset, target } = await make(item(false))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(32, 32, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const opened = await openStage(target('05-item'))
+    expect(opened.kindPanel?.firstRun).toBe(true)
+
+    const finish = new StageStore<PixelDocument>(asset, '05-item')
+    const draft = await finish.readDraft()
+    await saveStageArtifacts(await stageContext(target('05-item')), draft.document, { checks: [], proposals: [], kind: { suggestedCollision: null, review: [] } })
+    await finish.replaceDraft(pixelDocument(32, 32, [RED, DARK]), 'human', draft.origin!, draft)
+    const changed = await openStage(target('05-item'))
+    expect(changed.checks?.checks.find(({ id }) => id === 'finish-run')).toMatchObject({ ok: false, amount: '다시 검사 필요' })
+    expect(changed.kindPanel?.firstRun).toBe(false)
+  })
+
+  it('이펙트 04 프레임은 02 그림을 요청한 시간의 첫 컷으로 열고, 장 수가 모자라면 확정을 막습니다', async () => {
+    const { asset, target } = await make(effect)
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    await pixel.createDraft(pixelDocument(48, 40, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
+    await pixel.commitVersion('human')
+    const opened = await openStage(target('04-frames'))
+    const doc = (await new StageStore<PixelDocument>(asset, '04-frames').readDraft()).document
+    expect(doc.frames.map(({ durationMs }) => durationMs)).toEqual([80])
+    expect(opened.checks?.checks.find(({ id }) => id === 'frame-count')).toMatchObject({ ok: false, level: 'block', amount: '1/6장' })
+    expect(opened.kindPanel?.firstRun).toBe(true)
+    expect(opened.confirmWhy).toBe('확정을 막는 검사 문제를 고쳐 주세요.')
+  })
+
+  it('보낼 단계에 그림이 없으면 목록은 가장 가까운 앞 단계의 그림을 보입니다', async () => {
+    const { lib, asset } = await make(item(false))
+    expect((await summarizeAssets(lib))[0].previewPng).toBeNull()
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(32, 32, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const [row] = await summarizeAssets(lib)
+    expect(row.stageLabel).toContain('05')
+    expect(row.previewPng).not.toBeNull()
+  })
+
+  it('MCP 열쇠는 기본 단계가 다른 에셋을 단계 없이 함께 묶지 않습니다', async () => {
+    const { lib, asset: chest } = await make(prop)
+    const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
+    expect(await sharedExportStage([chest])).toBe('05-prop')
+    await expect(sharedExportStage([hero, chest])).rejects.toThrow('에셋마다 기본 단계가 다릅니다(기사 04-touch, 시험 물건 05-prop)')
   })
 })

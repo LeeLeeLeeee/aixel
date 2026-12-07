@@ -52,7 +52,7 @@ function Screens(): React.JSX.Element {
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     return (
       <Editor
-        target={{ root: library.root, assetId, ...(motionStageId ? { stageId: motionStageId } : {}) }}
+        target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : undefined}

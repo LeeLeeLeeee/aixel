@@ -340,11 +340,13 @@ function CountPick({ value, onChange }: { value: number; onChange: (n: number) =
   )
 }
 
-export function StartCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
+  /** The run starts fresh from an input version the person may pick (02, 03); otherwise it works on the draft. */
+  pickInput: boolean
   scope: string
   pick: React.ReactNode
   why: string | null
@@ -356,11 +358,13 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
       <p className="hint">
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
-          : `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`}
+          : pickInput
+            ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
+            : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
       </p>
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
-      {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
-      <p className="strong">범위: {scope}</p>
+      {pickInput && input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
+      <p className="strong scope-line">범위: {scope}</p>
       {pick}
       <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
@@ -400,13 +404,14 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
-      <div className="pick-row">
+      {/* Keeps the version row's height on every tab, so switching tabs moves nothing below it. */}
+      <div className={stage.def.candidates || (input && input.versions.length > 0) ? 'pick-row pick-row-kept' : 'pick-row'}>
         {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
         {form.kind === 'restart' && input && input.versions.length > 0 && !stage.def.candidates ? (
           <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} />
         ) : null}
       </div>
-      <p className="strong">범위: {scope}</p>
+      <p className="strong scope-line">범위: {scope}</p>
       {pick}
       <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>

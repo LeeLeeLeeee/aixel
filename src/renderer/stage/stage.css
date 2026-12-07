@@ -572,6 +572,9 @@
   gap: 16px;
   min-height: 0;
 }
+.pick-row-kept {
+  min-height: 30px;
+}
 .overlap-row {
   display: flex;
   align-items: center;

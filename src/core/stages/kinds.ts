@@ -12,7 +12,7 @@ import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
-import { KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
 import { pngUrl } from './pictures'
@@ -76,22 +76,44 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   return { asset, defaults }
 }
 
-/** Blocks confirming a finishing stage until its script has judged this very draft (`judged`: checks saved for its hash). */
-export function finishRunCheck(def: StageDef, judged: boolean, frameId: string): StageCheck[] {
+/**
+ * Blocks confirming a finishing stage until its script has judged this very draft (`judged`: checks saved for its hash).
+ * `judgedBefore`: it judged an earlier draft, so the row reads 「다시 검사 필요」 and the stage screen's 다시 검사 turns on.
+ */
+export function finishRunCheck(def: StageDef, judged: boolean, judgedBefore: boolean, frameId: string): StageCheck[] {
   if (!KIND_JUDGED_STAGES.includes(def.id)) return []
+  const text = judged ? '이 작업본을 검사했습니다.'
+    : judgedBefore ? '검사한 뒤 작업본이 바뀌었습니다. 다시 검사해 주세요.' : `${def.label}${wordJosa(def.label, '을', '를')} 실행해 주세요.`
   return [{
     id: 'finish-run', label: '마무리 검사', level: 'block', ok: judged,
-    text: judged ? '이 작업본을 검사했습니다.' : `${def.label}${wordJosa(def.label, '을', '를')} 실행하거나 다시 검사해 주세요.`,
-    amount: judged ? '검사함' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+    text, amount: judged ? '검사함' : judgedBefore ? '다시 검사 필요' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/** The cut count an effect's 04 프레임 must reach before it can be confirmed (the request's `frameCount`), or null. */
+export async function effectFrameCount(asset: AssetHandle, def: StageDef): Promise<number | null> {
+  if (def.id !== EFFECT_FRAMES_STAGE) return null
+  const request = await readKindRequest(asset)
+  return request?.settings.kind === 'effect' ? request.settings.effect.frameCount : null
+}
+
+/** 04 프레임 holds as many cuts as the request asked for. */
+export function effectFramesCheck(wanted: number | null, frames: number, frameId: string): StageCheck[] {
+  if (wanted === null) return []
+  const ok = frames === wanted
+  return [{
+    id: 'frame-count', label: '프레임 수', level: 'block', ok,
+    text: ok ? '요청한 장 수만큼 있습니다.' : frames < wanted ? `요청한 ${wanted}장 가운데 ${frames}장만 있습니다. 04 프레임을 실행해 나머지를 그려 주세요.` : `요청한 ${wanted}장보다 ${frames - wanted}장 많습니다.`,
+    amount: `${frames}/${wanted}장`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }]
 }
 
 /** What the kind panel beside the picture shows. `finish` stays null until the document carries it (1-3절, after M5). */
-export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined): Promise<KindPanelView | undefined> {
+export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
   return {
-    panel: def.kindPanel, finish: null,
+    panel: def.kindPanel, firstRun, finish: null,
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))

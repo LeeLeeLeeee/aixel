@@ -11,7 +11,7 @@ import {
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
-import { KIND_CARDS } from '../../shared/kinds'
+import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
@@ -275,13 +275,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 실행 요청 ──
   const worker = workerFor(stage.def, pickedWorker.choice)
-  // A finishing stage (05, 06) opens with a copy of its input as the draft; it is a first run until its script has judged one.
-  const unjudged = stage.versions.length === 0 && !!stage.checks?.checks.some((check) => check.id === 'finish-run' && !check.ok)
-  const firstRun = unjudged || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
+  // A kind stage (05, 06, 04 프레임) opens with a copy of its input as the draft; the core says whether it still needs its first run.
+  const firstRun = !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
   const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
-  const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
-  const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
-  const scope = scopeText(stage, task, inputText, workerScope(worker))
+  const pickInput = takesInputVersion(stage, task)
+  const inputVersion = pickInput ? form.inputVersion : null
+  // A run on the draft names the input version the draft started from, not the newest one.
+  const draftInput = stage.draft?.startedFrom && input && stage.def.inputs.includes(stage.draft.startedFrom.stageId) ? stage.draft.startedFrom.version : null
+  const inputText = input ? `${input.label} v${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}` : null
+  // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
+  const scope = scopeText(stage, task, inputText, workerLabel(worker))
   const stageWhy = firstRun
     ? going ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
@@ -351,7 +354,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const checking = checkRun !== null && !isEnded(checkRun)
   // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
   const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
-  const recheck = stage.def.editable && stage.checks ? {
+  // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
+  const recheck = (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
     why: checking ? '검사하는 중입니다…' : p.busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
     note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
     onRun: () => void runCheck()
@@ -586,7 +590,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
       <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )

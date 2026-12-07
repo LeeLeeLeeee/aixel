@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, rm } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -12,8 +12,8 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { KIND_DRAFT_FROM_INPUT } from '../../shared/kinds'
-import { finishRunCheck, kindPanelView, stageGraph, type KindArtifacts } from './kinds'
+import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { blockingChecks, staleChecks } from './recheck'
 
@@ -165,7 +165,12 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
     const canvas = defaults.widenedFrom ?? defaults.canvas
     return pixelDocument(canvas.width, canvas.height, defaults.palette ?? [])
   }
-  return (await readPinned(ctx.asset, input)).document
+  const document = (await readPinned(ctx.asset, input)).document
+  if (ctx.id !== EFFECT_FRAMES_STAGE) return document
+  // 04 프레임 starts from the 02 picture as cut 1, at the time the request asked for (2-1절).
+  const request = await readKindRequest(ctx.asset)
+  const durationMs = request?.settings.kind === 'effect' ? request.settings.effect.durationMs : null
+  return durationMs ? { ...document, frames: document.frames.map((frame, i) => i === 0 ? { ...frame, durationMs } : frame) } : document
 }
 
 export async function ensureTouch(ctx: StageContext): Promise<void> {
@@ -180,6 +185,12 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
 
 function artifactPath(ctx: StageContext, hash: string): string {
   return join(store(ctx).dir, 'checks', `${hash}.json`)
+}
+
+/** Whether this stage's script has judged any draft (a saved checks file under any hash). */
+async function judgedOnce(ctx: StageContext): Promise<boolean> {
+  const dir = join(store(ctx).dir, 'checks')
+  return await exists(dir) && (await readdir(dir)).some((name) => name.endsWith('.json'))
 }
 
 export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, artifacts: StageArtifacts): Promise<void> {
@@ -243,8 +254,20 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       amount: occupied ? '1장' : '0장', cells: [], cellCount: 0, frameId: doc.frames[0].id, candidateId: null, proposalId: null
     })
   }
-  checks.push(...finishRunCheck(ctx.def, own, doc.frames[0].id))
+  checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
+  checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
+}
+
+/**
+ * A kind stage before its first run (KindPanelView.firstRun): a finishing stage whose script never judged a draft, or
+ * 04 프레임 holding only the copied 02 picture of a several-frame request. A one-frame request is complete as copied.
+ */
+async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDocument | null): Promise<boolean> {
+  if (versions > 0) return false
+  if (KIND_JUDGED_STAGES.includes(ctx.id)) return !(await judgedOnce(ctx))
+  const wanted = await effectFrameCount(ctx.asset, ctx.def)
+  return wanted !== null && wanted > 1 && (draft?.frames.length ?? 1) === 1
 }
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
@@ -318,7 +341,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
           sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null,
-    kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined)
+    kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null))
   }
 }
 

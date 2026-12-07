@@ -177,6 +177,11 @@ export type KindFinish =
 /** What a finishing stage shows beside the picture (`StageView.kindPanel`). */
 export interface KindPanelView {
   panel: KindPanel
+  /**
+   * The stage still needs its first run: a finishing stage its script never judged, or 04 프레임 still holding only the
+   * copied 02 picture of a several-frame request. The stage screen shows the 「… 실행」 card instead of 다시 요청.
+   */
+  firstRun: boolean
   /** The draft's values, or the latest version's when there is no draft; null before the first run. */
   finish: KindFinish | null
   /** 05 소품: the box the finishing script suggests from the lowest three opaque rows. Shown, never applied by itself. */

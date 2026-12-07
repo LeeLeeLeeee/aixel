@@ -1,9 +1,10 @@
-import { openAsset, type AssetKind } from './asset'
+import { openAsset, type AssetHandle, type AssetKind } from './asset'
 import { listAssetIds, profileState, profileText, type Library } from './library'
 import { getMethod } from './method'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
-import { exportStageOf } from './stages/kinds'
+import { exportStageOf, stageGraph } from './stages/kinds'
+import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 
 /** Stage names people read. Kinds and methods add theirs as stages are built (M2). */
@@ -45,7 +46,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const hasDraft = await stage.hasDraft()
     const draft = hasDraft ? await stage.readDraft() : null
     const latest = await stage.latestVersion()
-    const shown = draft?.document ?? latest?.document ?? null
+    const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
     const exported = await lastExport(lib, assetId)
     const profile = await profileState(lib, asset.meta.profile)
@@ -83,6 +84,27 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       problem: error instanceof Error ? error.message : String(error)
     }
   }
+}
+
+/**
+ * The picture of the nearest earlier stage, for an export stage that has neither draft nor version yet (an item after
+ * 04 is confirmed, before 06 starts). Walks the stages' inputs back; stages that keep candidates (01) hold no document.
+ */
+async function earlierPicture(asset: AssetHandle, exportStage: StageId): Promise<unknown> {
+  const stages = (await stageGraph(asset)).stages
+  const queue = [...(stages.find(({ id }) => id === exportStage)?.inputs ?? [])]
+  const seen = new Set<StageId>([exportStage])
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const def = stages.find((stage) => stage.id === id)
+    if (!def || def.candidates) continue
+    const store = new StageStore(asset, id)
+    const doc = (await store.hasDraft() ? (await store.readDraft()).document : null) ?? (await store.latestVersion())?.document
+    if (doc) return doc
+    queue.push(...def.inputs)
+  }
+  return null
 }
 
 function stateText(version: number | null, versionHash: string | null, draftHash: string | null): string {

@@ -203,11 +203,21 @@ export function takesInputVersion(stage: StageView, task: RunTask): boolean {
 }
 
 /** 범위: … line under the redo text box. */
+/** What an AI run on a kind stage changes besides cells (m6a-kinds.md 4절), or null for a picture run. */
+function finishTarget(stage: StageView, first: boolean): string | null {
+  if (stage.def.runner !== 'ai') return null
+  if (stage.kindPanel?.panel === 'item') return '잡는 점'
+  if (stage.kindPanel?.panel === 'poses') return first ? '네 자세 그림 · 점은 비워 둠' : '네 자세의 점'
+  return null
+}
+
 export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      const finish = finishTarget(stage, true)
+      if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
     }
     const redo = task.redo
@@ -217,7 +227,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     }
     if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`
     if (redo.kind === 'restart') return `그림 전체 · ${inputText ?? '앞 단계 최신 판'}에서 새로`
-    return '그림 전체 · 지금 작업본에서'
+    return `${finishTarget(stage, false) ?? '그림 전체'} · 지금 작업본에서`
   })()
   return `${where} · ${tool}`
 }

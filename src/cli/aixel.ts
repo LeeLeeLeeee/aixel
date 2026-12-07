@@ -5,10 +5,11 @@ import { writeExportBundle } from '../core/exportBundle'
 import { exists } from '../core/fsx'
 import { importPicture } from '../core/importPicture'
 import { createLibrary, openLibrary } from '../core/library'
-import { exportStageOf } from '../core/stages/kinds'
+import { confirmStage } from '../core/stages'
+import { exportStageOf, stageGraph } from '../core/stages/kinds'
 import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
-import { StageStore } from '../core/stage'
+import { documentHash, StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
 import { MigrationDeferred, migrateRegistered } from '../core/migrate'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
@@ -96,7 +97,15 @@ async function run(argv: string[]): Promise<void> {
     case 'confirm': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const asset = await openAsset(lib, need(positional, 1, 'assetId'))
-      const stage = new StageStore(asset, await exportStageOf(asset))
+      const stageId = await exportStageOf(asset)
+      const stage = new StageStore(asset, stageId)
+      // An asset with stages confirms through the stage rules (checks for this very draft, 앞이 바뀜), as the screen does.
+      if ((await stageGraph(asset)).stages.length > 0) {
+        if (!(await stage.hasDraft())) throw new Error(`${stageId}에 확정할 작업본이 없습니다`)
+        const view = await confirmStage({ root: lib.root, assetId: asset.meta.assetId, stageId }, documentHash((await stage.readDraft()).document))
+        console.log(`${asset.meta.name}: ${stageId} v${view.versions.at(-1)?.version}로 확정했습니다`)
+        return
+      }
       const version = await stage.commitVersion('human')
       console.log(`${asset.meta.name}: ${stage.stageId} v${version.version}로 확정했습니다`)
       return

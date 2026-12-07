@@ -414,6 +414,11 @@ h1 {
 .why-slot {
   min-height: 2lh;
 }
+/* 범위 before a run (stage cards, editor): two lines kept; long names wrap anywhere. */
+.scope-line {
+  min-height: 2lh;
+  overflow-wrap: anywhere;
+}
 .lib-side .run-choice {
   margin-top: 12px;
 }
