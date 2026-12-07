@@ -33,7 +33,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
-import { claudeArgs, claudeRuleProblem, codexArgs, KEY_ENV, modelProblem, type LaunchSpec } from './launch'
+import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, modelProblem, type LaunchSpec } from './launch'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
 export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
@@ -474,7 +474,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       mcpUrl: await opts.mcpUrl(),
       token: key.token,
       write: designRun ? [l.workDir] : [],
+      commands: designRun?.command && choice.tool === 'claude' ? [designRun.command] : [],
       choice
+    }
+    if (spec.commands.length > 0) {
+      env.BASH_DEFAULT_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
+      env.BASH_MAX_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
     }
     if (choice.tool === 'claude') {
       const ruleProblem = claudeRuleProblem(spec)

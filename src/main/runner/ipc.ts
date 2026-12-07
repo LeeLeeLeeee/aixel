@@ -1,12 +1,16 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { RUN_IPC, type RunAcceptRequest, type RunStartRequest } from '../../shared/runs'
-import { runService } from './service'
+import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
+import { configureRunBridge, runService, stagesBridge } from './service'
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** The window's run calls (`AixelRunsApi`); every run change is sent to every window. */
 export function registerRunIpc(): void {
+  configureRunBridge(stagesBridge(getStageRunOptions, notifyStageChanged))
   const runs = runService()
+  // The stage screen shows a stage's run, and confirming 02 queues 03 through the same runner.
+  configureStageRuns({ start: (request) => runs.start(request), active: (target) => runs.active(target) })
   ipcMain.handle(RUN_IPC.start, (_e, request: RunStartRequest) => runs.start(request))
   ipcMain.handle(RUN_IPC.cancel, (_e, runId: string) => runs.cancel(runId))
   ipcMain.handle(RUN_IPC.result, async (_e, runId: string) => {

@@ -48,8 +48,11 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    */
   serializePreparedRun?(prepared: P): unknown
   restorePreparedRun?(raw: unknown): Promise<P>
-  /** 01: the prompt with where to put the pictures (`<runDir>/out/candidate-N.png`) and how many. */
-  prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number }>
+  /**
+   * 01: the prompt with where to put the pictures (`<runDir>/out/candidate-N.png`) and how many. `command` is the
+   * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
+   */
+  prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[] }>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
