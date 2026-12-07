@@ -39,7 +39,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const profile = {
-      schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: null, palette: [DARK, RED], style: null,
+      schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: { width: 16, height: 16 }, palette: [DARK, RED], style: null,
       referenceHeight: 44, characters: [], items: []
     }
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), profile)
@@ -57,6 +57,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
 
     // 새 에셋 요청: the profile list names the version, and the hint says it is copied and watched.
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v2 · 팔레트 2색 · 캐릭터 키 44칸')
+    await expect(page.locator('.lib-side')).toContainText('기본 캔버스는 64×64칸, 캐릭터 키는 44칸입니다.')
     await expect(page.locator('.lib-side')).toContainText('프로필(v2)은 에셋 안에 복사해 두고, 라이브러리의 프로필이 바뀌면 에셋 화면에 알립니다.')
     await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
     await expect(row(page, '기사')).toContainText('프로필 없음')

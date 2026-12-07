@@ -360,9 +360,9 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
   })
 }
 
-/** Only the default size grows: a profile's size and one the person typed stay as they are. */
+/** 02 can grow an automatic canvas, including one based on a game profile. */
 function canWiden(spec: CharacterSpec): boolean {
-  return spec.defaults.source === 'default' && !spec.defaults.personSize
+  return !spec.defaults.personSize
 }
 
 /** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
