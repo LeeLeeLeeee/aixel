@@ -5,18 +5,24 @@ import { openLibrary } from '../library'
 import type { MethodContext } from '../method'
 import type { CellEdit, CellsChange } from '../methods/pixel/cells'
 import { checkPixelDocument } from '../methods/pixel/checks'
-import type { PixelDocument } from '../methods/pixel/document'
+import type { FxLayer, PixelDocument, PixelLayer } from '../methods/pixel/document'
+import { gridFromRgba } from '../methods/pixel/grid'
+import { copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import type { RunKey } from './keys'
-import { copyRegionCells, fillCells, replaceColorCells } from './ops'
 import { autoScale, boundsAround, clampRect, crop, enlarge, layerFrameImage, sideBySide, textGrid, type Backdrop } from './view'
 
-/** Who is calling: the run key, and whether it is still live (a cut key stops the call before it writes). */
+/**
+ * Who is calling: the run key and whether it is still live. A cut key stops the call before it writes: the
+ * check runs again under the stage lock, just before the draft is written. `track` wraps each save so cutting
+ * the key off can wait for a save already under way.
+ */
 export interface ToolContext {
   key: RunKey
   isLive(): boolean
+  track?<T>(work: () => Promise<T>): Promise<T>
 }
 
 export interface ToolImage {
@@ -129,8 +135,18 @@ function describeLayers(doc: PixelDocument): string {
     .join('\n')
 }
 
-function editableLayerIds(doc: PixelDocument): string[] {
-  return doc.layers.filter((l) => l.kind === 'pixel' || l.kind === 'fx').map((l) => l.id)
+function editableLayers(doc: PixelDocument): (PixelLayer | FxLayer)[] {
+  return doc.layers.filter((l): l is PixelLayer | FxLayer => l.kind === 'pixel' || l.kind === 'fx')
+}
+
+/** The layer read when none is named: top first, preferring one drawn in this frame, then shown, then pixel over fx. */
+function defaultLayer(doc: PixelDocument, frameId: string): string | undefined {
+  const score = (l: PixelLayer | FxLayer): number => (l.cels[frameId] ? 4 : 0) + (l.kind === 'pixel' ? 2 : 0) + (l.visible ? 1 : 0)
+  return [...editableLayers(doc)].reverse().sort((a, b) => score(b) - score(a))[0]?.id
+}
+
+async function layerGrid(doc: PixelDocument, ctx: MethodContext, layerId: string, frameId: string): Promise<Grid> {
+  return gridFromRgba(await layerFrameImage(doc, ctx, layerId, frameId))
 }
 
 // ---------- the edit path every changing tool takes ----------
@@ -148,25 +164,46 @@ async function applyCells(
   cells: CellEdit[],
   scale: number | undefined
 ): Promise<ToolOutput> {
-  if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${documentHash(doc)}`, images: [] }
-  const before = await renderFrame(doc, t.ctx, args.frameId, PREVIEW_KINDS)
+  if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   const change: CellsChange = { type: 'cells', layerId: args.layer, frameId: args.frameId, cells }
-  assertLive(ctx)
-  const bundle = await t.stage.applyEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes: [change] })
-  if (!bundle) return { text: `모든 칸이 이미 그 색이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
-  const next = (await t.stage.readDraft()).document
-  const after = await renderFrame(next, t.ctx, args.frameId, PREVIEW_KINDS)
-  const s = scale ?? autoScale(doc.width * 2, doc.height, 768)
+  const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes: [change], guard: () => assertLive(ctx) }))
+  if (!saved) return { text: `모든 칸이 이미 그 색이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
+  const { bundle } = saved
   const shown = cells.slice(0, 20).map((c) => `(${c.x},${c.y}) ${c.before ?? '투명'}→${c.after ?? '투명'}`).join(', ')
-  return {
-    text: [
-      `고쳤습니다: ${cells.length}칸 · 레이어 ${args.layer} · 프레임 ${args.frameId}`,
-      `편집 ID ${bundle.id} · 이유 「${bundle.reason}」`,
-      `새 문서 해시(다음 편집의 baseHash): ${bundle.afterHash}`,
-      `바꾼 칸: ${shown}${cells.length > 20 ? ` 외 ${cells.length - 20}칸` : ''}`,
-      '그림: 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤(합친 그림, 작은 변경은 확대 그림도). 되돌리려면 pixel_undo.'
-    ].join('\n'),
-    images: [{ label: '전후', png: png(sideBySide([enlarge(before, s), enlarge(after, s)], s * 2)) }, ...closeUp(before, after, cells)]
+  const text = [
+    `고쳤습니다: ${cells.length}칸 · 레이어 ${args.layer} · 프레임 ${args.frameId}`,
+    `편집 ID ${bundle.id} · 이유 「${bundle.reason}」`,
+    `새 문서 해시(다음 편집의 baseHash): ${bundle.afterHash}`,
+    `바꾼 칸: ${shown}${cells.length > 20 ? ` 외 ${cells.length - 20}칸` : ''}`
+  ]
+  return withPictures(text, '그림: 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤(합친 그림, 작은 변경은 확대 그림도). 되돌리려면 pixel_undo.', async () => {
+    const before = await renderFrame(doc, t.ctx, args.frameId, PREVIEW_KINDS)
+    const after = await renderFrame(saved.document, t.ctx, args.frameId, PREVIEW_KINDS)
+    const s = scale ?? autoScale(doc.width * 2, doc.height, 768)
+    return [{ label: '전후', png: png(sideBySide([enlarge(before, s), enlarge(after, s)], s * 2)) }, ...closeUp(before, after, cells)]
+  })
+}
+
+/** Every save goes through the key's tracker (when there is one) so a cut-off can wait for it. */
+function save<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> {
+  return ctx.track ? ctx.track(work) : work()
+}
+
+/** The baseHash must be the document the cells were worked out on, even when they turn out to change nothing. */
+function assertBase(doc: PixelDocument, baseHash: string): void {
+  if (documentHash(doc) !== baseHash) throw new Error('그사이 작업본이 바뀌었습니다. pixel_read로 다시 읽어 주세요')
+}
+
+/**
+ * The edit is saved by now, so a failure while drawing the pictures must not read as a failed edit: the text
+ * (edit ID, new hash) still goes back, with a note that the pictures are missing.
+ */
+async function withPictures(text: string[], caption: string, draw: () => Promise<ToolImage[]>): Promise<ToolOutput> {
+  try {
+    return { text: [...text, caption].join('\n'), images: await draw() }
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error)
+    return { text: [...text, `편집은 저장했지만 전후 그림을 만들지 못했습니다(${why}). pixel_preview로 확인해 주세요.`].join('\n'), images: [] }
   }
 }
 
@@ -199,7 +236,7 @@ const readTool = defineTool({
   readOnly: true,
   input: {
     asset: assetArg,
-    layer: z.string().optional().describe('격자로 읽을 레이어 ID. 비우면 고칠 수 있는 레이어가 하나일 때 그 레이어'),
+    layer: z.string().optional().describe('격자로 읽을 레이어 ID. 비우면 이 프레임에 그림이 있는 맨 위 pixel 레이어'),
     frame: frameArg,
     region: rectArg.optional().describe('격자로 읽을 영역(칸 좌표). 비우면 전체'),
     scale: int.min(1).max(16).optional().describe('그림 확대 배율. 비우면 긴 쪽이 512px쯤'),
@@ -210,8 +247,7 @@ const readTool = defineTool({
     const draft = await t.stage.readDraft()
     const doc = args.version === undefined ? draft.document : await versionDoc(t, args.version)
     const frameId = frameOf(doc, args.frame)
-    const editable = editableLayerIds(doc)
-    const layerId = args.layer ?? (editable.length === 1 ? editable[0] : undefined)
+    const layerId = args.layer ?? defaultLayer(doc, frameId)
     const s = args.scale ?? autoScale(doc.width, doc.height)
     const composite = await renderFrame(doc, t.ctx, frameId, PREVIEW_KINDS)
     const history = await recentEdits(t.stage, draft.history.done)
@@ -225,9 +261,11 @@ const readTool = defineTool({
     ]
     const images: ToolImage[] = [{ label: `합친 그림 ${frameId} ×${s}`, png: png(enlarge(composite, s)) }]
     if (!layerId) {
-      head.push(`고칠 수 있는 레이어가 여럿입니다(${editable.join(', ') || '없음'}). layer를 골라 다시 읽으면 칸 격자를 줍니다.`)
+      head.push('칸으로 고칠 수 있는 레이어(pixel, fx)가 없어 칸 격자는 없습니다.')
       return { text: head.join('\n'), images }
     }
+    const others = editableLayers(doc).map((l) => l.id).filter((id) => id !== layerId)
+    if (!args.layer && others.length > 0) head.push(`layer를 비워 ${layerId}을(를) 읽었습니다. 다른 레이어는 layer로 골라 읽습니다: ${others.join(', ')}`)
     const layerImage = await layerFrameImage(doc, t.ctx, layerId, frameId)
     const rect = clampRect(args.region, doc.width, doc.height)
     if (rect.width * rect.height > MAX_GRID_CELLS) throw new Error(`격자가 너무 큽니다(${rect.width}×${rect.height}). region으로 128×128 이하씩 나눠 읽어 주세요`)
@@ -264,6 +302,7 @@ const setCellsTool = defineTool({
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const frameId = frameOf(doc, args.frame)
+    assertBase(doc, args.baseHash)
     const seen = new Set<string>()
     for (const c of args.cells) {
       const at = `${c.x},${c.y}`
@@ -285,8 +324,9 @@ const replaceColorTool = defineTool({
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const frameId = frameOf(doc, args.frame)
-    const image = await layerFrameImage(doc, t.ctx, args.layer, frameId)
-    const cells = replaceColorCells(image, args.from, args.to, clampRect(args.rect, doc.width, doc.height))
+    assertBase(doc, args.baseHash)
+    const grid = await layerGrid(doc, t.ctx, args.layer, frameId)
+    const cells = replaceColor(grid, args.from, args.to, clampRect(args.rect, doc.width, doc.height))
     return applyCells(ctx, t, doc, { ...args, frameId }, cells, args.scale)
   }
 })
@@ -302,8 +342,11 @@ const fillTool = defineTool({
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const frameId = frameOf(doc, args.frame)
-    const image = await layerFrameImage(doc, t.ctx, args.layer, frameId)
-    return applyCells(ctx, t, doc, { ...args, frameId }, fillCells(image, args.x, args.y, args.color), args.scale)
+    assertBase(doc, args.baseHash)
+    if (args.x >= doc.width || args.y >= doc.height) throw new Error(`캔버스(${doc.width}×${doc.height}) 밖 칸: (${args.x}, ${args.y})`)
+    const grid = await layerGrid(doc, t.ctx, args.layer, frameId)
+    const cells = floodFill(grid, args.x, args.y, args.color).sort((a, b) => a.y - b.y || a.x - b.x)
+    return applyCells(ctx, t, doc, { ...args, frameId }, cells, args.scale)
   }
 })
 
@@ -328,15 +371,19 @@ const copyRegionTool = defineTool({
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const frameId = frameOf(doc, args.frame)
+    assertBase(doc, args.baseHash)
     const sourceDoc = args.source.version === undefined ? doc : await versionDoc(t, args.source.version)
     const sourceFrame = frameOf(sourceDoc, args.source.frame)
     const rect = args.rect
     if (rect.x + rect.width > sourceDoc.width || rect.y + rect.height > sourceDoc.height) {
       throw new Error(`복사할 사각형이 원본 캔버스(${sourceDoc.width}×${sourceDoc.height}) 밖입니다`)
     }
-    const source = await layerFrameImage(sourceDoc, t.ctx, args.source.layer, sourceFrame)
-    const dest = await layerFrameImage(doc, t.ctx, args.layer, frameId)
-    return applyCells(ctx, t, doc, { ...args, frameId }, copyRegionCells(source, dest, rect, args.to), args.scale)
+    if (args.to.x + rect.width > doc.width || args.to.y + rect.height > doc.height) {
+      throw new Error(`붙일 자리 (${args.to.x}, ${args.to.y})에서 ${rect.width}×${rect.height}가 캔버스(${doc.width}×${doc.height}) 밖으로 나갑니다`)
+    }
+    const clip = copyRect(await layerGrid(sourceDoc, t.ctx, args.source.layer, sourceFrame), rect)
+    const cells = pasteEdits(await layerGrid(doc, t.ctx, args.layer, frameId), clip, args.to)
+    return applyCells(ctx, t, doc, { ...args, frameId }, cells, args.scale)
   }
 })
 
@@ -357,26 +404,23 @@ const undoTool = defineTool({
     if (!lastId) throw new Error('되돌릴 편집이 없습니다')
     const last = await t.stage.readEdit(lastId)
     if (last.author !== author(ctx.key)) throw new Error(`가장 최근 편집은 ${last.author}의 「${last.reason}」입니다. 이 실행의 편집만 되돌립니다`)
-    const frames = [...new Set(last.changes.flatMap((c) => (c.type === 'cells' ? [(c as CellsChange).frameId] : [])))]
-    const beforeImages = await Promise.all(frames.map((f) => renderFrame(draft.document, t.ctx, f, PREVIEW_KINDS)))
-    assertLive(ctx)
-    const undone = await t.stage.undo()
+    // Checked again under the stage lock: the same bundle, by this run, on the draft read here.
+    const expect = { id: lastId, author: author(ctx.key), baseHash: args.baseHash, guard: () => assertLive(ctx) }
+    const undone = await save(ctx, () => t.stage.undoEdit(expect))
     if (!undone) throw new Error('되돌릴 편집이 없습니다')
-    const next = (await t.stage.readDraft()).document
-    const s = args.scale ?? autoScale(next.width * 2, next.height, 768)
-    const images: ToolImage[] = []
-    for (const [i, f] of frames.entries()) {
-      const after = await renderFrame(next, t.ctx, f, PREVIEW_KINDS)
-      images.push({ label: `${f} 되돌리기 전후`, png: png(sideBySide([enlarge(beforeImages[i], s), enlarge(after, s)], s * 2)) })
-    }
-    return {
-      text: [
-        `되돌렸습니다: 편집 ${undone.id} 「${undone.reason}」`,
-        `새 문서 해시(다음 편집의 baseHash): ${documentHash(next)}`,
-        '그림: 왼쪽 되돌리기 전, 오른쪽 되돌린 뒤.'
-      ].join('\n'),
-      images
-    }
+    const next = undone.document
+    const frames = [...new Set(last.changes.flatMap((c) => (c.type === 'cells' ? [(c as CellsChange).frameId] : [])))]
+    const text = [`되돌렸습니다: 편집 ${undone.bundle.id} 「${undone.bundle.reason}」`, `새 문서 해시(다음 편집의 baseHash): ${documentHash(next)}`]
+    return withPictures(text, '그림: 왼쪽 되돌리기 전, 오른쪽 되돌린 뒤.', async () => {
+      const s = args.scale ?? autoScale(next.width * 2, next.height, 768)
+      const images: ToolImage[] = []
+      for (const f of frames) {
+        const before = await renderFrame(draft.document, t.ctx, f, PREVIEW_KINDS)
+        const after = await renderFrame(next, t.ctx, f, PREVIEW_KINDS)
+        images.push({ label: `${f} 되돌리기 전후`, png: png(sideBySide([enlarge(before, s), enlarge(after, s)], s * 2)) })
+      }
+      return images
+    })
   }
 })
 

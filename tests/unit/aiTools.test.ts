@@ -7,13 +7,16 @@ import { describe, expect, it } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
 import { AI_TOOLS, callTool, toolsFor, type ToolContext } from '../../src/core/ai/tools'
+import { boundsAround } from '../../src/core/ai/view'
 import { openAsset } from '../../src/core/asset'
+import { importAseprite } from '../../src/core/importAseprite'
 import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { documentHash, StageStore } from '../../src/core/stage'
+import { COMMIT_BLOCKED, documentHash, StageStore } from '../../src/core/stage'
+import { withStageLock } from '../../src/core/stageLock'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const BLUE = '#2a5a7a'
@@ -198,7 +201,7 @@ describe('AI tool promises (plan 6-4)', () => {
     await expect(callTool({ key: read, isLive: () => true }, 'pixel_set_cells', {})).rejects.toThrow('없는 도구')
     // Cutting the key stops the next call before it writes.
     const base = await hash(s.stage)
-    s.keys.revoke(s.key.token)
+    await s.keys.revoke(s.key.token)
     await expect(edit(s, base, [{ x: 0, y: 0, before: null, after: RED }])).rejects.toThrow('끊긴 열쇠')
     expect(await hash(s.stage)).toBe(base)
   })
@@ -274,7 +277,7 @@ describe('MCP server', () => {
       const done = await client.callTool({ name: 'pixel_set_cells', arguments: { layer: 'body', baseHash: base, reason: 'HTTP로 고침', cells: [{ x: 0, y: 0, before: null, after: RED }] } })
       expect(done.isError).toBeFalsy()
       expect(await cell(s.stage, 0, 0)).toBe(RED)
-      s.keys.revoke(s.key.token)
+      await s.keys.revoke(s.key.token)
       await expect(client.callTool({ name: 'pixel_read', arguments: {} })).rejects.toThrow()
       await client.close().catch(() => undefined)
     } finally {
@@ -282,5 +285,128 @@ describe('MCP server', () => {
     }
     // Nothing but draft.json, edits and blobs changed; no stray files.
     expect((await readdir(s.stage.dir)).sort()).toEqual(['draft.json', 'edits'])
+  })
+})
+
+const humanPaint = async (s: Setup, x: number, y: number, color: string): Promise<void> => {
+  const change: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y, before: await cell(s.stage, x, y), after: color }] }
+  await s.stage.applyEdit({ author: 'human', baseHash: await hash(s.stage), changes: [change] })
+}
+
+describe('review fixes: checks under the stage lock', () => {
+  it('does not undo a person’s edit saved after the undo checked the newest edit', async () => {
+    const s = await setup()
+    const out = await edit(s, await hash(s.stage), [{ x: 0, y: 0, before: null, after: RED }])
+    const afterAi = /새 문서 해시\(다음 편집의 baseHash\): (\S+)/.exec(out.text)?.[1] ?? ''
+    // The person saves between the tool's own checks and the store's undo.
+    const racing: ToolContext = { ...s.ctx, track: async (work) => (await humanPaint(s, 1, 0, BLUE), work()) }
+    await expect(callTool(racing, 'pixel_undo', { baseHash: afterAi })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+    expect(await cell(s.stage, 1, 0)).toBe(BLUE)
+    expect(await cell(s.stage, 0, 0)).toBe(RED)
+    // The store refuses on id and author too, not only on the hash.
+    const draft = await s.stage.readDraft()
+    const humanId = draft.history.done.at(-1) ?? ''
+    await expect(s.stage.undoEdit({ id: humanId, author: 'run:r1', baseHash: documentHash(draft.document) })).rejects.toThrow('되돌리지 않았습니다')
+    expect(await cell(s.stage, 1, 0)).toBe(BLUE)
+  })
+
+  it('writes nothing when the key is cut off while the call waits for the stage lock', async () => {
+    const s = await setup()
+    const base = await hash(s.stage)
+    let reached: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (reached = resolve))
+    const ctx: ToolContext = {
+      key: s.key,
+      isLive: () => s.keys.isLive(s.key.token),
+      track: (work) => s.keys.track(s.key.token, () => (reached(), work()))
+    }
+    let call: Promise<unknown> = Promise.resolve()
+    let revoked = false
+    await withStageLock(join(s.stage.dir, '.lock'), async () => {
+      call = edit({ ...s, ctx }, base, [{ x: 0, y: 0, before: null, after: RED }])
+      call.catch(() => undefined)
+      await waiting
+      void s.keys.revoke(s.key.token).then(() => (revoked = true))
+      await new Promise((r) => setTimeout(r, 80))
+      expect(revoked).toBe(false) // the cut-off waits for the save under way
+    })
+    await expect(call).rejects.toThrow('끊긴 열쇠')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(revoked).toBe(true)
+    expect(await hash(s.stage)).toBe(base)
+    expect(await readdir(join(s.stage.dir, 'edits')).catch(() => [])).toEqual([])
+  })
+
+  it('draws the answer from the document as saved, not a later writer’s', async () => {
+    const s = await setup()
+    const late: ToolContext = { ...s.ctx, track: async (work) => { const saved = await work(); await humanPaint(s, 1, 0, BLUE); return saved } }
+    const out = await callTool(late, 'pixel_set_cells', { layer: 'body', baseHash: await hash(s.stage), reason: '한 칸', scale: 1, cells: [{ x: 0, y: 0, before: null, after: RED }] })
+    const pair = decodePng(out.images[0].png)
+    const right = 6 + 2 // the sample is 6 wide, the gap is scale × 2
+    expect(pixelAt(pair, right + 0, 0)).toBe(RED)
+    expect(pixelAt(pair, right + 1, 0)).not.toBe(BLUE)
+    expect(await cell(s.stage, 1, 0)).toBe(BLUE)
+  })
+
+  it('works out the close-up box of a very large change without spreading arguments', () => {
+    const cells = Array.from({ length: 1_000_000 }, (_, i) => ({ x: i % 1000, y: Math.floor(i / 1000) }))
+    expect(boundsAround(cells, 4, 1000, 1000)).toEqual({ x: 0, y: 0, width: 1000, height: 1000 })
+  })
+
+  it('refuses a stale baseHash even when nothing would change', async () => {
+    const s = await setup()
+    const old = await hash(s.stage)
+    await edit(s, old, [{ x: 0, y: 0, before: null, after: RED }])
+    await expect(callTool(s.ctx, 'pixel_replace_color', { layer: 'body', baseHash: old, reason: '없는 색', from: BLUE, to: RED })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+    await expect(callTool(s.ctx, 'pixel_fill', { layer: 'body', baseHash: old, reason: '같은 색', x: 0, y: 0, color: RED })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+  })
+
+  it('stops a confirm while a blocking check fails', async () => {
+    const s = await setup()
+    await edit(s, await hash(s.stage), [{ x: 0, y: 0, before: null, after: RED }])
+    const draft = await s.stage.readDraft()
+    const palette = draft.document.palette
+    await s.stage.applyEdit({ author: 'tool:test', reason: '빨강을 팔레트에서 뺌', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['palette'], before: palette, after: palette.filter((c) => c !== RED) }] })
+    await expect(s.stage.commitVersion('human')).rejects.toThrow(COMMIT_BLOCKED)
+    expect(await s.stage.listVersions()).toEqual([])
+  })
+
+  it('reads a grid by default on a document with several editable layers (document v2 from Aseprite)', async () => {
+    const lib = await tempLibrary()
+    const { assetId } = await importAseprite(lib, join(__dirname, '../fixtures/m1-pixel.aseprite'), { name: '여러 레이어' })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const key = new KeyRing().issue({ runId: 'r', libraryRoot: lib.root, assets: [assetId], stageId: '04-touch', permission: 'edit' })
+    const ctx: ToolContext = { key, isLive: () => true }
+    const doc = (await stage.readDraft()).document
+    expect(doc.schemaVersion).toBe(2)
+    const read = await callTool(ctx, 'pixel_read', {})
+    expect(read.text).toContain('칸 격자: 레이어')
+    expect(read.text).toContain('layer를 비워')
+    // Edit and undo on the v2 document; tags stay as they were.
+    const layer = /칸 격자: 레이어 (\S+)/.exec(read.text)?.[1] ?? ''
+    const base = documentHash(doc)
+    const out = await callTool(ctx, 'pixel_fill', { layer, baseHash: base, reason: 'v2 채우기', x: 0, y: 0, color: doc.palette[1] })
+    const next = /새 문서 해시\(다음 편집의 baseHash\): (\S+)/.exec(out.text)?.[1] ?? ''
+    expect((await stage.readDraft()).document.tags).toEqual(doc.tags)
+    await callTool(ctx, 'pixel_undo', { baseHash: next })
+    expect(documentHash((await stage.readDraft()).document)).toBe(base)
+  })
+
+  it('tells the AI plainly when two saves race on the same baseHash', async () => {
+    const s = await setup()
+    const server = buildMcpServer(s.ctx)
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await server.connect(a)
+    const client = new Client({ name: 'test', version: '0' })
+    await client.connect(b)
+    const base = await hash(s.stage)
+    const call = (x: number) => client.callTool({ name: 'pixel_set_cells', arguments: { layer: 'body', baseHash: base, reason: '경쟁', cells: [{ x, y: 0, before: null, after: RED }] } })
+    const results = await Promise.all([call(0), call(1)])
+    const refused = results.filter((r) => r.isError)
+    expect(refused).toHaveLength(1)
+    const text = (refused[0].content as { text: string }[])[0].text
+    expect(text).toContain('그사이 작업본이 바뀌었습니다')
+    expect(text).toContain('pixel_read로 다시 읽고')
+    await client.close()
   })
 })

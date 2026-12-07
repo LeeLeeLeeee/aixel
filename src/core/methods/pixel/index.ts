@@ -3,6 +3,7 @@ import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext, MethodExport } from '../../method'
 import { encodePng } from '../../png'
 import { applyCellsChange } from './cells'
+import { checkPixelDocument } from './checks'
 import { parsePixelDocument, type PixelDocument } from './document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './render'
 
@@ -19,6 +20,10 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
     return undefined
   },
   applyChange: applyCellsChange,
+
+  async commitBlockers(doc, ctx) {
+    return (await checkPixelDocument(doc, ctx)).filter((f) => f.blocking).map((f) => `${f.label} (${f.x},${f.y}) ${f.frameId}`)
+  },
 
   async renderPreview(doc, ctx, opts) {
     const frameId = opts?.frame ?? doc.frames[0].id

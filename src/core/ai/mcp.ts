@@ -112,7 +112,11 @@ async function handle(keys: KeyRing, req: IncomingMessage, res: ServerResponse):
     return reply(res, 401, error instanceof Error ? error.message : String(error))
   }
   const body = await readBody(req)
-  const server = buildMcpServer({ key, isLive: () => keys.isLive(key.token) })
+  const server = buildMcpServer({
+    key,
+    isLive: () => keys.isLive(key.token),
+    track: <T>(work: () => Promise<T>): Promise<T> => keys.track(key.token, work)
+  })
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   res.on('close', () => {
     void transport.close()

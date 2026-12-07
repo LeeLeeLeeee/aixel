@@ -24,6 +24,7 @@ export interface RunKey extends KeyGrant {
 export class KeyRing {
   private readonly keys = new Map<string, RunKey>()
   private readonly revoked = new Set<string>()
+  private readonly busy = new Map<string, Set<Promise<unknown>>>()
 
   issue(grant: KeyGrant): RunKey {
     if (!grant.runId.trim()) throw new Error('열쇠: 실행 ID가 비어 있습니다')
@@ -34,23 +35,37 @@ export class KeyRing {
     return key
   }
 
-  /** Cuts a key off. Calls already past their last check may finish; every later call is refused. */
-  revoke(token: string): boolean {
+  /**
+   * Cuts a key off at once: every later check refuses it. Resolves when the key's saves already under way have
+   * finished, so after it nothing more is written for this key.
+   */
+  async revoke(token: string): Promise<boolean> {
     if (!this.keys.has(token)) return false
     this.keys.delete(token)
     this.revoked.add(token)
+    await Promise.allSettled([...(this.busy.get(token) ?? [])])
     return true
   }
 
   /** Cuts off every key of one run (a cancel or a new request for the same stage). */
-  revokeRun(runId: string): number {
-    let count = 0
-    for (const key of [...this.keys.values()]) {
-      if (key.runId !== runId) continue
-      this.revoke(key.token)
-      count++
+  async revokeRun(runId: string): Promise<number> {
+    const tokens = [...this.keys.values()].filter((k) => k.runId === runId).map((k) => k.token)
+    await Promise.all(tokens.map((t) => this.revoke(t)))
+    return tokens.length
+  }
+
+  /** Runs one save for a key and keeps it in view until it ends, so `revoke` can wait for it. */
+  async track<T>(token: string, work: () => Promise<T>): Promise<T> {
+    const running = work()
+    const set = this.busy.get(token) ?? new Set<Promise<unknown>>()
+    this.busy.set(token, set)
+    set.add(running)
+    try {
+      return await running
+    } finally {
+      set.delete(running)
+      if (set.size === 0) this.busy.delete(token)
     }
-    return count
   }
 
   /** The live key for a token. Throws with a plain reason when it is unknown or cut off. */

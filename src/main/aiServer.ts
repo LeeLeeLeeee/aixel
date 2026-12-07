@@ -25,6 +25,6 @@ export function issueRunKey(grant: KeyGrant): RunKey {
   return keys.issue(grant)
 }
 
-export function revokeRun(runId: string): number {
+export function revokeRun(runId: string): Promise<number> {
   return keys.revokeRun(runId)
 }

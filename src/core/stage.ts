@@ -46,6 +46,27 @@ export interface VersionFile<D> {
   document: D
 }
 
+/** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
+export const COMMIT_BLOCKED = '확정을 막는 검사 문제가 있어'
+const STALE_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요'
+
+/** An edit bundle and the document exactly as it was saved with it (later writers do not show here). */
+export interface SavedEdit<D> {
+  bundle: EditBundle
+  document: D
+}
+
+/**
+ * What a caller expects to undo, checked under the stage lock: the newest bundle's id and author, and the draft
+ * hash it saw. `guard` runs once the lock is held and again just before writing; if it throws, nothing changes.
+ */
+export interface UndoExpect {
+  id: string
+  author: Author
+  baseHash: string
+  guard?: () => void
+}
+
 export function documentHash(document: unknown): string {
   return hashJson(document)
 }
@@ -126,12 +147,21 @@ export class StageStore<D = unknown> {
    * the edit record, then draft.json by rename — a stop at any point leaves the old draft.
    */
   async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[] }): Promise<EditBundle | null> {
+    return (await this.saveEdit(input))?.bundle ?? null
+  }
+
+  /**
+   * `applyEdit` that also gives back the document as saved. `guard` runs once the stage lock is held and again
+   * just before anything is written; if it throws (an AI run key cut off meanwhile), nothing is written.
+   */
+  async saveEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[]; guard?: () => void }): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
+      input.guard?.()
       const reason = reasonFor(input.author, input.reason)
       if (input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
-      if (beforeHash !== input.baseHash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요')
+      if (beforeHash !== input.baseHash) throw new Error(STALE_DRAFT)
       let doc = draft.document
       const recorded: EditChange[] = []
       for (const change of input.changes) {
@@ -151,29 +181,41 @@ export class StageStore<D = unknown> {
         afterHash,
         changes: recorded
       }
+      input.guard?.()
       await writeJsonAtomic(this.editPath(bundle.id), bundle)
       await this.writeDraft({ ...draft, document: doc, history: { done: [...draft.history.done, bundle.id], undone: [] } })
-      return bundle
+      return { bundle, document: doc }
     })
   }
 
   /** Undoes the newest applied bundle. Returns it, or null when there is nothing to undo. */
   async undo(): Promise<EditBundle | null> {
+    return (await this.undoEdit())?.bundle ?? null
+  }
+
+  /** `undo` that gives back the document as saved; with `expect`, only that bundle on that draft is undone. */
+  async undoEdit(expect?: UndoExpect): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
+      expect?.guard?.()
       const draft = await this.readDraft()
+      if (expect && documentHash(draft.document) !== expect.baseHash) throw new Error(STALE_DRAFT)
       const id = draft.history.done.at(-1)
       if (!id) return null
       const bundle = await this.readEdit(id)
+      if (expect && (id !== expect.id || bundle.author !== expect.author)) {
+        throw new Error(`가장 최근 편집이 ${bundle.author}의 「${bundle.reason}」(으)로 바뀌어 되돌리지 않았습니다`)
+      }
       if (!this.matchesDocumentHash(draft.document, bundle.afterHash)) throw new Error('작업본이 기록과 다릅니다. 되돌릴 수 없습니다')
       let doc = draft.document
       for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
       if (!this.matchesDocumentHash(doc, bundle.beforeHash)) throw new Error('되돌린 결과가 기록의 바꾸기 전 상태와 다릅니다')
+      expect?.guard?.()
       await this.writeDraft({
         ...draft,
         document: doc,
         history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id] }
       })
-      return bundle
+      return { bundle, document: doc }
     })
   }
 
@@ -236,7 +278,8 @@ export class StageStore<D = unknown> {
 
   /**
    * Locks the current draft as the next version. Only a person confirms (plan 3, step 4). `seenHash` is the
-   * document hash the person looked at; if the draft changed since, nothing is confirmed.
+   * document hash the person looked at; if the draft changed since, nothing is confirmed. A blocking check of
+   * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
   async commitVersion(by: Author, inputs: InputRef[] = [], seenHash?: string): Promise<VersionFile<D>> {
     return this.withLock(async () => {
@@ -244,6 +287,11 @@ export class StageStore<D = unknown> {
       const draft = await this.readDraft()
       if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
         throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
+      }
+      const blockers = (await this.method.commitBlockers?.(draft.document, this.ctx)) ?? []
+      if (blockers.length > 0) {
+        const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
+        throw new Error(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
       }
       const n = ((await this.listVersions()).at(-1) ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)

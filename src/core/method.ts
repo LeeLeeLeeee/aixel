@@ -58,6 +58,8 @@ export interface DrawingMethod<D = unknown> {
    * Returns the change as it should be recorded (e.g. with the picture before and after), so undo is exact.
    */
   applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange }>
+  /** Check problems that stop confirming a version, one plain line each. Absent or empty: nothing stops it. */
+  commitBlockers?(doc: D, ctx: MethodContext): Promise<string[]>
   renderPreview(doc: D, ctx: MethodContext, opts?: { frame?: string }): Promise<Buffer>
   placeMarks(doc: D, marks: CheckMark[], view: { scale: number }): CanvasRect[]
   exportFiles(doc: D, ctx: MethodContext, meta: AssetMeta): Promise<MethodExport>

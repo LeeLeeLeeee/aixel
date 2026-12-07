@@ -149,11 +149,16 @@ export function crop(image: Rgba, rect: Rect): Rgba {
 
 /** The cells' bounding box grown by `pad` on each side, kept inside the canvas. */
 export function boundsAround(cells: { x: number; y: number }[], pad: number, width: number, height: number): Rect {
-  const xs = cells.map((c) => c.x)
-  const ys = cells.map((c) => c.y)
-  return clampRect(
-    { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, width: Math.max(...xs) - Math.min(...xs) + 1 + pad * 2, height: Math.max(...ys) - Math.min(...ys) + 1 + pad * 2 },
-    width,
-    height
-  )
+  // A loop, not Math.min(...xs): a large fill can pass more cells than a call takes arguments.
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const c of cells) {
+    left = Math.min(left, c.x)
+    top = Math.min(top, c.y)
+    right = Math.max(right, c.x)
+    bottom = Math.max(bottom, c.y)
+  }
+  return clampRect({ x: left - pad, y: top - pad, width: right - left + 1 + pad * 2, height: bottom - top + 1 + pad * 2 }, width, height)
 }
