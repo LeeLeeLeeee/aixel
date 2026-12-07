@@ -35,6 +35,7 @@ describe('export bundle', () => {
     const onDisk = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as typeof exportJson
     expect(onDisk).toEqual(exportJson)
     expect(onDisk).toMatchObject({ version: 1, libraryId: lib.info.libraryId, assetId, exportVersion: 1, kind: 'character', name: '생쥐', profile: null })
+    expect(new Date(onDisk.exportedAt).toISOString()).toBe(onDisk.exportedAt)
     expect(onDisk.rig).toEqual({ body: null, weaponPart: false, hasPartRig: false })
     expect(Object.keys(onDisk.motions)).toEqual(['기준그림'])
     expect(onDisk.motions['기준그림'].motionId).toMatch(/^[0-9a-f-]{36}$/)
