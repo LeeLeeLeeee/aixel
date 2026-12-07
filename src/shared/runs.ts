@@ -6,6 +6,7 @@
  */
 
 import type { CellPoint, DesignRedo, RedoRequest, StageId } from './stages'
+import type { Direction } from './rig'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -43,9 +44,16 @@ export interface RunTarget {
  * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
  */
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number } }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[] }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
   | { kind: 'check'; question: string }
+
+/**
+ * M5: what a 05/06 run does beyond the stage's first run. `parts` limits the run key to those parts (06).
+ * - `draw-hidden`: a picture AI completes those parts and only hidden cells are taken (가려진 곳 그리기).
+ * - `fix-look`: fix what the second model found on those parts.
+ */
+export type RigRunJob = { job: 'draw-hidden' | 'fix-look'; parts: string[] }
 
 export interface RunStartRequest {
   target: RunTarget
