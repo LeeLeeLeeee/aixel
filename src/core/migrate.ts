@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
-import { createAsset, openAsset, saveAssetMeta } from './asset'
+import { createAsset, openAsset, saveAssetMeta, type AssetMeta } from './asset'
 import { BlobStore } from './blobs'
 import { writeExportBundle, type ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -135,10 +135,13 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
   const displayName = typeof layout.displayName === 'string' && layout.displayName.trim() ? layout.displayName.trim() : name
   if (displayName !== name) notes.push(`표시 이름 「${displayName}」은 게임이 정하는 값이라 제작 이름은 ${name}으로 했습니다`)
 
+  const rigInGame = await readGameRig(dir)
+  if (rigInGame?.hasPartRig) notes.push('부위 리그는 M5에서 옮길 때까지 게임에 그대로 두고, 묶음의 리그 요약은 게임 등록의 값을 냅니다')
   const gameFiles = await hashFolder(dir)
   const created = await createAsset(lib, { kind: 'character', method: 'pixel', name }, async (staged) => {
     for (const cel of doc.images) await staged.blobs.put(cel, 'png')
     if (Object.keys(motionFields).length) staged.meta.motionFields = motionFields
+    if (rigInGame) staged.meta.rigInGame = rigInGame
     await saveAssetMeta(staged)
     await new StageStore<PixelDocument>(staged, PIXEL_EXPORT_STAGE).createDraft(doc.document, 'tool:migrate')
   })
@@ -360,6 +363,23 @@ async function compareBundle(bundleDir: string, exportJson: ExportJson, motions:
     if (motion.count > 1 && motion.loop !== null && entry.loop !== motion.loop) out.push({ motion: motion.name, frame: null, against, text: `반복 여부가 다릅니다(${String(entry.loop)})` })
   }
   return out
+}
+
+const WEAPON = /(^|[_.-])(weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|shield)([_.-]|$)/i
+
+/**
+ * The rig summary the game reads for this registration today, from its `06-parts/rig.json` (same rules as the game's
+ * asset list: body kind, a slot naming a weapon, any slot with a part). Null when the registration has no rig file.
+ */
+async function readGameRig(dir: string): Promise<AssetMeta['rigInGame'] | null> {
+  const path = join(dir, '06-parts', 'rig.json')
+  if (!(await exists(path))) return null
+  const rig = asRecord(await readJson(path), '06-parts/rig.json')
+  const slots = Array.isArray(rig.slots) ? rig.slots.filter((s): s is Record<string, unknown> => s !== null && typeof s === 'object' && !Array.isArray(s)) : []
+  const body = rig.body === 'biped' || rig.body === 'quadruped' || rig.body === 'custom' ? rig.body : null
+  const weaponPart = slots.some((s) => typeof s.name === 'string' && typeof s.part === 'string' && !!s.part && !s.fx &&
+    [s.name, s.bone, s.part].some((n) => typeof n === 'string' && WEAPON.test(n)))
+  return { body, weaponPart, hasPartRig: slots.some((s) => typeof s.part === 'string') }
 }
 
 function crop(src: Rgba, x0: number, y0: number, width: number, height: number): Rgba {

@@ -76,7 +76,8 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
       motions,
       files: hashes,
       profile: asset.meta.profile,
-      rig: out.rig
+      // A migrated character's part rig stays in the game until M5 moves it; keep telling the game about it.
+      rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)

@@ -3,7 +3,7 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BlobStore } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
-import { asInt, asRecord, asString } from './json'
+import { asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'effect'] as const
@@ -27,6 +27,11 @@ export interface AssetMeta {
    * a migrated game asset and written back into the bundle's `asset.json` as they are. Motion name → fields.
    */
   motionFields?: Record<string, Record<string, unknown>>
+  /**
+   * The rig summary of a migrated game character whose part rig is still in the game (moved in M5). Until the
+   * document has rig parts of its own, the bundle's `export.json.rig` gives this, so the game keeps showing it.
+   */
+  rigInGame?: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
 }
 
 export function isAssetKind(value: unknown): value is AssetKind {
@@ -62,8 +67,16 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     profile: profile === null ? null : { gameId: asString(profile.gameId, 'profile.gameId'), version: asInt(profile.version, 'profile.version', 1) },
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
-    ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) })
+    ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
+    ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) })
   }
+}
+
+function parseRigSummary(value: unknown): NonNullable<AssetMeta['rigInGame']> {
+  const raw = asRecord(value, 'meta.json rigInGame')
+  const body = raw.body
+  if (body !== null && body !== 'biped' && body !== 'quadruped' && body !== 'custom') throw new Error(`meta.json rigInGame.body: 모르는 몸 종류 ${String(body)}`)
+  return { body, weaponPart: asBool(raw.weaponPart, 'rigInGame.weaponPart'), hasPartRig: asBool(raw.hasPartRig, 'rigInGame.hasPartRig') }
 }
 
 function parseMotionFields(value: unknown): Record<string, Record<string, unknown>> {

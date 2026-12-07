@@ -44,6 +44,7 @@ async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?
       walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses: [1] }
     }
   })
+  await writeJsonAtomic(join(dir, '06-parts', 'rig.json'), { body: 'biped', slots: [{ name: 'hand_near', part: 'sword_blade' }, { name: 'torso', part: 'torso' }] })
   await writeJsonAtomic(join(game, 'art', 'make', 'hero', 'registered.json'), { version: 1, asset: 'hero', dir: 'assets/characters/hero', files: {} })
   return { game, dir, durations }
 }
@@ -67,11 +68,13 @@ describe('migrate: one registered character into the library (plan 7)', () => {
     })
     expect(Object.keys(lock?.motions ?? {})).toEqual(['기준그림', 'walk'])
     expect(lock?.gameFiles['walk.png']).toBe(sha256(await readFile(join(dir, 'walk.png'))))
-    expect(Object.keys(lock?.gameFiles ?? {}).sort()).toEqual(['asset.json', 'walk.aseprite', 'walk.png', '기준그림.png'].sort())
+    expect(Object.keys(lock?.gameFiles ?? {}).sort()).toEqual(['06-parts/rig.json', 'asset.json', 'walk.aseprite', 'walk.png', '기준그림.png'].sort())
 
     const bundle = libraryPaths.export(lib.root, result.assetId)
-    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { motions: Record<string, { motionId: string }>; name: string }
+    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { motions: Record<string, { motionId: string }>; name: string; rig: unknown }
     expect(exportJson.name).toBe('hero')
+    // The part rig is still in the game (M5 moves it): the bundle keeps the game's rig summary.
+    expect(exportJson.rig).toEqual({ body: 'biped', weaponPart: true, hasPartRig: true })
     expect(Object.fromEntries(Object.entries(exportJson.motions).map(([k, v]) => [k, v.motionId]))).toEqual(lock?.motions)
     const assetJson = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Record<string, unknown> }
     // Only make fields: the game's displayName and role stay in the game.
