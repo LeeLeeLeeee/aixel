@@ -17,6 +17,10 @@ interface Props {
   fadeAbove: string | null
   compare: boolean
   selection: Rect | null
+  /** Squares on cells (a picked check, a proposal), with an optional label on the first. */
+  marks: { cell: Point; label: string | null }[]
+  /** Row under the feet (바닥선), or null when the picture is empty. */
+  ground: number | null
   /** Space held or middle button: drag moves the view instead of drawing. */
   onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
   onWheelZoom: (delta: 1 | -1) => void
@@ -149,6 +153,28 @@ export function Canvas(props: Props): React.JSX.Element {
               style={{ left: (flip ? view.width - sel.x - sel.width : sel.x) * zoom, top: sel.y * zoom, width: sel.width * zoom, height: sel.height * zoom }}
             />
           ) : null}
+          {props.ground !== null ? (
+            <>
+              <div aria-hidden="true" className="ed-ground" style={{ top: props.ground * zoom, width }} />
+              <span className="ed-ground-tag">바닥선 · {props.ground}줄</span>
+            </>
+          ) : null}
+          {props.marks.map((m, i) => {
+            const x = flip ? view.width - 1 - m.cell.x : m.cell.x
+            const s = Math.max(6, zoom)
+            const left = x * zoom + zoom / 2 - s / 2 - 2
+            const top = m.cell.y * zoom + zoom / 2 - s / 2 - 2
+            return (
+              <span key={`${m.cell.x},${m.cell.y},${i}`} aria-hidden="true">
+                <span className="ed-mark" style={{ left, top, width: s + 4, height: s + 4 }} />
+                {m.label ? (
+                  <span className="ed-mark-label" style={{ left, top: top + s + 8 }}>
+                    {m.label}
+                  </span>
+                ) : null}
+              </span>
+            )
+          })}
           {props.compare && view.compare ? (
             <>
               <div className="ed-before" style={{ width: lineLeft, height }}>

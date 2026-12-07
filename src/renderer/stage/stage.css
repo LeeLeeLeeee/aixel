@@ -1,0 +1,630 @@
+/* 단계 화면: the picture on the left, what to do on the right. Fixed slots so nothing moves when state changes. */
+.asset-line {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  height: 36px;
+  padding: 8px 24px 0;
+  border-bottom: 1px solid #262626;
+}
+.asset-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+.strip {
+  flex: none;
+  padding: 8px 24px 12px;
+  border-bottom: 1px solid #262626;
+}
+.strip-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+.strip-row {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.strip-item {
+  display: flex;
+  align-items: center;
+}
+.strip-arrow {
+  width: 24px;
+  text-align: center;
+  color: #525252;
+}
+.strip-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 172px;
+  height: 50px;
+  padding: 6px 12px;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.strip-box[aria-current='step'] {
+  width: 192px;
+  background: #262626;
+  border-color: #404040;
+}
+.strip-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a3a3a3;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.stage-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 24px 12px;
+  border-right: 1px solid #262626;
+}
+.stage-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+}
+.stage-title h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.stage-message {
+  height: 38px;
+  margin: 4px 0 8px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 19px;
+  color: #d4d4d4;
+}
+.pic-area {
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+}
+.pic {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 10px;
+  user-select: none;
+  touch-action: none;
+}
+.pic-dark {
+  background: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+}
+.pic-light {
+  background: repeating-conic-gradient(#e5e5e5 0% 25%, #d4d4d4 0% 50%) 0 0 / 32px 32px;
+}
+.pic-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pic-frame {
+  position: relative;
+  flex: none;
+}
+.px {
+  display: block;
+  image-rendering: pixelated;
+}
+.pic-frame > img {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.pic-paint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  cursor: crosshair;
+}
+.pic-mark {
+  position: absolute;
+  border: 2px solid #f97316;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.pic-mark-strong {
+  box-shadow: 0 0 0 1px #000;
+}
+.pic-mark-label {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #f97316;
+  color: #14121a;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pic-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fb794d;
+}
+.pic-grip {
+  position: absolute;
+  top: 50%;
+  left: -15px;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  border: 0;
+  border-radius: 16px;
+  background: #fb794d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+}
+.pic-grip svg {
+  fill: none;
+  stroke: #14121a;
+  stroke-width: 2;
+}
+.pic-tag {
+  position: absolute;
+  top: 12px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #000;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.pic-tag-left {
+  left: 12px;
+}
+.pic-tag-right {
+  right: 12px;
+}
+.pic-split {
+  display: flex;
+}
+.pic-half {
+  position: relative;
+  flex: 1;
+  border-right: 1px solid #262626;
+}
+.pic-half:last-of-type {
+  border-right: 0;
+}
+.pic-caption {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #000;
+  font-size: 12px;
+}
+.pic-empty {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a3a3a3;
+}
+.pic-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+}
+.pic-summary {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+}
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid #404040;
+  border-radius: 7px;
+}
+.seg button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #a3a3a3;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg button[aria-pressed='true'] {
+  background: #404040;
+  color: #fff;
+}
+.seg button:disabled {
+  color: #525252;
+  cursor: default;
+}
+.versions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+}
+.ver-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 60px;
+  padding: 0 12px 0 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ver-static {
+  cursor: default;
+}
+.ver-card[aria-pressed='true'] {
+  border-color: #525252;
+}
+.ver-card > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.ver-line {
+  display: block;
+  font-size: 12px;
+  color: #a3a3a3;
+  white-space: nowrap;
+}
+.mini {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0e0e0e;
+}
+.cand-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: center;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+}
+.cand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(23, 23, 23, 0.85);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cand[aria-pressed='true'] {
+  background: #262626;
+  border-color: #525252;
+}
+.cand-pic {
+  display: flex;
+  justify-content: center;
+}
+.cand-pic .mini {
+  width: 100% !important;
+}
+.cand-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.tag-picked,
+.tag-done {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #fff;
+  color: #000;
+  font-size: 11px;
+  line-height: 18px;
+}
+.tag-done {
+  background: #404040;
+  color: #fff;
+}
+.stage-side {
+  flex: none;
+  width: 464px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 0;
+}
+.stage-side .card {
+  flex: none;
+  gap: 6px;
+  padding: 10px 14px;
+}
+/* 확정 stays in view at the bottom while the cards above scroll. */
+.stage-side .confirm-card {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  box-shadow: 0 -8px 0 #000, 0 8px 0 #000;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.check-list,
+.edit-list,
+.overlap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.check-row[aria-pressed='true'] {
+  background: #262626;
+}
+.check-label,
+.edit-reason {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-amount {
+  color: #a3a3a3;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: #404040;
+  font-size: 11px;
+  font-weight: 700;
+}
+.num-block {
+  background: #fb794d;
+  color: #14121a;
+}
+.edit-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  padding: 0 8px;
+}
+.card.zoom-card {
+  flex: none;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  height: 84px;
+}
+.zoom-card > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.crop {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 4px;
+  background: #0e0e0e;
+  image-rendering: pixelated;
+}
+.zoom-text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #d4d4d4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.quote {
+  color: #d4d4d4;
+}
+.run-log {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: #a3a3a3;
+  min-height: 60px;
+}
+.run-log li {
+  display: flex;
+  gap: 10px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.run-log-when {
+  flex: none;
+  width: 28px;
+}
+.run-log-now {
+  color: #fff;
+  font-weight: 600;
+}
+.act-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.why-slot {
+  min-height: 16px;
+}
+.tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+}
+.tabs button {
+  height: 32px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tabs button[aria-selected='true'] {
+  background: #fff;
+  color: #000;
+}
+.tab-text {
+  min-height: 36px;
+}
+.input.textarea-sm {
+  height: 40px;
+}
+.pick-row {
+  display: flex;
+  gap: 16px;
+  min-height: 0;
+}
+.overlap-list {
+  max-height: 120px;
+  overflow: auto;
+}
+.overlap-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #0a0a0a;
+  margin-bottom: 4px;
+}
+.overlap-state {
+  flex: 1;
+}
+.overlap-row .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #737373;
+}
+.two-btn {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+.one-btn {
+  display: grid;
+}
+.two-btn .btn {
+  height: 40px;
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.choice:hover:not(:disabled) {
+  background: #262626;
+}
+.confirm-text {
+  min-height: 38px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #d4d4d4;
+}
+.state-word {
+  font-size: 12px;
+  color: #f49ab4;
+}

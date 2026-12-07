@@ -56,7 +56,9 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
+    // The library opens the stage screen; 직접 고치기 opens the editor.
     await page.getByRole('button', { name: '생쥐 2' }).click()
+    await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)

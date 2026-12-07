@@ -22,6 +22,9 @@ import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
 import { compositeCells, colorSeenAt, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import { CheckPanel, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
+import { useAssetRuns } from '../common/TopBar'
+import { isEnded, stageRun, workerLabel } from '../stage/words'
 import './editor.css'
 
 type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select'
@@ -64,7 +67,8 @@ function fitZoom(view: EditorView, box: HTMLElement | null): number {
   return Math.max(1, Math.min(32, z))
 }
 
-export function Editor({ target, onBack }: { target: EditorTarget; onBack: () => void }): React.JSX.Element {
+/** `onStage` opens the stage screen (확정은 거기서); null for an asset without stages, which confirms here. */
+export function Editor({ target, onBack, onStage }: { target: EditorTarget; onBack: () => void; onStage: (() => void) | null }): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -89,6 +93,11 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
    */
   const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
+  const touch = useTouchStage(target)
+  const runs = useAssetRuns(target.root, target.assetId)
+  const others = useOtherCharacters(target)
+  const [checkId, setCheckId] = useState<string | null>(null)
+  const [proposalAt, setProposalAt] = useState(0)
 
   const accept = useCallback((result: EditorResult) => {
     if (result.view) setView(result.view)
@@ -125,6 +134,30 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
     return next
   }, [view, layers, live])
   const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
+  const ground = useMemo(() => {
+    if (!view) return null
+    for (let y = view.height - 1; y >= 0; y--) {
+      for (let x = 0; x < view.width; x++) if (composite[y * view.width + x]) return y + 1
+    }
+    return null
+  }, [view, composite])
+  const checks = numbered(touch)
+  const chosen = checks.find((c) => c.check.id === checkId) ?? null
+  const proposal = chosen?.check.proposalId ? (touch?.proposals.find((p) => p.id === chosen.check.proposalId) ?? null) : null
+  const marks = (() => {
+    if (proposal) {
+      return proposal.cells.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === proposalAt ? `제안 ${proposalAt + 1}/${proposal.cells.length}` : null }))
+    }
+    if (!chosen) return []
+    return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
+  })()
+  const touchRun = touch ? stageRun(touch, runs) : null
+  const runText = (() => {
+    if (!touchRun) return null
+    if (touchRun.state === 'queued') return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 기다림`
+    if (!isEnded(touchRun)) return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 도는 중`
+    return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 끝남 · 단계 화면에서 확인`
+  })()
   const active = activeId ? (layers.get(activeId) ?? null) : null
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
@@ -304,10 +337,28 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
   return (
     <div className="app ed-app">
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
-        <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
-        <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target, view.docHash))}>
-          판 확정
-        </button>
+        {onStage ? (
+          <>
+            {runText && touchRun && isEnded(touchRun) ? (
+              <button type="button" className="ed-run-link" onClick={onStage}>
+                {runText}
+              </button>
+            ) : (
+              <span className="ed-run-text">{runText ?? ''}</span>
+            )}
+            <span className="ed-state ed-state-short">{view.stateText}</span>
+            <button type="button" className="ed-commit" onClick={onStage}>
+              단계 화면에서 확인
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
+            <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target, view.docHash))}>
+              판 확정
+            </button>
+          </>
+        )}
       </EditorHeader>
       <div className="ed-body">
         <nav className="ed-tools" aria-label="도구">
@@ -377,6 +428,8 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
                 fadeAbove={hiddenView ? activeId : null}
                 compare={compare}
                 selection={selection}
+                marks={compare ? [] : marks}
+                ground={ground}
                 onCell={onCell}
                 onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
               />
@@ -388,8 +441,32 @@ export function Editor({ target, onBack }: { target: EditorTarget; onBack: () =>
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
           </div>
-          <OneXPreview view={view} cells={composite} />
-          <HistoryPanel rows={view.history} canUndo={view.canUndo} canRedo={view.canRedo} onUndo={undo} onRedo={redo} />
+          <OneXPreview view={view} cells={composite}>
+            <OthersRow rows={others} />
+          </OneXPreview>
+          <div className="ed-bottom">
+            <HistoryPanel rows={view.history} canUndo={view.canUndo} canRedo={view.canRedo} onUndo={undo} onRedo={redo} />
+            {touch ? (
+              <CheckPanel
+                stage={touch}
+                selected={checkId}
+                onSelect={(id) => {
+                  setCheckId(checkId === id ? null : id)
+                  setProposalAt(0)
+                }}
+                proposal={proposal}
+                index={proposalAt}
+                onTake={() => {
+                  const cell = proposal?.cells[proposalAt]
+                  if (!proposal || !cell) return
+                  if (proposal.frameId !== view.frameId) return setNote({ text: '이 제안은 지금 보이는 프레임의 것이 아닙니다', refused: true })
+                  act({ type: 'cells', layerId: proposal.layerId, cells: [cell], reason: proposal.reason })
+                  setProposalAt(proposalAt + 1)
+                }}
+                onSkip={() => setProposalAt(proposalAt + 1)}
+              />
+            ) : null}
+          </div>
         </section>
         <aside className="ed-side">
           <PalettePanel

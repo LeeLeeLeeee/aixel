@@ -1,0 +1,208 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { createLibrary, listAssetIds } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { layerGrid } from '../../src/core/methods/pixel/grid'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { appendDesignCandidates } from '../../src/core/stages'
+
+// The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
+// Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
+// and 03 again from the chosen 02 v1. A stand-in `codex` (tests/fixtures/fake-cli.mjs) makes the AI edits.
+// AIXEL_M2_SRC: folder with cand1-3.png (design pictures) and the `codex` wrapper. AIXEL_E2E_SHOTS: save screenshots.
+const SRC = process.env.AIXEL_M2_SRC ?? ''
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.AIXEL_E2E_SHOTS
+  if (dir) await page.screenshot({ path: join(dir, `${name}.png`) })
+}
+
+const box = (page: Page, label: string) => page.locator('.strip-box', { hasText: label })
+
+test('M2: a new character through 01–04, runs, overlap, cancel, upstream change', async () => {
+  test.setTimeout(600_000)
+  await access(join(SRC, 'codex'))
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m2-'))
+  const plan = join(temp, 'plan.json')
+  await writeFile(plan, '{"edits":[]}')
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const app = await electron.launch({
+      args: ['.'],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${SRC}:${process.env.PATH ?? ''}`, AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs') }
+    })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // 빈 라이브러리: 요청 글이 없으면 만들 수 없고, 까닭이 버튼 밑에 있습니다.
+    await expect(page.locator('h1')).toContainText('시험 라이브러리')
+    await expect(page.getByRole('button', { name: '에셋 만들기' })).toBeDisabled()
+    await expect(page.getByText('요청 글을 적어야 만들 수 있습니다.')).toBeVisible()
+    await shot(page, '1b-library-empty-request')
+    await page.getByLabel('요청 글', { exact: true }).fill('칼과 방패를 든 기사. 옆모습이고 꼭 남길 것은 빨간 깃털')
+    await page.locator('#new-tool').selectOption('codex')
+    await shot(page, '1-library-request')
+    await page.getByRole('button', { name: '에셋 만들기' }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+
+    // The stand-in codex leaves no pictures, so the first design run fails and says why.
+    await expect(page.locator('.card', { hasText: '실행 1 실패' })).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('.stage-message')).toContainText('실행 1 실패')
+    await shot(page, '2-0x-design-run-failed')
+
+    // Three candidates arrive (as a design run would leave them).
+    const [assetId] = await listAssetIds(lib)
+    const design = { root: lib.root, assetId, stageId: '01-design' }
+    await appendDesignCandidates(design, [
+      { file: join(SRC, 'cand1.png'), tool: 'codex' },
+      { file: join(SRC, 'cand2.png'), tool: 'codex' },
+      { file: join(SRC, 'cand3.png'), tool: 'codex', note: '꼬리를 길게 하고 눈을 키웠습니다' }
+    ])
+    await expect(page.locator('.cand')).toHaveCount(3, { timeout: 15_000 })
+    await page.locator('.cand').nth(1).click()
+    await expect(page.getByRole('button', { name: '시안 2로 확정' })).toBeEnabled()
+    await shot(page, '2-0-stage-design')
+    await page.getByRole('button', { name: '시안 2로 확정' }).click()
+    await expect(box(page, '01 디자인')).toContainText('v1 확정')
+
+    // 02 픽셀: the Python script, then accept and confirm; 03 is queued by itself.
+    await box(page, '02 픽셀').click()
+    await expect(page.locator('.card', { hasText: '02 픽셀 실행' })).toBeVisible()
+    await shot(page, '2-x-pixel-start')
+    await page.getByRole('button', { name: '실행', exact: true }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await shot(page, '2-3x-pixel-result')
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await page.getByRole('button', { name: 'v1로 확정' }).click()
+    await expect(box(page, '02 픽셀')).toContainText('v1 확정')
+
+    await box(page, '03 정리').click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await page.getByRole('button', { name: 'v1로 확정' }).click()
+    await expect(box(page, '03 정리')).toContainText('v1 확정')
+
+    // 04 손질 starts from 03 v1.
+    await box(page, '04 손질').click()
+    await expect(page.locator('.stage-title')).toContainText('03 정리 v1에서 시작')
+    await shot(page, '2-1-stage-review')
+    // A check row marks its cells on the picture and shows the first one enlarged.
+    await page.locator('.check-row', { hasText: '둘레와 색이 다른 칸' }).click()
+    await expect(page.locator('.zoom-card')).toContainText('둘레와 색이 다른 칸')
+    await shot(page, '2-1f-check-marks')
+
+    // 칠한 곳만 다시: paint a few cells; the count shows under the picture.
+    await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
+    const paint = page.locator('.pic-paint')
+    const area = await paint.boundingBox()
+    if (!area) throw new Error('no paint layer')
+    await page.mouse.move(area.x + area.width * 0.45, area.y + area.height * 0.5)
+    await page.mouse.down()
+    await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.55, { steps: 8 })
+    await page.mouse.up()
+    await expect(page.locator('.pic-summary')).toContainText('칠한 곳')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('눈이 점으로만 보여요')
+    await shot(page, '2-1b-paint')
+    await page.getByRole('button', { name: '다 지우기' }).click()
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+
+    // An AI run changes one cell and waits; the person changes the same cell meanwhile (겹친 칸).
+    const asset = await openAsset(lib, assetId)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const gridOf = async (d: PixelDocument) => {
+      const body = d.layers.find((l) => l.id === 'body')
+      if (!body) throw new Error('no body layer')
+      return layerGrid(d, { blobs: asset.blobs }, body, 'f1')
+    }
+    const doc = (await touch.readDraft()).document
+    const grid = await gridOf(doc)
+    const filled = grid.cells.findIndex((c) => c !== null)
+    const cell = { x: filled % grid.width, y: Math.floor(filled / grid.width) }
+    const before = grid.cells[filled]
+    const others = doc.palette.filter((c) => c !== before)
+    await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before, after: others[0] }]], waitAfterFirstMs: 6000 }))
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('눈을 한 칸 넓혀 주세요')
+    await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
+    const now = await touch.readDraft()
+    const mine: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ ...cell, before, after: others[1] }] }
+    await touch.applyEdit({ author: 'human', reason: '손으로 고침', baseHash: documentHash(now.document), changes: [mine] })
+    await shot(page, '2-2-stage-running')
+    await expect(page.getByText('겹친 칸 1개를 먼저 고르세요 · 실행 중에 내가 고친 칸입니다')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeDisabled()
+    await shot(page, '2-3-stage-result')
+    await page.locator('.overlap-row').getByRole('button', { name: /내 것/ }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled()
+    await shot(page, '2-3a-overlap-mine')
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
+    expect((await gridOf((await touch.readDraft()).document)).cells[filled]).toBe(others[1])
+
+    // A run canceled while it waits: the draft stays, a late result is refused.
+    await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before: others[1], after: others[0] }], [{ ...cell, before: others[0], after: others[1] }]], waitAfterFirstMs: 15_000 }))
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('다시 한 번')
+    await page.getByRole('button', { name: '다시 요청' }).click()
+    await page.getByRole('button', { name: '실행 취소' }).click({ timeout: 30_000 })
+    await expect(page.locator('.stage-message')).toContainText('취소했습니다', { timeout: 30_000 })
+    await shot(page, '2-1h-canceled')
+
+    // The editor: checks, the stage button in the header.
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    await expect(page.getByRole('button', { name: '단계 화면에서 확인' })).toBeVisible()
+    await expect(page.locator('.ed-checks')).toBeVisible()
+    await expect(page.locator('.ed-ground-tag')).toContainText('바닥선')
+    await shot(page, '3-1-editor-touch')
+    await page.locator('.ed-check-row').first().click()
+    await shot(page, '3-1a-editor-check')
+    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    await page.getByRole('button', { name: 'v1로 확정' }).click()
+    await expect(box(page, '04 손질')).toContainText('v1 확정')
+
+    // 02 again: a new 02 version flows into 03, and 04 says 앞이 바뀜.
+    await box(page, '02 픽셀').click()
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('외곽선을 정리해 주세요')
+    await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await page.getByRole('button', { name: 'v2로 확정' }).click()
+    await box(page, '03 정리').click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await page.getByRole('button', { name: 'v2로 확정' }).click()
+    await box(page, '04 손질').click()
+    await expect(page.locator('.card', { hasText: '앞이 바뀜' })).toBeVisible({ timeout: 15_000 })
+    await shot(page, '2-5-stage-changed')
+
+    // 02를 고른 채 03만 다시: 03 처음부터 다시 from 02 v1.
+    await box(page, '03 정리').click()
+    await page.getByRole('tab', { name: '처음부터 다시' }).click()
+    await page.locator('select', { has: page.locator('option', { hasText: '최신 판' }) }).selectOption('1')
+    await expect(page.locator('.card', { hasText: '다시 요청' })).toContainText('02 픽셀 v1에서 새로')
+    await shot(page, '2-x-clean-restart-from-v1')
+    await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await page.getByRole('button', { name: 'v3으로 확정' }).click()
+    await expect(box(page, '03 정리')).toContainText('v3 확정')
+    const clean = new StageStore<PixelDocument>(await openAsset(lib, assetId), '03-clean')
+    const v3 = await clean.readVersion(3)
+    expect(v3.inputs.map((i) => `${i.stageId} v${i.version}`)).toEqual(['02-pixel v1'])
+
+    await page.getByRole('button', { name: '라이브러리' }).click()
+    await expect(page.locator('table.assets')).toContainText('04 손질')
+    await expect(page.locator('.lib-state .chip')).toHaveText('앞이 바뀜', { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: '앞이 바뀜 1' })).toBeVisible()
+    await shot(page, '1-library')
+    await app.close()
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
