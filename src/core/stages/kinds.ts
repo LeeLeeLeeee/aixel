@@ -11,7 +11,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
-import { ro } from '../../shared/korean'
+import { ro, wordJosa } from '../../shared/korean'
 import { KIND_JUDGED_STAGES, type EdgeBox, type KindAssetRequest, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
@@ -81,7 +81,7 @@ export function finishRunCheck(def: StageDef, judged: boolean, frameId: string):
   if (!KIND_JUDGED_STAGES.includes(def.id)) return []
   return [{
     id: 'finish-run', label: '마무리 검사', level: 'block', ok: judged,
-    text: judged ? '이 작업본을 검사했습니다.' : `${def.label}를 실행하거나 다시 검사해 주세요.`,
+    text: judged ? '이 작업본을 검사했습니다.' : `${def.label}${wordJosa(def.label, '을', '를')} 실행하거나 다시 검사해 주세요.`,
     amount: judged ? '검사함' : '검사 전', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }]
 }

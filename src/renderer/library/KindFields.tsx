@@ -70,11 +70,11 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
   return { settings, why: kindSettingsProblem(settings) }
 }
 
-function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }): React.JSX.Element {
+function NumberField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }): React.JSX.Element {
   return (
     <label className="size-field">
       <span className="hint">{label}</span>
-      <input className="input input-sm" inputMode="numeric" aria-label={label} value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ''))} />
+      <input className="input input-sm" inputMode="numeric" aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ''))} />
     </label>
   )
 }
@@ -132,11 +132,11 @@ export function KindFields({ kind, form, onChange, profile, characters }: {
           <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />
         </div>
         <div className="size-row">
-          <NumberField label={`한 칸 px (비우면 ${profileTile(profile)})`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
-          <label className="size-field">
+          <NumberField label="한 칸 px" placeholder={`${profileTile(profile)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
+          <label className="size-field kind-wide">
             <span className="hint">시점</span>
             <select className="input input-sm" aria-label="시점" value={form.view} onChange={(e) => set({ view: e.target.value as PropView | '' })}>
-              <option value="">프로필 따름 ({VIEW_NAMES[profileView(profile)]})</option>
+              <option value="">{VIEW_NAMES[profileView(profile)]} (프로필)</option>
               {(Object.keys(VIEW_NAMES) as PropView[]).map((view) => <option key={view} value={view}>{VIEW_NAMES[view]}</option>)}
             </select>
           </label>

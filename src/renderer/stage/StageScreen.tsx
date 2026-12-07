@@ -10,6 +10,8 @@ import {
   type InputChoice
 } from './Cards'
 import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { KindCard } from './kinds/KindCard'
+import { KIND_CARDS } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
@@ -26,7 +28,8 @@ export interface StageScreenProps {
   note: string | null
   onLibrary: () => void
   onStage: (stageId: string) => void
-  onEditor: () => void
+  /** Opens the editor on this stage's draft (04 손질, or 04 프레임 and 06 자세 of the M6a kinds). */
+  onEditor: (stageId: string) => void
   onMotions: () => void
 }
 
@@ -146,6 +149,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       {...props}
       key={stage.def.id}
       stage={stage}
+      graph={graph}
       stages={stages}
       labels={labels}
       runs={runs}
@@ -160,6 +164,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
 
 interface BodyProps extends StageScreenProps {
   stage: StageView
+  graph: StageGraph
   stages: StageView[]
   labels: Map<string, string>
   runs: RunView[]
@@ -171,7 +176,7 @@ interface BodyProps extends StageScreenProps {
 }
 
 function StageBody(p: BodyProps): React.JSX.Element {
-  const { stage, stages, labels, runs, root, assetId } = p
+  const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const run = stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
@@ -270,7 +275,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 실행 요청 ──
   const worker = workerFor(stage.def, pickedWorker.choice)
-  const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
+  // A finishing stage (05, 06) opens with a copy of its input as the draft; it is a first run until its script has judged one.
+  const unjudged = stage.versions.length === 0 && !!stage.checks?.checks.some((check) => check.id === 'finish-run' && !check.ok)
+  const firstRun = unjudged || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
   const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
   const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
@@ -381,7 +388,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
-  const sendable = latest && stage.def.editable && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const exportStage = graph.exportStage ?? '04-touch'
+  const sendable = latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id) : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
@@ -622,7 +631,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          캐릭터 · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -635,7 +644,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
-        {stage.def.id === '04-touch' ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {stage.def.id === '04-touch' && graph.kind === 'character' ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -705,6 +714,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </main>
         <aside className="stage-side">
           <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
+          {stage.kindPanel ? <KindCard view={stage.kindPanel} /> : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           {sendable ? (
@@ -718,7 +728,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
               onConfirm={() => void sendToGame()}
-              onEdit={p.onEditor}
+              onEdit={onEditor}
             />
           ) : (
             <ConfirmCard
@@ -728,7 +738,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               why={stage.confirmWhy}
               busy={p.busy}
               onConfirm={() => void confirm()}
-              onEdit={stage.def.editable ? p.onEditor : null}
+              onEdit={onEditor}
             />
           )}
         </aside>

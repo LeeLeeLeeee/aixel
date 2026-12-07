@@ -4,7 +4,7 @@
  */
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
-import { josa } from '../../shared/korean'
+import { josa, wordJosa } from '../../shared/korean'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -102,7 +102,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   }
   if (stage.state === 'review') return `${label} 결과를 확인하고 확정하세요`
   if (stage.state === 'working') return '작업 중입니다'
-  if (stage.state === 'empty') return stage.redoWhy ?? (stage.def.candidates ? '시안을 요청하세요' : `${label}을 실행하세요`)
+  if (stage.state === 'empty') return stage.redoWhy ?? (stage.def.candidates ? '시안을 요청하세요' : `${label}${wordJosa(label, '을', '를')} 실행하세요`)
   return '할 일 없음'
 }
 

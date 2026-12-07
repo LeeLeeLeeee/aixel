@@ -1,5 +1,6 @@
 import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
+import { wordJosa } from '../../shared/korean'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { cellKey, CHIP_WORDS, elapsedText, josa, ro, type RedoForm, type RedoKind } from './words'
@@ -355,7 +356,7 @@ export function StartCard({ stage, form, setForm, input, scope, pick, why, onSen
       <p className="hint">
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
-          : `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}을 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`}
+          : `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`}
       </p>
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
       {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}

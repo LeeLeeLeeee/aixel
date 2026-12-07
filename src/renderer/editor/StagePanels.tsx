@@ -18,7 +18,7 @@ export function useTouchStage(target: EditorTarget, docHash: string | null): Sta
   useEffect(() => {
     let live = true
     const off = window.aixelStages.onStageChanged((s) => {
-      if (live && s.assetId === target.assetId && s.def.id === TOUCH) setStage(s)
+      if (live && s.assetId === target.assetId && s.def.id === (target.stageId ?? TOUCH)) setStage(s)
     })
     return () => {
       live = false

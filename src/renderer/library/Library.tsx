@@ -23,8 +23,10 @@ export interface OpenTarget {
 }
 
 /** Stage views per asset, read once per asset and kept up to date from stage changes. */
-function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
+function useStageViews(library: LibraryView | null): { views: Map<string, StageView[]>; exportStages: Map<string, string> } {
   const [views, setViews] = useState<Map<string, StageView[]>>(new Map())
+  /** Per asset, the stage sent to the game (the graph's `exportStage`, 04 손질 when it has none). */
+  const [exportStages, setExportStages] = useState<Map<string, string>>(new Map())
   useEffect(() => {
     if (!library) return
     let live = true
@@ -33,6 +35,7 @@ function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
       void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
         if (!live || !result.ok) return
         setViews((map) => new Map(map).set(row.assetId, result.stages))
+        setExportStages((map) => new Map(map).set(row.assetId, result.graph.exportStage ?? '04-touch'))
       })
     }
     const off = window.aixelStages.onStageChanged((stage) => {
@@ -47,7 +50,7 @@ function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
       off()
     }
   }, [library])
-  return views
+  return { views, exportStages }
 }
 
 export function Library({ result, onResult, onOpen }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void }): React.JSX.Element {
@@ -55,7 +58,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
   const library = result?.ok ? result.library : null
-  const views = useStageViews(library)
+  const { views, exportStages } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent] : []), [queue])
 
@@ -110,7 +113,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
                 <span className="hint">할 일이 있는 것부터</span>
                 <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
-              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터를 만들 수 있습니다.</p> : null}
+              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p> : null}
               {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
               {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} /> : null}
             </>
@@ -122,7 +125,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
-            <ExportCard library={library} views={views} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
           </aside>
         ) : null}
       </div>
@@ -203,19 +206,19 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-/** Assets whose newest 04 version has not gone to the game yet: the version to send, as the stage views show it. */
-function unsentVersions(library: LibraryView, views: Map<string, StageView[]>): { assetId: string; name: string; version: number }[] {
+/** Assets whose newest version of the export stage has not gone to the game yet: the version to send, as the stage views show it. */
+function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>): { assetId: string; name: string; version: number }[] {
   return library.assets.flatMap((row) => {
-    const latest = views.get(row.assetId)?.find((s) => s.def.editable)?.versions.at(-1)
+    const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
     return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
   })
 }
 
-function ExportCard({ library, views, onSent }: { library: LibraryView; views: Map<string, StageView[]>; onSent: () => void }): React.JSX.Element {
+function ExportCard({ library, views, exportStages, onSent }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const sent = library.assets.filter((row) => row.exportVersion != null)
-  const unsent = unsentVersions(library, views)
+  const unsent = unsentVersions(library, views, exportStages)
 
   const sendAll = async (): Promise<void> => {
     setBusy(true)
