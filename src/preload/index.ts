@@ -60,6 +60,7 @@ const stagesApi: AixelStagesApi = {
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
   confirmStage: (target, hash) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash),
   chooseUpstream: (target, id, choice) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice),
+  setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
   onStageChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
     ipcRenderer.on(STAGE_IPC.changed, handler)
@@ -69,6 +70,7 @@ const stagesApi: AixelStagesApi = {
 
 const stageSetupApi: AixelStageSetupApi = {
   createCharacter: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createCharacter, input),
+  createAsset: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createAsset, input),
   listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
   getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
   setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),

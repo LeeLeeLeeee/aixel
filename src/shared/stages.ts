@@ -4,6 +4,8 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { KindFinish, KindPanel, KindPanelView } from './kinds'
+
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
   x: number
@@ -42,6 +44,8 @@ export interface StageDef {
   editable: boolean
   /** After this stage is confirmed, the next stage starts by itself (02 → 03). It still keeps its own versions. */
   autoNext: StageId | null
+  /** M6a. The kind panel the stage screen shows beside the picture (05 마무리, 06 자세, 04 프레임 of an effect). */
+  kindPanel?: KindPanel
 }
 
 /** The stages of one asset, chosen by its kind and drawing method (plan 4-2: kind decides stages). */
@@ -49,6 +53,11 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  /**
+   * M6a. The stage whose confirmed version is sent to the game and shown in the library list. Missing: the drawing
+   * method's `exportStage` (04 손질 for pixel characters).
+   */
+  exportStage?: StageId
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -290,6 +299,8 @@ export interface StageView {
   confirmWhy: string | null
   /** Why 다시 요청 is off, or null. */
   redoWhy: string | null
+  /** M6a. Set on stages whose `def.kindPanel` is set. */
+  kindPanel?: KindPanelView
 }
 
 export interface StageTarget {
@@ -310,6 +321,11 @@ export interface AixelStagesApi {
   confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
   chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
+  /**
+   * M6a. Replaces the draft's finishing values (grip, anchor, box, light point, pose points, 반복) as one undoable
+   * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
+   */
+  setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
 }
@@ -320,5 +336,6 @@ export const STAGE_IPC = {
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
+  setFinish: 'stages:set-finish',
   changed: 'stages:changed'
 } as const
