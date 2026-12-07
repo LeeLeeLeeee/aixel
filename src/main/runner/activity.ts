@@ -1,0 +1,153 @@
+// Turns Claude Code (`--output-format stream-json`) and Codex (`exec --json`) output lines into short Korean
+// activity lines, refusals and the run's own end. Ported from the earlier workbench runner without its
+// make-step and partrig parts.
+
+export interface LineEvent {
+  /** One readable line for the screen and the log. */
+  activity?: string
+  /** A tool call the CLI refused for lack of permission. */
+  denied?: string
+  /** An error the CLI reported; the failure detail when nothing better ends the run. */
+  error?: string
+  /** The CLI's own end of the session, with its last report. */
+  end?: { ok: boolean; message: string | null }
+}
+
+type Json = Record<string, unknown>
+
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v)
+const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+export function oneLine(value: string, max = 160): string {
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}
+
+/** Agent prose without Markdown marks: the app shows plain text. */
+export function plainText(value: string): string {
+  return value
+    .replace(/^[ \t]*(?:>[ \t]?)+/gm, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replaceAll('**', '')
+}
+
+const AIXEL_TOOLS: Record<string, string> = {
+  pixel_read: '그림 읽는 중',
+  pixel_preview: '그림 보는 중',
+  pixel_checks: '검사 보는 중',
+  pixel_set_cells: '칸 고치는 중',
+  pixel_replace_color: '색 바꾸는 중',
+  pixel_fill: '칸 채우는 중',
+  pixel_copy_region: '칸 옮기는 중',
+  pixel_undo: '되돌리는 중'
+}
+
+function toolActivity(name: string): string {
+  const aixel = /^mcp__aixel__(\w+)$/.exec(name)?.[1] ?? /^aixel\.(\w+)$/.exec(name)?.[1]
+  if (aixel) return AIXEL_TOOLS[aixel] ?? `도구 사용: ${aixel}`
+  if (['Read', 'Glob', 'Grep'].includes(name)) return '자료 읽는 중'
+  if (['Write', 'Edit', 'MultiEdit'].includes(name)) return '파일 쓰는 중'
+  if (name === 'Bash') return '명령 실행 중'
+  if (name === 'ToolSearch') return '도구 준비하는 중'
+  return `도구 사용: ${name}`
+}
+
+function deniedTool(name: string, input: unknown): string {
+  const detail = isObject(input) ? text(input.command) || text(input.file_path) : ''
+  return detail ? `${name}: ${oneLine(detail, 120)}` : name
+}
+
+export type StreamFormat = 'claude' | 'codex'
+
+/** One reader per run (Claude refusals refer back to the tool call by id). */
+export function createLineReader(format: StreamFormat): (line: string) => LineEvent[] {
+  const tools = new Map<string, string>()
+  const denied = new Set<string>()
+  let lastMessage: string | null = null
+
+  const deny = (id: string, description: string): LineEvent[] => {
+    if (denied.has(id)) return []
+    denied.add(id)
+    return [{ activity: `권한 없음: ${description}`, denied: description }]
+  }
+
+  const claude = (e: Json): LineEvent[] => {
+    if (e.type === 'system' && e.subtype === 'init') return [{ activity: `시작했습니다${text(e.model) ? ` · ${text(e.model)}` : ''}` }]
+    const content = isObject(e.message) && Array.isArray(e.message.content) ? e.message.content.filter(isObject) : []
+    if (e.type === 'assistant') {
+      return content.flatMap((block): LineEvent[] => {
+        if (block.type === 'text' && text(block.text).trim()) return [{ activity: `AI: ${oneLine(plainText(text(block.text)))}` }]
+        if (block.type !== 'tool_use') return []
+        const name = text(block.name)
+        tools.set(text(block.id), deniedTool(name, block.input))
+        return [{ activity: toolActivity(name) }]
+      })
+    }
+    if (e.type === 'user') {
+      return content.flatMap((block): LineEvent[] => {
+        if (block.type !== 'tool_result' || block.is_error !== true) return []
+        const id = text(block.tool_use_id)
+        const output = Array.isArray(block.content) ? block.content.filter(isObject).map((p) => text(p.text)).join('\n') : text(block.content)
+        const description = tools.get(id) ?? '도구'
+        if (/^Permission to use \S+ has been denied|haven't granted/.test(output)) return deny(id, description)
+        return [{ activity: `주의: ${oneLine(output) || `${description} 호출 실패`}` }]
+      })
+    }
+    if (e.type !== 'result') return []
+    const refusals = (Array.isArray(e.permission_denials) ? e.permission_denials.filter(isObject) : []).flatMap((d) =>
+      deny(text(d.tool_use_id), deniedTool(text(d.tool_name), d.tool_input))
+    )
+    const ok = e.subtype === 'success' && e.is_error !== true
+    const message = plainText(text(e.result)).trim() || (e.subtype === 'error_max_turns' ? '최대 턴 수에 도달해 멈췄습니다.' : ok ? '' : '실행 중 오류로 멈췄습니다.')
+    return [...refusals, { activity: `${ok ? '끝' : '실패'}: ${oneLine(message) || '완료'}`, end: { ok, message: message || null } }]
+  }
+
+  const codex = (e: Json): LineEvent[] => {
+    if (e.type === 'thread.started') return [{ activity: '시작했습니다' }]
+    if (e.type === 'error') return [{ activity: `오류: ${oneLine(text(e.message))}`, error: text(e.message) }]
+    if (e.type === 'turn.failed') {
+      const message = isObject(e.error) ? text(e.error.message) : ''
+      return [{ activity: `실패: ${oneLine(message) || '작업이 실패했습니다.'}`, end: { ok: false, message: message || null } }]
+    }
+    if (e.type === 'turn.completed') {
+      const message = lastMessage === null ? null : plainText(lastMessage).trim()
+      return [{ activity: `끝: ${message ? oneLine(message) : '완료'}`, end: { ok: true, message } }]
+    }
+    const item = isObject(e.item) ? e.item : null
+    if (item === null) return []
+    if (e.type === 'item.started' && item.type === 'command_execution') return [{ activity: `명령 실행: ${oneLine(text(item.command))}` }]
+    if (e.type === 'item.started' && item.type === 'file_change') return [{ activity: '파일 쓰는 중' }]
+    if (e.type === 'item.started' && item.type === 'mcp_tool_call') return [{ activity: toolActivity(`${text(item.server)}.${text(item.tool)}`) }]
+    if (e.type !== 'item.completed') return []
+    if (item.type === 'agent_message' && text(item.text).trim()) {
+      lastMessage = text(item.text).trim()
+      return [{ activity: `AI: ${oneLine(plainText(lastMessage))}` }]
+    }
+    if (item.type === 'mcp_tool_call') {
+      const result = isObject(item.result) ? item.result : null
+      const content = Array.isArray(result?.content) ? result.content.filter(isObject).map((p) => text(p.text)).join('\n') : ''
+      const failed = item.status === 'failed' || result?.isError === true
+      if (!failed) return []
+      const message = isObject(item.error) ? text(item.error.message) : text(item.error)
+      if (/\brequires approval\b/i.test(message || content)) return deny(text(item.id), `${text(item.server)}.${text(item.tool)}`)
+      return [{ activity: `주의: ${oneLine(message || content) || '도구 호출 실패'}` }]
+    }
+    if (item.type === 'command_execution' && typeof item.exit_code === 'number' && item.exit_code !== 0) {
+      return [{ activity: `명령 실패(${item.exit_code}): ${oneLine(text(item.command))}` }]
+    }
+    return []
+  }
+
+  return (line) => {
+    let event: unknown
+    try {
+      event = JSON.parse(line)
+    } catch {
+      return []
+    }
+    if (!isObject(event)) return []
+    return format === 'claude' ? claude(event) : codex(event)
+  }
+}

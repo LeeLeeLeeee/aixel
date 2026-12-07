@@ -1,0 +1,474 @@
+import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
+import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
+import { Crop } from './Picture'
+import { StateChip } from './StateChip'
+import { cellKey, CHIP_WORDS, elapsedText, josa, ro, type RedoForm, type RedoKind } from './words'
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+// ── 검사 ───────────────────────────────────────────────────
+
+export interface NumberedCheck {
+  n: number
+  check: StageCheck
+}
+
+/** Failing blocking checks first, then notices; each gets a number used on the picture too. */
+export function numberChecks(report: CheckReport | null): { failing: NumberedCheck[]; passing: StageCheck[]; notices: NumberedCheck[] } {
+  const checks = report?.checks ?? []
+  const failing = checks.filter((c) => c.level === 'block' && !c.ok)
+  const passing = checks.filter((c) => c.level === 'block' && c.ok)
+  const notices = checks.filter((c) => c.level === 'notice')
+  return {
+    failing: failing.map((check, i) => ({ n: i + 1, check })),
+    passing,
+    notices: notices.map((check, i) => ({ n: failing.length + i + 1, check }))
+  }
+}
+
+function subjectText(stage: StageView): string {
+  const subject = stage.checks?.subject
+  if (!subject) return ''
+  if (subject.kind === 'ai-draft') return 'AI 작업본을 검사한 결과'
+  if (subject.kind === 'version') return `v${subject.version}을 검사한 결과`
+  const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
+  return picked ? `고른 시안 ${picked.number}을 검사한 결과` : '작업본을 검사한 결과'
+}
+
+/** 다시 검사 on an editable stage: why the button is off (or null), and how the last check run went. */
+export interface Recheck {
+  why: string | null
+  note: string | null
+  onRun: () => void
+}
+
+export function ChecksCard({ stage, selected, onSelect, recheck }: {
+  stage: StageView
+  selected: string | null
+  onSelect: (id: string) => void
+  recheck: Recheck | null
+}): React.JSX.Element {
+  const { failing, passing, notices } = numberChecks(stage.checks)
+  const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
+    <li key={check.id}>
+      <button type="button" className="check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
+        <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
+        <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
+        <span className="check-amount">{check.amount}</span>
+      </button>
+    </li>
+  )
+  const total = failing.length + passing.length
+  return (
+    <section className="card">
+      <h3>
+        검사 <span className="hint">{subjectText(stage)}</span>
+      </h3>
+      {!stage.checks ? <p className="hint">아직 검사한 것이 없습니다. 작업본이나 시안이 생기면 검사합니다.</p> : null}
+      {stage.checks && failing.length > 0 ? <ul className="check-list">{failing.map(row)}</ul> : null}
+      {stage.checks && failing.length === 0 ? (
+        <>
+          <p className="strong">{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</p>
+          {passing.length > 0 ? <p className="hint">{passing.map((c) => `${c.label} ${c.amount}`).join(' · ')}</p> : null}
+        </>
+      ) : null}
+      {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {passing.map((c) => c.label).join(' · ')}</p> : null}
+      {notices.length > 0 ? (
+        <>
+          <p className="hint">알리기만 하는 검사 {notices.length}개 · 누르면 그 칸을 봅니다</p>
+          <ul className="check-list">{notices.map(row)}</ul>
+        </>
+      ) : null}
+      {recheck ? (
+        <div className="act-row">
+          <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
+            다시 검사
+          </button>
+          <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '지금 작업본으로 검사만 다시 합니다. 판은 만들지 않습니다.'}</span>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** 고른 곳 확대: always takes its place, so picking a row does not move the cards below. */
+export function ZoomCard({ src, title, text, cell }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null }): React.JSX.Element {
+  return (
+    <section className="card zoom-card">
+      <Crop src={src} cell={cell} cells={12} px={60} />
+      <div>
+        <p className="strong">{title ? `고른 곳 확대 · ${title}` : '고른 곳 확대'}</p>
+        <p className="zoom-text">{text}</p>
+      </div>
+    </section>
+  )
+}
+
+// ── 실행 ───────────────────────────────────────────────────
+
+export function RunCard({ run, scope, reason, log, now, onCancel }: {
+  run: RunView
+  scope: string
+  reason: string | null
+  log: RunLog | null
+  now: number
+  onCancel: () => void
+}): React.JSX.Element {
+  const lines = (log?.lines ?? []).slice(-4)
+  const queued = run.state === 'queued'
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h3>
+          실행 {run.number} <StateChip chip={{ text: CHIP_WORDS[queued ? 'wait' : 'work'], tone: queued ? 'wait' : 'work' }} />
+        </h3>
+        <span className="hint mono">{queued ? '' : elapsedText(run.startedAt, now)}</span>
+      </div>
+      <p className="strong">범위: {scope}</p>
+      {reason ? <p className="quote">「{reason}」</p> : null}
+      <ol className="run-log">
+        {queued ? <li className="run-log-now">{run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다` : '곧 시작합니다'}</li> : null}
+        {!queued && lines.length === 0 ? <li className="run-log-now">{run.progress.lastLine || '시작했습니다'}</li> : null}
+        {lines.map((line, i) => (
+          <li key={`${line.at}-${i}`} className={i === lines.length - 1 ? 'run-log-now' : ''}>
+            <span className="run-log-when">{i === lines.length - 1 ? '지금' : '끝남'}</span>
+            {line.text}
+          </li>
+        ))}
+      </ol>
+      {run.progress.total ? <p className="hint">{run.progress.done ?? 0} / {run.progress.total}</p> : null}
+      <div className="act-row">
+        <button type="button" className="btn" disabled={run.stopping} onClick={onCancel}>
+          실행 취소
+        </button>
+        <span className="hint">{run.stopping ? '멈추는 중입니다. 끝나면 기록만 남습니다.' : '취소하면 사본은 버리고 기록만 남습니다.'}</span>
+      </div>
+    </section>
+  )
+}
+
+function Swatch({ color }: { color: string | null }): React.JSX.Element {
+  return <span className="swatch" style={{ background: color ?? 'transparent' }} />
+}
+
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted }: {
+  run: RunView
+  scope: string
+  result: RunResult | null
+  /** Why the result could not be read; discarding still works without it. */
+  error: string | null
+  onReload: () => void
+  keep: Map<string, 'mine' | 'ai'>
+  onKeep: (cell: OverlapCell, choice: 'mine' | 'ai') => void
+  onKeepAll: (choice: 'mine' | 'ai') => void
+  picksMissing: number
+  busy: boolean
+  onAccept: () => void
+  onDiscard: () => void
+  painted: boolean
+}): React.JSX.Element {
+  const script = run.worker.type === 'app'
+  const changed = result ? result.aiCells.length + result.overlaps.length : 0
+  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h3>
+          실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
+        </h3>
+        {!script && result ? (
+          <span className="hint">
+            바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
+          </span>
+        ) : null}
+      </div>
+      <p className="strong">범위: {scope}</p>
+      {error ? (
+        <div className="act-row">
+          <span className="hint hint-warn">결과를 읽지 못했습니다 · {error}</span>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={onReload}>
+            다시 읽기
+          </button>
+        </div>
+      ) : null}
+      {result && result.edits.length > 0 ? (
+        <ul className="edit-list">
+          {result.edits.map((edit, i) => (
+            <li key={edit.id}>
+              <span className="num">{LETTERS[i] ?? '·'}</span>
+              <span className="edit-reason">{edit.reason}</span>
+              <span className="check-amount">{edit.cells}칸</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {result && result.overlaps.length > 0 ? (
+        <>
+          <p className="strong">
+            {picksMissing > 0 ? `겹친 칸 ${result.overlaps.length}개를 먼저 고르세요 · 실행 중에 내가 고친 칸입니다` : `겹친 칸 ${result.overlaps.length}개 · 모두 골랐습니다`}
+          </p>
+          <div className="act-row">
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onKeepAll('mine')}>모두 내 것</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onKeepAll('ai')}>모두 AI 것</button>
+          </div>
+          <ul className="overlap-list">
+            {result.overlaps.map((cell) => {
+              const choice = keep.get(cellKey(cell)) ?? null
+              return (
+                <li key={cellKey(cell)} className="overlap-row">
+                  <span className="mono">
+                    ({cell.x}, {cell.y})
+                  </span>
+                  <span className="hint overlap-state">{choice === 'mine' ? '내 것 남김' : choice === 'ai' ? 'AI 것 남김' : '고르기 전'}</span>
+                  <span className="seg">
+                    <button type="button" aria-pressed={choice === 'mine'} disabled={busy} onClick={() => onKeep(cell, 'mine')}>
+                      내 것 <Swatch color={cell.mine} /> <span className="mono">{cell.mine ?? '투명'}</span>
+                    </button>
+                    <button type="button" aria-pressed={choice === 'ai'} disabled={busy} onClick={() => onKeep(cell, 'ai')}>
+                      AI 것 <Swatch color={cell.ai} /> <span className="mono">{cell.ai ?? '투명'}</span>
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      ) : null}
+      {!script && result && result.overlaps.length === 0 ? (
+        <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
+      ) : null}
+      <div className="two-btn">
+        <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
+          버리기
+        </button>
+        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={onAccept}>
+          받아들이기
+        </button>
+      </div>
+      <p className="hint">{acceptWhy ?? acceptText}</p>
+    </section>
+  )
+}
+
+// ── 앞이 바뀜 ──────────────────────────────────────────────
+
+export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
+  stage: StageView
+  change: UpstreamChange
+  inputLabel: string
+  busy: boolean
+  onChoose: (choice: 'keep' | 'restart') => void
+}): React.JSX.Element {
+  const latest = stage.versions.at(-1)
+  const mine = latest ? `${stage.def.label} v${latest.version}` : `${stage.def.label} 작업본`
+  return (
+    <section className="card">
+      <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
+      <button type="button" className="choice" disabled={busy} onClick={() => onChoose('keep')}>
+        <span className="strong">{mine} 그대로 쓰기</span>
+        <span className="hint">
+          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {inputLabel} v{change.latest.version}에서 바뀐 {change.changedCells.length}칸은 들어오지 않습니다.
+        </span>
+      </button>
+      <button type="button" className="choice" disabled={busy} onClick={() => onChoose('restart')}>
+        <span className="strong">
+          {inputLabel} v{change.latest.version}에서 다시 시작
+        </span>
+        <span className="hint">새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다. {latest ? `${mine}과 ` : ''}지금 작업본은 남습니다.</span>
+      </button>
+      <p className="hint">둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.</p>
+    </section>
+  )
+}
+
+// ── 시작과 다시 요청 ───────────────────────────────────────
+
+export interface InputChoice {
+  label: string
+  versions: number[]
+}
+
+const REDO_TABS: { kind: RedoKind; label: string }[] = [
+  { kind: 'reason', label: '이유만 적고 다시' },
+  { kind: 'painted', label: '칠한 곳만 다시' },
+  { kind: 'restart', label: '처음부터 다시' }
+]
+
+function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): string {
+  if (stage.def.candidates) {
+    return form.kind === 'restart'
+      ? `요청 글만으로 새 시안 ${form.count}장을 받습니다. 지금 시안은 남습니다.`
+      : `같은 요청에 이유를 붙여 시안 ${form.count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
+  }
+  if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
+  if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
+  if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
+  return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
+}
+
+function InputPick({ input, value, onChange }: { input: InputChoice; value: number | null; onChange: (v: number | null) => void }): React.JSX.Element {
+  const newest = input.versions.at(-1)
+  return (
+    <label className="run-pick">
+      <span className="hint">쓸 {input.label} 판</span>
+      <select className="input input-sm" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+        <option value="">최신 판{newest ? ` (v${newest})` : ''}</option>
+        {[...input.versions].reverse().map((v) => (
+          <option key={v} value={v}>
+            v{v}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function CountPick({ value, onChange }: { value: number; onChange: (n: number) => void }): React.JSX.Element {
+  return (
+    <label className="run-pick">
+      <span className="hint">시안 수</span>
+      <select className="input input-sm" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {[1, 2, 3, 4, 5, 6].map((n) => (
+          <option key={n} value={n}>
+            {n}장
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function StartCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+  stage: StageView
+  form: RedoForm
+  setForm: (f: RedoForm) => void
+  input: InputChoice | null
+  scope: string
+  pick: React.ReactNode
+  why: string | null
+  onSend: () => void
+}): React.JSX.Element {
+  return (
+    <section className="card">
+      <h3>{stage.def.candidates ? '시안 받기' : `${stage.def.label} 실행`}</h3>
+      <p className="hint">
+        {stage.def.candidates
+          ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
+          : `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}을 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`}
+      </p>
+      {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+      {input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
+      <p className="strong">범위: {scope}</p>
+      <div className="act-row">
+        {pick}
+        <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
+          {stage.def.candidates ? '시안 요청' : '실행'}
+        </button>
+      </div>
+      <p className="hint hint-warn why-slot">{why ?? ''}</p>
+    </section>
+  )
+}
+
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend }: {
+  stage: StageView
+  form: RedoForm
+  setForm: (f: RedoForm) => void
+  input: InputChoice | null
+  scope: string
+  pick: React.ReactNode
+  why: string | null
+  onSend: () => void
+}): React.JSX.Element {
+  const tabs = stage.def.candidates ? REDO_TABS.filter((t) => t.kind !== 'painted') : REDO_TABS
+  return (
+    <section className="card">
+      <h3>다시 요청</h3>
+      <div className="tabs" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint tab-text">{tabText(stage, form, input)}</p>
+      <textarea
+        className="input textarea textarea-sm"
+        placeholder={form.kind === 'restart' ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
+        value={form.reason}
+        onChange={(e) => setForm({ ...form, reason: e.target.value })}
+      />
+      <div className="pick-row">
+        {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
+        {form.kind === 'restart' && input && input.versions.length > 0 && !stage.def.candidates ? (
+          <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} />
+        ) : null}
+      </div>
+      <p className="strong">범위: {scope}</p>
+      <div className="act-row">
+        {pick}
+        <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
+          다시 요청
+        </button>
+      </div>
+      <p className="hint hint-warn why-slot">{why ?? ''}</p>
+    </section>
+  )
+}
+
+/** A failed run: why it stopped. A canceled run is told in the message line above the picture only. */
+export function StoppedCard({ run, scope }: { run: RunView; scope: string }): React.JSX.Element {
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h3>
+          실행 {run.number} <span className="state-word">실패</span>
+        </h3>
+        <span className="hint">
+          {elapsedText(run.startedAt ?? run.queuedAt, 0, run.endedAt)} 뒤 멈춤
+        </span>
+      </div>
+      <p className="strong">범위: {scope}</p>
+      <p className="hint">
+        이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}
+        {run.failure?.detail ? ` (${run.failure.detail})` : ''}
+      </p>
+      <p className="hint">작업본은 그대로입니다. 실패한 실행의 AI 작업본은 버리고 기록만 남겼습니다.</p>
+    </section>
+  )
+}
+
+// ── 확정 ───────────────────────────────────────────────────
+
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit }: {
+  stage: StageView
+  text: string
+  label: string
+  why: string | null
+  busy: boolean
+  onConfirm: () => void
+  onEdit: (() => void) | null
+}): React.JSX.Element {
+  return (
+    <section className="card confirm-card">
+      <p className="confirm-text">{why ?? text}</p>
+      <div className={onEdit ? 'two-btn' : 'one-btn'}>
+        {onEdit ? (
+          <button type="button" className="btn" onClick={onEdit}>
+            직접 고치기
+          </button>
+        ) : null}
+        <button type="button" className="btn-primary" disabled={why !== null || busy} onClick={onConfirm}>
+          {label}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+export function confirmLabel(stage: StageView, next: number): string {
+  const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
+  if (stage.def.candidates && picked) return `시안 ${picked.number}${ro(picked.number)} 확정`
+  return `v${next}${ro(next)} 확정`
+}

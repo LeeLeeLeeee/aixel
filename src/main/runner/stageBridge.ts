@@ -1,0 +1,144 @@
+// What the runner needs from the stages (M2-stages, `src/core/stages/`): getting a run ready, 01 design
+// pictures, Python stage scripts, and taking a result in. The runner only knows this shape; the stages module
+// is wired in one place (service.ts). `defaultBridge` works without it for stages that already have a draft
+// (04 손질, and 이유만/칠한 곳 redo on any stage with a draft).
+import type { RunStartRequest, RunTarget, RunTask } from '../../shared/runs'
+import type { CellPoint } from '../../shared/stages'
+import { openAsset, type AssetHandle } from '../../core/asset'
+import { openLibrary } from '../../core/library'
+import type { PixelDocument } from '../../core/methods/pixel/document'
+import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
+
+/** Where the run's AI draft starts: the stage draft now, a given document (restart from the input), or none. */
+export type AiDraftStart = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
+
+export interface PreparedRun {
+  asset: AssetHandle
+  target: RunTarget
+  task: RunTask
+  /** The stage guide and the task, for a CLI run. */
+  prompt: string
+  /** The stage draft as it was when the run was made ready (null: none yet). */
+  draft: DraftFile<PixelDocument> | null
+  aiDraft: AiDraftStart
+  /** Input versions the run uses, pinned at start (stages fill it in). */
+  inputs?: InputRef[]
+}
+
+export interface DesignOutput {
+  file: string
+  note?: string
+  /** The candidate this picture redraws (the stage fills it in when the screen left it out). */
+  fromCandidate?: string
+}
+
+export interface ScriptResult {
+  document: PixelDocument
+}
+
+export interface ScriptOptions {
+  signal: AbortSignal
+  progress(line: string, done: number | null, total: number | null): void
+}
+
+export interface StageBridge<P extends PreparedRun = PreparedRun, S extends ScriptResult = ScriptResult> {
+  prepare(request: RunStartRequest): Promise<P>
+  /**
+   * The prepared run as JSON (inputs, the latest input at start, the draft copy), written to
+   * `<run folder>/prepared.json` at start. After an app restart `restorePreparedRun` reads it back, so accepting
+   * compares against what the run was really made from instead of preparing anew.
+   */
+  serializePreparedRun?(prepared: P): unknown
+  restorePreparedRun?(raw: unknown): Promise<P>
+  /**
+   * 01: the prompt with where to put the pictures (`<runDir>/out/candidate-N.png`) and how many. `command` is the
+   * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
+   */
+  prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[] }>
+  /** 01: the pictures the run left, checked for count and size. */
+  readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
+  /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
+  appendDesignCandidates?(
+    target: RunTarget,
+    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; note?: string }[],
+    guard?: () => void
+  ): Promise<{ id: string }[]>
+  /** `app` worker with job `script`: the Python stage script, results not saved yet. */
+  runPixelStage?(prepared: P, runDir: string, options: ScriptOptions): Promise<S>
+  /** Reads a script result back from its JSON (`<runDir>/result.json`) after an app restart. */
+  parseScriptResult?(raw: unknown): S
+  /** Takes a script result into the stage draft (checks the input version and the person's draft again). */
+  acceptPixelStage?(prepared: P, result: S, runId: string, guard?: () => void): Promise<void>
+  /**
+   * Takes a fresh document into the stage draft: the result of a run whose AI draft started from a given
+   * document (처음부터 다시). The stage keeps the old draft (its history, a reference layer); no cell merge.
+   */
+  acceptFreshDocument?(prepared: P, document: PixelDocument, runId: string, guard?: () => void): Promise<void>
+  /** Wraps taking a CLI result in: input version check, the runner's own accept, and the stage's records. */
+  withStageAcceptance<T>(prepared: P, runId: string, accept: () => Promise<T>, guard?: () => void): Promise<T>
+  /** A run of this stage changed state (the stage screen reloads). */
+  notifyStageChanged?(target: RunTarget): void
+}
+
+// ---------- the bridge used without the stages module ----------
+
+const STAGE_LABELS: Record<string, string> = { '01-design': '01 디자인', '02-pixel': '02 픽셀', '03-clean': '03 정리', '04-touch': '04 손질' }
+
+/** Painted cells as rows: `y 12: x 3–7, 10`. */
+export function paintedText(cells: CellPoint[]): string {
+  const rows = new Map<number, number[]>()
+  for (const c of cells) rows.set(c.y, [...(rows.get(c.y) ?? []), c.x])
+  return [...rows.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([y, xs]) => {
+      const sorted = [...new Set(xs)].sort((a, b) => a - b)
+      const spans: string[] = []
+      for (let i = 0; i < sorted.length; i++) {
+        let j = i
+        while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++
+        spans.push(i === j ? `${sorted[i]}` : `${sorted[i]}–${sorted[j]}`)
+        i = j
+      }
+      return `y ${y}: x ${spans.join(', ')}`
+    })
+    .join('\n')
+}
+
+/** What the run is asked to do, in words (the stage guide goes before it). */
+export function taskText(task: RunTask): string {
+  if (task.kind === 'check') return `읽기만 하고 답합니다. 질문: ${task.question}\n그림을 고치지 않습니다.`
+  if (task.kind === 'stage') return '이 단계의 지침대로 작업본을 고칩니다.'
+  const redo = task.redo
+  if (redo.kind === 'reason') return `사람이 다시 요청했습니다. 이유: ${redo.reason}\n그림 전체를 보고 이 이유에 맞게 고칩니다.`
+  if (redo.kind === 'painted') {
+    return `사람이 고칠 곳을 칠해 다시 요청했습니다. 이유: ${redo.reason}\n칠한 칸(${redo.cells.length}칸, 합친 그림 기준) 안만 고치고, 밖은 건드리지 않습니다.\n${paintedText(redo.cells)}`
+  }
+  if (redo.kind === 'restart') return `처음부터 다시 합니다.${redo.reason ? ` 이유: ${redo.reason}` : ''}`
+  return `정한 컷만 다시: ${redo.reason}`
+}
+
+export const defaultBridge: StageBridge = {
+  async prepare(request) {
+    const { target, task } = request
+    const asset = await openAsset(await openLibrary(target.root), target.assetId)
+    const stage = new StageStore<PixelDocument>(asset, target.stageId)
+    const draft = (await stage.hasDraft()) ? await stage.readDraft() : null
+    const label = STAGE_LABELS[target.stageId] ?? target.stageId
+    const head = `에셋 「${asset.meta.name}」(${asset.meta.assetId})의 ${label} 단계입니다.`
+    if (task.kind === 'check') return { asset, target, task, draft, aiDraft: null, prompt: `${head}\n${taskText(task)}` }
+    if (task.kind === 'redo' && task.redo.kind === 'restart') throw new Error('처음부터 다시는 단계 정보가 있어야 합니다(입력 판에서 새 작업본)')
+    if (!draft) throw new Error(`${label} 단계에 아직 작업본이 없어 AI가 고칠 사본을 만들 수 없습니다`)
+    const prompt = [
+      head,
+      '이 실행은 단계 작업본의 사본(AI 작업본)만 고칩니다. 끝나면 사람이 전후를 보고 받아들이거나 버립니다.',
+      'pixel_read로 읽고, 칸마다 지금 색(before)과 직전 해시(baseHash), 이유(reason)를 붙여 고칩니다.',
+      taskText(task),
+      '끝나면 무엇을 왜 고쳤는지 한국어로 짧게 남깁니다.'
+    ].join('\n')
+    return { asset, target, task, draft, aiDraft: { from: 'draft' }, prompt }
+  },
+  withStageAcceptance: (_prepared, _runId, accept, guard) => {
+    guard?.()
+    return accept()
+  }
+}

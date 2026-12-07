@@ -1,0 +1,829 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
+import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
+import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
+import { TopBar, useAssetRuns } from '../common/TopBar'
+import {
+  ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  type InputChoice
+} from './Cards'
+import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { StateChip } from './StateChip'
+import {
+  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
+  stageRun, stageSub, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
+} from './words'
+import './stage.css'
+
+export interface StageScreenProps {
+  root: string
+  assetId: string
+  assetName: string
+  stageId: string
+  note: string | null
+  onLibrary: () => void
+  onStage: (stageId: string) => void
+  onEditor: () => void
+}
+
+const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null }
+
+type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
+
+function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
+  if (!ref) return null
+  return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
+}
+
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [on])
+  return now
+}
+
+export function StageScreen(props: StageScreenProps): React.JSX.Element {
+  const { root, assetId, stageId } = props
+  const [graph, setGraph] = useState<StageGraph | null>(null)
+  const [stages, setStages] = useState<StageView[]>([])
+  const [error, setError] = useState<string | null>(null)
+  // A message belongs to the stage it was said on: an answer arriving after a switch does not show on another stage.
+  const [said, setSaid] = useState<{ stageId: string; text: string | null }>({ stageId, text: props.note })
+  const [busy, setBusy] = useState(false)
+  const runs = useAssetRuns(root, assetId)
+
+  useEffect(() => {
+    let live = true
+    void window.aixelStages.listStages({ root, assetId }).then((r) => {
+      if (!live) return
+      if (!r.ok) return setError(r.error)
+      setGraph(r.graph)
+      setStages(r.stages)
+    })
+    const off = window.aixelStages.onStageChanged((stage) => {
+      if (stage.assetId !== assetId) return
+      setStages((list) => list.map((s) => (s.def.id === stage.def.id ? stage : s)))
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [root, assetId])
+
+  // Opening a stage makes its draft ready (04 starts from 03) and keeps it watched.
+  useEffect(() => {
+    void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
+      if (r.stage) {
+        const opened = r.stage
+        setStages((list) => list.map((s) => (s.def.id === opened.def.id ? opened : s)))
+      }
+      if (!r.ok) setSaid({ stageId, text: r.error })
+    })
+  }, [root, assetId, stageId])
+
+  useEffect(() => setSaid({ stageId, text: props.note }), [props.note, stageId])
+
+  const stage = stages.find((s) => s.def.id === stageId) ?? null
+  const labels = useMemo(() => new Map(stages.map((s) => [s.def.id, s.def.label])), [stages])
+
+  const applyStage = useCallback((r: StageResult, on: string) => {
+    if (r.stage) {
+      const next = r.stage
+      setStages((list) => list.map((s) => (s.def.id === next.def.id ? next : s)))
+    }
+    setSaid({ stageId: on, text: r.ok ? r.message : r.error })
+  }, [])
+
+  if (error) {
+    return (
+      <div className="app">
+        <TopBar crumbs={[{ label: '라이브러리', onClick: props.onLibrary }, { label: props.assetName }]} root={root} />
+        <p className="note page">단계를 열지 못했습니다: {error}</p>
+      </div>
+    )
+  }
+  if (!graph || !stage) {
+    return (
+      <div className="app">
+        <TopBar crumbs={[{ label: '라이브러리', onClick: props.onLibrary }, { label: props.assetName }]} root={root} />
+        <p className="note page">단계를 읽는 중입니다…</p>
+      </div>
+    )
+  }
+  return (
+    <StageBody
+      {...props}
+      key={stage.def.id}
+      stage={stage}
+      stages={stages}
+      labels={labels}
+      runs={runs}
+      message={said.stageId === stage.def.id ? said.text : null}
+      setMessage={(text) => setSaid({ stageId: stage.def.id, text })}
+      busy={busy}
+      setBusy={setBusy}
+      applyStage={applyStage}
+    />
+  )
+}
+
+interface BodyProps extends StageScreenProps {
+  stage: StageView
+  stages: StageView[]
+  labels: Map<string, string>
+  runs: RunView[]
+  message: string | null
+  setMessage: (m: string | null) => void
+  busy: boolean
+  setBusy: (b: boolean) => void
+  applyStage: (r: StageResult, stageId: string) => void
+}
+
+function StageBody(p: BodyProps): React.JSX.Element {
+  const { stage, stages, labels, runs, root, assetId } = p
+  const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
+  const run = stageRun(stage, runs)
+  const going = run !== null && !isEnded(run)
+  const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
+  const scriptWaiting = waiting && run.worker.type === 'app'
+  const designRedos = new Map<string, string | null>()
+  if (stage.def.candidates) {
+    for (const item of runs) {
+      if (item.target.stageId === stage.def.id && item.task.kind === 'redo') designRedos.set(item.runId, item.task.redo.reason)
+    }
+  }
+  const stopped = run ? null : lastStoppedRun(stage, runs)
+  const now = useNow(going)
+
+  const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  const pickedWorker = useRunChoice(stage.def.candidates)
+  const [backdrop, setBackdrop] = useState<Backdrop>('dark')
+  const [split, setSplit] = useState(false)
+  const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
+  const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
+  const [brush, setBrush] = useState<{ erase: boolean; size: number }>({ erase: false, size: 2 })
+  const [result, setResult] = useState<RunResult | null>(null)
+  const [resultError, setResultError] = useState<string | null>(null)
+  const [reread, setReread] = useState(0)
+  const sending = useRef(false)
+  const [log, setLog] = useState<RunLog | null>(null)
+  const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
+
+  // The result of a done run waits for the person; read it again when the draft or the run changes.
+  const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
+  useEffect(() => {
+    setResultError(null)
+    if (!run || !waiting) return setResult(null)
+    let live = true
+    void window.aixelRuns.runResult(run.runId).then((r) => {
+      if (!live) return
+      if (!r.ok) {
+        setResult(null)
+        return setResultError(r.error)
+      }
+      setResult(r.result)
+    })
+    return () => {
+      live = false
+    }
+  }, [runKey, reread])
+  useEffect(() => setKeep(new Map()), [result?.aiHash, result?.draftHash])
+
+  const logKey = run && going ? `${run.runId}/${run.progress.lastLine}/${run.state}` : ''
+  useEffect(() => {
+    if (!run || !going) return setLog(null)
+    let live = true
+    void window.aixelRuns.runLog(run.runId).then((l) => live && setLog(l))
+    return () => {
+      live = false
+    }
+  }, [logKey])
+
+  // ── 입력과 비교 ──
+  const inputStage = stage.def.inputs[0] ? stages.find((s) => s.def.id === stage.def.inputs[0]) ?? null : null
+  const input: InputChoice | null = inputStage ? { label: inputStage.def.label, versions: inputStage.versions.map((v) => v.version) } : null
+  const startedFrom = stage.draft?.startedFrom ?? null
+  const startedPreview = (() => {
+    if (!startedFrom) return null
+    const from = stages.find((s) => s.def.id === startedFrom.stageId)
+    return from?.versions.find((v) => v.version === startedFrom.version)?.preview ?? null
+  })()
+  const latest = stage.versions.at(-1) ?? null
+  const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
+  const comparePreview = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.preview ?? null : startedPreview
+  const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판' : '판'} v${compare.version}` : refText(startedFrom, labels) ?? ''
+  const shownPreview = stage.draft?.preview ?? latest?.preview ?? null
+  const size = useImageSize(shownPreview)
+  const diff = useDiffCells(comparePreview, stage.draft?.preview ?? null)
+
+  // ── 검사 표시 ──
+  const numbered = numberChecks(stage.checks)
+  const allNumbered = [...numbered.failing, ...numbered.notices]
+  const chosen = allNumbered.find((n) => n.check.id === selectedCheck) ?? null
+  const checkMarks: Mark[] = chosen
+    ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
+    : []
+
+  // ── 칠하기 ──
+  const painting = form.kind === 'painted' && !stage.def.candidates && !going && !waiting && stage.draft !== null
+  const paintSet = useMemo(() => new Map(form.painted.map((c) => [`${c.x},${c.y}`, c])), [form.painted])
+  const paintCell = (cell: CellPoint): void => {
+    if (!size) return
+    const next = new Map(paintSet)
+    for (const c of brushCells(cell, brush.size, size.width, size.height)) {
+      if (brush.erase) next.delete(`${c.x},${c.y}`)
+      else next.set(`${c.x},${c.y}`, c)
+    }
+    setForm({ ...form, painted: [...next.values()] })
+  }
+
+  // ── 실행 요청 ──
+  const worker = workerFor(stage.def, pickedWorker.choice)
+  const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
+  const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
+  const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
+  const scope = scopeText(stage, task, inputText, workerScope(worker))
+  const stageWhy = firstRun
+    ? going ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
+    : redoBlock(stage, form, run)
+  const sendWhy = stageWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const send = async (): Promise<void> => {
+    // A second press before the run shows up must not register a second run.
+    if (sending.current || sendWhy) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      if (worker.type === 'cli') saveTool(worker.choice.tool)
+      const started = await window.aixelRuns.startRun({
+        target, task, worker, seenDraftHash: stage.draft?.documentHash ?? null,
+        ...(inputVersion !== null ? { inputVersion } : {})
+      })
+      if (!started.ok) return p.setMessage(started.error)
+      p.setMessage(started.message)
+      setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? 'reason' : form.kind, count: form.count })
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+
+  const runScope = (r: RunView): string => {
+    const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
+    const inText = r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
+    return scopeText(stage, r.task, inText, workerScope(r.worker))
+  }
+  const runReason = (r: RunView): string | null => (r.task.kind === 'redo' ? r.task.redo.reason : r.task.kind === 'check' ? r.task.question : null)
+
+  // The picture accepting would leave: the draft now (with what the person changed meanwhile), the AI's own cells,
+  // and each overlap as picked (not picked yet: the person's colour, as it is now).
+  const mergedOnDraft = !!result && !!stage.draft && (result.mineCount > 0 || result.overlaps.length > 0)
+  const mergePaints: PaintCell[] = mergedOnDraft && result
+    ? [...result.aiCells.map((c) => ({ x: c.x, y: c.y, color: c.ai })),
+      ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').map((c) => ({ x: c.x, y: c.y, color: c.ai }))]
+    : []
+  const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
+  const picks = result ? overlapPicks(result.overlaps, keep) : null
+  const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
+  const accept = async (): Promise<void> => {
+    if (!run || !result || !picks) return
+    p.setBusy(true)
+    try {
+      const r = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks })
+      if (!r.ok) return p.setMessage(r.error)
+      const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
+      if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
+      else p.setMessage(message)
+    } finally {
+      p.setBusy(false)
+    }
+  }
+  const discard = async (): Promise<void> => {
+    if (!run) return
+    p.setBusy(true)
+    try {
+      const r = await window.aixelRuns.discardRun(run.runId)
+      p.setMessage(r.ok ? r.message ?? `실행 ${run.number} 결과를 버렸습니다. 기록은 남습니다.` : r.error)
+    } finally {
+      p.setBusy(false)
+    }
+  }
+  // ── 다시 검사 (04): the app's Python checks on the draft now, queued like any run, no version made ──
+  const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
+  const checking = checkRun !== null && !isEnded(checkRun)
+  // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
+  const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+  const recheck = stage.def.editable && stage.checks ? {
+    why: checking ? '검사하는 중입니다…' : p.busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
+    note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
+    onRun: () => void runCheck()
+  } : null
+  const runCheck = async (): Promise<void> => {
+    if (!stage.draft || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'check', question: '알림 검사를 지금 작업본으로 다시 합니다' },
+        worker: { type: 'app', job: 'script', name: `${stage.def.label} 검사` }, seenDraftHash: stage.draft.documentHash
+      })
+      if (!started.ok) p.setMessage(started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+  const cancel = async (): Promise<void> => {
+    if (!run) return
+    const r = await window.aixelRuns.cancelRun(run.runId)
+    if (!r.ok) p.setMessage(r.error)
+  }
+  const confirm = async (): Promise<void> => {
+    if (!stage.draft) return
+    p.setBusy(true)
+    try {
+      p.applyStage(await window.aixelStages.confirmStage(target, stage.draft.documentHash), stage.def.id)
+    } finally {
+      p.setBusy(false)
+    }
+  }
+  const choose = async (inputStageId: string, choice: 'keep' | 'restart'): Promise<void> => {
+    p.setBusy(true)
+    try {
+      p.applyStage(await window.aixelStages.chooseUpstream(target, inputStageId, choice), stage.def.id)
+    } finally {
+      p.setBusy(false)
+    }
+  }
+  const pickCandidate = async (id: string): Promise<void> => {
+    p.applyStage(await window.aixelStages.pickCandidate(target, id), stage.def.id)
+  }
+
+  // ── 글 ──
+  // The two input versions are on screen (side by side) only while no run is going or waiting.
+  const upstreamShown = stage.state === 'upstream-changed' && !!stage.upstream[0] && !going && !waiting
+  const next = nextVersion(stage)
+  // The draft or the picked candidate may be exactly the latest version: then it is 확정, not 확정 전.
+  const isLatest = latest !== null &&
+    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : latest.documentHash === stage.draft?.documentHash)
+  const sameAsLatest = stage.state === 'confirmed' && isLatest
+  const chip = stageChip(stage, run)
+  const titleLine = (() => {
+    if (stage.def.candidates) {
+      const n = stage.design?.candidates.length ?? 0
+      if (sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
+      return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
+    }
+    if (scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
+    if (sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
+    if (stage.draft) {
+      const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, p.labels) ?? '빈 그림'}에서 시작`
+      return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
+    }
+    return latest ? `v${latest.version} 확정` : '아직 결과 없음'
+  })()
+  const messageLine = (() => {
+    if (p.message) return p.message
+    if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · 대기열에 있습니다. ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}`
+    if (run && going) {
+      if (stage.def.candidates && run.task.kind !== 'check') {
+        return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
+      }
+      return run.worker.type === 'app'
+        ? `실행 ${run.number} · ${stage.def.label} 스크립트가 돌고 있습니다. 끝나면 결과를 보고 받아들이거나 버립니다.`
+        : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`
+    }
+    if (run && waiting) {
+      return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${run.message ? ` · 남긴 말: ${run.message}` : ''} · 받아들이기 전에는 작업본이 바뀌지 않습니다.`
+    }
+    if (upstreamShown && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      const name = p.labels.get(c.stageId) ?? c.stageId
+      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+    }
+    if (stopped?.state === 'canceled') {
+      return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
+    }
+    if (stopped?.state === 'failed') return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
+    const lastRun = runs.find((r) => r.runId === latest?.runId)
+    if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
+    return stage.redoWhy ?? ''
+  })()
+
+  // ── 그림 ──
+  const resultMarks: Mark[] = [
+    ...(result?.overlaps ?? []).map((cell: OverlapCell, i) => ({ key: `o${i}`, cell, label: i === 0 ? '겹친 칸' : null, strong: true })),
+    // 칠한 곳만 다시: cells the AI changed outside the painted area, marked apart from the overlaps.
+    ...(result?.outsidePainted ?? []).slice(0, 40).map((cell, i) => ({ key: `p${i}`, cell, label: i === 0 ? '칠한 곳 밖' : null, strong: false }))
+  ]
+  const picture = (() => {
+    if (stage.def.candidates) {
+      return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
+    }
+    if (waiting && result && result.afterPreview) {
+      const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
+      const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
+      const before = stage.draft?.preview ?? inputPreview ?? result.beforePreview ?? null
+      const beforeLabel = stage.draft ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
+      const afterLabel = scriptWaiting ? '스크립트 결과' :
+        picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
+      return split ? (
+        <SideBySide left={before} right={merged} leftLabel={beforeLabel} rightLabel={afterLabel} leftMarks={[]} rightMarks={resultMarks} backdrop={backdrop} caption={null} />
+      ) : (
+        <Slider before={before} after={merged} beforeLabel={beforeLabel} afterLabel={afterLabel} marks={resultMarks} backdrop={backdrop} />
+      )
+    }
+    if (upstreamShown && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      const from = stages.find((s) => s.def.id === c.stageId)
+      const used = from?.versions.find((v) => v.version === c.used.version)?.preview ?? null
+      const fresh = from?.versions.find((v) => v.version === c.latest.version)?.preview ?? null
+      const name = p.labels.get(c.stageId) ?? c.stageId
+      const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
+      return (
+        <SideBySide
+          left={used}
+          right={fresh}
+          leftLabel={`이 판이 쓴 앞 판 · ${name} v${c.used.version}`}
+          rightLabel={`새 앞 판 · ${name} v${c.latest.version}`}
+          leftMarks={[]}
+          rightMarks={marks}
+          backdrop={backdrop}
+          caption={`왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
+        />
+      )
+    }
+    if (painting) {
+      return (
+        <Single
+          src={stage.draft?.preview ?? null}
+          label="작업본 · 칠할 곳을 고르는 중"
+          marks={[]}
+          backdrop={backdrop}
+          paint={{ cells: form.painted, onCell: (cell) => paintCell(cell) }}
+        />
+      )
+    }
+    if (stage.draft && comparePreview && !going) {
+      return split ? (
+        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={compareLabel} rightLabel="작업본" leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} />
+      ) : (
+        <Slider before={comparePreview} after={stage.draft.preview} beforeLabel={compareLabel} afterLabel="작업본" marks={checkMarks} backdrop={backdrop} />
+      )
+    }
+    return (
+      <Single
+        src={shownPreview}
+        label={stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `v${latest.version}` : '작업본 없음'}
+        marks={checkMarks}
+        backdrop={backdrop}
+        paint={null}
+      />
+    )
+  })()
+
+  const summary = (() => {
+    if (upstreamShown && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      const name = p.labels.get(c.stageId) ?? c.stageId
+      return `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
+    }
+    if (stage.def.candidates) {
+      const list = stage.design?.candidates ?? []
+      const first = list.filter((c) => !c.fromCandidate && !(c.runId && designRedos.has(c.runId))).length
+      return list.length ? `시안 ${list.length}장 · 첫 요청 ${first}장${list.length - first ? `, 다시 요청 ${list.length - first}장` : ''}` : ''
+    }
+    if (painting) return `칠한 곳 ${form.painted.length}칸`
+    if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
+    if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
+    if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
+    return ''
+  })()
+
+  // ── 오른쪽 카드 ──
+  const pick = worker.type === 'app'
+    ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
+    : <RunChoiceFields pick={pickedWorker} />
+  const action = (() => {
+    if (run && going) return <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
+    if (run && waiting && !stage.def.candidates) {
+      return (
+        <ResultCard
+          run={run}
+          scope={runScope(run)}
+          result={result}
+          error={resultError}
+          onReload={() => setReread(reread + 1)}
+          keep={keep}
+          onKeep={(cell, choice) => setKeep((current) => new Map(current).set(cellKey(cell), choice))}
+          onKeepAll={(choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice])))}
+          picksMissing={picksMissing}
+          busy={p.busy}
+          onAccept={() => void accept()}
+          onDiscard={() => void discard()}
+          painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
+        />
+      )
+    }
+    if (stage.state === 'upstream-changed' && stage.upstream[0]) {
+      const c = stage.upstream[0]
+      return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
+    }
+    const card = firstRun ? (
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+    ) : (
+      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+    )
+    return (
+      <>
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
+        {card}
+      </>
+    )
+  })()
+
+  const confirmText = (() => {
+    if (stage.def.candidates) {
+      const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
+      return picked
+        ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 02 픽셀을 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+        : '시안을 하나 고르면 확정할 수 있습니다.'
+    }
+    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${p.labels.get(stage.def.autoNext) ?? stage.def.autoNext}이 대기열에 들어갑니다.`
+    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.`
+  })()
+  const zoom = (() => {
+    if (chosen) {
+      const cell = chosen.check.cells[0] ?? null
+      const where = cell ? ` (${cell.x}, ${cell.y})` : ''
+      return { title: `${chosen.n} ${chosen.check.label}${where}`, text: chosen.check.text, cell }
+    }
+    const firstOverlap = result?.overlaps[0]
+    if (firstOverlap) {
+      return {
+        title: `겹친 칸 (${firstOverlap.x}, ${firstOverlap.y})`,
+        text: `이 칸은 실행 중에 내가 ${firstOverlap.mine ?? '투명'}으로, AI가 ${firstOverlap.ai ?? '투명'}으로 고쳤습니다. 남길 쪽을 아래 「겹친 칸」에서 고릅니다.`,
+        cell: { x: firstOverlap.x, y: firstOverlap.y }
+      }
+    }
+    return { title: null, text: '검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
+  })()
+
+  return (
+    <div className="app">
+      <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
+      <div className="asset-line">
+        <span className="asset-name">{p.assetName}</span>
+        <span className="hint">
+          캐릭터 · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+        </span>
+      </div>
+      <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
+      <div className="stage-body">
+        <main className="stage-main">
+          <div className="stage-title">
+            <h1>{stage.def.label}</h1>
+            {chip ? <StateChip chip={chip} /> : null}
+            <span className="hint">{titleLine}</span>
+          </div>
+          <p className="stage-message">{messageLine}</p>
+          <div className="pic-area">{picture}</div>
+          <div className="pic-bar">
+            {painting ? (
+              <>
+                <div className="seg">
+                  <button type="button" aria-pressed={!brush.erase} onClick={() => setBrush({ ...brush, erase: false })}>
+                    칠하기
+                  </button>
+                  <button type="button" aria-pressed={brush.erase} onClick={() => setBrush({ ...brush, erase: true })}>
+                    지우기
+                  </button>
+                </div>
+                <button type="button" className="btn btn-sm" disabled={form.painted.length === 0} onClick={() => setForm({ ...form, painted: [] })}>
+                  다 지우기
+                </button>
+                <span className="hint">붓 크기</span>
+                <div className="seg">
+                  {[1, 2, 4].map((n) => (
+                    <button key={n} type="button" aria-pressed={brush.size === n} onClick={() => setBrush({ ...brush, size: n })}>
+                      {n}칸
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="seg">
+                  <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
+                    밀어 보기
+                  </button>
+                  <button type="button" aria-pressed={split || upstreamShown} onClick={() => setSplit(true)} disabled={stage.def.candidates || upstreamShown}>
+                    나란히
+                  </button>
+                </div>
+                <span className="hint">배경</span>
+                <div className="seg">
+                  <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>
+                    어두운
+                  </button>
+                  <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>
+                    밝은
+                  </button>
+                </div>
+              </>
+            )}
+            <span className="pic-summary">{summary}</span>
+          </div>
+          <VersionStrip
+            confirmedAs={isLatest ? latest?.version ?? null : null}
+            stage={stage}
+            labels={p.labels}
+            startedPreview={startedPreview}
+            compare={upstreamShown ? null : compare}
+            onCompare={setCompareWith}
+            locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
+          />
+        </main>
+        <aside className="stage-side">
+          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
+          <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          {action}
+          <ConfirmCard
+            stage={stage}
+            text={confirmText}
+            label={confirmLabel(stage, next)}
+            why={stage.confirmWhy}
+            busy={p.busy}
+            onConfirm={() => void confirm()}
+            onEdit={stage.def.editable ? p.onEditor : null}
+          />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; runs: RunView[]; current: string; onStage: (id: string) => void }): React.JSX.Element {
+  return (
+    <div className="strip">
+      <span className="hint strip-label">기준 그림 · 차례로 확정합니다</span>
+      <ol className="strip-row">
+        {stages.map((s, i) => {
+          const chip = stageChip(s, stageRun(s, runs))
+          return (
+            <li key={s.def.id} className="strip-item">
+              {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
+              <button type="button" className="strip-box" aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
+                <span className="strong">
+                  {s.def.label}
+                  {s.def.id === current ? ' · 지금 연 단계' : ''}
+                </span>
+                <span className="strip-sub">
+                  {stageSub(s)} {chip ? <StateChip chip={chip} /> : null}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
+function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs }: {
+  stage: StageView
+  labels: Map<string, string>
+  startedPreview: string | null
+  compare: CompareWith | null
+  onCompare: (c: CompareWith) => void
+  /** Why the version buttons are off now (another comparison is on screen), or null. */
+  locked: string | null
+  /** The version the draft or picked candidate is (확정 직후), or null while there is something to confirm. */
+  confirmedAs: number | null
+}): React.JSX.Element {
+  const state = confirmedAs ? `v${confirmedAs}${ro(confirmedAs)} 확정함` : '확정 전'
+  const startedFrom = stage.draft?.startedFrom ?? null
+  const fromOther = startedFrom && startedFrom.stageId !== stage.def.id ? startedFrom : null
+  if (stage.def.candidates) {
+    const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId) ?? null
+    return (
+      <div className="versions">
+        <div className="ver-card ver-static">
+          <Mini src={picked?.preview ?? null} width={112} height={60} />
+          <span>
+            <span className="strong">고른 시안</span>
+            <span className="ver-line">{picked ? `시안 ${picked.number}` : '아직 고르지 않음'}</span>
+            <span className="ver-line">{picked ? state : ' '}</span>
+          </span>
+        </div>
+        <p className="hint">
+          {stage.versions.length === 0
+            ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} v1이 됩니다.`
+            : `확정한 판 ${stage.versions.length}개 · 최신 v${stage.versions.at(-1)?.version}`}
+        </p>
+      </div>
+    )
+  }
+  return (
+    <div className="versions">
+      {stage.draft ? (
+        <div className="ver-card ver-static">
+          <Mini src={stage.draft.preview} width={112} height={60} />
+          <span>
+            <span className="strong">작업본</span>
+            <span className="ver-line">{refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작'}</span>
+            <span className="ver-line">{stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · {state}</span>
+          </span>
+        </div>
+      ) : null}
+      {[...stage.versions].reverse().slice(0, 3).map((v) => {
+        const on = compare?.kind === 'version' && compare.version === v.version
+        return (
+          <button key={v.version} type="button" className="ver-card" aria-pressed={on} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'version', version: v.version })}>
+            <Mini src={v.preview} width={56} height={60} />
+            <span>
+              <span className="strong">
+                v{v.version}
+                {on ? ' · 비교 중' : ''}
+              </span>
+              <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
+              <span className="ver-line">{v.exported ? '게임에 보낸 판' : `${formatDay(v.committedAt)} 확정`}</span>
+            </span>
+          </button>
+        )
+      })}
+      {fromOther ? (
+        <button type="button" className="ver-card" aria-pressed={compare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
+          <Mini src={startedPreview} width={56} height={60} />
+          <span>
+            <span className="strong">
+              {refText(fromOther, labels)}
+              {compare?.kind === 'input' ? ' · 비교 중' : ''}
+            </span>
+            <span className="ver-line">앞 단계의 판</span>
+            <span className="ver-line">이 작업본이 시작한 판</span>
+          </span>
+        </button>
+      ) : null}
+      {stage.versions.length === 0 && !stage.draft ? <p className="hint">아직 확정한 판이 없습니다.</p> : null}
+      {locked ? <p className="hint">{locked}</p> : null}
+    </div>
+  )
+}
+
+function formatDay(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`
+}
+
+function Candidates({ stage, redos, backdrop, onPick, disabled }: {
+  stage: StageView
+  redos: Map<string, string | null>
+  backdrop: Backdrop
+  onPick: (id: string) => void
+  disabled: boolean
+}): React.JSX.Element {
+  const list = stage.design?.candidates ?? []
+  const byId = new Map(list.map((c) => [c.id, c]))
+  const confirmed = new Map((stage.design?.confirmed ?? []).map((c) => [c.candidateId, c.version]))
+  if (list.length === 0) {
+    return (
+      <div className={`pic pic-${backdrop}`}>
+        <p className="pic-empty">아직 시안이 없습니다. 오른쪽에서 시안을 요청하면 여기에 붙습니다.</p>
+      </div>
+    )
+  }
+  return (
+    <div className={`pic pic-${backdrop} cand-grid`}>
+      {list.map((c) => {
+        const picked = stage.design?.pickedId === c.id
+        const checks = (stage.checks?.checks ?? []).filter((k) => k.candidateId === c.id).map((k) => `${k.label} ${k.amount}`)
+        const from = c.fromCandidate ? byId.get(c.fromCandidate) : null
+        const redo = c.fromCandidate || (c.runId && redos.has(c.runId))
+        const reason = c.runId ? redos.get(c.runId) : null
+        const version = confirmed.get(c.id)
+        return (
+          <button key={c.id} type="button" className="cand" aria-pressed={picked} disabled={disabled} onClick={() => onPick(c.id)}>
+            <span className="cand-pic">
+              <Mini src={c.preview} width={240} height={180} />
+            </span>
+            <span className="cand-title">
+              시안 {c.number}
+              {picked ? <span className="tag-picked">고른 시안</span> : null}
+              {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
+            </span>
+            <span className="ver-line">
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool} · {formatDay(c.createdAt)}
+            </span>
+            {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
+            <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

@@ -28,3 +28,52 @@ const editorApi: AixelEditorApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
+
+// AI runs (M2).
+import { RUN_IPC, type AixelRunsApi, type RunAcceptResult, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
+
+const runsApi: AixelRunsApi = {
+  startRun: (request) => ipcRenderer.invoke(RUN_IPC.start, request) as Promise<RunActResult>,
+  cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult>,
+  runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
+  acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunAcceptResult>,
+  discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
+  runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,
+  assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,
+  runLog: (runId) => ipcRenderer.invoke(RUN_IPC.log, runId) as Promise<RunLog | null>,
+  onRunChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, run: RunView): void => listener(run)
+    ipcRenderer.on(RUN_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelRuns', runsApi)
+
+// Character stages (M2).
+import { STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
+
+const stagesApi: AixelStagesApi = {
+  listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
+  openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
+  pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
+  confirmStage: (target, hash) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash),
+  chooseUpstream: (target, id, choice) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice),
+  onStageChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
+    ipcRenderer.on(STAGE_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(STAGE_IPC.changed, handler)
+  }
+}
+
+const stageSetupApi: AixelStageSetupApi = {
+  createCharacter: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createCharacter, input),
+  listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
+  getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
+  setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),
+  checkPython: () => ipcRenderer.invoke(STAGE_SETUP_IPC.python)
+}
+
+contextBridge.exposeInMainWorld('aixelStages', stagesApi)
+contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)

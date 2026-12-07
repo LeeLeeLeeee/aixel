@@ -140,3 +140,271 @@ h1 {
   cursor: default;
   text-decoration: none;
 }
+
+/* ── M2: shared bits (top bar, chips, cards, form) ───────── */
+.crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.crumb-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #a3a3a3;
+  font: inherit;
+  cursor: pointer;
+}
+.crumb-link:hover {
+  color: #fff;
+}
+.top {
+  position: relative;
+}
+.top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.top-runs {
+  color: #a3a3a3;
+  font-size: 12px;
+  min-width: 190px;
+  text-align: right;
+}
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.btn-primary {
+  width: 100%;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: #fb794d;
+  color: #14121a;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-primary:disabled {
+  background: #262626;
+  color: #8f8f8f;
+  cursor: default;
+}
+.chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  color: #14121a;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.chip-mine {
+  background: #fb794d;
+}
+.chip-work {
+  background: #7cb4f5;
+}
+.chip-wait {
+  background: #a3a3a3;
+}
+.chip-changed {
+  background: #f2c94c;
+}
+.chip-blocked {
+  background: #f49ab4;
+}
+.hint {
+  margin: 0;
+  color: #a3a3a3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.hint-warn {
+  color: #f2c94c;
+}
+.field-label {
+  display: block;
+  margin: 12px 0 6px;
+  color: #a3a3a3;
+  font-size: 12px;
+}
+.input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: #0a0a0a;
+  color: #fff;
+  font: inherit;
+}
+.input-sm {
+  width: auto;
+  padding: 5px 8px;
+}
+.textarea {
+  height: 72px;
+  resize: none;
+}
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #171717;
+}
+.card h2,
+.card h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.card p {
+  margin: 0;
+}
+.settings {
+  position: absolute;
+  right: 16px;
+  top: 52px;
+  z-index: 10;
+  width: 360px;
+  max-height: calc(100vh - 68px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  border: 1px solid #404040;
+  border-radius: 10px;
+  background: #171717;
+}
+.settings h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.settings-head,
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-foot {
+  margin-top: 14px;
+  gap: 8px;
+}
+.settings-tool {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 8px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+}
+.settings-tool p {
+  margin: 6px 0 0;
+}
+
+/* ── 라이브러리 ─────────────────────────────────────────── */
+.lib-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.lib-main {
+  min-width: 0;
+}
+.lib-side {
+  flex: none;
+  width: 384px;
+  overflow: auto;
+  padding: 20px 24px;
+  border-left: 1px solid #262626;
+}
+.lib-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.lib-chips {
+  display: flex;
+  gap: 8px;
+  margin-right: auto;
+}
+.filter-chip,
+.pill {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #404040;
+  border-radius: 15px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.filter-chip[aria-pressed='true'],
+.pill[aria-pressed='true'] {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+.pill:disabled:not([aria-pressed='true']) {
+  color: #8f8f8f;
+  border-color: #262626;
+  cursor: default;
+}
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lib-search {
+  width: 180px;
+}
+.lib-state .chip {
+  margin-bottom: 4px;
+}
+.lib-side .btn-primary {
+  margin-top: 14px;
+}
+.lib-side .hint {
+  margin-top: 6px;
+}
+.run-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.run-choice .run-pick > span {
+  min-width: 58px;
+}
+.run-choice .input {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.lib-side .run-choice {
+  margin-top: 12px;
+}
+
+/* 새 에셋 요청의 크기 칸 */
+.size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.size-field { display: flex; flex-direction: column; gap: 2px; }

@@ -1,9 +1,15 @@
 /// <reference types="vite/client" />
 import type { AixelApi, AixelEditorApi } from '../shared/api'
+import type { AixelRunsApi } from '../shared/runs'
+import type { AixelStagesApi } from '../shared/stages'
+import type { AixelStageSetupApi } from '../shared/stageSetup'
 
 declare global {
   interface Window {
     aixel: AixelApi
     aixelEditor: AixelEditorApi
+    aixelRuns: AixelRunsApi
+    aixelStages: AixelStagesApi
+    aixelStageSetup: AixelStageSetupApi
   }
 }

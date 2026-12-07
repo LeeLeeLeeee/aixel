@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react'
+import { modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
+import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
+import { AccountSelect } from './RunChoice'
+import { useStageSettings } from './StageSettings'
+import icon from '../assets/icon-64.png'
+import { queueText } from '../stage/words'
+
+/** The library's run queue, read again whenever a run changes. */
+export function useRunQueue(root: string | null): RunQueueView | null {
+  const [queue, setQueue] = useState<RunQueueView | null>(null)
+  useEffect(() => {
+    if (!root) return
+    let live = true
+    const read = (): void => {
+      void window.aixelRuns.runQueue(root).then((q) => live && setQueue(q), () => undefined)
+    }
+    read()
+    const off = window.aixelRuns.onRunChanged(read)
+    return () => {
+      live = false
+      off()
+    }
+  }, [root])
+  return root ? queue : null
+}
+
+/** Runs of one asset (newest first), kept up to date from run changes. */
+export function useAssetRuns(root: string, assetId: string): RunView[] {
+  const [runs, setRuns] = useState<RunView[]>([])
+  useEffect(() => {
+    let live = true
+    void window.aixelRuns.assetRuns(root, assetId).then((list) => live && setRuns(list), () => undefined)
+    const off = window.aixelRuns.onRunChanged((run) => {
+      // Asset ids are unique; the root may be written another way (resolved path), so only the id is compared.
+      if (run.target.assetId !== assetId) return
+      setRuns((list) => [run, ...list.filter((r) => r.runId !== run.runId)].sort((a, b) => b.number - a.number))
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [root, assetId])
+  return runs
+}
+
+export interface Crumb {
+  label: string
+  onClick?: () => void
+}
+
+export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode }): React.JSX.Element {
+  const queue = useRunQueue(root)
+  const [settings, setSettings] = useState(false)
+  return (
+    <header className="top">
+      <img src={icon} alt="" width={24} height={24} />
+      <span className="brand">aixel</span>
+      {crumbs.map((crumb, i) => (
+        <span key={`${crumb.label}-${i}`} className="crumb-wrap">
+          <span className="crumb-sep">/</span>
+          {crumb.onClick ? (
+            <button type="button" className="crumb-link" onClick={crumb.onClick}>
+              {crumb.label}
+            </button>
+          ) : (
+            <span className="crumb">{crumb.label}</span>
+          )}
+        </span>
+      ))}
+      <div className="top-right">
+        {children}
+        <span className="top-runs">{queue ? queueText(queue.running.length, queue.waiting.length) : ''}</span>
+        <button type="button" className="btn btn-sm" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+          설정
+        </button>
+      </div>
+      {settings ? <SettingsPanel onClose={() => setSettings(false)} /> : null}
+    </header>
+  )
+}
+
+function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const { settings, error, saveSettings } = useStageSettings()
+  const [edited, setEdited] = useState<StageSettings | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [python, setPython] = useState<StagePythonStatus | null>(null)
+  const draft = edited ?? settings
+  useEffect(() => {
+    void window.aixelStageSetup.checkPython().then(setPython, () => setPython({ ok: false, error: 'Python 설정을 읽을 수 없습니다.' }))
+  }, [])
+  const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null))
+  const changed = !!edited && !!settings && (
+    edited.pythonPath !== settings.pythonPath || edited.agyDesign !== settings.agyDesign ||
+    ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
+      edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
+  )
+  const save = async (): Promise<void> => {
+    if (!draft) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await saveSettings(draft)
+      setEdited(null)
+      setPython(null)
+      setPython(await window.aixelStageSetup.checkPython())
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="settings" role="dialog" aria-label="설정">
+      <div className="settings-head">
+        <h2>설정</h2>
+        <button type="button" className="btn btn-sm" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+      {draft && settings ? (
+        <>
+          <label className="field-label" htmlFor="python-path">
+            Python 경로 (02 픽셀, 03 정리 스크립트)
+          </label>
+          <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
+          <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
+          <label className="check-line">
+            <input type="checkbox" checked={draft.agyDesign} onChange={(e) => setEdited({ ...draft, agyDesign: e.target.checked })} disabled={saving} />
+            01 디자인 시안을 agy로도 받기
+          </label>
+          {ACCOUNT_TOOLS.map((tool) => {
+            const defaults = draft.runDefaults[tool]
+            const update = (values: Partial<typeof defaults>): void =>
+              setEdited({ ...draft, runDefaults: { ...draft.runDefaults, [tool]: { ...defaults, ...values } } })
+            return (
+              <fieldset key={tool} className="settings-tool" disabled={saving}>
+                <legend>{RUN_TOOL_LABELS[tool]}</legend>
+                <div className="run-choice">
+                  <label className="run-pick">
+                    <span className="hint">기본 계정</span>
+                    <AccountSelect value={defaults.account ?? ''} accounts={settings.accounts[tool]} onChange={(account) => update({ account: account || null })} />
+                  </label>
+                  <label className="run-pick">
+                    <span className="hint">기본 모델</span>
+                    <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
+                  </label>
+                </div>
+                <p className="hint">{tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'} · {tool === 'claude' ? '~/.claude, ~/.claude-*' : '~/.codex, ~/.codex-*'}</p>
+              </fieldset>
+            )
+          })}
+          <div className="settings-foot">
+            <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '바꾼 것이 있습니다' : '저장한 그대로입니다')}</span>
+            <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>
+              저장
+            </button>
+          </div>
+        </>
+      ) : <p className="hint">{error ?? '설정을 읽는 중입니다…'}</p>}
+    </div>
+  )
+}

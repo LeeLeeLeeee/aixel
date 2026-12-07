@@ -1,0 +1,226 @@
+import { watch, type FSWatcher } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { app, ipcMain, type WebContents } from 'electron'
+import { exists, readJson, writeJsonAtomic } from '../core/fsx'
+import { libraryPaths, listProfiles, openLibrary } from '../core/library'
+import {
+  checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  openStage, pickCandidate, type PrepareStageOptions
+} from '../core/stages'
+import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
+import { listAccounts } from './runner/executable'
+import { STAGE_IPC, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+
+type AssetTarget = Omit<StageTarget, 'stageId'>
+
+interface StageRuns {
+  start(request: RunStartRequest): Promise<RunActResult>
+  active(target: StageTarget): RunView | null
+}
+
+let runs: StageRuns | null = null
+export function configureStageRuns(service: StageRuns): void {
+  runs = service
+}
+
+const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
+const defaultSettings: StageSettings = { pythonPath: 'python3', agyDesign: false, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
+let pythonProbe: { path: string; result: Promise<StagePythonStatus> } | undefined
+
+function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
+  const read = (tool: keyof StageSettings['runDefaults']) => {
+    const account = value?.[tool]?.account
+    const model = value?.[tool]?.model
+    return {
+      account: typeof account === 'string' ? account.trim() || null : null,
+      model: typeof model === 'string' ? model.trim() || null : null
+    }
+  }
+  return { claude: read('claude'), codex: read('codex') }
+}
+
+function settingsView(settings: StageSettings): StageSettingsView {
+  return {
+    ...settings,
+    accounts: {
+      claude: listAccounts('claude', undefined, settings.runDefaults.claude.account),
+      codex: listAccounts('codex', undefined, settings.runDefaults.codex.account)
+    }
+  }
+}
+
+async function getSettings(): Promise<StageSettings> {
+  const file = settingsPath()
+  if (!(await exists(file))) return { ...defaultSettings }
+  const saved = await readJson(file) as Partial<StageSettings>
+  return {
+    pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
+    agyDesign: saved.agyDesign === true,
+    runDefaults: readRunDefaults(saved.runDefaults)
+  }
+}
+
+function probePython(path: string): Promise<StagePythonStatus> {
+  pythonProbe = { path, result: checkPython(path) }
+  return pythonProbe.result
+}
+
+export async function getStageRunOptions(request?: RunStartRequest): Promise<PrepareStageOptions> {
+  return { ...await getSettings(), resourceRoot: app.getAppPath(), inputVersion: request?.inputVersion }
+}
+
+function withRun(root: string, stage: StageView): StageView {
+  const run = runs?.active({ root, assetId: stage.assetId, stageId: stage.def.id })
+  if (!run) return stage
+  return {
+    ...stage,
+    state: stage.state === 'upstream-changed' ? stage.state : run.state === 'done' ? 'review' : 'working',
+    activeRunId: run.runId,
+    confirmWhy: run.state === 'done' ? '실행 결과를 받아들이거나 버린 뒤 확정해 주세요.' : '이 단계의 실행이 끝난 뒤 확정해 주세요.'
+  }
+}
+
+const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void }>()
+const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
+
+function observeAsset(sender: WebContents, target: AssetTarget): void {
+  const key = assetKey(target)
+  let entry = watchers.get(key)
+  if (!entry) {
+    let timer: NodeJS.Timeout | undefined
+    let revision = 0
+    const senders = new Set<WebContents>()
+    const schedule = (): void => {
+      const current = ++revision
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        void listStages(target).then(({ stages }) => {
+          if (current !== revision) return
+          for (const receiver of senders) {
+            if (receiver.isDestroyed()) continue
+            for (const stage of stages) receiver.send(STAGE_IPC.changed, withRun(target.root, stage))
+          }
+        }).catch((error: unknown) => console.warn('단계 상태를 갱신하지 못했습니다', error))
+      }, 80)
+    }
+    const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
+      if (file && /^stages[/\\][^/\\]+[/\\](draft\.json|next-input\.json|candidates\.json|versions[/\\]v\d+\.json|exported[/\\]v\d+\.json)$/.test(file)) schedule()
+    })
+    watcher.on('error', (error) => {
+      watcher.close()
+      watchers.delete(key)
+      console.warn('단계 폴더를 감시하지 못했습니다', error)
+    })
+    entry = { watcher, senders, schedule }
+    watchers.set(key, entry)
+  }
+  if (entry.senders.has(sender)) return
+  entry.senders.add(sender)
+  const observed = entry
+  sender.once('destroyed', () => {
+    observed.senders.delete(sender)
+    if (observed.senders.size || watchers.get(key) !== observed) return
+    observed.watcher.close()
+    watchers.delete(key)
+  })
+}
+
+export function notifyStageChanged(target: AssetTarget): void {
+  watchers.get(assetKey(target))?.schedule()
+}
+
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
+async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null): Promise<StageResult> {
+  try {
+    const stage = await operation()
+    return { ok: true, stage: withRun(target.root, stage), message: message() }
+  } catch (error) {
+    const stage = await openStage(target).then((view) => withRun(target.root, view), () => null)
+    return { ok: false, error: messageOf(error), stage }
+  }
+}
+
+async function confirm(target: StageTarget, hash: string): Promise<StageResult> {
+  let message: string | null = null
+  return act(target, async () => {
+    const active = runs?.active(target)
+    if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
+    const stage = await confirmStage(target, hash)
+    if (!stage.def.autoNext) return stage
+    const nextTarget = { ...target, stageId: stage.def.autoNext }
+    try {
+      if (!runs) throw new Error('실행기를 열면 03 정리를 실행할 수 있습니다.')
+      const next = await openStage(nextTarget)
+      const queued = await runs.start({
+        target: nextTarget, task: { kind: 'stage' },
+        worker: { type: 'app', job: 'script', name: next.def.label },
+        seenDraftHash: next.draft?.documentHash ?? null
+      })
+      message = queued.ok ? '03 정리를 대기열에 넣었습니다.' : `02 픽셀은 확정했습니다. 03 정리를 대기열에 넣지 못했습니다. ${queued.error}`
+    } catch (error) {
+      message = `02 픽셀은 확정했습니다. 03 정리를 대기열에 넣지 못했습니다. ${messageOf(error)}`
+    }
+    return stage
+  }, () => message)
+}
+
+export function registerStageIpc(): void {
+  ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
+    try {
+      const { graph, stages } = await listStages(target)
+      if (stages.length) observeAsset(event.sender, target)
+      return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.open, (event, target: StageTarget) => act(target, async () => {
+    const stage = await openStage(target)
+    observeAsset(event.sender, target)
+    return stage
+  }))
+  ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
+    act(target, () => pickCandidate(target, candidateId))
+  )
+  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string) => confirm(target, hash))
+  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice) =>
+    act(target, () => chooseUpstream(target, id, choice))
+  )
+  ipcMain.handle(STAGE_SETUP_IPC.createCharacter, async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
+    try {
+      const { asset, defaults } = await createCharacter(input.root, input)
+      return { ok: true, assetId: asset.meta.assetId, defaults }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {
+    try {
+      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map(defaultsFor) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.settings, async () => settingsView(await getSettings()))
+  ipcMain.handle(STAGE_SETUP_IPC.saveSettings, async (_event, settings: StageSettings) => {
+    const saved = {
+      pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
+      agyDesign: settings.agyDesign === true,
+      runDefaults: readRunDefaults(settings.runDefaults)
+    }
+    const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model)
+    if (why) throw new Error(why)
+    await writeJsonAtomic(settingsPath(), saved)
+    void probePython(saved.pythonPath)
+    return settingsView(saved)
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.python, async () => {
+    const { pythonPath } = await getSettings()
+    return pythonProbe?.path === pythonPath ? pythonProbe.result : probePython(pythonPath)
+  })
+  void getSettings().then(({ pythonPath }) => probePython(pythonPath)).then((status) => {
+    if (!status.ok) console.warn(status.error)
+  }).catch((error: unknown) => console.warn('Python 설정을 읽을 수 없습니다', error))
+}

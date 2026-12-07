@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+run_dir=$(cd "${1:?실행 폴더를 지정해 주세요}" && pwd)
+count=${2:?시안 수를 지정해 주세요}
+if [[ ! "$count" =~ ^[1-9]$ ]]; then
+  printf '%s\n' '시안은 1장부터 9장까지 요청할 수 있습니다.' >&2
+  exit 1
+fi
+
+mkdir -p "$run_dir/out"
+shopt -s nullglob
+images=()
+for ref in "$run_dir"/reference-*.png "$run_dir"/source-candidate.png "$run_dir"/painted-mask.png; do
+  [[ -f "$ref" ]] && images+=(-i "$ref")
+done
+prompt=$(cat "$run_dir/prompt.txt")
+codex exec --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
+  "$prompt
+
+위 지시를 따라 내장 image_gen으로 시안 ${count}장을 그리세요. 각 결과 PNG를 out/candidate-1.png부터 out/candidate-${count}.png까지 저장하세요. 직접 생성한 투명 PNG를 각각 확인한 뒤 짧게 보고하세요." < /dev/null

@@ -5,13 +5,22 @@
  * Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { CellPoint, DesignRedo, RedoRequest, StageId } from './stages'
+import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
 export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
 export type RunTool = (typeof RUN_TOOLS)[number]
 export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }
+
+/** A model name as one CLI argument: null is the program's default. */
+export function modelProblem(model: string | null): string | null {
+  if (model === null) return null
+  if (model.trim() === '' || /\s/.test(model)) return '모델 이름에는 띄어쓰기를 넣을 수 없습니다'
+  if (model.startsWith('-')) return '모델 이름은 -로 시작할 수 없습니다'
+  if (/\p{Cc}/u.test(model)) return '모델 이름에 보이지 않는 제어 문자가 있습니다'
+  return null
+}
 
 /** A CLI with its account and model. null = the program's own default; no argument is passed. */
 export interface RunChoice {
@@ -51,6 +60,7 @@ export interface RunStartRequest {
   target: RunTarget
   task: RunTask
   worker: RunWorker
+  inputVersion?: number
   /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
    * it shows up as an overlap or a plain human change when the result comes back). */
   seenDraftHash: string | null
@@ -115,6 +125,8 @@ export interface RunView {
   refused: string[]
   /** A result that came after cancel or after the key was cut; it was not taken (늦은 결과 거절). */
   lateResultRefused: boolean
+  /** Input versions the run was pinned to at start (처음부터 다시에서 고른 앞 판). Records from before M2 fixes have none. */
+  inputs?: { stageId: string; version: number }[]
 }
 
 // ── 결과 ───────────────────────────────────────────────────
@@ -180,6 +192,7 @@ export interface RunAcceptRequest {
 }
 
 export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }
+export type RunAcceptResult = RunActResult & ({ ok: false } | { ok: true; stage: StageView | null })
 
 // ── 대기열 ─────────────────────────────────────────────────
 
@@ -212,7 +225,8 @@ export interface AixelRunsApi {
   cancelRun(runId: string): Promise<RunActResult>
   /** Null result while the run is not `done`. */
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
-  acceptRun(request: RunAcceptRequest): Promise<RunActResult>
+  /** The refreshed stage includes the accepted draft's hash for the next request. */
+  acceptRun(request: RunAcceptRequest): Promise<RunAcceptResult>
   discardRun(runId: string): Promise<RunActResult>
   /** Every run of the library (queue view). */
   runQueue(root: string): Promise<RunQueueView>

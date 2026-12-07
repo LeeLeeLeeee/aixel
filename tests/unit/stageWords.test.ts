@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest'
+import type { OverlapCell, RunView } from '../../src/shared/runs'
+import type { StageDef, StageView } from '../../src/shared/stages'
+import {
+  assetStatus, brushCells, filterCounts, josa, nameFromRequest, overlapPicks, redoBlock, redoTask, ro, scopeText, stageChip, takesInputVersion,
+  todoOrder, workerFor, type RedoForm
+} from '../../src/renderer/stage/words'
+
+const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
+  id, label, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null, ...extra
+})
+const DESIGN = def('01-design', '01 디자인', { candidates: true })
+const PIXEL = def('02-pixel', '02 픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
+const CLEAN = def('03-clean', '03 정리', { runner: 'script', inputs: ['02-pixel'] })
+const TOUCH = def('04-touch', '04 손질', { runner: 'human', inputs: ['03-clean'], editable: true })
+
+const version = (n: number): StageView['versions'][number] => ({
+  version: n, inputs: [], runId: null, committedAt: '2026-12-08T00:00:00Z', documentHash: `h${n}`, candidateId: null, exported: false, preview: null
+})
+
+function view(d: StageDef, extra: Partial<StageView> = {}): StageView {
+  return {
+    assetId: 'a1', def: d, state: 'empty', blocked: 0, versions: [], draft: null, upstream: [], design: null, checks: null, proposals: [],
+    activeRunId: null, confirmWhy: null, redoWhy: null, ...extra
+  }
+}
+
+const draft = { documentHash: 'd1', startedFrom: null, changedCells: 0, preview: null }
+
+function run(extra: Partial<RunView> = {}): RunView {
+  return {
+    runId: 'r1', number: 7, target: { root: '/lib', assetId: 'a1', stageId: '04-touch' }, task: { kind: 'stage' },
+    worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, state: 'running', stopping: false, ahead: null,
+    queuedAt: '2026-12-08T00:00:00Z', startedAt: '2026-12-08T00:00:01Z', endedAt: null,
+    progress: { done: null, total: null, lastLine: '칸을 고치는 중', lastLineAt: null }, message: null, failure: null, cancelReason: null,
+    decision: null, baseHash: 'd1', refused: [], lateResultRefused: false, ...extra
+  }
+}
+
+const form = (extra: Partial<RedoForm> = {}): RedoForm => ({ kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, ...extra })
+
+describe('stage words', () => {
+  it('library row works on the first stage not confirmed and says what to do', () => {
+    const stages = [
+      view(DESIGN, { state: 'confirmed', versions: [version(1)] }),
+      view(PIXEL, { state: 'confirmed', versions: [version(1)] }),
+      view(CLEAN, { state: 'review', draft, versions: [] }),
+      view(TOUCH, { redoWhy: '앞 단계를 먼저 확정해 주세요.' })
+    ]
+    const status = assetStatus(stages, [])
+    expect(status).toMatchObject({ stageLabel: '03 정리', stageSub: '작업본 · 확정 전', chip: { text: '내 차례' }, openStageId: '03-clean' })
+    expect(status?.text).toBe('03 정리 결과를 확인하고 확정하세요')
+  })
+
+  it('a picture brought straight to 04 opens at 04, not at the empty 01', () => {
+    const stages = [view(DESIGN), view(PIXEL, { redoWhy: '앞 단계를 먼저 확정해 주세요.' }), view(CLEAN), view(TOUCH, { state: 'review', draft })]
+    expect(assetStatus(stages, [])?.openStageId).toBe('04-touch')
+  })
+
+  it('a picture brought in and confirmed at 04 is done, not waiting at 01', () => {
+    const stages = [view(DESIGN), view(PIXEL), view(CLEAN), view(TOUCH, { state: 'confirmed', versions: [version(1)] })]
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '04 손질 v1', openStageId: '04-touch' })
+  })
+
+  it('every stage confirmed: nothing to do', () => {
+    const status = assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(2)] })], [])
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '01 디자인 v2', chip: null, text: '할 일 없음' })
+  })
+
+  it('chips: blocked, changed, queued, running and a result that waits', () => {
+    const touch = view(TOUCH, { state: 'review', draft, blocked: 1 })
+    expect(stageChip(touch, null)?.text).toBe('막힘')
+    expect(stageChip({ ...touch, state: 'upstream-changed' }, null)?.text).toBe('앞이 바뀜')
+    expect(stageChip(touch, run({ state: 'queued', ahead: 1 }))?.text).toBe('실행 기다림')
+    expect(stageChip(touch, run())?.text).toBe('작업 중')
+    expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')
+    expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('앞 실행 2개가 끝나면 시작합니다')
+  })
+
+  it('filter counts and 할 일이 있는 것부터 order', () => {
+    const mine = { name: '나', status: assetStatus([view(TOUCH, { state: 'review', draft })], []) }
+    const done = { name: '가', status: assetStatus([view(TOUCH, { state: 'confirmed', versions: [version(1)] })], []) }
+    const working = { name: '다', status: assetStatus([view(TOUCH, { state: 'review', draft })], [run()]) }
+    expect(filterCounts([mine, done, working])).toMatchObject({ all: 3, mine: 1, work: 1, blocked: 0 })
+    expect([done, working, mine].sort(todoOrder).map((r) => r.name)).toEqual(['나', '다', '가'])
+  })
+})
+
+describe('redo requests', () => {
+  it('03 처음부터 다시 sends the chosen 02 version; other kinds do not take one', () => {
+    const clean = view(CLEAN, { state: 'review', draft, versions: [version(1)] })
+    const restart = redoTask(clean, form({ kind: 'restart', inputVersion: 1 }))
+    expect(restart).toEqual({ kind: 'redo', redo: { kind: 'restart', reason: null } })
+    expect(takesInputVersion(clean, restart)).toBe(true)
+    expect(takesInputVersion(clean, redoTask(clean, form({ reason: '선이 굵음' })))).toBe(false)
+    expect(takesInputVersion(clean, { kind: 'stage' })).toBe(true)
+    expect(takesInputVersion(view(DESIGN), { kind: 'stage', design: { count: 3 } })).toBe(false)
+    expect(scopeText(clean, restart, '02 픽셀 v1', '스크립트')).toBe('그림 전체 · 02 픽셀 v1에서 새로 · 스크립트')
+  })
+
+  it('02 and 03 run as the app script, the others as the chosen CLI', () => {
+    const choice = { tool: 'claude' as const, account: null, model: null, effort: null }
+    expect(workerFor(CLEAN, choice)).toEqual({ type: 'app', job: 'script', name: '03 정리' })
+    expect(workerFor(TOUCH, choice)).toEqual({ type: 'cli', choice })
+  })
+
+  it('01 redo asks for new candidates from the picked one', () => {
+    const design = view(DESIGN, { state: 'review', design: { candidates: [], pickedId: 'c2', confirmed: [] } })
+    expect(redoTask(design, form({ reason: '더 밝게', count: 2 }))).toEqual({
+      kind: 'redo', redo: { kind: 'reason', reason: '더 밝게' }, design: { count: 2, fromCandidate: 'c2' }
+    })
+    expect(scopeText(design, redoTask(design, form({ reason: 'x', count: 2 })), null, 'Codex')).toBe('새 시안 2장 · 같은 요청과 이유로 · Codex')
+  })
+
+  it('says why a redo cannot be sent', () => {
+    const touch = view(TOUCH, { state: 'review', draft })
+    expect(redoBlock(touch, form(), null)).toBe('무엇이 아쉬운지 적어야 보낼 수 있습니다.')
+    expect(redoBlock(touch, form({ kind: 'painted', reason: '눈' }), null)).toBe('그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.')
+    expect(redoBlock(touch, form({ kind: 'restart' }), null)).toBeNull()
+    expect(redoBlock(touch, form({ reason: '눈' }), run())).toBe('이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.')
+    expect(redoBlock(touch, form({ reason: '눈' }), run({ state: 'done', decision: 'waiting' }))).toBe('실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.')
+  })
+
+  it('overlap picks need every cell', () => {
+    const cell = (x: number): OverlapCell => ({ layerId: 'body', frameId: 'f1', x, y: 1, base: null, ai: '#ffffff', mine: '#000000' })
+    const cells = [cell(1), cell(2)]
+    const keep = new Map<string, 'mine' | 'ai'>([['body/f1/1,1', 'mine']])
+    expect(overlapPicks(cells, keep)).toBeNull()
+    keep.set('body/f1/2,1', 'ai')
+    expect(overlapPicks(cells, keep)).toEqual([
+      { layerId: 'body', frameId: 'f1', x: 1, y: 1, keep: 'mine' },
+      { layerId: 'body', frameId: 'f1', x: 2, y: 1, keep: 'ai' }
+    ])
+  })
+
+  it('brush, names and particles', () => {
+    expect(brushCells({ x: 0, y: 0 }, 2, 4, 4)).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }])
+    expect(brushCells({ x: 3, y: 3 }, 4, 4, 4)).toHaveLength(4)
+    expect(nameFromRequest('횃불을 든 고블린 정찰병. 옆모습이고')).toBe('횃불을 든 고블린 정찰병')
+    expect(nameFromRequest('초록 망토를 두르고 등에 길쭉한 활을 멘 정찰병')).toBe('초록 망토를 두르고 등에')
+    expect(nameFromRequest('초록 망토를 두르고 등에 활을 멘 정찰병')).toBe('초록 망토를 두르고 등에 활을')
+    expect(nameFromRequest('아주길어도중간을자르면안되는이름')).toBe('아주길어도중간을자르면안되는이름')
+    expect([1, 2, 3, 6, 10].map((n) => `v${n}${ro(n)}`)).toEqual(['v1로', 'v2로', 'v3으로', 'v6으로', 'v10으로'])
+    expect([1, 2, 3].map((n) => `v${n}${josa(n, '이', '가')}`)).toEqual(['v1이', 'v2가', 'v3이'])
+  })
+})

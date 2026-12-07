@@ -1,0 +1,276 @@
+/**
+ * Words and requests the stage and library screens build from the M2 contract values. Pure functions: no DOM,
+ * no window bridges, so the unit tests read them directly.
+ */
+import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
+import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
+import { josa } from '../../shared/korean'
+
+/** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
+export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
+export interface Chip {
+  text: string
+  tone: ChipTone
+}
+
+export const CHIP_WORDS: Record<ChipTone, string> = {
+  mine: '내 차례',
+  work: '작업 중',
+  wait: '실행 기다림',
+  changed: '앞이 바뀜',
+  blocked: '막힘'
+}
+
+const chip = (tone: ChipTone): Chip => ({ text: CHIP_WORDS[tone], tone })
+
+export const isEnded = (run: RunView): boolean => run.state === 'done' || run.state === 'failed' || run.state === 'canceled'
+
+/** The run that belongs on a stage now: going, or done with a result that waits. Newest first. */
+export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
+  if (stage.activeRunId) {
+    const active = runs.find((run) => run.runId === stage.activeRunId)
+    if (active) return active
+  }
+  const mine = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)
+  return mine.find((run) => !isEnded(run) || (run.state === 'done' && run.decision === 'waiting')) ?? null
+}
+
+/** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
+export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
+  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]
+  if (!newest || (newest.state !== 'failed' && newest.state !== 'canceled')) return null
+  return newest
+}
+
+export function stageChip(stage: StageView, run: RunView | null): Chip | null {
+  if (stage.state === 'upstream-changed') return chip('changed')
+  if (run?.state === 'queued') return chip('wait')
+  if (run && !isEnded(run)) return chip('work')
+  if (run?.state === 'done' && run.decision === 'waiting') return chip('mine')
+  if (stage.state === 'working') return chip('work')
+  if (stage.state === 'review') return stage.blocked > 0 ? chip('blocked') : chip('mine')
+  if (stage.state === 'empty' && stage.redoWhy === null) return chip('mine')
+  return null
+}
+
+export const latestVersion = (stage: StageView): number | null => stage.versions.at(-1)?.version ?? null
+export const nextVersion = (stage: StageView): number => (latestVersion(stage) ?? 0) + 1
+
+/** 로 or 으로 after a number read in Korean (삼, 육, 십/영 take 으로). */
+export function ro(n: number): string {
+  return [3, 6, 0].includes(Math.abs(n) % 10) ? '으로' : '로'
+}
+
+/** Second line of a stage box and of the library's stage column. */
+export function stageSub(stage: StageView): string {
+  const version = latestVersion(stage)
+  if (stage.def.candidates && stage.design && stage.design.candidates.length > 0 && stage.state !== 'confirmed') {
+    return `시안 ${stage.design.candidates.length}장`
+  }
+  if (stage.state === 'confirmed' && version !== null) return `v${version} 확정`
+  if (stage.draft) return version === null ? '작업본 · 확정 전' : `작업본 · v${version} 다음`
+  if (version !== null) return `v${version} 확정`
+  return '아직 안 함'
+}
+
+export function workerLabel(worker: RunWorker): string {
+  if (worker.type === 'app') return '스크립트'
+  return RUN_TOOL_LABELS[worker.choice.tool]
+}
+
+export function workerScope(worker: RunWorker): string {
+  const label = workerLabel(worker)
+  if (worker.type === 'app' || worker.choice.tool === 'agy') return label
+  const { account, model } = worker.choice
+  return `${label} · 계정 ${account ?? 'CLI 기본값'} · 모델 ${model ?? 'CLI 기본값'}`
+}
+
+/** One sentence: what the person should do next on this stage, or what is going on. */
+export function stageTodo(stage: StageView, run: RunView | null, labels: Map<string, string>): string {
+  const label = stage.def.label
+  if (stage.state === 'upstream-changed' && stage.upstream[0]) {
+    const change = stage.upstream[0]
+    const input = labels.get(change.stageId) ?? change.stageId
+    return `${input}에 새 판 v${change.latest.version} · ${label}에 어느 판을 쓸지 정하세요`
+  }
+  if (run?.state === 'queued') return run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다` : '곧 시작합니다'
+  if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
+  if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과를 받아들이거나 버리세요`
+  if (stage.state === 'review' && stage.blocked > 0) return stage.confirmWhy ?? `막는 검사 ${stage.blocked}개를 고쳐 주세요`
+  if (stage.state === 'review' && stage.design && stage.design.candidates.length > 0) {
+    return stage.design.pickedId ? '고른 시안을 확인하고 확정하세요' : `시안 ${stage.design.candidates.length}장 중 하나를 고르세요`
+  }
+  if (stage.state === 'review') return `${label} 결과를 확인하고 확정하세요`
+  if (stage.state === 'working') return '작업 중입니다'
+  if (stage.state === 'empty') return stage.redoWhy ?? (stage.def.candidates ? '시안을 요청하세요' : `${label}을 실행하세요`)
+  return '할 일 없음'
+}
+
+export type FilterKey = 'all' | ChipTone
+
+export interface AssetStatus {
+  /** `04 손질`, or `모두 확정`. */
+  stageLabel: string
+  stageSub: string
+  chip: Chip | null
+  text: string
+  /** The stage the row opens. */
+  openStageId: string
+}
+
+/** The library row of a staged asset: the first stage not confirmed yet is the one to work on. */
+export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus | null {
+  if (stages.length === 0) return null
+  const labels = new Map(stages.map((stage) => [stage.def.id, stage.def.label]))
+  // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
+  // brought in straight to 04 손질 has nothing in 01–03.
+  const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
+  const current = stages.find((stage, i) => stage.state !== 'confirmed' && !(stage.state === 'empty' && i < lastWorked))
+  if (!current) {
+    const last = stages[Math.max(0, lastWorked)]
+    return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
+  }
+  const run = stageRun(current, runs)
+  return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: current.def.id }
+}
+
+/** Counts per filter chip (모두 N · 내 차례 N …). */
+export function filterCounts(rows: { status: AssetStatus | null }[]): Record<FilterKey, number> {
+  const counts: Record<FilterKey, number> = { all: rows.length, mine: 0, work: 0, wait: 0, changed: 0, blocked: 0 }
+  for (const row of rows) if (row.status?.chip) counts[row.status.chip.tone] += 1
+  return counts
+}
+
+/** 할 일이 있는 것부터: my turn and blocked first, then changed, running, waiting, then the rest by name. */
+const ORDER: Record<ChipTone, number> = { mine: 0, blocked: 1, changed: 2, work: 3, wait: 4 }
+export function todoOrder(a: { name: string; status: AssetStatus | null }, b: { name: string; status: AssetStatus | null }): number {
+  const ra = a.status?.chip ? ORDER[a.status.chip.tone] : 9
+  const rb = b.status?.chip ? ORDER[b.status.chip.tone] : 9
+  return ra - rb || a.name.localeCompare(b.name, 'ko')
+}
+
+// ── 다시 요청 ──────────────────────────────────────────────
+
+export type RedoKind = 'reason' | 'painted' | 'restart'
+
+export interface RedoForm {
+  kind: RedoKind
+  reason: string
+  painted: CellPoint[]
+  /** 01: how many new candidates. */
+  count: number
+  /** Restart / first run of 02·03·04: the input stage's confirmed version, or null for the newest. */
+  inputVersion: number | null
+}
+
+/** Why the redo cannot be sent yet (shown beside the button), or null. */
+export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null): string | null {
+  if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
+  if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'
+  if (stage.redoWhy) return stage.redoWhy
+  if (form.kind !== 'restart' && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
+  if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
+  return null
+}
+
+export function redoTask(stage: StageView, form: RedoForm): RunTask {
+  const reason = form.reason.trim()
+  const redo: RedoRequest =
+    form.kind === 'reason' ? { kind: 'reason', reason }
+      : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted }
+        : { kind: 'restart', reason: reason || null }
+  if (!stage.def.candidates) return { kind: 'redo', redo }
+  return { kind: 'redo', redo, design: { count: form.count, fromCandidate: form.kind === 'restart' ? null : stage.design?.pickedId ?? null } }
+}
+
+/** The first run of a stage (01 candidates from the request, 02·03 from the input version). */
+export function firstTask(stage: StageView, count: number): RunTask {
+  return stage.def.candidates ? { kind: 'stage', design: { count } } : { kind: 'stage' }
+}
+
+/** 02 and 03 run as the app's Python job; the others as a CLI. */
+export function workerFor(def: StageDef, choice: RunChoice): RunWorker {
+  if (def.runner === 'script') return { type: 'app', job: 'script', name: def.label }
+  return { type: 'cli', choice }
+}
+
+/** Only a fresh start takes an input version: the first run of 02·03, or 처음부터 다시. */
+export function takesInputVersion(stage: StageView, task: RunTask): boolean {
+  if (stage.def.inputs.length === 0) return false
+  if (task.kind === 'redo') return task.redo.kind === 'restart'
+  return task.kind === 'stage' && stage.def.runner === 'script'
+}
+
+/** 범위: … line under the redo text box. */
+export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
+  const where = (() => {
+    if (task.kind === 'check') return '읽기만 · 고치지 않음'
+    if (task.kind === 'stage') {
+      if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
+    }
+    const redo = task.redo
+    if (stage.def.candidates) {
+      const count = task.design?.count ?? 1
+      return redo.kind === 'restart' ? `새 시안 ${count}장 · 요청 글에서` : `새 시안 ${count}장 · 같은 요청과 이유로`
+    }
+    if (redo.kind === 'painted') return `칠한 곳 ${redo.cells.length}칸 · 지금 작업본에서`
+    if (redo.kind === 'restart') return `그림 전체 · ${inputText ?? '앞 단계 최신 판'}에서 새로`
+    return '그림 전체 · 지금 작업본에서'
+  })()
+  return `${where} · ${tool}`
+}
+
+// ── 겹친 칸 고르기 ─────────────────────────────────────────
+
+export const cellKey = (cell: { layerId: string; frameId: string; x: number; y: number }): string => `${cell.layerId}/${cell.frameId}/${cell.x},${cell.y}`
+
+/** One pick per overlap, in overlap order; null while any cell is not picked yet. */
+export function overlapPicks(overlaps: OverlapCell[], keep: Map<string, 'mine' | 'ai'>): OverlapPick[] | null {
+  const picks: OverlapPick[] = []
+  for (const cell of overlaps) {
+    const choice = keep.get(cellKey(cell))
+    if (!choice) return null
+    picks.push({ layerId: cell.layerId, frameId: cell.frameId, x: cell.x, y: cell.y, keep: choice })
+  }
+  return picks
+}
+
+/** Painted area as a set of `x,y` with a square brush. */
+export function brushCells(center: CellPoint, size: number, width: number, height: number): CellPoint[] {
+  const start = -Math.floor((size - 1) / 2)
+  const cells: CellPoint[] = []
+  for (let dy = 0; dy < size; dy++) {
+    for (let dx = 0; dx < size; dx++) {
+      const x = center.x + start + dx
+      const y = center.y + start + dy
+      if (x >= 0 && y >= 0 && x < width && y < height) cells.push({ x, y })
+    }
+  }
+  return cells
+}
+
+export function elapsedText(fromIso: string | null, now: number, toIso: string | null = null): string {
+  if (!fromIso) return ''
+  const end = toIso ? Date.parse(toIso) : now
+  const seconds = Math.max(0, Math.round((end - Date.parse(fromIso)) / 1000))
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return m > 0 ? `${m}분 ${s}초` : `${s}초`
+}
+
+/** Top bar line: AI 실행 1개 도는 중 · 1개 기다림. */
+export function queueText(running: number, waiting: number): string {
+  if (running === 0 && waiting === 0) return 'AI 실행 없음'
+  const parts = [`AI 실행 ${running}개 도는 중`]
+  if (waiting > 0) parts.push(`${waiting}개 기다림`)
+  return parts.join(' · ')
+}
+
+/** 이름 (비우면 요청 글에서 지음): the request's first phrase, short. */
+export function nameFromRequest(request: string): string {
+  const first = request.trim().split(/[.,!?。\n]/)[0]?.trim() ?? ''
+  return first.match(/^.{1,16}(?=\s|$)/u)?.[0].trimEnd() || first.split(/\s/, 1)[0]
+}
+
+export { josa }

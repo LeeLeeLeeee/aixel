@@ -23,6 +23,8 @@ export interface ToolContext {
   key: RunKey
   isLive(): boolean
   track?<T>(work: () => Promise<T>): Promise<T>
+  /** Told about each refused call (the run record lists them: 열쇠 밖 에셋, 팔레트 밖 색, …). */
+  onError?(tool: string, message: string): void
 }
 
 export interface ToolImage {
@@ -78,7 +80,10 @@ const MAX_GRID_CELLS = 128 * 128
 
 interface Target {
   asset: AssetHandle
+  /** The draft the key may touch: the run's AI draft when the key names one, else the stage draft. */
   stage: StageStore<PixelDocument>
+  /** The stage itself, for its confirmed versions (read only). */
+  versions: StageStore<PixelDocument>
   ctx: MethodContext
 }
 
@@ -99,9 +104,12 @@ async function target(ctx: ToolContext, assetId: string | undefined): Promise<Ta
   if (!key.assets.includes(id)) throw new Error(`열쇠 밖 에셋입니다: ${id}`)
   const asset = await openAsset(await openLibrary(key.libraryRoot), id)
   if (asset.meta.method !== 'pixel') throw new Error(`픽셀 에셋이 아닙니다(${asset.meta.method})`)
-  const stage = new StageStore<PixelDocument>(asset, key.stageId)
-  if (!(await stage.hasDraft())) throw new Error(`${asset.meta.name}: ${key.stageId} 단계에 작업본이 없습니다`)
-  return { asset, stage, ctx: { blobs: asset.blobs } }
+  const versions = new StageStore<PixelDocument>(asset, key.stageId)
+  const stage = key.aiDraft ? new StageStore<PixelDocument>(asset, key.aiDraft) : versions
+  if (!(await stage.hasDraft())) {
+    throw new Error(key.aiDraft ? `${asset.meta.name}: 이 실행의 AI 작업본이 없습니다(버렸거나 받아들인 실행)` : `${asset.meta.name}: ${key.stageId} 단계에 작업본이 없습니다`)
+  }
+  return { asset, stage, versions, ctx: { blobs: asset.blobs } }
 }
 
 function requireEdit(ctx: ToolContext): void {
@@ -116,9 +124,9 @@ function frameOf(doc: PixelDocument, frameId: string | undefined): string {
 
 /** A confirmed version, read only. Versions are never written by any tool (promise 7). */
 async function versionDoc(t: Target, version: number): Promise<PixelDocument> {
-  const versions = await t.stage.listVersions()
-  if (!versions.includes(version)) throw new Error(`${t.stage.stageId}에 v${version}이 없습니다. 있는 판: ${versions.map((v) => `v${v}`).join(', ') || '없음'}`)
-  return (await t.stage.readVersion(version)).document
+  const versions = await t.versions.listVersions()
+  if (!versions.includes(version)) throw new Error(`${t.versions.stageId}에 v${version}이 없습니다. 있는 판: ${versions.map((v) => `v${v}`).join(', ') || '없음'}`)
+  return (await t.versions.readVersion(version)).document
 }
 
 function png(image: Rgba): Buffer {
@@ -252,7 +260,7 @@ const readTool = defineTool({
     const composite = await renderFrame(doc, t.ctx, frameId, PREVIEW_KINDS)
     const history = await recentEdits(t.stage, draft.history.done)
     const head = [
-      `${t.asset.meta.name} (${t.asset.meta.assetId}) · 단계 ${t.stage.stageId} · ${args.version === undefined ? '작업본' : `확정 판 v${args.version}(읽기만)`}`,
+      `${t.asset.meta.name} (${t.asset.meta.assetId}) · 단계 ${t.versions.stageId} · ${args.version === undefined ? (t.stage === t.versions ? '작업본' : '이 실행의 AI 작업본(사본)') : `확정 판 v${args.version}(읽기만)`}`,
       `크기 ${doc.width}×${doc.height} · 팔레트 ${doc.palette.length}색 · 프레임 ${doc.frames.map((f) => `${f.id}(${f.durationMs}ms)`).join(', ')}`,
       args.version === undefined ? `문서 해시(baseHash): ${documentHash(doc)}` : `작업본 문서 해시(baseHash): ${documentHash(draft.document)}`,
       `레이어(위부터):\n${describeLayers(doc)}`,

@@ -10,6 +10,12 @@ export interface KeyGrant {
   assets: string[]
   stageId: string
   permission: KeyPermission
+  /**
+   * The run's own copy of the stage draft (AI draft, plan 4-6), as a stage store id
+   * (`<stageId>/ai/<runId>`). Set: every draft tool reads and writes only this copy, never the stage draft.
+   * Versions are still read from `stageId`.
+   */
+  aiDraft?: string
 }
 
 export interface RunKey extends KeyGrant {
@@ -23,13 +29,20 @@ export interface RunKey extends KeyGrant {
  */
 export class KeyRing {
   private readonly keys = new Map<string, RunKey>()
-  private readonly revoked = new Set<string>()
+  /** Cut tokens and the run each belonged to. */
+  private readonly revoked = new Map<string, string>()
   private readonly busy = new Map<string, Set<Promise<unknown>>>()
+  /** Per cut token: the saves it had under way, so every caller of `revoke` waits for the same ones. */
+  private readonly cutting = new Map<string, Promise<void>>()
+
+  /** Told when a cut key is used again: a late call of a canceled run (늦은 결과). */
+  onLateCall: ((runId: string) => void) | null = null
 
   issue(grant: KeyGrant): RunKey {
     if (!grant.runId.trim()) throw new Error('열쇠: 실행 ID가 비어 있습니다')
     if (grant.assets.length === 0) throw new Error('열쇠: 허용할 에셋이 없습니다')
     if (!grant.stageId.trim()) throw new Error('열쇠: 단계가 비어 있습니다')
+    if (grant.aiDraft !== undefined && grant.assets.length !== 1) throw new Error('열쇠: AI 작업본 열쇠는 에셋 하나에만 묶습니다')
     const key: RunKey = { ...grant, assets: [...grant.assets], token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
     this.keys.set(key.token, key)
     return key
@@ -37,13 +50,22 @@ export class KeyRing {
 
   /**
    * Cuts a key off at once: every later check refuses it. Resolves when the key's saves already under way have
-   * finished, so after it nothing more is written for this key.
+   * finished, so after it nothing more is written for this key. A second call for the same token waits for the
+   * same saves (and returns false: the first call cut it).
    */
   async revoke(token: string): Promise<boolean> {
-    if (!this.keys.has(token)) return false
+    const pending = this.cutting.get(token)
+    if (pending) {
+      await pending
+      return false
+    }
+    const key = this.keys.get(token)
+    if (!key) return false
     this.keys.delete(token)
-    this.revoked.add(token)
-    await Promise.allSettled([...(this.busy.get(token) ?? [])])
+    this.revoked.set(token, key.runId)
+    const done = Promise.allSettled([...(this.busy.get(token) ?? [])]).then(() => undefined)
+    this.cutting.set(token, done)
+    await done
     return true
   }
 
@@ -71,7 +93,11 @@ export class KeyRing {
   /** The live key for a token. Throws with a plain reason when it is unknown or cut off. */
   resolve(token: string | null | undefined): RunKey {
     if (!token) throw new Error('열쇠가 없습니다')
-    if (this.revoked.has(token)) throw new Error('끊긴 열쇠입니다. 이 실행은 더 고칠 수 없습니다')
+    const cut = this.revoked.get(token)
+    if (cut !== undefined) {
+      this.onLateCall?.(cut)
+      throw new Error('끊긴 열쇠입니다. 이 실행은 더 고칠 수 없습니다')
+    }
     const key = this.keys.get(token)
     if (!key) throw new Error('모르는 열쇠입니다')
     return key

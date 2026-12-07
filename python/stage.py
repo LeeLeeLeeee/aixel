@@ -1,0 +1,299 @@
+"""Run one character stage with PNG and JSON files in the supplied working directory."""
+import json
+import math
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import clean
+import pixel
+import quality
+
+
+class StageFailure(Exception):
+    def __init__(self, cause, result, reason, judgment, next_step):
+        super().__init__(reason)
+        self.report = dict(cause=cause, result=result, reason=reason, judgment=judgment, next=next_step)
+
+
+def empty_design(reason):
+    return StageFailure(
+        "design", "02 변환에서 본체를 얻지 못했습니다.", reason,
+        "현재 시안에서 본체의 불투명한 칸을 읽을 수 없습니다.",
+        "01 시안의 배경과 본체를 확인하고, 본체가 없으면 시안을 다시 요청해 주세요.",
+    )
+
+
+def check(check_id, label, ok, text, amount, *, level="notice", mask=None):
+    cells = [{"x": x, "y": y} for x, y in quality.cells_of(mask)] if mask is not None else []
+    return {
+        "id": check_id, "label": label, "level": level, "ok": bool(ok),
+        "text": text, "amount": amount, "cells": cells,
+        "cellCount": int(mask.sum()) if mask is not None else 0,
+        "frameId": "f1", "candidateId": None, "proposalId": None,
+    }
+
+
+def suggested_palette(image, limit):
+    pixels = image[image[..., 3] >= pixel.ALPHA, :3]
+    if not len(pixels):
+        raise empty_design("픽셀로 변환할 불투명한 그림이 없습니다.")
+    if len(np.unique(pixels, axis=0)) <= limit:
+        colors = np.unique(pixels, axis=0)
+    else:
+        quantized = Image.fromarray(pixels.reshape(1, len(pixels), 3)).quantize(colors=limit)
+        colors = np.unique(np.asarray(quantized.convert("RGB")).reshape(-1, 3), axis=0)
+    return ["#{:02x}{:02x}{:02x}".format(*color) for color in colors]
+
+
+def body_width(fig):
+    """Opaque columns of the figure as place() puts it (specks dropped)."""
+    cols = np.nonzero(pixel.drop_specks(fig)[..., 3].any(0))[0]
+    return int(cols[-1] - cols[0] + 1) if len(cols) else 0
+
+
+def pixelize(image, spec, run_dir):
+    width, height = spec["width"], spec["height"]
+    want = spec["characterHeight"]
+    opaque = image[..., 3] >= pixel.ALPHA
+    if not opaque.any():
+        raise empty_design("원본에 불투명한 본체가 없습니다.")
+    if opaque.all():
+        raise StageFailure(
+            "design", "02 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
+            "본체와 배경을 분리할 수 없습니다.", "01에서 투명한 시안을 골라 주세요.",
+        )
+    figure, grid = pixel.detect_grid(image, want)
+    # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
+    if grid["gridContrast"] < 0.06:
+        figure = image
+    colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+    figure = pixel.to_palette(figure, colors)
+    recovered = pixel.figure_height(figure)
+    if not recovered:
+        raise empty_design("격자 복원 뒤 불투명한 본체가 비었습니다.")
+    line = pixel.darkest(colors)
+    actual = None
+    for target in range(min(want, height - 2), 0, -1):
+        resized, method = pixel.resize_character(figure, target, line, exact=True)
+        resized = pixel.to_palette(resized, colors)
+        if spec.get("widen") and target == min(want, height - 2):
+            # The height stays; a body wider than the default canvas gets a wider one (multiple of 8, ring of 1).
+            width = max(width, -(-(body_width(resized) + 2) // 8) * 8)
+        image = pixel.place(resized, (width, height), height - 2, width / 2, center_bounds=True)
+        if image is None:
+            continue
+        actual = pixel.figure_height(image)
+        if actual >= math.ceil(want * (1 - pixel.SHORT_MAX)):
+            return image, colors, grid, recovered, method, width
+        Image.fromarray(image).save(run_dir / "size-preview.png")
+        break
+    fit = f"들어가는 안의 키는 {actual}칸입니다." if actual is not None else "여백에 들어가는 안이 없습니다."
+    raise StageFailure(
+        "size", f"02 크기 기준에 맞추지 못했습니다. {fit}",
+        f"복원한 본체의 키는 {recovered}칸이며, 기준은 키 {want}칸과 {width}×{height} 캔버스입니다.",
+        "본체의 비율을 유지하면 투명 여백과 키 기준을 함께 맞출 수 없습니다.",
+        "프로필 크기와 키를 확인하고 02를 다시 실행해 주세요.",
+    )
+
+
+def inspect(image, spec, colors, recovered=None, grid=None):
+    width, height = spec["width"], spec["height"]
+    widened = spec.get("widenedFrom")
+    alpha = image[..., 3]
+    opaque = alpha > 0
+    edge = np.zeros_like(opaque)
+    edge[[0, -1], :] = opaque[[0, -1], :]
+    edge[:, [0, -1]] = opaque[:, [0, -1]]
+    semi = opaque & (alpha != 255)
+    off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
+    drawn = pixel.figure_height(image)
+    want = spec["characterHeight"]
+    count = int(opaque.sum())
+    checks = [
+        check("body", "기준 그림", count > 0, "그림에 불투명한 칸이 있습니다." if count else "그림이 비었습니다.", f"{count}칸", level="block"),
+        check("canvas", "캔버스", image.shape[:2] == (height, width), f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
+        check("padding", "투명 여백", not edge.any(), "가장자리 한 칸을 투명하게 비워 주세요." if edge.any() else "그림 둘레에 투명한 여백이 있습니다.", f"{edge.sum()}칸", level="block", mask=edge),
+        check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi),
+        check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
+        check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"),
+    ]
+    if widened:
+        checks.append(check("canvasWidened", "캔버스 넓힘", True,
+                            f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
+                            f"{widened['width']}×{widened['height']} → {width}×{height}"))
+    clusters = quality.clusters(image)
+    checks.append(check("clusters", "색 덩어리", not clusters["warning"],
+                        f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
+    if recovered is not None:
+        density = quality.density(want, recovered)
+        checks.append(check("density", "원본 격자", not density["warning"],
+                            f"변환 전 그림의 키는 {recovered}칸입니다.", f"{density['ratio']:.0%}"))
+    if spec["stageId"] == "03-clean" and colors and count:
+        line = pixel.darkest(colors)
+        clumps = quality.clump_cells(image, line)
+        strays = quality.stray_cells(image, line)
+        checks.extend((
+            check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
+                  "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps),
+            check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
+                  "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays),
+        ))
+    return checks
+
+
+def pixel_color(cell):
+    return "#{:02x}{:02x}{:02x}".format(*cell[:3]) if cell[3] else None
+
+
+def proposal_cells(before, after):
+    return [{"x": int(x), "y": int(y), "before": pixel_color(before[y, x]), "after": pixel_color(after[y, x])}
+            for y, x in np.argwhere((before != after).any(-1))]
+
+
+def tidy(image, line, protected):
+    """(clumps thinned, strays recoloured) as two pictures, like the outline tidy of the 04 touch tool: an inner cell of
+    each 2x2 outline block takes its darkest fill neighbour; a stray inside the silhouette takes its most common fill
+    neighbour. Rare accent colours (eyes) are neither changed nor used; transparency never changes."""
+    h, w = image.shape[:2]
+
+    def around(img, y, x):
+        return clean.neighbours(img, y, x, clean.N8)
+
+    def fills(img, y, x):
+        return [n for n in around(img, y, x) if n is not None and n != line and n not in protected]
+
+    thinned = image.copy()
+    for _ in range(8):
+        changed = False
+        for by, bx in zip(*np.nonzero(quality.clump_cells(thinned, line))):
+            for y, x in ((by, bx), (by, bx + 1), (by + 1, bx), (by + 1, bx + 1)):
+                near = around(thinned, y, x)
+                if clean.key(thinned[y, x]) != line or not (0 < y < h - 1 and 0 < x < w - 1) or None in near:
+                    continue
+                if any(n in protected for n in near) or not fills(thinned, y, x):
+                    continue
+                if not quality.clump_cells(thinned[y - 1:y + 2, x - 1:x + 2], line).any():
+                    continue
+                thinned[y, x] = (*min(fills(thinned, y, x), key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]), 255)
+                changed = True
+                break
+        if not changed:
+            break
+    recoloured = image.copy()
+    for y, x in zip(*np.nonzero(quality.stray_cells(image, line))):
+        if clean.key(image[y, x]) in protected or None in clean.neighbours(image, y, x, clean.N4):
+            continue
+        options = fills(image, y, x)
+        if options:
+            recoloured[y, x] = (*Counter(options).most_common(1)[0][0], 255)
+    return thinned, recoloured
+
+
+def near_merge(image, protected):
+    """Cells of the rarer colour of each pair closer than DUP_WARN (거의 같은 색), painted with the commoner one; only
+    when the rarer colour is small enough to take cell by cell."""
+    keys = quality.colour_keys(image)
+    merged = image.copy()
+    pairs = 0
+    for a, b, _ in quality.near_colours(image):
+        ka, kb = int(a[1:], 16), int(b[1:], 16)
+        rare, common = (ka, kb) if (keys == ka).sum() <= (keys == kb).sum() else (kb, ka)
+        rgb = ((rare >> 16) & 255, (rare >> 8) & 255, rare & 255)
+        if rgb in protected or (keys == rare).sum() > quality.CELLS_MAX:
+            continue
+        merged[keys == rare] = ((common >> 16) & 255, (common >> 8) & 255, common & 255, 255)
+        pairs += 1
+    return merged, pairs
+
+
+def inspect_proposals(image, colors, checks):
+    """정리 제안 the person takes or skips cell by cell in the editor; the check rows they belong to point at them."""
+    if len(colors) < 2:
+        return []
+    line = pixel.darkest(colors)
+    used = Counter(clean.key(px) for px in image[image[..., 3] > 0])
+    protected = {c for c, k in used.items() if k <= clean.ACCENT_SHARE * sum(used.values())}
+    thinned, recoloured = tidy(image, line, protected)
+    merged, pairs = near_merge(image, protected)
+    near = quality.near_colours(image)
+    checks.append(check("nearColours", "거의 같은 색", not near,
+                        "눈으로 거의 구별되지 않는 색 쌍이 있습니다." if near else "거의 같은 색 쌍이 없습니다.",
+                        f"{len(near)}쌍", mask=(merged != image).any(-1)))
+    proposals = []
+    for proposal_id, check_id, label, reason, after in (
+        ("clean-clumps", "outlineClumps", "외곽선 뭉침", "2×2로 뭉친 외곽선의 안쪽 칸을 몸 색으로 바꿉니다.", thinned),
+        ("clean-strays", "strayPixels", "둘레와 색이 다른 칸", "둘레에서 가장 많은 색으로 맞춥니다.", recoloured),
+        ("clean-near", "nearColours", "거의 같은 색", "드문 쪽 색을 많이 쓴 쪽 색으로 합칩니다.", merged),
+    ):
+        cells = proposal_cells(image, after)
+        if not cells:
+            continue
+        next(row for row in checks if row["id"] == check_id)["proposalId"] = proposal_id
+        proposals.append({"id": proposal_id, "label": label, "reason": reason, "layerId": "body", "frameId": "f1", "cells": cells})
+    return proposals
+
+
+def main(run_dir):
+    spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+    print("입력 그림을 읽습니다", flush=True)
+    source = pixel.load_rgba(run_dir / "input.png")
+    colors, recovered, grid, counts = spec["palette"], None, None, None
+    if spec.get("check"):
+        # 다시 검사 on an edited 04 draft: the 03 checks and proposals on the picture as it is, nothing changed.
+        print("지금 작업본을 검사합니다", flush=True)
+        judged = {**spec, "stageId": "03-clean"}
+        checks = inspect(source, judged, colors)
+        proposals = inspect_proposals(source, colors, checks) if source[..., 3].any() else []
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
+                                                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return
+    if spec["stageId"] == "02-pixel" and spec["fromDesign"]:
+        image, colors, grid, recovered, method, width = pixelize(source, spec, run_dir)
+        if width != spec["width"]:
+            spec["widenedFrom"] = {"width": spec["width"], "height": spec["height"]}
+            spec["width"] = width
+        print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
+    else:
+        if not colors:
+            raise ValueError("작업본에 팔레트가 없습니다.")
+        protected = None
+        if spec["cells"] is not None:
+            protected = np.ones(source.shape[:2], dtype=bool)
+            for cell in spec["cells"]:
+                protected[cell["y"], cell["x"]] = False
+        if spec["stageId"] == "03-clean":
+            image, counts = clean.clean(source, colors, "darkest", protected_cells=protected)
+            print("외곽선과 떨어진 색을 정리했습니다", flush=True)
+        else:
+            image = pixel.to_palette(source, colors)
+        if protected is not None:
+            image[protected] = source[protected]
+    checks = inspect(image, spec, colors, recovered, grid)
+    proposals = inspect_proposals(image, colors, checks) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
+    Image.fromarray(image).save(run_dir / "result.png")
+    (run_dir / "checks.json").write_text(json.dumps({
+        "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,
+        "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    run_dir = Path(sys.argv[1])
+    try:
+        try:
+            main(run_dir)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+            raise StageFailure(
+                "tool", "픽셀 스크립트가 결과를 만들지 못했습니다.", str(error),
+                "이 실행에서 검사할 그림을 얻지 못했습니다.",
+                "Python 설정과 실행 기록을 확인하고 같은 단계에서 다시 실행해 주세요.",
+            ) from error
+    except StageFailure as error:
+        (run_dir / "failure.json").write_text(
+            json.dumps(error.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        sys.exit(str(error))

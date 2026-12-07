@@ -65,3 +65,6 @@ export const EDITOR_IPC = {
   close: 'editor:close',
   changed: 'editor:changed'
 } as const
+
+// AI runs (M2): the window's calls are `AixelRunsApi` in ./runs, exposed as `window.aixelRuns`.
+export type { AixelRunsApi } from './runs'

@@ -1,0 +1,43 @@
+import type { RunChoice } from './runs'
+import type { StageDefaults } from './stages'
+
+export interface CharacterSize {
+  width: number
+  height: number
+  characterHeight: number
+}
+
+export const ACCOUNT_TOOLS = ['claude', 'codex'] as const
+export type AccountTool = (typeof ACCOUNT_TOOLS)[number]
+export type RunDefaults = Pick<RunChoice, 'account' | 'model'>
+
+export interface StageSettings {
+  pythonPath: string
+  agyDesign: boolean
+  runDefaults: Record<AccountTool, RunDefaults>
+}
+
+export interface StageSettingsView extends StageSettings {
+  accounts: Record<AccountTool, { name: string; home: string }[]>
+}
+
+export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
+
+export interface AixelStageSetupApi {
+  /** `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults. */
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null }): Promise<
+    { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
+  >
+  listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>
+  getSettings(): Promise<StageSettingsView>
+  setSettings(settings: StageSettings): Promise<StageSettingsView>
+  checkPython(): Promise<StagePythonStatus>
+}
+
+export const STAGE_SETUP_IPC = {
+  createCharacter: 'stage-setup:create-character',
+  listProfiles: 'stage-setup:list-profiles',
+  settings: 'stage-setup:settings',
+  saveSettings: 'stage-setup:save-settings',
+  python: 'stage-setup:python'
+} as const
