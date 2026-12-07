@@ -442,7 +442,7 @@ export function framePlacements(
 ): RigPlacement[] {
   return frame.parts.map((p) => {
     const placement: RigPlacement = { partId: p.part, shapeId: shapeIdOf(p.part, p.variant), x: p.pos[0], y: p.pos[1], z: p.z, swap: {} }
-    if (p.anchor !== null) placement.offset = pt(p.offset)
+    if (typeof p.anchor === 'string') placement.offset = pt(p.offset)
     return placement
   })
 }
@@ -466,9 +466,11 @@ export async function readPartrig(
   const rampsByName = folder.colors?.ramps ?? {}
   const symbolColors = partrigSymbolColors(partsJson.symbols, rampsByName, folder.colors?.outline ?? null)
   const order = [...partsJson.layers].sort((a, b) => a.layer - b.layer)
-  const childByAttach = attachMap(partsJson)
   const shapes: RigShape[] = []
-  for (const variant of resolveCopies(folder.variants, partsJson.symbols)) shapes.push(await variantToShape(variant, symbolColors, childByAttach, ctx))
+  for (const variant of resolveCopies(folder.variants, partsJson.symbols)) {
+    const children = new Map(order.filter(({ parent }) => parent === variant.part).map((l) => [l.attach ?? l.part, l.part]))
+    shapes.push(await variantToShape(variant, symbolColors, children, ctx))
+  }
   const shapeIds = new Set(shapes.map((s) => s.id))
   const shapeIdOf = (partId: string, variant: string): string => {
     const id = shapeIdFor(partId, variant)
@@ -583,6 +585,7 @@ export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string;
   return {
     tag,
     loop: plan.loop,
+    ...(plan.reconstructed ? { reconstructed: true } : {}),
     ...(plan.ground === 'none' ? { ground: 'none' as const } : {}),
     ...(plan.travel !== 0 ? { travel: plan.travel } : {}),
     ...(plan.hit ? { hit: { frame: hitFrame, chain: plan.hit.chain } } : {}),
@@ -602,7 +605,8 @@ export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string;
         move: xyMap(pose.move),
         ik: xyMap(pose.ik),
         attach: pose.attach,
-        order: pose.order
+        order: pose.order,
+        ...(pose.fixedParts?.length ? { fixedParts: pose.fixedParts } : {})
       }
     })
   }
@@ -632,6 +636,7 @@ export function poseFromJson(entry: Partial<RigPosesJson['poses'][number]>): Rig
     move: pointMap(entry.move ?? {}),
     ik: pointMap(entry.ik ?? {}),
     attach: entry.attach ?? {},
-    order: entry.order ?? {}
+    order: entry.order ?? {},
+    ...(entry.fixedParts?.length ? { fixedParts: entry.fixedParts } : {})
   }
 }

@@ -144,7 +144,9 @@ export function Canvas(props: Props): React.JSX.Element {
   }
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
-  const seen = inside ? colorSeenAt(view, layers, inside.x, inside.y) : null
+  const seen = inside
+    ? (!props.compare ? props.focus?.cells[inside.y * view.width + inside.x] : null) ?? colorSeenAt(view, layers, inside.x, inside.y)
+    : null
   const transform = flip ? 'scaleX(-1)' : 'none'
   const filter = FILTERS[props.look]
   const sel = props.selection
@@ -236,9 +238,8 @@ export function Canvas(props: Props): React.JSX.Element {
       </div>
       {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}
       <span className="ed-cursor mono">
-        {inside ? `칸 (${inside.x}, ${inside.y}) ·` : '칸 밖'}
-        {inside ? <span aria-hidden="true" className="ed-chip" style={{ background: seen ?? 'transparent' }} /> : null}
-        {inside ? (seen ?? '투명') : ''}
+        {inside ? `칸 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '칸 밖'}
+        {seen ? <span aria-hidden="true" className="ed-chip" style={{ background: seen }} /> : null}
       </span>
     </div>
   )

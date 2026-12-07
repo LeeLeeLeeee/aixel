@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
-import { isMotionStage } from '../shared/motions'
+import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
@@ -16,7 +16,7 @@ const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAG
 type Screen =
   | { kind: 'library' }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[] }
-  | { kind: 'editor'; assetId: string; stageId: string | null }
+  | { kind: 'editor'; assetId: string; stageId: string | null; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
@@ -53,14 +53,15 @@ function Screens(): React.JSX.Element {
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
-    // 05, 06, 07: the editor opens that stage's draft (the part rig screen); other stages open 04.
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
+    // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
+        issueCell={screen.issueCell}
       />
     )
   }
@@ -77,7 +78,7 @@ function Screens(): React.JSX.Element {
         onLibrary={toLibrary}
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
-        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
+        onEditor={(stageId, issueCell) => setScreen({ kind: 'editor', assetId, stageId, issueCell })}
       />
     )
   }

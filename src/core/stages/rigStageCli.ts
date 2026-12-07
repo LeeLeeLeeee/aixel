@@ -1,6 +1,6 @@
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
@@ -14,21 +14,19 @@ import { readRigChecks, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
 
-const directionNames: Record<Direction, string> = {
-  e: '오른쪽', s: '아래쪽(정면)', n: '위쪽(뒷면)', w: '왼쪽',
-  ne: '오른쪽 위', se: '오른쪽 아래', sw: '왼쪽 아래', nw: '왼쪽 위'
-}
+const directionNames = DIRECTION_WORDS
 
 function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
-  const picked = prepared.task.kind === 'stage' ? prepared.task.directions : undefined
+  const picked = prepared.task.kind === 'check' ? undefined : prepared.task.directions
   const previous = prepared.baseDocument?.directions
   const quarter = (previous?.set ?? prepared.asset.meta.directionSet) === 'quarter'
   const set: DirectionSet = previous ?? (quarter
     ? { set: 'quarter', base: 'se', drawn: {}, flip: {} }
     : { set: 'top-down', base: prepared.spec.defaults.view === 'side' ? 'e' : 's', drawn: {}, flip: {} })
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
-  const selected: Direction[] = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [quarter ? 'ne' : 'n'])
-  if (!selected.length || new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
+  const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
+  if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
+  if (new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
     throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
   }
   return { set, selected }

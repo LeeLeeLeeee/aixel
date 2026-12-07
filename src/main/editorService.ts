@@ -12,6 +12,7 @@ import { setRamp } from '../core/methods/pixel/docChanges'
 import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
+import { readMotion } from '../core/stages/motions'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
@@ -424,14 +425,15 @@ export class EditorSession {
     switch (action.type) {
       case 'rigPoint': {
         const word = action.which === 'anchor' ? '앵커' : '기준점'
-        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+        const keepDrawn = action.which === 'anchor' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
+        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn }), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigOrder':
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
-        return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 칠함` }
+        return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
@@ -451,7 +453,7 @@ export class EditorSession {
       case 'rigPose': {
         if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
         const now = layer.poses?.[action.frameId]
-        const pose: RigPose = { rot: { ...action.rot }, world: now?.world ?? {}, move: now?.move ?? {}, ik: now?.ik ?? {}, attach: now?.attach ?? {}, order: now?.order ?? {} }
+        const pose: RigPose = { ...(now ?? { world: {}, move: {}, ik: {}, attach: {}, order: {} }), rot: { ...action.rot } }
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts: [action.frameId], poses: { [action.frameId]: pose } })
         return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음` }
       }

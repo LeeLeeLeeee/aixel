@@ -12,14 +12,14 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionSetsToAdd as directionSetsAdded, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
-import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
-import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
-import { rigBodyCheck, rigCheck } from './rigStages'
+import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
@@ -208,6 +208,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   const file = artifactPath(ctx, documentHash(doc))
   const own = await exists(file)
   let saved = own ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
+  // 07 checks saved before they had names show as `n-height`; they read in the same words as new ones.
+  if (ctx.id === DIRECTIONS_STAGE) saved = { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
   if (ctx.id === TOUCH && input && !own) {
@@ -240,6 +242,11 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   if (ctx.id === JOINTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'rigBody') }
     checks.push(rigBodyCheck(ctx, doc))
+    // Joints moved by hand have no 05 checks under their hash yet: say so, block, and open 다시 검사 (흠 17).
+    if (!own && rigLayer(doc)) checks.push({
+      ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
+      amount: '다시 검사 필요'
+    })
   }
   if (ctx.id === PARTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
@@ -350,6 +357,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     changed = changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.length
+  const setupRef = ((ready ? origin?.inputs : latest?.inputs) ?? [])[0]
+  const directionPics = ctx.id === DIRECTIONS_STAGE && subject
+    ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
@@ -358,10 +368,13 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
-        preview: await preview(ctx.asset, version.document)
+        preview: await preview(ctx.asset, version.document),
+        directionPictures: ctx.id === DIRECTIONS_STAGE
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
+    directionPictures: directionPics,
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
@@ -406,8 +419,8 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const graph = await stageGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length) return { graph, stages }
-  const directionSetsToAdd = directionSetsAdded(asset.meta, (await readCharacterSpec(asset)).defaults)
-  return { graph: { ...graph, directionSetsToAdd }, stages }
+  const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
+  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked }, stages }
 }
 
 export async function confirmStage(target: StageTarget, seenHash: string): Promise<StageView> {

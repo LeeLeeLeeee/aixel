@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sentText } from '../../shared/api'
-import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
+import { RIG_CUTS_TEXT, type MotionPlan, type MotionPose, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -12,7 +12,15 @@ import './stage.css'
 import './motion.css'
 
 const NEW_REQUEST: MotionRequest = { name: '', description: '', frameCount: 4, loop: true }
-const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+/** The rig pose fields start as empty objects, so their shape is written beside the box (RigPose in shared/rig.ts). */
+const RIG_POSE_HINT = 'poses에 컷마다 하나씩 적습니다. rot은 뼈 이름별 부모 기준 각도(°), world는 화면 기준 각도(°), ' +
+  'move는 뼈 이름별 칸 이동 {"x": 0, "y": -2}(부모 없는 뼈를 옮기면 몸 전체), ik는 사슬 이름별 끝이 닿을 칸 {"x": 3, "y": 10}, ' +
+  'attach는 부위별 보일 모양 이름(null이면 숨김), order는 부위별 그리는 순서(클수록 앞)입니다. ' +
+  '예: "move": {"torso": {"x": 0, "y": -2}}'
+
+/** Electron wraps a main-process throw as 「Error invoking remote method 'motions:plan': Error: …」; show only the sentence. */
+const messageOf = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 /** The other model's own CLI defaults: the account and model picked here belong to the tool that made the cuts. */
 const cli = (tool: RunTool): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
 
@@ -25,7 +33,7 @@ interface Props {
   onLibrary: () => void
   onBase: () => void
   onOpen: (stageId: string | null) => void
-  onEditor: (stageId: string) => void
+  onEditor: (stageId: string, cell?: RigMotionIssueCell) => void
 }
 
 export function MotionScreen(props: Props): React.JSX.Element {
@@ -164,7 +172,7 @@ function MotionDetail({
   const canRun = runWhy === null
   const cutsWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
     : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.'
-      : !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+      : view.plan.kind !== 'rig' && !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
   const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
   const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
   const drawWhy = planWhy ?? (currentPlan.kind !== 'hold' ? pick.why : null)
@@ -253,11 +261,12 @@ function MotionDetail({
             <section className="motion-card">
               <h2>정한 컷만 다시</h2>
               <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
-              <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+              {view.plan.kind === 'rig' ? <p className="hint">{RIG_CUTS_TEXT}</p>
+                : <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>}
               <RunChoiceFields pick={pick} />
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={cutsWhy !== null} aria-describedby="motion-cuts-why" onClick={() => void act(() =>
-                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason } }, picked, view)
+                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason: view.plan.kind === 'rig' ? '' : reason } }, picked, view)
                 )}>고른 컷 다시 요청</button>
                 <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
               </div>
@@ -289,6 +298,7 @@ function MotionDetail({
                 {currentPlan.kind === 'rig' ? <label>리그 자세
                   <textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} />
                 </label> : null}
+                {currentPlan.kind === 'rig' ? <p className="hint">{RIG_POSE_HINT}</p> : null}
                 {currentPlan.kind !== 'hold' ? <RunChoiceFields pick={pick} /> : null}
                 <div className="motion-actions">
                   <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
@@ -335,6 +345,19 @@ function MotionDetail({
                   </details>
                 </>
               ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
+              {view.rigFailures?.length ? (
+                <div>
+                  <p className="hint hint-warn">편집기에서 지적을 고친 뒤 검토를 다시 요청해 주세요.
+                    {view.rigFailures.some(({ cell }) => cell) ? ' 칸을 누르면 해당 컷과 부위가 열립니다.' : null}</p>
+                  <ul className="motion-rig-issues">
+                    {view.rigFailures.map(({ text, cell }, i) => (
+                      <li key={i}>{cell
+                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, cell)}>{text}</button>
+                        : text}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)

@@ -38,6 +38,7 @@ export interface ExportJson extends KindExportFields {
   libraryId: string
   assetId: string
   exportVersion: number
+  exportedAt: string
   kind: AssetKind
   name: string
   motions: Record<string, { motionId: string; cutIds?: string[] }>
@@ -227,6 +228,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,
+      exportedAt: new Date().toISOString(),
       kind: asset.meta.kind,
       name: asset.meta.name,
       motions,

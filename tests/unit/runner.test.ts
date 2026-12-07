@@ -409,6 +409,51 @@ describe('runner: stage runs without the aixel server (motion drawing and review
   })
 })
 
+describe('runner: picture-only reviews must see their pictures', () => {
+  const lookRun = async (tool: 'claude' | 'codex', plan: Record<string, unknown>) => {
+    const s = await setup()
+    const picture = await writeSamplePng(await tempDir())
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
+      prepareStageCli: async () => ({ prompt: '그림만 보고 답해 주세요', imagesOnly: true, images: [picture] }),
+      completeStageCli: async () => null
+    }
+    process.env.FAKE_PLAN = JSON.stringify(plan)
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, tool, null, { kind: 'check', question: '자연스러운가' }))
+    if (!started.ok) throw new Error(started.error)
+    return runner.settled(started.run.runId)
+  }
+
+  it('claude that opened every picture ends as usual', async () => {
+    expect(await lookRun('claude', {})).toMatchObject({ failure: null, state: 'done' })
+  })
+
+  it('claude that never opened a picture fails with the picture named, not as a finding', async () => {
+    const ended = await lookRun('claude', { skipRead: true, message: '{"ok":false,"note":"첨부된 그림이 없습니다"}' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '검토 모델이 그림을 보지 못해 판단하지 않았습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/^열지 않은 그림 1장: .+\.png$/)
+  })
+
+  it('a review that says it could not see the pictures fails with its reason (codex too)', async () => {
+    const ended = await lookRun('codex', { message: '그림을 볼 수 없음: 첨부가 비어 있습니다' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', detail: '첨부가 비어 있습니다' } })
+  })
+
+  it('a Read error that was never undone stays in the detail when claude then stops for another reason', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/^최대 턴 수에 도달해 멈췄습니다\. · 열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
+  })
+
+  it('a Read error stays in the detail when claude exits 0 without an end report', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.', noEnd: true })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: '프로그램이 끝 보고 없이 끝났습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
+  })
+})
+
 describe('runner: owners, overlapping starts, decisions cut short (review)', () => {
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   const oneEdit = (waitAfterFirstMs = 0): string => JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs })
@@ -537,5 +582,17 @@ describe('launch: the one command a Claude 01 run may call', () => {
     expect(claudeRuleProblem(spec)).toBeNull()
     expect(claudeRuleProblem({ ...spec, commands: [['/r/gen.sh', '/w"; rm', '2']] })).toContain('명령에')
     expect(claudeArgs({ ...spec, design: false, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
+  })
+
+  it('a picture-only review lists its pictures in the prompt and may read only them', async () => {
+    const { claudeArgs } = await import('../../src/main/runner/launch')
+    const spec = { prompt: '자세를 보세요', cwd: '/w', mcpUrl: '', token: '', design: false, write: [], commands: [], standalone: true, imagesOnly: true,
+      images: ['/w/a.png', '/w/b.png'], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+    const args = claudeArgs(spec)
+    const prompt = args[args.indexOf('-p') + 1]
+    expect(prompt).toContain('자세를 보세요')
+    expect(prompt).toContain('- /w/a.png\n- /w/b.png')
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('Read 도구로 모두 열어')
+    expect(args.filter((a) => a.startsWith('Read('))).toEqual(['Read(//w/a.png)', 'Read(//w/b.png)'])
   })
 })

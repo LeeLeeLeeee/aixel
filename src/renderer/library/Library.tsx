@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
-import { DIRECTION_SET_LABELS, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
@@ -287,6 +287,7 @@ const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
   custom: { label: '직접 정하기', hint: '몸의 관절과 부위 구성을 직접 정합니다.' }
 }
 
+const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
 const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: string }> = {
   '': { label: '만들지 않음', hint: '04(부위 리그면 06)가 마지막 단계입니다. 나중에 단계 화면의 「방향 그림 더하기」로 더할 수 있습니다.' },
   'top-down': { label: DIRECTION_SET_LABELS['top-down'], hint: '07 방향에서 위, 오른쪽, 왼쪽 그림을 더 그립니다. 기준 그림은 아래쪽(정면)입니다.' },
@@ -341,12 +342,17 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
   const other = kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen)
-  // The set follows the game's view (game-workbench): a side view or no profile draws no extra directions.
-  const topView = chosen?.view === 'top'
-  const quarterAllowed = chosen?.camera === undefined || chosen.camera === 'quarter'
-  const directions = topView && directionSet && (directionSet !== 'quarter' || quarterAllowed) ? directionSet : undefined
+  // The set is the game's view (game-workbench): a side view or no profile draws no extra directions; a profile with
+  // `camera` takes only that view's set, and a quarter view does not go with parts. Sets it rules out say why.
+  const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
+  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
+  const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
+  const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
+    const reason = setWhy(set)
+    return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
+  }).join(' ') : ''
   const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-    : !other && directions === 'quarter' && partRig ? '쿼터뷰 방향 세트는 부위 리그와 함께 고를 수 없습니다.' : other?.why ?? (busy ? '만드는 중입니다…' : pick.why)
+    : other?.why ?? (busy ? '만드는 중입니다…' : pick.why)
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -454,11 +460,11 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
           <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
             onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
             {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
-              <option key={value} value={value} disabled={value === 'quarter' && !quarterAllowed}>{label}</option>
+              <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
             ))}
           </select>
           <p className="hint" id="new-directions-hint">
-            {topView ? DIRECTION_OPTIONS[directions ?? ''].hint : `${chosen ? '옆모습 게임' : '프로필 없이 만드는 캐릭터'}은 방향 세트를 쓰지 않아 고를 수 없습니다.`}
+            {topView ? [DIRECTION_OPTIONS[directions ?? ''].hint, blockedText].filter(Boolean).join(' ') : `${chosen ? '옆모습 게임' : '프로필 없이 만드는 캐릭터'}은 방향 세트를 쓰지 않아 고를 수 없습니다.`}
           </p>
           <div className="field-label">크기 (비우면 위 기준)</div>
           <div className="size-row">

@@ -5,7 +5,7 @@
  */
 
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
-import type { DirectionSetName } from './rig'
+import type { DirectionPicture, DirectionSetName } from './rig'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -64,6 +64,8 @@ export interface StageGraph {
   directionSet?: DirectionSetName | null
   /** Sets 「방향 그림 더하기」 may add now; empty when the asset cannot take one (side view, already has one). */
   directionSetsToAdd?: DirectionSetName[]
+  /** Sets the game's view or the body rules out, each with why (shown beside 「방향 그림 더하기」). */
+  directionSetsBlocked?: { set: DirectionSetName; why: string }[]
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -94,6 +96,8 @@ export interface StageVersionRow {
   exportVersion?: number | null
   /** data: URL of the preview PNG, or null while it is not drawn yet. */
   preview: string | null
+  /** 07 방향: this version's pictures per direction, base first (판 비교 shows them in a row). */
+  directionPictures?: DirectionPicture[] | null
 }
 
 // ── 단계 상태 ──────────────────────────────────────────────
@@ -301,6 +305,8 @@ export interface StageView {
   } | null
   /** Set when `state` is `upstream-changed`. */
   upstream: UpstreamChange[]
+  /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
+  directionPictures?: DirectionPicture[] | null
   /** 01 디자인 only. */
   design: DesignCandidates | null
   checks: CheckReport | null
