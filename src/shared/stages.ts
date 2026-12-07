@@ -243,6 +243,7 @@ export interface StageDefaults {
   /** The profile's game, or null for `default`. */
   gameId: string | null
   view: 'side' | 'top'
+  camera?: 'side' | 'top-down' | 'quarter'
   canvas: { width: number; height: number }
   /** Character height in cells, from feet to the top of the head. */
   characterHeight: number

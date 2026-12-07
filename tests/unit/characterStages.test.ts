@@ -138,6 +138,30 @@ describe('픽셀 캐릭터 단계', () => {
       .rejects.toThrow('옆모습 게임은 방향 세트를 쓰지 않습니다')
   })
 
+  it('게임 프로필의 세부 시점으로 쿼터뷰 방향 세트의 생성과 추가를 제한한다', async () => {
+    const lib = await tempLibrary()
+    for (const camera of ['top-down', 'quarter'] as const) {
+      await writeJsonAtomic(join(lib.root, 'profiles', `${camera}.json`), {
+        schemaVersion: 1, gameId: camera, version: 1, view: 'top', camera, tileSize: null, referenceHeight: null,
+        palette: null, style: null, characters: [], items: []
+      })
+    }
+    const input = { name: '정찰병', request: '정찰병', gameId: 'top-down' }
+    await expect(createCharacter(lib.root, { ...input, directionSet: 'quarter' })).rejects.toThrow('쿼터뷰 게임에서만')
+    const top = await createCharacter(lib.root, input)
+    const topTarget = { root: lib.root, assetId: top.asset.meta.assetId }
+    expect(top.defaults.camera).toBe('top-down')
+    expect((await listStages(topTarget)).graph.directionSetsToAdd).toEqual(['top-down'])
+    await expect(addDirections(topTarget, 'quarter')).rejects.toThrow('쿼터뷰 게임에서만')
+
+    const quarter = await createCharacter(lib.root, { ...input, gameId: 'quarter' })
+    const quarterTarget = { root: lib.root, assetId: quarter.asset.meta.assetId }
+    expect((await listStages(quarterTarget)).graph.directionSetsToAdd).toEqual(['top-down', 'quarter'])
+    await addDirections(quarterTarget, 'quarter')
+    expect((await listStages(quarterTarget)).graph.directionSet).toBe('quarter')
+    expect((await createCharacter(lib.root, { ...input, gameId: 'quarter', directionSet: 'quarter' })).asset.meta.directionSet).toBe('quarter')
+  })
+
   it('동시에 온 시안 중 첫 안을 확정하고 나중에 온 시안만 검토로 표시한다', async () => {
     const { target } = await newCharacter()
     const stage = target(DESIGN)

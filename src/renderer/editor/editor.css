@@ -119,11 +119,12 @@
 }
 .ed-viewbar {
   flex: none;
-  height: 40px;
+  min-height: 40px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 0 16px;
+  gap: 4px 8px;
+  padding: 5px 16px;
   border-bottom: 1px solid #262626;
 }
 .ed-seg {
@@ -1180,7 +1181,7 @@
 }
 .ed-rig-facts {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 64px minmax(0, 1fr);
   gap: 4px 8px;
   margin: 0;
   font-size: 12px;
@@ -1195,6 +1196,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  overflow-wrap: anywhere;
 }
 .ed-coord {
   width: 52px;
@@ -1211,6 +1213,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ed-rig-shape > button {
+  flex: none;
 }
 .ed-ramp-step {
   width: 18px;

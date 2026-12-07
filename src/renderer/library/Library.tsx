@@ -335,7 +335,8 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const typed = sizeFrom(size)
   // The set follows the game's view (game-workbench): a side view or no profile draws no extra directions.
   const topView = chosen?.view === 'top'
-  const directions = topView && directionSet ? directionSet : undefined
+  const quarterAllowed = chosen?.camera === undefined || chosen.camera === 'quarter'
+  const directions = topView && directionSet && (directionSet !== 'quarter' || quarterAllowed) ? directionSet : undefined
   const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : directions === 'quarter' && partRig ? '쿼터뷰 방향 세트는 부위 리그와 함께 고를 수 없습니다.' : busy ? '만드는 중입니다…' : pick.why
 
@@ -430,7 +431,9 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       <label className="field-label" htmlFor="new-directions">방향 세트</label>
       <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
         onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
-        {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+        {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
+          <option key={value} value={value} disabled={value === 'quarter' && !quarterAllowed}>{label}</option>
+        ))}
       </select>
       <p className="hint" id="new-directions-hint">
         {topView ? DIRECTION_OPTIONS[directions ?? ''].hint : `${chosen ? '옆모습 게임' : '프로필 없이 만드는 캐릭터'}은 방향 세트를 쓰지 않아 고를 수 없습니다.`}

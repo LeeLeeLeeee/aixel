@@ -359,7 +359,7 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const graph = characterGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length) return { graph, stages }
-  const directionSetsToAdd = directionSetsAdded(asset.meta, (await readCharacterSpec(asset)).defaults.view)
+  const directionSetsToAdd = directionSetsAdded(asset.meta, (await readCharacterSpec(asset)).defaults)
   return { graph: { ...graph, directionSetsToAdd }, stages }
 }
 
