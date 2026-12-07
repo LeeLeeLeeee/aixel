@@ -40,24 +40,47 @@ export interface RigPose {
   order: Record<string, number>
 }
 
+/** What the plan check needs to know about one cut besides its pose (game-workbench plan `air`, `turn`, `hand`). */
+export interface RigPlanCut {
+  /** The body is off the ground in this cut (planted feet and ground are not checked). */
+  air?: boolean
+  /** The body turns in this cut (a limb may change sides of the torso). */
+  turn?: boolean
+  /** Held-item hand: a hand pose name and whether the hand is behind or in front of the body; null = no held item. */
+  hand?: { pose: string; layer: 'back' | 'front' } | null
+}
+
 /**
  * A rig motion's plan (`MotionPlan.kind === 'rig'`): one pose per cut, in the same order as `MotionPlan.rows`
- * (rows still carry the pose label and the cut time). The plan is checked before anything is drawn.
+ * (rows carry the pose label and the cut time; the cut ids are the document's frames in that order). The whole
+ * plan is checked before anything is drawn, also when only some cuts are rebuilt (닿음, 루프 경계).
  */
 export interface RigMotionPlan {
   poses: RigPose[]
+  /** Same length as `poses`. */
+  cuts: RigPlanCut[]
+  /** The motion repeats: the last cut is checked against the first. */
+  loop: boolean
+  /** `none` for flying or swimming bodies (no ground check). */
+  ground: 'floor' | 'none'
+  /** Cells per cut the body goes forward in an in-place loop (a planted point then moves −travel a cut). */
+  travel: number
+  /** The cut where an IK chain's end strikes (타격), by cut id. */
+  hit: { cutId: string; chain: string } | null
 }
 
 // ── 06 칸 옮기기 ────────────────────────────────────────────
 
 /**
  * A person's choice of which part owns some cells of the setup picture (game-workbench `06-parts/edits.json`).
- * Kept as a stage file (`stages/06-parts/moves.json`) because cutting again re-applies it after every recut.
+ * Kept in the 06 document (`RigPartLayer.moves`) so undo and the draft hash cover it; cutting again re-applies it.
  * `cells` are canvas cells; `box` is inclusive [x0, y0, x1, y1] and takes only the cells `from` owned.
+ * `clearHidden`: hidden cells of other parts the move cleared (부스러기), cleared again after every recut.
  */
-export type RigCellMove =
+export type RigCellMove = (
   | { part: string; cells: [number, number][] }
   | { part: string; box: [number, number, number, number]; from: string }
+) & { clearHidden?: { part: string; cells: [number, number][] }[] }
 
 // ── 06 다른 모델의 부위 판단 ────────────────────────────────
 
@@ -86,17 +109,24 @@ export interface RigLookAccepted {
 export const DIRECTIONS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'] as const
 export type Direction = (typeof DIRECTIONS)[number]
 
+/** Directions each set may use; the base is `e` or `s` for top-down and `se` for quarter (game layout rules). */
+export const DIRECTION_SETS = {
+  'top-down': { bases: ['e', 's'], allowed: ['e', 's', 'n', 'w'] },
+  quarter: { bases: ['se'], allowed: ['se', 'ne', 'sw', 'nw'] }
+} as const
+
 /**
- * The directions of one character (`stages/07-directions/directions.json`). Each drawn direction is one cut of the
- * 07 document; flipped directions are not drawn: the game mirrors them (plan 6-5). Written to `asset.json`
- * `directions` as `{ set, base, drawn: [...keys of drawn], flip }`.
+ * The directions of one character, kept in the 07 document (`PixelDocument.directions`) so cut copies, deletes and
+ * undo keep it in step with the cuts. Each extra drawn direction is one cut; flipped directions are not drawn: the
+ * game mirrors them (plan 6-5). Exported to `asset.json` `directions` as
+ * `{ set, base, drawn: [base, ...keys of drawn], flip }`: the export adds the base.
  */
 export interface DirectionSet {
-  set: 'side' | 'top-down' | 'quarter'
+  set: keyof typeof DIRECTION_SETS
   base: Direction
-  /** Direction → cut id in the 07 document. The base direction is the 06 (or 04) picture and has no cut. */
+  /** Extra drawn direction → cut id in the 07 document. The base is the 06 (or 04) picture and is not listed. */
   drawn: Partial<Record<Direction, string>>
-  /** Mirrored direction → the drawn (or base) direction it mirrors (`{ w: 'e' }`). */
+  /** Mirrored direction → the base or a drawn direction it mirrors (`{ w: 'e' }`). Never a drawn key itself. */
   flip: Partial<Record<Direction, Direction>>
 }
 
@@ -105,7 +135,10 @@ export interface DirectionSet {
 /**
  * Rig tools on the same MCP server as `pixel_*` (plan 6-4). Every edit tool takes `baseHash` (약속 2), the current
  * value as `before` (약속 1), applies all or nothing (약속 3), is undone by `pixel_undo` (약속 4) and returns before
- * and after pictures of the cuts it changed (약속 5). The run key's `stageId`, `cuts` and `parts` bound them (약속 8).
+ * and after pictures of the cuts it changed (약속 5). The run key's `stageId`, `cuts` and `parts` bound them (약속 8)
+ * by what really changes: the tool applies the edit to a copy, finds every part and cut whose drawing differs
+ * (a shape shared by other cuts, children moved with a parent, a ramp recolouring other parts), and refuses when
+ * any is outside the key.
  */
 export const RIG_TOOLS = [
   'rig_read', 'rig_where', 'rig_checks',

@@ -37,7 +37,11 @@ export type RigPyMode =
   /** 07: height, foot line, margins, palette and outline checks of every drawn direction → `out/checks.json`. */
   | 'direction-check'
 
-/** `in.json`. `args` per mode is written next to the mode in docs/contracts/m5-rig.md (3절). */
+/**
+ * `in.json`. `args` per mode is written next to the mode in docs/contracts/m5-rig.md (3절). `sourceHash` is the
+ * hash of the document the folder was written from: the 06 cut moves and 07 directions are inside the document,
+ * so one hash covers every input; the core checks it again under the save lock before applying.
+ */
 export interface RigPyRequest {
   mode: RigPyMode
   /** Hash of the stage version or draft these files were written from; echoed back in `RigPyResult`. */
@@ -95,9 +99,15 @@ export interface RigFitJson {
   tips: Record<string, Xy>
 }
 
-/** 06 `look.json`: two separate asks of the second model and what they found. */
+/**
+ * 06 `look.json`: the second model is told only part names and asked twice, separately (twice per group of at most
+ * four limbs when there are more). A finding becomes a notice when both asks named the same part and kind, or one
+ * marked it `visible`; findings in `accepted` are left out with their reason kept.
+ */
 export interface RigLookJson {
-  answers: string[]
+  /** Hash of the rig layer the pictures were made from; a different rig now makes the answers 「지난 결과」. */
+  rigHash: string
+  asks: { group: string[]; answers: [string, string] }[]
   problems: RigLookProblem[]
   accepted: RigLookAccepted[]
 }
@@ -107,6 +117,10 @@ export interface RigLookJson {
 /** `parts/parts.json` (partrig): the parts in back-to-front `layers` order. */
 export interface PartrigPartsJson {
   char: string
+  /** Old data only: the `.gpl` palette and the colors file, relative to the data root. Migration checks every
+   * symbol's colour against the palette. */
+  palette?: string
+  colors?: string
   canvas: Xy
   ground_y: number
   facing: 'right' | 'left'
@@ -126,14 +140,20 @@ export interface PartrigPartsJson {
   }[]
 }
 
-/** `parts/<part>.<variant>.json` (partrig): one shape. `ref` sits on the parent's anchor; `anchors` hold children. */
+/**
+ * `parts/<part>.<variant>.json` (partrig): one shape. `ref` sits on the parent's anchor; `anchors` hold children.
+ * A copy (`from: "<part>.<variant>"`, the far limb copying the near one) takes the source's pixels, and its `ref`
+ * and `anchors` when it has none, then `remap` (colour meaning → meaning); `rows`, if present, must equal the result.
+ */
 export interface PartrigVariantJson {
   part: string
   variant: string
   tile_size: Xy
-  ref: Xy
-  anchors: Record<string, Xy>
-  rows: string[]
+  ref?: Xy
+  anchors?: Record<string, Xy>
+  rows?: string[]
+  from?: string
+  remap?: { from: string; to: string }[]
   /** Degrees this variant was turned from the base (null for base and hand-made variants). The core keeps it as
    * `RigShape.angle`. Not in old partrig files: the core reads it from names like `p035_1` (+35.1°). */
   angle?: number | null
@@ -153,16 +173,25 @@ export interface PartrigMotionJson {
 }
 
 /**
- * `poses.json`: the rig motion plan the core writes for `plan` and `build` (game-workbench `plans/<동작>.json`
- * shape). One entry per cut, in cut order; `frame` counts from 1. `move` and `ik` are cells as [x, y].
+ * `poses.json`: the one plan file the core writes for `plan` and `build`, in the game-workbench plan shape
+ * (`plans/<동작>.json`, the motion check's input). Every cut is in it, in cut order, even when only some are rebuilt
+ * (`args.cuts`): Python turns it into rig2d keys itself. `frame` counts from 1; `move` and `ik` are cells as [x, y].
  */
 export interface RigPosesJson {
   tag: string
   loop: boolean
+  ground?: 'none'
+  travel?: number
+  hit?: { frame: number; chain: string }
   poses: {
     frame: number
+    /** The document's cut id, so results are put back on the right cut. */
+    cut: string
     ms: number
     note?: string
+    air?: boolean
+    turn?: boolean
+    hand?: { pose: string; layer: 'back' | 'front' } | null
     rot: Record<string, number>
     world: Record<string, number>
     move: Record<string, Xy>

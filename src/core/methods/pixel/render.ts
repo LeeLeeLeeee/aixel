@@ -23,6 +23,16 @@ export function compareDrawOrder(a: [number, number], b: [number, number]): numb
   return a[0] - b[0] || a[1] - b[1]
 }
 
+/**
+ * A cut's placements bottom first: by (index in the part list + z, z), the key partrig uses for layer number and
+ * cel z. Parts not in the list go last; equal keys keep their order.
+ */
+export function rigDrawOrder<P extends { partId: string; z: number }>(partIds: string[], placements: P[]): P[] {
+  const index = new Map(partIds.map((id, i) => [id, i]))
+  const key = (p: P): [number, number] => [(index.get(p.partId) ?? partIds.length) + p.z, p.z]
+  return [...placements].sort((a, b) => compareDrawOrder(key(a), key(b)))
+}
+
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
 export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[]): Promise<Rgba> {
   const drawables: Drawable[] = []
@@ -34,10 +44,12 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
     }
     if (layer.kind === 'rig-part') {
       const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
-      for (const p of layer.frames[frameId] ?? []) {
+      const placements = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? [])
+      // Inside the layer's slot: the rig order maps to [0, 1), so the layer as a whole keeps its place.
+      placements.forEach((p, rank) => {
         const shape = shapes.get(p.shapeId)
-        if (shape) drawables.push({ order: [index, p.z], image: shape.image, x: p.x, y: p.y, swap: p.swap })
-      }
+        if (shape) drawables.push({ order: [index, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap })
+      })
       return
     }
     const cel = layer.cels[frameId]

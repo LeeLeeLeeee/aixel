@@ -6,7 +6,7 @@
  */
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../../png'
-import type { RigCellMove, RigPose } from '../../../shared/rig'
+import type { RigCellMove, RigMotionPlan } from '../../../shared/rig'
 import type {
   Frame,
   FrameTag,
@@ -19,7 +19,8 @@ import type {
   RigPartLayer,
   RigPlacement,
   RigShape,
-  RigSkeleton
+  RigSkeleton,
+  RigSlot
 } from './document'
 import { TAG_DIRECTIONS } from './document'
 import type {
@@ -127,13 +128,16 @@ function xyMap(value: Record<string, Point>): Record<string, Xy> {
 }
 
 /** The skeleton part of a `rig.json` (or game-workbench `skeleton.json`, which has the same keys but maybe no tips). */
-export type SkeletonJson = Pick<RigFolderJson, 'body' | 'ground_y' | 'height' | 'bones' | 'ik' | 'rest'> & { tips?: Record<string, Xy> }
+export type SkeletonJson = Pick<RigFolderJson, 'body' | 'ground_y' | 'height' | 'bones' | 'ik' | 'rest'> & {
+  tips?: Record<string, Xy>
+  slots?: { name: string; bone: string; part: string | null; bones?: string[]; fx?: boolean }[]
+}
 
 export function skeletonFromJson(json: SkeletonJson): RigSkeleton {
   const bones: RigBone[] = json.bones.map((b) => ({ id: b.name, parent: b.parent, pivot: pt(b.pivot), radius: b.radius, partId: b.part }))
   const ik: Record<string, RigIkChain> = {}
   for (const [name, chain] of Object.entries(json.ik)) ik[name] = { bones: chain.bones, end: pt(chain.end), bend: chain.bend }
-  return {
+  const skeleton: RigSkeleton = {
     body: json.body,
     groundY: json.ground_y,
     height: json.height,
@@ -142,6 +146,14 @@ export function skeletonFromJson(json: SkeletonJson): RigSkeleton {
     tips: pointMap(json.tips ?? {}),
     rest: json.rest ? { pivots: pointMap(json.rest.pivots), ends: pointMap(json.rest.ends) } : null
   }
+  if (json.slots) {
+    skeleton.slots = json.slots.map((s) => {
+      const slot: RigSlot = { id: s.name, bone: s.bone, bones: s.bones ?? [s.bone], shown: s.part !== null }
+      if (s.fx) slot.fx = true
+      return slot
+    })
+  }
+  return skeleton
 }
 
 /** 05 `fit.json` from the skeleton: what Python `joints` draws and `propose` keeps. */
@@ -206,22 +218,23 @@ export async function readRigFolder(
 ): Promise<{ layer: RigPartLayer; moves: RigCellMove[]; colors: string[] }> {
   const { rig } = files
   const skeleton = skeletonFromJson(rig)
+  // A part per slot that has a picture; a hidden slot (part null) stays only in `skeleton.slots`.
   const slots = rig.slots.filter((slot): slot is typeof slot & { part: string } => slot.part !== null && files.parts[slot.part] !== undefined)
-  const partIds = new Set(slots.map((slot) => slot.part))
+  const partIds = new Set(slots.map((slot) => slot.name))
   const boneById = new Map(skeleton.bones.map((b) => [b.id, b]))
   const parts: RigPart[] = slots.map((slot) => {
     const bone = boneById.get(slot.bone)
-    if (!bone) throw new Error(`rig.json: 부위 ${slot.part}의 뼈 ${slot.bone}가 없습니다`)
+    if (!bone) throw new Error(`rig.json: 부위 ${slot.name}의 뼈 ${slot.bone}가 없습니다`)
     const part: RigPart = {
-      id: slot.part,
-      name: partLabel(slot.part),
+      id: slot.name,
+      name: partLabel(slot.name),
       parent: parentPart(skeleton.bones, bone, partIds),
       anchor: bone.pivot,
       pivot: bone.pivot,
       joint: slot.bone,
       bones: slot.bones,
-      role: roleOf(slot.part, slot.fx),
-      baseShape: shapeIdFor(slot.part, 'base')
+      role: roleOf(slot.name, slot.fx),
+      baseShape: shapeIdFor(slot.name, 'base')
     }
     const thickness = rig.thickness?.[slot.part]
     if (thickness !== undefined) part.thickness = thickness
@@ -229,8 +242,8 @@ export async function readRigFolder(
   })
   const shapes: RigShape[] = []
   const placements: RigPlacement[] = []
-  for (const part of parts) {
-    const file = files.parts[part.id]
+  for (const [i, part] of parts.entries()) {
+    const file = files.parts[slots[i].part]
     const at = pt(file.at)
     const image = rowsToImage(file.rows, rig.symbols, `parts/${part.id}.json`)
     const anchors: Record<string, Point> = {}
@@ -296,13 +309,7 @@ export async function writeRigFolder(
     height: skeleton.height,
     bones: skeleton.bones.map((b) => ({ name: b.id, parent: b.parent, pivot: xy(b.pivot), radius: b.radius, part: b.partId })),
     ik: Object.fromEntries(Object.entries(skeleton.ik).map(([name, c]) => [name, { bones: c.bones, end: xy(c.end), bend: c.bend }])),
-    slots: layer.parts.map((part) => ({
-      name: part.id,
-      bone: part.joint ?? part.id,
-      part: parts[part.id] ? part.id : null,
-      bones: part.bones ?? [part.joint ?? part.id],
-      ...(part.role === 'fx' ? { fx: true } : {})
-    })),
+    slots: folderSlots(layer, new Set(Object.keys(parts))),
     tips: xyMap(skeleton.tips),
     rest: skeleton.rest ? { pivots: xyMap(skeleton.rest.pivots), ends: xyMap(skeleton.rest.ends) } : null,
     ...(Object.keys(thickness).length > 0 ? { thickness } : {}),
@@ -311,6 +318,28 @@ export async function writeRigFolder(
     base: opts.base ?? 'base.png'
   }
   return { rig, parts }
+}
+
+/**
+ * `rig.json` slots: the parts in their order, with the 05 slots that have no part yet (hidden) kept after the slot
+ * they followed in 05.
+ */
+function folderSlots(layer: RigPartLayer, written: Set<string>): RigFolderJson['slots'] {
+  const out: RigFolderJson['slots'] = layer.parts.map((part) => ({
+    name: part.id,
+    bone: part.joint ?? part.id,
+    part: written.has(part.id) ? part.id : null,
+    bones: part.bones ?? [part.joint ?? part.id],
+    ...(part.role === 'fx' ? { fx: true } : {})
+  }))
+  const slots = layer.skeleton?.slots ?? []
+  slots.forEach((slot, i) => {
+    if (out.some((s) => s.name === slot.id)) return
+    const before = slots.slice(0, i).reverse().find((s) => out.some((o) => o.name === s.id))
+    const at = before ? out.findIndex((o) => o.name === before.id) + 1 : 0
+    out.splice(at, 0, { name: slot.id, bone: slot.bone, part: null, bones: slot.bones, ...(slot.fx ? { fx: true } : {}) })
+  })
+  return out
 }
 
 // ── partrig 자료 ────────────────────────────────────────────
@@ -355,18 +384,49 @@ export async function variantToShape(
   ctx: MethodContext
 ): Promise<RigShape> {
   const what = `${variant.part}.${variant.variant}`
+  if (!variant.rows) throw new Error(`${what}: 칸 줄이 없습니다(복제 모양은 resolveCopies로 먼저 풉니다)`)
   const image = rowsToImage(variant.rows, colors, what)
   const anchors: Record<string, Point> = {}
-  for (const [attach, at] of Object.entries(variant.anchors)) anchors[childByAttach.get(attach) ?? attach] = pt(at)
+  for (const [attach, at] of Object.entries(variant.anchors ?? {})) anchors[childByAttach.get(attach) ?? attach] = pt(at)
   return {
     id: shapeIdFor(variant.part, variant.variant),
     partId: variant.part,
     name: variant.variant,
     image: await ctx.blobs.put(encodePng(image), 'png'),
-    pivot: pt(variant.ref),
+    pivot: pt(variant.ref ?? [0, 0]),
     anchors,
     angle: variant.angle ?? angleFromVariant(variant.variant)
   }
+}
+
+/**
+ * Copies (`from`) become plain variants: the source's rows (sources with rows first, as partrig builds them), its
+ * `ref` and `anchors` when the copy has none, then `remap` by colour meaning. Rows a copy also carries must match.
+ */
+export function resolveCopies(variants: PartrigVariantJson[], symbols: Record<string, string>): PartrigVariantJson[] {
+  const symbolOf = new Map(Object.entries(symbols).map(([symbol, meaning]) => [meaning, symbol]))
+  const done = new Map<string, PartrigVariantJson>()
+  for (const v of variants) {
+    if (!v.from) done.set(shapeIdFor(v.part, v.variant), v)
+  }
+  for (const v of variants) {
+    if (!v.from) continue
+    const what = `${v.part}.${v.variant}`
+    const dot = v.from.lastIndexOf('.')
+    const source = done.get(dot < 0 ? shapeIdFor(v.part, v.from) : v.from)
+    if (!source?.rows) throw new Error(`${what}: 복제할 모양 ${v.from}가 앞에 없습니다`)
+    const map = new Map<string, string>()
+    for (const entry of v.remap ?? []) {
+      const from = symbolOf.get(entry.from)
+      const to = symbolOf.get(entry.to)
+      if (!from || !to) throw new Error(`${what}: 색 바꾸기 ${entry.from} → ${entry.to}의 기호가 없습니다`)
+      map.set(from, to)
+    }
+    const rows = source.rows.map((row) => [...row].map((c) => map.get(c) ?? c).join(''))
+    if (v.rows && v.rows.join('\n') !== rows.join('\n')) throw new Error(`${what}: 칸 줄이 ${v.from}에서 복제한 결과와 다릅니다`)
+    done.set(shapeIdFor(v.part, v.variant), { ...v, rows, ref: v.ref ?? source.ref, anchors: v.anchors ?? source.anchors })
+  }
+  return variants.map((v) => done.get(shapeIdFor(v.part, v.variant)) ?? v)
 }
 
 /** Anchor name on the parent → child part id (a layer's `attach` names its anchor on the parent). */
@@ -379,7 +439,11 @@ export function framePlacements(
   frame: PartrigMotionJson['frames'][number],
   shapeIdOf: (partId: string, variant: string) => string
 ): RigPlacement[] {
-  return frame.parts.map((p) => ({ partId: p.part, shapeId: shapeIdOf(p.part, p.variant), x: p.pos[0], y: p.pos[1], z: p.z, swap: {} }))
+  return frame.parts.map((p) => {
+    const placement: RigPlacement = { partId: p.part, shapeId: shapeIdOf(p.part, p.variant), x: p.pos[0], y: p.pos[1], z: p.z, swap: {} }
+    if (p.anchor !== null) placement.offset = pt(p.offset)
+    return placement
+  })
 }
 
 /** Ramps in the colors file's material order, then any it left out. */
@@ -403,7 +467,7 @@ export async function readPartrig(
   const order = [...partsJson.layers].sort((a, b) => a.layer - b.layer)
   const childByAttach = attachMap(partsJson)
   const shapes: RigShape[] = []
-  for (const variant of folder.variants) shapes.push(await variantToShape(variant, symbolColors, childByAttach, ctx))
+  for (const variant of resolveCopies(folder.variants, partsJson.symbols)) shapes.push(await variantToShape(variant, symbolColors, childByAttach, ctx))
   const shapeIds = new Set(shapes.map((s) => s.id))
   const shapeIdOf = (partId: string, variant: string): string => {
     const id = shapeIdFor(partId, variant)
@@ -510,28 +574,41 @@ export async function writePartrig(
   return { parts, variants }
 }
 
-/** `poses.json` for a rig motion: one entry per cut, with the cut's time and pose label. */
-export function writePoses(tag: string, loop: boolean, cuts: { ms: number; note?: string; pose: RigPose }[]): RigPosesJson {
-  const cells = (value: Record<string, Point>): Record<string, Xy> => xyMap(value)
+/** `poses.json` for a rig motion: the whole plan, one entry per cut with the cut's id, time and pose label. */
+export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string; ms: number; note?: string }[]): RigPosesJson {
+  if (plan.poses.length !== cuts.length || plan.cuts.length !== cuts.length) throw new Error(`자세 ${plan.poses.length}개와 컷 ${cuts.length}개의 수가 다릅니다`)
+  const hitFrame = plan.hit ? cuts.findIndex((c) => c.id === plan.hit?.cutId) + 1 : 0
+  if (plan.hit && hitFrame === 0) throw new Error(`타격 컷 ${plan.hit.cutId}가 동작에 없습니다`)
   return {
     tag,
-    loop,
-    poses: cuts.map((cut, i) => ({
-      frame: i + 1,
-      ms: cut.ms,
-      ...(cut.note ? { note: cut.note } : {}),
-      rot: cut.pose.rot,
-      world: cut.pose.world,
-      move: cells(cut.pose.move),
-      ik: cells(cut.pose.ik),
-      attach: cut.pose.attach,
-      order: cut.pose.order
-    }))
+    loop: plan.loop,
+    ...(plan.ground === 'none' ? { ground: 'none' as const } : {}),
+    ...(plan.travel !== 0 ? { travel: plan.travel } : {}),
+    ...(plan.hit ? { hit: { frame: hitFrame, chain: plan.hit.chain } } : {}),
+    poses: cuts.map((cut, i) => {
+      const pose = plan.poses[i]
+      const extra = plan.cuts[i]
+      return {
+        frame: i + 1,
+        cut: cut.id,
+        ms: cut.ms,
+        ...(cut.note ? { note: cut.note } : {}),
+        ...(extra.air ? { air: true } : {}),
+        ...(extra.turn ? { turn: true } : {}),
+        ...(extra.hand !== undefined ? { hand: extra.hand } : {}),
+        rot: pose.rot,
+        world: pose.world,
+        move: xyMap(pose.move),
+        ik: xyMap(pose.ik),
+        attach: pose.attach,
+        order: pose.order
+      }
+    })
   }
 }
 
 /** A `poses.json` entry back as a pose (game-workbench plans name only what they change). */
-export function poseFromJson(entry: Partial<RigPosesJson['poses'][number]>): RigPose {
+export function poseFromJson(entry: Partial<RigPosesJson['poses'][number]>): RigMotionPlan['poses'][number] {
   return {
     rot: entry.rot ?? {},
     world: entry.world ?? {},
