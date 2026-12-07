@@ -1,0 +1,346 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
+import { RUN_TOOL_LABELS, type RunTool, type RunView } from '../../shared/runs'
+import type { StageDefaults, StageView } from '../../shared/stages'
+import type { CharacterSize } from '../../shared/stageSetup'
+import { allowedTool, saveChoice, savedChoice } from '../common/choice'
+import { fitScale } from '../common/images'
+import { TopBar, useRunQueue } from '../common/TopBar'
+import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
+import { StateChip } from '../stage/StateChip'
+
+const THUMB = { width: 112, height: 72 }
+const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
+
+export interface OpenTarget {
+  assetId: string
+  /** The stage to open, or null for an asset without stages (M1 pictures open in the editor). */
+  stageId: string | null
+  note?: string
+}
+
+/** Stage views per asset, read once per asset and kept up to date from stage changes. */
+function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
+  const [views, setViews] = useState<Map<string, StageView[]>>(new Map())
+  useEffect(() => {
+    if (!library) return
+    let live = true
+    for (const row of library.assets) {
+      if (row.problem) continue
+      void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
+        if (!live || !result.ok) return
+        setViews((map) => new Map(map).set(row.assetId, result.stages))
+      })
+    }
+    const off = window.aixelStages.onStageChanged((stage) => {
+      setViews((map) => {
+        const list = map.get(stage.assetId)
+        if (!list) return map
+        return new Map(map).set(stage.assetId, list.map((s) => (s.def.id === stage.def.id ? stage : s)))
+      })
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [library])
+  return views
+}
+
+export function Library({ result, onResult, onOpen }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void }): React.JSX.Element {
+  const [opening, setOpening] = useState(false)
+  const [filter, setFilter] = useState<FilterKey>('all')
+  const [search, setSearch] = useState('')
+  const library = result?.ok ? result.library : null
+  const views = useStageViews(library)
+  const queue = useRunQueue(library?.root ?? null)
+  const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent] : []), [queue])
+
+  const rows = useMemo(() => {
+    if (!library) return []
+    return library.assets
+      .map((row) => {
+        const stages = views.get(row.assetId) ?? []
+        const status = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId))
+        return { row, name: row.name, status }
+      })
+      .sort(todoOrder)
+  }, [library, views, runs])
+  const counts = filterCounts(rows)
+  const shown = rows.filter((r) => (filter === 'all' || r.status?.chip?.tone === filter) && (!search.trim() || r.name.includes(search.trim())))
+
+  const open = async (): Promise<void> => {
+    setOpening(true)
+    try {
+      onResult(await window.aixel.openLibrary())
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  return (
+    <div className="app">
+      <TopBar crumbs={[{ label: '라이브러리' }]} root={library?.root ?? null} />
+      <div className="lib-body">
+        <main className="page lib-main">
+          <div className="page-head">
+            <div>
+              <h1>{library ? `${library.name} 라이브러리` : '라이브러리'}</h1>
+              <p className="sub">{library ? `${library.root} · 에셋 ${library.assets.length}개` : ' '}</p>
+            </div>
+            <button type="button" className="btn" onClick={() => void open()} disabled={opening}>
+              {library ? '다른 라이브러리 열기' : '라이브러리 열기'}
+            </button>
+          </div>
+          {result === null ? <p className="note">라이브러리를 읽는 중입니다…</p> : null}
+          {result && !result.ok ? <p className="note">{result.error ? `라이브러리를 열지 못했습니다: ${result.error}` : '아직 연 라이브러리가 없습니다. 에셋을 모아 둘 폴더를 열어 주세요.'}</p> : null}
+          {library ? (
+            <>
+              <div className="lib-filters">
+                <div className="lib-chips" role="group" aria-label="거르기">
+                  {FILTERS.map((key) => (
+                    <button key={key} type="button" className="filter-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                      {key === 'all' ? '모두' : CHIP_WORDS[key as ChipTone]} {counts[key]}
+                    </button>
+                  ))}
+                </div>
+                <span className="hint">할 일이 있는 것부터</span>
+                <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터를 만들 수 있습니다.</p> : null}
+              {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
+              {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} /> : null}
+            </>
+          ) : null}
+        </main>
+        {library ? <NewAsset root={library.root} onMade={(t) => {
+          onOpen(t)
+          void window.aixel.currentLibrary().then(onResult)
+        }} /> : null}
+      </div>
+    </div>
+  )
+}
+
+function AssetTable({ rows, onOpen }: { rows: { row: AssetRow; status: AssetStatus | null }[]; onOpen: (t: OpenTarget) => void }): React.JSX.Element {
+  return (
+    <table className="assets">
+      <thead>
+        <tr>
+          <th>그림</th>
+          <th>이름</th>
+          <th>종류</th>
+          <th>그림 방식</th>
+          <th>지금 단계</th>
+          <th>상태</th>
+          <th>내보내기</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ row, status }) => {
+          const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
+          return (
+            <tr key={row.assetId} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
+              <td>
+                <Thumb row={row} />
+              </td>
+              <td>
+                <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
+                  {row.name}
+                </button>
+                <div className="dim mono">{row.assetId.slice(0, 8)}</div>
+              </td>
+              <td>{row.kindLabel}</td>
+              <td>{row.methodLabel}</td>
+              <td>
+                <div className="strong">{status?.stageLabel ?? row.stageLabel}</div>
+                <div className="dim">{status?.stageSub ?? ''}</div>
+              </td>
+              <td className="lib-state">
+                {status?.chip ? <StateChip chip={status.chip} /> : null}
+                <div>{status?.text ?? row.stateText}</div>
+                {row.problem ? <div className="dim">{row.problem}</div> : null}
+              </td>
+              <td>
+                <div>{row.exportText}</div>
+                {row.exportDate ? <div className="dim">{formatDate(row.exportDate)}</div> : null}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function Thumb({ row }: { row: AssetRow }): React.JSX.Element {
+  if (!row.preview || !row.previewSize) return <div className="thumb">그림 없음</div>
+  const scale = fitScale(row.previewSize, THUMB)
+  return (
+    <div className="thumb">
+      <img src={row.preview} alt="" width={row.previewSize.width * scale} height={row.previewSize.height * scale} />
+    </div>
+  )
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`
+}
+
+// ── 새 에셋 만들기 ─────────────────────────────────────────
+
+const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
+const METHODS = ['픽셀', '2D 그림', '3D']
+
+function profileText(p: StageDefaults): string {
+  const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
+  return `${p.gameId ?? '프로필'} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
+}
+
+const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
+
+/** The typed size, null when all three are empty, 'partial' when only some are. */
+function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>): CharacterSize | null | 'partial' {
+  const values = [size.width, size.height, size.characterHeight]
+  if (values.every((v) => v === '')) return null
+  if (values.some((v) => v === '')) return 'partial'
+  return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
+}
+
+function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+  const [request, setRequest] = useState('')
+  const [name, setName] = useState('')
+  const [profiles, setProfiles] = useState<StageDefaults[]>([])
+  const [gameId, setGameId] = useState<string>('')
+  const [tool, setTool] = useState<RunTool>(savedChoice().tool)
+  const [agy, setAgy] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
+
+  useEffect(() => {
+    void window.aixelStageSetup.listProfiles(root).then((r) => {
+      if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
+      setProfiles(r.profiles)
+      setGameId(r.profiles[0]?.gameId ?? '')
+    })
+    void window.aixelStageSetup.getSettings().then((s) => setAgy(s.agyDesign))
+  }, [root])
+
+  const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const madeName = name.trim() || nameFromRequest(request)
+  const typed = sizeFrom(size)
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.' : busy ? '만드는 중입니다…' : null
+  const tools: RunTool[] = agy ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
+  const shownTool = allowedTool(tool, tools)
+
+  const make = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed })
+      if (!made.ok) return setError(made.error)
+      const started = await window.aixelRuns.startRun({
+        target: { root, assetId: made.assetId, stageId: '01-design' },
+        task: { kind: 'stage', design: { count: 3 } },
+        worker: { type: 'cli', choice: saveChoice(shownTool) },
+        seenDraftHash: null
+      })
+      setRequest('')
+      setName('')
+      setSize({ width: '', height: '', characterHeight: '' })
+      onMade({ assetId: made.assetId, stageId: '01-design', note: started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <aside className="lib-side">
+      <section className="card">
+        <h2>새 에셋 만들기</h2>
+        <div className="field-label">종류</div>
+        <div className="pill-row">
+          {KINDS.map((k) => (
+            <button key={k} type="button" className="pill" aria-pressed={k === '캐릭터'} disabled={k !== '캐릭터'}>
+              {k}
+            </button>
+          ))}
+        </div>
+        <p className="hint">지금은 캐릭터만 만들 수 있습니다. 다른 종류는 다음 판에서 엽니다.</p>
+        <div className="field-label">그림 방식</div>
+        <div className="pill-row">
+          {METHODS.map((m) => (
+            <button key={m} type="button" className="pill" aria-pressed={m === '픽셀'} disabled={m !== '픽셀'}>
+              {m === '픽셀' ? m : `${m} · 준비 중`}
+            </button>
+          ))}
+        </div>
+        <label className="field-label" htmlFor="new-request">
+          요청 글
+        </label>
+        <textarea id="new-request" className="input textarea" placeholder="예: 횃불을 든 고블린 정찰병" value={request} onChange={(e) => setRequest(e.target.value)} />
+        <p className="hint">무엇을 그릴지 한두 문장이면 됩니다.</p>
+        <label className="field-label" htmlFor="new-name">
+          이름 (비우면 요청 글에서 지음)
+        </label>
+        <input
+          id="new-name"
+          className="input"
+          placeholder={request.trim() ? `비우면 「${nameFromRequest(request)}」으로 지음` : '예: 고블린 정찰병'}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <label className="field-label" htmlFor="new-profile">
+          게임 프로필
+        </label>
+        <select id="new-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
+          {profiles.map((p) => (
+            <option key={p.gameId} value={p.gameId ?? ''}>
+              {profileText(p)}
+            </option>
+          ))}
+          <option value="">고르지 않음</option>
+        </select>
+        <p className="hint">
+          {chosen
+            ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색과 ` : ''}캐릭터 키 ${chosen.characterHeight}칸을 따릅니다. 프로필은 에셋 안에 복사해 둡니다.`
+            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+        </p>
+        <div className="field-label">크기 (비우면 위 기준)</div>
+        <div className="size-row">
+          {SIZE_FIELDS.map(([key, label]) => (
+            <label key={key} className="size-field">
+              <span className="hint">{label}</span>
+              <input
+                className="input input-sm"
+                inputMode="numeric"
+                aria-label={`크기 ${label}`}
+                value={size[key]}
+                onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+        <div className="run-pick">
+          <label className="field-label" htmlFor="new-tool">
+            시안을 그릴 AI
+          </label>
+          <select id="new-tool" className="input input-sm" value={shownTool} onChange={(e) => setTool(e.target.value as RunTool)}>
+            {tools.map((t) => (
+              <option key={t} value={t}>
+                {RUN_TOOL_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
+          에셋 만들기
+        </button>
+        <p className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
+      </section>
+    </aside>
+  )
+}

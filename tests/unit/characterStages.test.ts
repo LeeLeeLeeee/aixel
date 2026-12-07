@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -43,8 +45,17 @@ async function newCharacter() {
   return { asset, defaults, lib, target }
 }
 
-async function makeDesign(target: StageTarget, color?: string, alpha?: number) {
-  const [candidate] = await appendDesignCandidates(target, [{ bytes: figure(color, alpha), runId: 'design-run', tool: 'codex' }])
+/** A long low body (a lying dog): 220×75 drawn cells. */
+function wideFigure(): Buffer {
+  const image = blankImage(240, 96)
+  for (let y = 10; y < 85; y++) {
+    for (let x = 10; x < 230; x++) setPixel(image, x, y, x === 10 || x === 229 || y === 10 || y === 84 ? DARK : RED)
+  }
+  return encodePng(image)
+}
+
+async function makeDesign(target: StageTarget, color?: string, alpha?: number, bytes = figure(color, alpha)) {
+  const [candidate] = await appendDesignCandidates(target, [{ bytes, runId: 'design-run', tool: 'codex' }])
   const picked = await pickCandidate(target, candidate.id)
   await confirmStage(target, hash(picked))
   return candidate
@@ -182,6 +193,48 @@ with open('checks.json', 'w') as report:
     expect(hash(await openStage(stage))).toBe(hash(before))
   })
 
+  it.skipIf(!pythonPath)('프로필 없는 넓은 몸은 키를 지키고 캔버스를 8칸 단위로 넓히며, 사람이 정한 크기는 넓히지 않는다', async () => {
+    const { lib, asset, target } = await newCharacter()
+    await makeDesign(target(DESIGN), undefined, undefined, wideFigure())
+    const pixel = await prepareStageRun(setup(target(PIXEL), null), { pythonPath })
+    const result = await runPixelStage(pixel, await tempDir())
+    const { width, height } = result.document
+    expect(height).toBe(64)
+    expect(width).toBeGreaterThan(64)
+    expect(width % 8).toBe(0)
+    expect(result.checks.find(({ id }) => id === 'canvasWidened')).toMatchObject({ ok: true, amount: `64×64 → ${width}×64` })
+    expect(result.checks.find(({ id }) => id === 'height')).toMatchObject({ ok: true, amount: '48칸' })
+    await acceptPixelStage(pixel, result, 'pixel-1')
+    const spec = JSON.parse(await readFile(join(asset.dir, 'character-request.json'), 'utf8')) as { defaults: Record<string, unknown> }
+    expect(spec.defaults).toMatchObject({ canvas: { width, height: 64 }, widenedFrom: { width: 64, height: 64 } })
+
+    const sized = await createCharacter(lib.root, { name: '누운 개', request: '누운 개', gameId: null, size: { width: 64, height: 64, characterHeight: 48 } })
+    expect(sized.defaults).toMatchObject({ personSize: true, canvas: { width: 64, height: 64 } })
+    const sizedTarget = (stageId: string): StageTarget => ({ root: lib.root, assetId: sized.asset.meta.assetId, stageId })
+    await makeDesign(sizedTarget(DESIGN), undefined, undefined, wideFigure())
+    const fixed = await prepareStageRun(setup(sizedTarget(PIXEL), null), { pythonPath })
+    await expect(runPixelStage(fixed, await tempDir())).rejects.toThrow('원인 [size]')
+    await expect(createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, size: { width: 64, height: 40, characterHeight: 48 } })).rejects.toThrow('2칸 이상')
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('03은 둘레와 색이 다른 칸에 정리 제안을 내고 검사 줄이 그 제안을 가리킨다', async () => {
+    const BLUE = '#3060c0'
+    const image = blankImage(16, 16)
+    for (let y = 2; y < 14; y++) {
+      for (let x = 2; x < 14; x++) setPixel(image, x, y, x === 2 || x === 13 || y === 2 || y === 13 ? DARK : x < 8 ? RED : BLUE)
+    }
+    setPixel(image, 4, 7, BLUE)
+    const dir = await tempDir()
+    await writeFile(join(dir, 'input.png'), encodePng(image))
+    await writeJsonAtomic(join(dir, 'input.json'), {
+      stageId: CLEAN, width: 16, height: 16, characterHeight: 12, maxColors: 32, palette: [DARK, RED, BLUE], fromDesign: false, cells: null, reason: null, inputs: []
+    })
+    await promisify(execFile)(pythonPath!, ['-B', join(process.cwd(), 'python', 'stage.py'), dir], { cwd: dir })
+    const report = JSON.parse(await readFile(join(dir, 'checks.json'), 'utf8')) as { checks: { id: string; proposalId: string | null }[]; proposals: unknown[] }
+    expect(report.proposals).toContainEqual(expect.objectContaining({ id: 'clean-strays', cells: [{ x: 4, y: 7, before: BLUE, after: RED }] }))
+    expect(report.checks.find(({ id }) => id === 'strayPixels')?.proposalId).toBe('clean-strays')
+  })
+
   it.skipIf(!pythonPath)('02 실패·취소 뒤 작업본과 확정 판을 보존한다', async () => {
     const { asset, target } = await newCharacter()
     const stage = target(PIXEL)
@@ -299,6 +352,21 @@ with open('checks.json', 'w') as report:
     await editBody(stage, asset, hash(touch))
     const edited = await openStage(target(TOUCH))
     expect(edited.draft?.changedCells).toBe(1)
+    // An edit keeps every 03 check row: blocking ones checked again, the others marked to check again.
+    const ids = (view: StageView) => (view.checks?.checks ?? []).map(({ id }) => id).sort()
+    const blocks = (view: StageView) => (view.checks?.checks ?? []).filter(({ level }) => level === 'block').map(({ id }) => id).sort()
+    expect(ids(edited)).toEqual(ids(touch))
+    expect(blocks(edited)).toEqual(['alpha', 'body', 'canvas', 'padding', 'palette'])
+    expect(edited.checks?.checks.find(({ id }) => id === 'clusters')).toMatchObject({ level: 'notice', amount: '다시 검사 필요' })
+    expect(edited.blocked).toBe(0)
+    // 다시 검사: the app's script judges this draft; the rows get values again, no version and no new draft.
+    const recheck = await prepareStageRun({ target: target(TOUCH), worker: script, task: { kind: 'check', question: '다시 검사' }, seenDraftHash: hash(edited) }, { pythonPath })
+    await runPixelStage(recheck, await tempDir())
+    const rechecked = await openStage(target(TOUCH))
+    expect(rechecked.draft?.documentHash).toBe(hash(edited))
+    expect(rechecked.versions).toHaveLength(0)
+    expect(ids(rechecked)).toEqual(ids(touch))
+    expect(rechecked.checks?.checks.filter(({ amount }) => amount === '다시 검사 필요')).toEqual([])
     const touchConfirmed = await confirmStage(target(TOUCH), hash(edited))
     await writeExportBundle(lib, asset.meta.assetId)
     expect((await openStage(target(TOUCH))).versions[0].exported).toBe(true)

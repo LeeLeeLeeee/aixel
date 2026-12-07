@@ -2,6 +2,7 @@
 import json
 import math
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +49,12 @@ def suggested_palette(image, limit):
     return ["#{:02x}{:02x}{:02x}".format(*color) for color in colors]
 
 
+def body_width(fig):
+    """Opaque columns of the figure as place() puts it (specks dropped)."""
+    cols = np.nonzero(pixel.drop_specks(fig)[..., 3].any(0))[0]
+    return int(cols[-1] - cols[0] + 1) if len(cols) else 0
+
+
 def pixelize(image, spec, run_dir):
     width, height = spec["width"], spec["height"]
     want = spec["characterHeight"]
@@ -72,12 +79,16 @@ def pixelize(image, spec, run_dir):
     actual = None
     for target in range(min(want, height - 2), 0, -1):
         resized, method = pixel.resize_character(figure, target, line, exact=True)
-        image = pixel.place(pixel.to_palette(resized, colors), (width, height), height - 2, width / 2, center_bounds=True)
+        resized = pixel.to_palette(resized, colors)
+        if spec.get("widen") and target == min(want, height - 2):
+            # The height stays; a body wider than the default canvas gets a wider one (multiple of 8, ring of 1).
+            width = max(width, -(-(body_width(resized) + 2) // 8) * 8)
+        image = pixel.place(resized, (width, height), height - 2, width / 2, center_bounds=True)
         if image is None:
             continue
         actual = pixel.figure_height(image)
         if actual >= math.ceil(want * (1 - pixel.SHORT_MAX)):
-            return image, colors, grid, recovered, method
+            return image, colors, grid, recovered, method, width
         Image.fromarray(image).save(run_dir / "size-preview.png")
         break
     fit = f"들어가는 안의 키는 {actual}칸입니다." if actual is not None else "여백에 들어가는 안이 없습니다."
@@ -91,6 +102,7 @@ def pixelize(image, spec, run_dir):
 
 def inspect(image, spec, colors, recovered=None, grid=None):
     width, height = spec["width"], spec["height"]
+    widened = spec.get("widenedFrom")
     alpha = image[..., 3]
     opaque = alpha > 0
     edge = np.zeros_like(opaque)
@@ -109,6 +121,10 @@ def inspect(image, spec, colors, recovered=None, grid=None):
         check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
         check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"),
     ]
+    if widened:
+        checks.append(check("canvasWidened", "캔버스 넓힘", True,
+                            f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
+                            f"{widened['width']}×{widened['height']} → {width}×{height}"))
     clusters = quality.clusters(image)
     checks.append(check("clusters", "색 덩어리", not clusters["warning"],
                         f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
@@ -133,21 +149,92 @@ def pixel_color(cell):
     return "#{:02x}{:02x}{:02x}".format(*cell[:3]) if cell[3] else None
 
 
+def proposal_cells(before, after):
+    return [{"x": int(x), "y": int(y), "before": pixel_color(before[y, x]), "after": pixel_color(after[y, x])}
+            for y, x in np.argwhere((before != after).any(-1))]
+
+
+def tidy(image, line, protected):
+    """(clumps thinned, strays recoloured) as two pictures, like the outline tidy of the 04 touch tool: an inner cell of
+    each 2x2 outline block takes its darkest fill neighbour; a stray inside the silhouette takes its most common fill
+    neighbour. Rare accent colours (eyes) are neither changed nor used; transparency never changes."""
+    h, w = image.shape[:2]
+
+    def around(img, y, x):
+        return clean.neighbours(img, y, x, clean.N8)
+
+    def fills(img, y, x):
+        return [n for n in around(img, y, x) if n is not None and n != line and n not in protected]
+
+    thinned = image.copy()
+    for _ in range(8):
+        changed = False
+        for by, bx in zip(*np.nonzero(quality.clump_cells(thinned, line))):
+            for y, x in ((by, bx), (by, bx + 1), (by + 1, bx), (by + 1, bx + 1)):
+                near = around(thinned, y, x)
+                if clean.key(thinned[y, x]) != line or not (0 < y < h - 1 and 0 < x < w - 1) or None in near:
+                    continue
+                if any(n in protected for n in near) or not fills(thinned, y, x):
+                    continue
+                if not quality.clump_cells(thinned[y - 1:y + 2, x - 1:x + 2], line).any():
+                    continue
+                thinned[y, x] = (*min(fills(thinned, y, x), key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]), 255)
+                changed = True
+                break
+        if not changed:
+            break
+    recoloured = image.copy()
+    for y, x in zip(*np.nonzero(quality.stray_cells(image, line))):
+        if clean.key(image[y, x]) in protected or None in clean.neighbours(image, y, x, clean.N4):
+            continue
+        options = fills(image, y, x)
+        if options:
+            recoloured[y, x] = (*Counter(options).most_common(1)[0][0], 255)
+    return thinned, recoloured
+
+
+def near_merge(image, protected):
+    """Cells of the rarer colour of each pair closer than DUP_WARN (거의 같은 색), painted with the commoner one; only
+    when the rarer colour is small enough to take cell by cell."""
+    keys = quality.colour_keys(image)
+    merged = image.copy()
+    pairs = 0
+    for a, b, _ in quality.near_colours(image):
+        ka, kb = int(a[1:], 16), int(b[1:], 16)
+        rare, common = (ka, kb) if (keys == ka).sum() <= (keys == kb).sum() else (kb, ka)
+        rgb = ((rare >> 16) & 255, (rare >> 8) & 255, rare & 255)
+        if rgb in protected or (keys == rare).sum() > quality.CELLS_MAX:
+            continue
+        merged[keys == rare] = ((common >> 16) & 255, (common >> 8) & 255, common & 255, 255)
+        pairs += 1
+    return merged, pairs
+
+
 def inspect_proposals(image, colors, checks):
+    """정리 제안 the person takes or skips cell by cell in the editor; the check rows they belong to point at them."""
     if len(colors) < 2:
         return []
     line = pixel.darkest(colors)
-    strays = quality.stray_cells(image, line)
-    suggested, _ = clean.clean(image, colors, "darkest", protected_cells=~strays)
-    cells = []
-    for y, x in np.argwhere(strays & (image != suggested).any(-1))[:quality.CELLS_MAX]:
-        cells.append({"x": int(x), "y": int(y), "before": pixel_color(image[y, x]), "after": pixel_color(suggested[y, x])})
-    if not cells:
-        return []
-    proposal_id = "clean-strays"
-    next(row for row in checks if row["id"] == "strayPixels")["proposalId"] = proposal_id
-    return [{"id": proposal_id, "label": "둘레와 색이 다른 칸", "reason": "주변의 비슷한 색에 맞춥니다.",
-             "layerId": "body", "frameId": "f1", "cells": cells}]
+    used = Counter(clean.key(px) for px in image[image[..., 3] > 0])
+    protected = {c for c, k in used.items() if k <= clean.ACCENT_SHARE * sum(used.values())}
+    thinned, recoloured = tidy(image, line, protected)
+    merged, pairs = near_merge(image, protected)
+    near = quality.near_colours(image)
+    checks.append(check("nearColours", "거의 같은 색", not near,
+                        "눈으로 거의 구별되지 않는 색 쌍이 있습니다." if near else "거의 같은 색 쌍이 없습니다.",
+                        f"{len(near)}쌍", mask=(merged != image).any(-1)))
+    proposals = []
+    for proposal_id, check_id, label, reason, after in (
+        ("clean-clumps", "outlineClumps", "외곽선 뭉침", "2×2로 뭉친 외곽선의 안쪽 칸을 몸 색으로 바꿉니다.", thinned),
+        ("clean-strays", "strayPixels", "둘레와 색이 다른 칸", "둘레에서 가장 많은 색으로 맞춥니다.", recoloured),
+        ("clean-near", "nearColours", "거의 같은 색", "드문 쪽 색을 많이 쓴 쪽 색으로 합칩니다.", merged),
+    ):
+        cells = proposal_cells(image, after)
+        if not cells:
+            continue
+        next(row for row in checks if row["id"] == check_id)["proposalId"] = proposal_id
+        proposals.append({"id": proposal_id, "label": label, "reason": reason, "layerId": "body", "frameId": "f1", "cells": cells})
+    return proposals
 
 
 def main(run_dir):
@@ -155,8 +242,20 @@ def main(run_dir):
     print("입력 그림을 읽습니다", flush=True)
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid, counts = spec["palette"], None, None, None
+    if spec.get("check"):
+        # 다시 검사 on an edited 04 draft: the 03 checks and proposals on the picture as it is, nothing changed.
+        print("지금 작업본을 검사합니다", flush=True)
+        judged = {**spec, "stageId": "03-clean"}
+        checks = inspect(source, judged, colors)
+        proposals = inspect_proposals(source, colors, checks) if source[..., 3].any() else []
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
+                                                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return
     if spec["stageId"] == "02-pixel" and spec["fromDesign"]:
-        image, colors, grid, recovered, method = pixelize(source, spec, run_dir)
+        image, colors, grid, recovered, method, width = pixelize(source, spec, run_dir)
+        if width != spec["width"]:
+            spec["widenedFrom"] = {"width": spec["width"], "height": spec["height"]}
+            spec["width"] = width
         print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
     else:
         if not colors:
@@ -178,6 +277,7 @@ def main(run_dir):
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
         "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,
+        "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 

@@ -1,5 +1,11 @@
 import type { StageDefaults } from './stages'
 
+export interface CharacterSize {
+  width: number
+  height: number
+  characterHeight: number
+}
+
 export interface StageSettings {
   pythonPath: string
   agyDesign: boolean
@@ -8,7 +14,8 @@ export interface StageSettings {
 export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
 
 export interface AixelStageSetupApi {
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null }): Promise<
+  /** `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults. */
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>

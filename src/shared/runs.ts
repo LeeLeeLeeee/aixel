@@ -116,6 +116,8 @@ export interface RunView {
   refused: string[]
   /** A result that came after cancel or after the key was cut; it was not taken (늦은 결과 거절). */
   lateResultRefused: boolean
+  /** Input versions the run was pinned to at start (처음부터 다시에서 고른 앞 판). Records from before M2 fixes have none. */
+  inputs?: { stageId: string; version: number }[]
 }
 
 // ── 결과 ───────────────────────────────────────────────────

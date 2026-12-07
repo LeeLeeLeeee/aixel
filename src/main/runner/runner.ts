@@ -20,6 +20,7 @@ import type {
   RunTarget,
   RunView
 } from '../../shared/runs'
+import { josa } from '../../shared/korean'
 import { RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
 import type { KeyRing } from '../../core/ai/keys'
@@ -468,7 +469,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       decision: null,
       baseHash,
       refused: [],
-      lateResultRefused: false
+      lateResultRefused: false,
+      inputs: (prepared.inputs ?? []).map(({ stageId, version }) => ({ stageId, version }))
     }
     mkdirSync(join(folder, 'work'), { recursive: true })
     const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: start?.from === 'document', candidateIds: [], owner }, folder)
@@ -485,9 +487,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     runs.set(runId, l)
     if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
     await save(l)
-    note(l, `실행 ${number}을(를) 대기열에 넣었습니다.`)
+    note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
     for (const o of before) await cancel(o.record.view.runId, REDO_CANCEL)
-    const message = before.length > 0 ? `실행 ${before.map((o) => o.record.view.number).join(', ')}을(를) 끊고 새로 시작합니다` : null
+    const cut = before.map((o) => o.record.view.number)
+    const message = cut.length > 0 ? `실행 ${cut.join(', ')}${josa(cut.at(-1)!, '을', '를')} 끊고 새로 시작합니다` : null
     emit(l)
     pump()
     return { ok: true, run: l.record.view, message }
@@ -613,7 +616,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (l.cancelRequested) return finishCanceled(l, true)
       l.scriptResult = result
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
-      await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
+      // A check (다시 검사) makes no picture: nothing waits to be accepted.
+      if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
+      else await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
       await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error))
@@ -710,7 +715,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (state === 'queued') {
       l.record.view = { ...l.record.view, cancelReason: reason }
       await finishCanceled(l)
-      return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}을(를) 취소했습니다 · 작업본은 그대로입니다` }
+      return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다` }
     }
     l.record.view = { ...l.record.view, stopping: true, cancelReason: reason }
     emit(l)
@@ -723,7 +728,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.child) terminate(l)
     else if (!l.abort) await finishCanceled(l)
     await Promise.race([l.ended, sleep(grace + 3000)])
-    return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}을(를) 취소했습니다 · 작업본은 그대로입니다` }
+    return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다` }
   }
 
   // ---------- result, accept, discard ----------

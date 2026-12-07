@@ -317,7 +317,7 @@ export function HistoryPanel({ rows, canUndo, canRedo, onUndo, onRedo }: History
 }
 
 /** 1× pictures on a dark and a light background, so the real size is always in view. */
-export function OneXPreview({ view, cells }: { view: EditorView; cells: (string | null)[] }): React.JSX.Element {
+export function OneXPreview({ view, cells, children }: { view: EditorView; cells: (string | null)[]; children?: React.ReactNode }): React.JSX.Element {
   const dark = useRef<HTMLCanvasElement>(null)
   const light = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -343,6 +343,7 @@ export function OneXPreview({ view, cells }: { view: EditorView; cells: (string 
         </span>
         <figcaption>밝은 배경</figcaption>
       </figure>
+      {children}
       {view.frameNote ? <span className="dim-text ed-preview-note">{view.frameNote}</span> : null}
     </div>
   )

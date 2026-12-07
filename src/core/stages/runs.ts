@@ -10,7 +10,7 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, type CharacterSpec, type StageContext } from './character'
+import { CLEAN, DESIGN, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { body, pixelDocument } from './pictures'
 import { ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
 
@@ -77,7 +77,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const { task, worker } = request
   if (task.kind === 'redo' && task.redo.kind === 'cuts') throw new Error('정한 컷만 다시 요청하기는 동작 단계에서 할 수 있습니다')
   const ctx = await stageContext(request.target)
-  if (worker.type === 'app' && (worker.job !== 'script' || task.kind === 'check' || (ctx.id !== PIXEL && ctx.id !== CLEAN))) {
+  // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
+  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN
+  if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
   if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN)) {
@@ -259,7 +261,8 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
-  if ((ctx.id !== PIXEL && ctx.id !== CLEAN) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
+  const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
@@ -281,9 +284,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const inputPalette = fromDesign ? palette : baseDocument.palette
+  const widen = fromDesign && canWiden(prepared.spec)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
-    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors,
+    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs
@@ -307,6 +311,11 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
   }
+  if (check) {
+    // 다시 검사: the checks of the draft as it was sent, kept under its hash; the draft itself is not touched.
+    await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals }))
+    return { document: baseDocument, checks: report.checks, proposals: report.proposals }
+  }
   const bytes = await readFile(join(runDir, 'result.png')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
@@ -314,7 +323,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const colors = new Set(report.palette)
   if ((inputPalette && hashJson(report.palette) !== hashJson(inputPalette)) ||
       (!inputPalette && colors.size > maxColors) ||
-      image.width !== baseDocument.width || image.height !== baseDocument.height) {
+      image.height !== baseDocument.height || !(image.width === baseDocument.width ||
+        (widen && image.width > baseDocument.width && image.width % 8 === 0))) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
   for (let y = 0; y < image.height; y++) {
@@ -346,7 +356,26 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     const { ctx } = prepared
     await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals })
     await replaceRunDraft(prepared, result.document, runId, guard)
+    if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document') await recordCanvas(ctx, result.document)
   })
+}
+
+/** Only the default size grows: a profile's size and one the person typed stay as they are. */
+function canWiden(spec: CharacterSpec): boolean {
+  return spec.defaults.source === 'default' && !spec.defaults.personSize
+}
+
+/** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
+async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise<void> {
+  const spec = await readCharacterSpec(ctx.asset)
+  if (!canWiden(spec)) return
+  const { canvas, widenedFrom } = spec.defaults
+  const base = widenedFrom ?? canvas
+  if (document.width === canvas.width && document.height === canvas.height) return
+  const wide = document.width !== base.width || document.height !== base.height
+  const { widenedFrom: _old, ...rest } = spec.defaults
+  const defaults: CharacterSpec['defaults'] = wide ? { ...rest, canvas: { width: document.width, height: document.height }, widenedFrom: base } : { ...rest, canvas: base }
+  await writeCharacterSpec(ctx.asset, { ...spec, defaults })
 }
 
 export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number }> {

@@ -238,6 +238,10 @@ export interface StageDefaults {
   palette: string[] | null
   /** Upper bound for a suggested palette. */
   maxColors: number
+  /** The person typed the size in the new-asset request: 02 keeps it and never widens the canvas. */
+  personSize?: boolean
+  /** 02 widened the default canvas so a wide body fits at the same height; the size it started from. */
+  widenedFrom?: { width: number; height: number }
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */
