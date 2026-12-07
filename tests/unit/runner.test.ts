@@ -1,4 +1,5 @@
-import { chmod, readFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
@@ -319,5 +320,136 @@ describe('runner: the stage functions it calls', () => {
     const done = await later.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     expect(done.ok).toBe(true)
     expect(accepted).toEqual([`restored:${started.run.runId}`])
+  })
+})
+
+describe('runner: owners, overlapping starts, decisions cut short (review)', () => {
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const oneEdit = (waitAfterFirstMs = 0): string => JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs })
+  const recordFile = (s: Setup, runId: string): string => join(s.stage.asset.dir, 'runs', runId, 'run.json')
+  const rewrite = async (s: Setup, runId: string, change: (record: { view: RunView; owner: unknown }) => void): Promise<void> => {
+    const record = JSON.parse(await readFile(recordFile(s, runId), 'utf8'))
+    change(record)
+    await writeFile(recordFile(s, runId), JSON.stringify(record))
+  }
+
+  it('two starts of the same stage at once leave one run going', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = oneEdit(3000)
+    const [a, b] = await Promise.all([runner.start(request(s, 'claude', null)), runner.start(request(s, 'codex', null))])
+    if (!a.ok || !b.ok) throw new Error('start refused')
+    const going = [a.run.runId, b.run.runId].filter((id) => runner.get(id)?.state !== 'canceled')
+    expect(going).toHaveLength(1)
+    expect(runner.active({ root: s.lib.root, assetId: s.assetId, stageId: '04-touch' })?.runId).toBe(going[0])
+    await runner.stopAll('끝')
+  })
+
+  it('a run another runner holds is shown as it is, never closed or stopped from here', async () => {
+    const s = await setup()
+    const owner = (await makeRunner()).runner
+    process.env.FAKE_PLAN = oneEdit(2500)
+    const started = await owner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    const ai = openAiDraft(s.stage.asset, '04-touch', started.run.runId)
+    while ((await ai.readDraft()).history.done.length === 0) await sleep(50)
+    const other = (await makeRunner()).runner
+    expect((await other.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ runId: started.run.runId, state: 'running' })
+    expect(await ai.hasDraft()).toBe(true)
+    expect(await other.cancel(started.run.runId)).toMatchObject({ ok: false })
+    await owner.settled(started.run.runId)
+    expect((await other.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'done', decision: 'waiting' })
+  })
+
+  it("another process's run is closed only after that process is gone", async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = oneEdit()
+    const started = await runner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const child = spawn('sleep', ['30'], { stdio: 'ignore' })
+    const spawnedAt = Date.now()
+    await rewrite(s, started.run.runId, (record) => {
+      record.view.state = 'running'
+      record.owner = { pid: child.pid, processStartedAt: spawnedAt, runner: 'elsewhere' }
+    })
+    const ai = openAiDraft(s.stage.asset, '04-touch', started.run.runId)
+    const later = (await makeRunner()).runner
+    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'running' })
+    expect(await ai.hasDraft()).toBe(true)
+    const exited = new Promise((r) => child.once('exit', r))
+    child.kill('SIGKILL')
+    await exited
+    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' } })
+    expect(await ai.hasDraft()).toBe(false)
+  })
+
+  it('a take-in the app stopped before saving its decision is recorded as accepted on the next read', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = oneEdit()
+    const started = await runner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    if (!result) throw new Error('no result')
+    expect((await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })).ok).toBe(true)
+    // As if the app stopped right after the edit reached the stage draft.
+    await rewrite(s, started.run.runId, (record) => {
+      record.view.decision = 'waiting'
+    })
+    const later = (await makeRunner()).runner
+    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ decision: 'accepted' })
+    expect(JSON.parse(await readFile(recordFile(s, started.run.runId), 'utf8')).view.decision).toBe('accepted')
+  })
+
+  it('a refused take-in is written to the run log, and the result keeps waiting', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = oneEdit()
+    const started = await runner.start(request(s, 'claude', null))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    if (!result) throw new Error('no result')
+    await paint(s.stage, 3, 0, null, DARK)
+    const refused = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+    expect(refused.ok).toBe(false)
+    expect(runner.get(started.run.runId)?.decision).toBe('waiting')
+    expect((await runner.log(started.run.runId))?.lines.at(-1)?.text).toContain('받아들이지 못했습니다')
+  })
+
+  it('cutting a key twice: both wait for the save under way', async () => {
+    const keys = new KeyRing()
+    const key = keys.issue({ runId: 'r', libraryRoot: '/lib', assets: ['a'], stageId: '04-touch', permission: 'edit' })
+    let finish = (): void => undefined
+    const save = keys.track(key.token, () => new Promise<void>((r) => (finish = r)))
+    const first = keys.revoke(key.token)
+    let secondDone = false
+    const second = keys.revoke(key.token).then((cut) => {
+      secondDone = true
+      return cut
+    })
+    await sleep(30)
+    expect(secondDone).toBe(false)
+    finish()
+    await save
+    expect(await first).toBe(true)
+    expect(await second).toBe(false)
+  })
+})
+
+describe('launch: the one command a Claude 01 run may call', () => {
+  it('allows the picture script exactly, plainly and quoted, and nothing else', async () => {
+    const { claudeArgs, claudeRuleProblem } = await import('../../src/main/runner/launch')
+    const spec = { prompt: 'p', cwd: '/w', mcpUrl: 'http://127.0.0.1:1/mcp', token: 't', write: ['/w'], commands: [['/r/gen.sh', '/w', '2']], choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+    const args = claudeArgs(spec)
+    expect(args).toEqual(expect.arrayContaining(['Bash(/r/gen.sh /w 2)', 'Bash("/r/gen.sh" "/w" 2)']))
+    expect(args.filter((a) => a.startsWith('Bash('))).toHaveLength(2)
+    expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('지시에 적힌 명령 하나만')
+    expect(claudeRuleProblem(spec)).toBeNull()
+    expect(claudeRuleProblem({ ...spec, commands: [['/r/gen.sh', '/w"; rm', '2']] })).toContain('명령에')
+    expect(claudeArgs({ ...spec, write: [], commands: [] }).some((a) => a.startsWith('Bash('))).toBe(false)
   })
 })

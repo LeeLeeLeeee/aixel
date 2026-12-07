@@ -32,6 +32,8 @@ export class KeyRing {
   /** Cut tokens and the run each belonged to. */
   private readonly revoked = new Map<string, string>()
   private readonly busy = new Map<string, Set<Promise<unknown>>>()
+  /** Per cut token: the saves it had under way, so every caller of `revoke` waits for the same ones. */
+  private readonly cutting = new Map<string, Promise<void>>()
 
   /** Told when a cut key is used again: a late call of a canceled run (늦은 결과). */
   onLateCall: ((runId: string) => void) | null = null
@@ -48,14 +50,22 @@ export class KeyRing {
 
   /**
    * Cuts a key off at once: every later check refuses it. Resolves when the key's saves already under way have
-   * finished, so after it nothing more is written for this key.
+   * finished, so after it nothing more is written for this key. A second call for the same token waits for the
+   * same saves (and returns false: the first call cut it).
    */
   async revoke(token: string): Promise<boolean> {
+    const pending = this.cutting.get(token)
+    if (pending) {
+      await pending
+      return false
+    }
     const key = this.keys.get(token)
     if (!key) return false
     this.keys.delete(token)
     this.revoked.set(token, key.runId)
-    await Promise.allSettled([...(this.busy.get(token) ?? [])])
+    const done = Promise.allSettled([...(this.busy.get(token) ?? [])]).then(() => undefined)
+    this.cutting.set(token, done)
+    await done
     return true
   }
 

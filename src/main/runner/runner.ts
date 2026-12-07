@@ -34,6 +34,7 @@ import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
 import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, modelProblem, type LaunchSpec } from './launch'
+import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
 export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
@@ -96,10 +97,14 @@ interface RunRecord {
   /** The AI draft started from a given document (처음부터 다시): the result replaces the draft, no cell merge. */
   fresh: boolean
   candidateIds: string[]
+  /** The process and runner running it (null in records made before owners were kept). */
+  owner: RunOwner | null
 }
 
 interface Live<P, S> {
   record: RunRecord
+  /** Queued or running in another process or runner: shown, never launched or stopped from here. */
+  foreign: boolean
   folder: string
   workDir: string
   prepared: P | null
@@ -174,7 +179,15 @@ function parseRecord(value: unknown): RunRecord | null {
   if (value === null || typeof value !== 'object') return null
   const r = value as Partial<RunRecord>
   if (r.version !== RECORD_VERSION || !r.view || !r.request || typeof r.view.runId !== 'string') return null
-  return { version: 1, view: r.view, request: r.request, aiDraft: typeof r.aiDraft === 'string' ? r.aiDraft : null, fresh: r.fresh === true, candidateIds: r.candidateIds ?? [] }
+  return {
+    version: 1,
+    view: r.view,
+    request: r.request,
+    aiDraft: typeof r.aiDraft === 'string' ? r.aiDraft : null,
+    fresh: r.fresh === true,
+    candidateIds: r.candidateIds ?? [],
+    owner: parseOwner(r.owner)
+  }
 }
 
 export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts: RunnerOptions<P, S>): Runner {
@@ -182,19 +195,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const grace = opts.stopGraceMs ?? 5000
   const termDelay = opts.termDelayMs ?? 0
   const runs = new Map<string, Live<P, S>>()
-  /** Libraries whose earlier runs were read from disk. */
-  const loaded = new Map<string, Promise<void>>()
+  /** Per library: the read of its run records under way (one at a time). */
+  const loading = new Map<string, Promise<void>>()
+  const owner = newOwner((runId) => {
+    const l = runs.get(runId)
+    return l !== undefined && !l.foreign && !ended(l.record.view.state)
+  })
 
   const emit = (l: Live<P, S>): void => {
     opts.onChanged?.({ ...l.record.view, progress: { ...l.record.view.progress }, refused: [...l.record.view.refused] })
     opts.bridge.notifyStageChanged?.(l.record.view.target)
   }
   const save = (l: Live<P, S>): Promise<void> => writeJsonAtomic(join(l.folder, 'run.json'), l.record)
-  const update = async (l: Live<P, S>, patch: Partial<RunView>): Promise<void> => {
-    l.record.view = { ...l.record.view, ...patch }
-    await save(l)
-    emit(l)
-  }
 
   const note = (l: Live<P, S>, text: string): void => {
     const line = { at: now(), text: oneLine(text, 300) }
@@ -222,6 +234,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     })
     const l: Live<P, S> = {
       record,
+      foreign: false,
       folder,
       workDir: join(folder, 'work'),
       prepared: null,
@@ -245,19 +258,23 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return l
   }
 
-  /** Reads a library's earlier runs once; runs an earlier app session left queued or running are closed. */
+  /**
+   * Reads the library's run records this runner does not hold: new ones, and those another process or runner was
+   * running last time. A queued or running run is closed only once its owner is gone; until then it is shown
+   * as it is on disk. Results left waiting are checked against the stage (a take-in the app stopped in the middle
+   * of is finished from what the stage holds).
+   */
   const load = (root: string): Promise<void> => {
     const key = resolve(root)
-    const known = loaded.get(key)
-    if (known) return known
-    const reading = (async () => {
+    const reading = (loading.get(key) ?? Promise.resolve()).then(async () => {
       const assets = libraryPaths.assets(key)
       if (!(await exists(assets))) return
       for (const assetId of await readdir(assets)) {
         const dir = join(assets, assetId, 'runs')
         if (!(await exists(dir))) continue
         for (const runId of await readdir(dir)) {
-          if (runs.has(runId)) continue
+          const known = runs.get(runId)
+          if (known && !known.foreign) continue
           const folder = join(dir, runId)
           let record: RunRecord | null = null
           try {
@@ -266,14 +283,22 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             continue
           }
           if (!record) continue
-          const l = makeLive(record, folder)
+          const l = known ?? makeLive(record, folder)
+          l.record = record
           runs.set(runId, l)
-          if (ended(record.view.state)) continue
-          await closeLost(l)
+          if (ended(record.view.state)) {
+            l.foreign = false
+            l.resolveEnded()
+            if (!known) await settleDecision(l)
+            continue
+          }
+          l.foreign = record.owner !== null && (await ownerAlive(record.owner, runId))
+          if (!l.foreign) await closeLost(l)
         }
       }
-    })()
-    loaded.set(key, reading)
+    })
+    const settled = reading.catch(() => undefined)
+    loading.set(key, settled)
     return reading
   }
 
@@ -282,6 +307,34 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, state: 'failed', stopping: false, ahead: null, endedAt: now(), failure: { reason: LOST, detail: null } }
     await save(l)
     l.resolveEnded()
+  }
+
+  /** Whether the stage already holds this run's result: its draft came from the run, or an edit is the run's. */
+  const takenIntoStage = async (l: Live<P, S>): Promise<boolean> => {
+    const { target, runId } = l.record.view
+    const asset = await openAsset(await openLibrary(target.root), target.assetId)
+    const stage = new StageStore<PixelDocument>(asset, target.stageId)
+    if (!(await stage.hasDraft())) return false
+    const draft = await stage.readDraft()
+    if (draft.origin?.runId === runId) return true
+    for (const id of draft.history.done.slice(-50)) if ((await stage.readEdit(id)).author === `run:${runId}`) return true
+    return false
+  }
+
+  /** An ended run read from disk: a decision saved before its AI draft was thrown away, or a take-in cut short. */
+  const settleDecision = async (l: Live<P, S>): Promise<void> => {
+    const { view } = l.record
+    if (view.state !== 'done') return
+    try {
+      if (view.decision === 'waiting' && (await takenIntoStage(l))) {
+        l.record.view = { ...view, decision: 'accepted' }
+        note(l, '앱이 꺼지기 전에 작업본에 넣은 결과라 받아들인 것으로 기록합니다.')
+      } else if (view.decision === 'waiting' || !l.record.aiDraft) return
+      await dropAiDraft(l)
+      await save(l)
+    } catch {
+      /* the asset or stage is gone; the record stays as it is */
+    }
   }
 
   const dropAiDraft = async (l: Live<P, S>): Promise<void> => {
@@ -316,7 +369,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const queued = (): Live<P, S>[] =>
-    [...runs.values()].filter((l) => l.record.view.state === 'queued').sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
+    [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'queued').sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
 
   /** Keeps `ahead` right for every waiting run. */
   const renumberQueue = (): void => {
@@ -329,7 +382,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const pump = (): void => {
-    let running = [...runs.values()].filter((l) => l.record.view.state === 'running').length
+    let running = [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'running').length
     for (const l of queued()) {
       if (running >= limit) break
       running++
@@ -418,21 +471,23 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       lateResultRefused: false
     }
     mkdirSync(join(folder, 'work'), { recursive: true })
-    const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: start?.from === 'document', candidateIds: [] }, folder)
+    const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: start?.from === 'document', candidateIds: [], owner }, folder)
     l.prepared = prepared
+    // A new stage run of the same stage cuts the ones before it (redo). They are picked in the same step that
+    // registers this run, so of two starts that overlap the later one cuts the earlier, never both each other.
+    // Runs another process holds are left to it.
+    const before =
+      request.task.kind === 'check'
+        ? []
+        : libraryRuns(root).filter(
+            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target)
+          )
     runs.set(runId, l)
     if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
     await save(l)
     note(l, `실행 ${number}을(를) 대기열에 넣었습니다.`)
-    // A new stage run of the same stage cuts the one before it (redo).
-    let message: string | null = null
-    if (request.task.kind !== 'check') {
-      const before = libraryRuns(root).filter(
-        (o) => o !== l && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target)
-      )
-      for (const o of before) await cancel(o.record.view.runId, REDO_CANCEL)
-      if (before.length > 0) message = `실행 ${before.map((o) => o.record.view.number).join(', ')}을(를) 끊고 새로 시작합니다`
-    }
+    for (const o of before) await cancel(o.record.view.runId, REDO_CANCEL)
+    const message = before.length > 0 ? `실행 ${before.map((o) => o.record.view.number).join(', ')}을(를) 끊고 새로 시작합니다` : null
     emit(l)
     pump()
     return { ok: true, run: l.record.view, message }
@@ -650,15 +705,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!l) return refuse('없는 실행입니다')
     const { state } = l.record.view
     if (ended(state)) return refuse('이미 끝난 실행입니다', l.record.view)
+    if (l.foreign) return refuse(`다른 프로그램(프로세스 ${l.record.owner?.pid ?? '?'})에서 도는 실행이라 여기서 끊을 수 없습니다`, l.record.view)
     l.cancelRequested = true
     if (state === 'queued') {
       l.record.view = { ...l.record.view, cancelReason: reason }
       await finishCanceled(l)
       return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}을(를) 취소했습니다 · 작업본은 그대로입니다` }
     }
-    await update(l, { stopping: true, cancelReason: reason })
+    l.record.view = { ...l.record.view, stopping: true, cancelReason: reason }
+    emit(l)
     // The key goes first: from here on the run writes nothing, and a save under way finishes before this resolves.
     await cutKey(l)
+    await save(l)
     l.abort?.abort()
     if (termDelay > 0) note(l, `열쇠를 끊었습니다. ${Math.round(termDelay / 1000)}초 뒤 프로그램을 끝냅니다.`)
     if (termDelay > 0) await Promise.race([l.ended, sleep(termDelay)])
@@ -713,7 +771,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
-      outsidePainted: painted ? outsidePainted(cmp.aiCells, painted) : [],
+      // Every cell the AI changed counts, also those the person changed too (overlaps).
+      outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
       beforePreview: await previewDataUrl(base, ctx),
       afterPreview: await previewDataUrl(aiDraft.document, ctx)
@@ -739,11 +798,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
+  /** The decision is saved before the AI draft goes, so a stop in between leaves a decided run, never a lost copy. */
   const decide = async (l: Live<P, S>, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult> => {
-    await dropAiDraft(l)
     l.record.view = { ...l.record.view, decision, message: l.record.view.message }
     note(l, message)
     await save(l)
+    if (l.record.aiDraft) {
+      await dropAiDraft(l)
+      await save(l)
+    }
     emit(l)
     return { ok: true, run: l.record.view, message }
   }
@@ -766,7 +829,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (documentHash(res.document) !== request.aiHash) return refuse('결과가 바뀌었습니다. 다시 보고 받아들여 주세요', view)
         if (!opts.bridge.acceptPixelStage) return refuse('단계 스크립트 결과를 넣을 단계 정보가 없습니다', view)
         await opts.bridge.acceptPixelStage(prepared, res, view.runId, guard)
-        return decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
+        return await decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
       }
       const aiStore = openAiDraft(asset, view.target.stageId, view.runId)
       const aiDraft = await aiStore.readDraft()
@@ -775,7 +838,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (!opts.bridge.acceptFreshDocument) return refuse('새로 시작한 결과를 작업본에 넣을 단계 정보가 없습니다', view)
         if (((await stageDraftHash(asset, view.target.stageId)) ?? '') !== request.draftHash) return refuse('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요', view)
         await opts.bridge.acceptFreshDocument(prepared, aiDraft.document, view.runId, guard)
-        return decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
+        return await decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
       }
       const base = await readAiBase(asset, view.target.stageId, view.runId)
       const reasons = await Promise.all(aiDraft.history.done.map(async (id) => (await aiStore.readEdit(id)).reason))
@@ -797,8 +860,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           }),
         guard
       )
-      return decide(l, 'accepted', taken.taken === 0 ? `실행 ${view.number}: 넣을 칸이 없어 작업본은 그대로입니다` : `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`)
+      return await decide(l, 'accepted', taken.taken === 0 ? `실행 ${view.number}: 넣을 칸이 없어 작업본은 그대로입니다` : `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`)
     } catch (error) {
+      // Kept in the run's record with the result still waiting: the person's draft stays, the result can be
+      // looked at again or the stage run again (the stage says which in its message).
+      note(l, `받아들이지 못했습니다: ${errorText(error)}`)
+      await save(l).catch(() => undefined)
+      emit(l)
       return refuse(errorText(error), l.record.view)
     } finally {
       l.busy = false
@@ -811,7 +879,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { view } = l.record
     if (view.state !== 'done' || view.decision !== 'waiting') return refuse('버릴 결과가 없는 실행입니다', view)
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
-    return decide(l, 'discarded', `실행 ${view.number}의 결과를 버렸습니다 · 작업본은 그대로입니다`)
+    l.busy = true
+    try {
+      return await decide(l, 'discarded', `실행 ${view.number}의 결과를 버렸습니다 · 작업본은 그대로입니다`)
+    } catch (error) {
+      return refuse(errorText(error), l.record.view)
+    } finally {
+      l.busy = false
+    }
   }
 
   // ---------- views ----------
@@ -823,8 +898,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return {
       limit,
       running: mine.filter((l) => l.record.view.state === 'running').map((l) => l.record.view),
-      waiting: queued()
-        .filter((l) => mine.includes(l))
+      waiting: mine
+        .filter((l) => l.record.view.state === 'queued')
+        .sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
         .map((l) => l.record.view),
       recent: mine
         .filter((l) => ended(l.record.view.state))
@@ -902,7 +978,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       emit(l)
     },
     async stopAll(reason) {
-      await Promise.all([...runs.values()].filter((l) => !ended(l.record.view.state)).map((l) => cancel(l.record.view.runId, reason)))
+      await Promise.all([...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state)).map((l) => cancel(l.record.view.runId, reason)))
     }
   }
 }

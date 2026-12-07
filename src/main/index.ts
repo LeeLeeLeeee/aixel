@@ -61,8 +61,17 @@ void app.whenReady().then(registerEditorIpc)
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
 void app.whenReady().then(registerRunIpc)
-app.on('before-quit', () => {
+// The first quit waits until every run is stopped (no CLI outlives the app, records say canceled), then quits.
+let runsStopped = false
+app.on('before-quit', (event) => {
+  if (runsStopped) return
+  event.preventDefault()
   void stopRuns()
+    .catch((error: unknown) => console.warn('실행을 멈추지 못했습니다', error))
+    .finally(() => {
+      runsStopped = true
+      app.quit()
+    })
 })
 
 // Character stages (M2).
