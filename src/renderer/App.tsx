@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
-import { DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
@@ -50,13 +49,11 @@ function Screens(): React.JSX.Element {
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
-    // 05, 06, 07: the editor opens that stage's draft (the part rig screen); other stages open 04.
-    const rigStageId = stageId && (RIG_STAGES.some((s) => s === stageId) || stageId === DIRECTIONS_STAGE) ? stageId : null
-    const editStageId = motionStageId ?? rigStageId
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
+    // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
-        target={{ root: library.root, assetId, ...(editStageId ? { stageId: editStageId } : {}) }}
+        target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={motionStageId ? () => motion() : toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : undefined}

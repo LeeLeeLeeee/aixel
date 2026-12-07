@@ -38,8 +38,18 @@ test('plans and accepts a motion, then opens the cut-specific request from the e
       type: 'result', subtype: 'success',
       result: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] })
     })
+    // A picture-only review opens each picture it may read (its Read(/<path>) rules) before answering.
     await writeFile(join(temp, 'claude'), `#!/bin/sh
 printf '%s\\n' "$$" >> "$AIXEL_TEST_REVIEW_CALLS"
+n=0
+for a in "$@"; do
+  case "$a" in
+    'Read(//'*')')
+      f=\${a#Read(/}; f=\${f%)}; n=$((n + 1))
+      printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"r%s","name":"Read","input":{"file_path":"%s"}}]}}\\n' "$n" "$f"
+      printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r%s","content":[{"type":"image"}]}]}}\\n' "$n" ;;
+  esac
+done
 printf '%s\\n' '${reviewResult}'
 `, { mode: 0o755 })
     const app = await electron.launch({

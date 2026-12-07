@@ -11,7 +11,7 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, directionSetsToAdd as directionSetsAdded, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
@@ -359,8 +359,8 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const graph = characterGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length) return { graph, stages }
-  const directionSetsToAdd = directionSetsAdded(asset.meta, (await readCharacterSpec(asset)).defaults.view)
-  return { graph: { ...graph, directionSetsToAdd }, stages }
+  const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
+  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked }, stages }
 }
 
 export async function confirmStage(target: StageTarget, seenHash: string): Promise<StageView> {

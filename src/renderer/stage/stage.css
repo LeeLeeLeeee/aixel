@@ -562,6 +562,9 @@
 .why-slot {
   min-height: 16px;
 }
+.confirm-card .why-slot {
+  min-height: 2lh;
+}
 .tabs {
   display: grid;
   grid-auto-flow: column;
