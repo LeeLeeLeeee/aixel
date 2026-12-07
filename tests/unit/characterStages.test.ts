@@ -91,6 +91,7 @@ describe('픽셀 캐릭터 단계', () => {
     const { graph, stages } = await listStages(target(DESIGN))
     expect(graph.stages.map(({ id }) => id)).toEqual(PIXEL_CHARACTER_BASE)
     expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty'])
+    expect(stages[0].confirmWhy).toBe('시안을 골라야 확정할 수 있습니다.')
 
     const first = await makeDesign(target(DESIGN))
     const [second] = await appendDesignCandidates(target(DESIGN), [{ bytes: figure('#226644'), fromCandidate: first.id }])
@@ -117,6 +118,20 @@ describe('픽셀 캐릭터 단계', () => {
     expect(await openStage(stage)).toMatchObject({ state: 'review', design: { pickedId: first.id } })
   })
 
+  it('참조가 없는 새 01 요청의 Claude 프롬프트와 생성 프롬프트가 요청 글만 쓰도록 안내한다', async () => {
+    const { target } = await newCharacter()
+    const claude: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }
+    const prepared = await prepareStageRun(setup(target(DESIGN), null, { kind: 'stage' }, claude))
+    const dir = await tempDir()
+    const run = await prepareDesignRun(prepared, dir)
+    const drawingPrompt = await readFile(join(dir, 'prompt.txt'), 'utf8')
+    expect(run.prompt).toContain('gen.sh')
+    expect(run.prompt).toContain(drawingPrompt.trimEnd())
+    expect(drawingPrompt).toContain('참조 없음: 요청 글만으로 그립니다.')
+    expect(drawingPrompt).toContain('오른쪽을 보는 빨간 정령')
+    expect(JSON.parse(await readFile(join(dir, 'design.json'), 'utf8')).references).toEqual([])
+  })
+
   it('프로필의 보기·크기·팔레트와 참고 그림을 캐릭터에 고정한다', async () => {
     const lib = await tempLibrary()
     const profile = {
@@ -135,6 +150,9 @@ describe('픽셀 캐릭터 단계', () => {
     const run = await prepareDesignRun(prepared, dir)
     expect(run.count).toBe(2)
     expect(run.prompt).toContain('키 26칸')
+    expect(run.prompt).toContain('참조 PNG를 전달하세요.')
+    expect(run.prompt).not.toContain('참조 없음')
+    expect(run.prompt).toContain('비교 그림 — ')
     expect(await readFile(join(dir, 'reference-1.png'))).toEqual(figure())
   })
 

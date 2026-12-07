@@ -384,6 +384,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (p.message) return p.message
     if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · 대기열에 있습니다. ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}`
     if (run && going) {
+      if (stage.def.candidates && run.task.kind !== 'check') {
+        return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
+      }
       return run.worker.type === 'app'
         ? `실행 ${run.number} · ${stage.def.label} 스크립트가 돌고 있습니다. 끝나면 결과를 보고 받아들이거나 버립니다.`
         : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`

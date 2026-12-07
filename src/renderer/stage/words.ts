@@ -263,7 +263,7 @@ export function queueText(running: number, waiting: number): string {
 /** 이름 (비우면 요청 글에서 지음): the request's first phrase, short. */
 export function nameFromRequest(request: string): string {
   const first = request.trim().split(/[.,!?。\n]/)[0]?.trim() ?? ''
-  return first.length > 16 ? first.slice(0, 16).trim() : first
+  return first.match(/^.{1,16}(?=\s|$)/u)?.[0].trimEnd() || first.split(/\s/, 1)[0]
 }
 
 export { josa }
