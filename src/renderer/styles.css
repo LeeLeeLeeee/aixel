@@ -390,6 +390,7 @@ h1 {
 }
 .run-choice {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .run-choice .run-pick > span {
@@ -405,5 +406,5 @@ h1 {
 }
 
 /* 새 에셋 요청의 크기 칸 */
-.size-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .size-field { display: flex; flex-direction: column; gap: 2px; }

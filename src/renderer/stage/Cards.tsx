@@ -151,7 +151,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, picksMissing, busy, onAccept, onDiscard, painted }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -160,23 +160,28 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   onReload: () => void
   keep: Map<string, 'mine' | 'ai'>
   onKeep: (cell: OverlapCell, choice: 'mine' | 'ai') => void
+  onKeepAll: (choice: 'mine' | 'ai') => void
   picksMissing: number
   busy: boolean
   onAccept: () => void
   onDiscard: () => void
   painted: boolean
 }): React.JSX.Element {
+  const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
   const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
+  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
       <div className="card-head">
         <h3>
-          실행 {run.number} 결과 <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
+          실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
         </h3>
-        <span className="hint">
-          바뀐 칸 {changed}개{painted && result ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
-        </span>
+        {!script && result ? (
+          <span className="hint">
+            바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
+          </span>
+        ) : null}
       </div>
       <p className="strong">범위: {scope}</p>
       {error ? (
@@ -203,6 +208,10 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           <p className="strong">
             {picksMissing > 0 ? `겹친 칸 ${result.overlaps.length}개를 먼저 고르세요 · 실행 중에 내가 고친 칸입니다` : `겹친 칸 ${result.overlaps.length}개 · 모두 골랐습니다`}
           </p>
+          <div className="act-row">
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onKeepAll('mine')}>모두 내 것</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onKeepAll('ai')}>모두 AI 것</button>
+          </div>
           <ul className="overlap-list">
             {result.overlaps.map((cell) => {
               const choice = keep.get(cellKey(cell)) ?? null
@@ -213,10 +222,10 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
                   </span>
                   <span className="hint overlap-state">{choice === 'mine' ? '내 것 남김' : choice === 'ai' ? 'AI 것 남김' : '고르기 전'}</span>
                   <span className="seg">
-                    <button type="button" aria-pressed={choice === 'mine'} onClick={() => onKeep(cell, 'mine')}>
+                    <button type="button" aria-pressed={choice === 'mine'} disabled={busy} onClick={() => onKeep(cell, 'mine')}>
                       내 것 <Swatch color={cell.mine} /> <span className="mono">{cell.mine ?? '투명'}</span>
                     </button>
-                    <button type="button" aria-pressed={choice === 'ai'} onClick={() => onKeep(cell, 'ai')}>
+                    <button type="button" aria-pressed={choice === 'ai'} disabled={busy} onClick={() => onKeep(cell, 'ai')}>
                       AI 것 <Swatch color={cell.ai} /> <span className="mono">{cell.ai ?? '투명'}</span>
                     </button>
                   </span>
@@ -226,7 +235,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {result && result.overlaps.length === 0 ? (
+      {!script && result && result.overlaps.length === 0 ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
       <div className="two-btn">
@@ -237,7 +246,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           받아들이기
         </button>
       </div>
-      <p className="hint">{acceptWhy ?? '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'}</p>
+      <p className="hint">{acceptWhy ?? acceptText}</p>
     </section>
   )
 }
@@ -294,6 +303,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   }
   if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
+  if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
 }
 

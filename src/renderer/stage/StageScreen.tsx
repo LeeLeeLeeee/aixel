@@ -149,6 +149,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const run = stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
+  const scriptWaiting = waiting && run.worker.type === 'app'
+  const designRedos = new Map<string, string | null>()
+  if (stage.def.candidates) {
+    for (const item of runs) {
+      if (item.target.stageId === stage.def.id && item.task.kind === 'redo') designRedos.set(item.runId, item.task.redo.reason)
+    }
+  }
   const stopped = run ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
@@ -287,7 +294,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     p.setBusy(true)
     try {
       const r = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks })
-      p.setMessage(r.ok ? r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.` : r.error)
+      if (!r.ok) return p.setMessage(r.error)
+      const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
+      if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
+      else p.setMessage(message)
     } finally {
       p.setBusy(false)
     }
@@ -368,6 +378,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       if (sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
       return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
     }
+    if (scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
     if (sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
     if (stage.draft) {
       const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, p.labels) ?? '빈 그림'}에서 시작`
@@ -411,12 +422,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   ]
   const picture = (() => {
     if (stage.def.candidates) {
-      return <Candidates stage={stage} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
+      return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
     }
     if (waiting && result && result.afterPreview) {
-      const before = stage.draft?.preview ?? result.beforePreview ?? null
-      const beforeLabel = stage.draft ? '지금 작업본' : 'AI가 받은 그림'
-      const afterLabel = picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
+      const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
+      const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
+      const before = stage.draft?.preview ?? inputPreview ?? result.beforePreview ?? null
+      const beforeLabel = stage.draft ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
+      const afterLabel = scriptWaiting ? '스크립트 결과' :
+        picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
       return split ? (
         <SideBySide left={before} right={merged} leftLabel={beforeLabel} rightLabel={afterLabel} leftMarks={[]} rightMarks={resultMarks} backdrop={backdrop} caption={null} />
       ) : (
@@ -480,11 +494,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
-      const first = list.filter((c) => !c.fromCandidate).length
+      const first = list.filter((c) => !c.fromCandidate && !(c.runId && designRedos.has(c.runId))).length
       return list.length ? `시안 ${list.length}장 · 첫 요청 ${first}장${list.length - first ? `, 다시 요청 ${list.length - first}장` : ''}` : ''
     }
     if (painting) return `칠한 곳 ${form.painted.length}칸`
-    if (waiting && result) return `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
+    if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
     return ''
@@ -505,7 +519,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           error={resultError}
           onReload={() => setReread(reread + 1)}
           keep={keep}
-          onKeep={(cell, choice) => setKeep(new Map(keep).set(cellKey(cell), choice))}
+          onKeep={(cell, choice) => setKeep((current) => new Map(current).set(cellKey(cell), choice))}
+          onKeepAll={(choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice])))}
           picksMissing={picksMissing}
           busy={p.busy}
           onAccept={() => void accept()}
@@ -765,7 +780,13 @@ function formatDay(iso: string): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
-function Candidates({ stage, backdrop, onPick, disabled }: { stage: StageView; backdrop: Backdrop; onPick: (id: string) => void; disabled: boolean }): React.JSX.Element {
+function Candidates({ stage, redos, backdrop, onPick, disabled }: {
+  stage: StageView
+  redos: Map<string, string | null>
+  backdrop: Backdrop
+  onPick: (id: string) => void
+  disabled: boolean
+}): React.JSX.Element {
   const list = stage.design?.candidates ?? []
   const byId = new Map(list.map((c) => [c.id, c]))
   const confirmed = new Map((stage.design?.confirmed ?? []).map((c) => [c.candidateId, c.version]))
@@ -782,6 +803,8 @@ function Candidates({ stage, backdrop, onPick, disabled }: { stage: StageView; b
         const picked = stage.design?.pickedId === c.id
         const checks = (stage.checks?.checks ?? []).filter((k) => k.candidateId === c.id).map((k) => `${k.label} ${k.amount}`)
         const from = c.fromCandidate ? byId.get(c.fromCandidate) : null
+        const redo = c.fromCandidate || (c.runId && redos.has(c.runId))
+        const reason = c.runId ? redos.get(c.runId) : null
         const version = confirmed.get(c.id)
         return (
           <button key={c.id} type="button" className="cand" aria-pressed={picked} disabled={disabled} onClick={() => onPick(c.id)}>
@@ -794,8 +817,9 @@ function Candidates({ stage, backdrop, onPick, disabled }: { stage: StageView; b
               {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
             </span>
             <span className="ver-line">
-              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool} · {formatDay(c.createdAt)}
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool} · {formatDay(c.createdAt)}
             </span>
+            {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
             <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>
           </button>
         )

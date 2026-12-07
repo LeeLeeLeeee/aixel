@@ -89,11 +89,14 @@ function observeAsset(sender: WebContents, target: AssetTarget): void {
   let entry = watchers.get(key)
   if (!entry) {
     let timer: NodeJS.Timeout | undefined
+    let revision = 0
     const senders = new Set<WebContents>()
     const schedule = (): void => {
+      const current = ++revision
       clearTimeout(timer)
       timer = setTimeout(() => {
         void listStages(target).then(({ stages }) => {
+          if (current !== revision) return
           for (const receiver of senders) {
             if (receiver.isDestroyed()) continue
             for (const stage of stages) receiver.send(STAGE_IPC.changed, withRun(target.root, stage))

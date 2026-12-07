@@ -313,12 +313,16 @@ with open('checks.json', 'w') as report:
     const historical = await prepareStageRun({ ...request, inputVersion: 1 }, { pythonPath })
     expect(historical.inputs).toMatchObject([{ stageId: PIXEL, version: 1 }])
     await acceptPixelStage(historical, await runPixelStage(historical, await tempDir()), 'clean-old')
-    const fromOld = await confirmStage(stage, hash(await openStage(stage)))
-    expect(fromOld.versions[1].inputs).toMatchObject([{ stageId: PIXEL, version: 1 }])
+    const fromOld = await openStage(stage)
+    expect(fromOld).toMatchObject({
+      state: 'confirmed', versions: clean.versions, draft: { startedFrom: { version: 1 } },
+      confirmWhy: '같은 결과라 새 판을 만들지 않았습니다.'
+    })
+    await expect(confirmStage(stage, hash(fromOld))).rejects.toThrow('같은 결과라 새 판을 만들지 않았습니다.')
     const fresh = await prepareStageRun(setup(stage, fromOld, restartTask), { pythonPath })
     await acceptPixelStage(fresh, await runPixelStage(fresh, await tempDir()), 'clean-new')
     const fromNew = await confirmStage(stage, hash(await openStage(stage)))
-    expect(fromNew.versions[2].inputs).toMatchObject([{ stageId: PIXEL, version: 2 }])
+    expect(fromNew.versions[1].inputs).toMatchObject([{ stageId: PIXEL, version: 2 }])
     expect((await openStage(target(PIXEL))).versions.map(({ version }) => version)).toEqual([1, 2])
   }, 25_000)
 
@@ -391,6 +395,10 @@ with open('checks.json', 'w') as report:
 
     const again = await prepare(CLEAN, cleanConfirmed, { kind: 'redo', redo: { kind: 'restart', reason: null } })
     await acceptPixelStage(again, await runPixelStage(again, await tempDir()), 'clean-2')
+    const same = await openStage(target(CLEAN))
+    expect(same.versions).toEqual(cleanConfirmed.versions)
+    expect((await openStage(target(TOUCH))).state).toBe('confirmed')
+    await editBody(new StageStore<PixelDocument>(asset, CLEAN), asset, hash(same))
     await confirmStage(target(CLEAN), hash(await openStage(target(CLEAN))))
     expect((await openStage(target(PIXEL))).versions).toHaveLength(1)
 

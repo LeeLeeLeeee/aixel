@@ -5,7 +5,7 @@
  * Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { CellPoint, DesignRedo, RedoRequest, StageId } from './stages'
+import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -192,6 +192,7 @@ export interface RunAcceptRequest {
 }
 
 export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }
+export type RunAcceptResult = RunActResult & ({ ok: false } | { ok: true; stage: StageView | null })
 
 // ── 대기열 ─────────────────────────────────────────────────
 
@@ -224,7 +225,8 @@ export interface AixelRunsApi {
   cancelRun(runId: string): Promise<RunActResult>
   /** Null result while the run is not `done`. */
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
-  acceptRun(request: RunAcceptRequest): Promise<RunActResult>
+  /** The refreshed stage includes the accepted draft's hash for the next request. */
+  acceptRun(request: RunAcceptRequest): Promise<RunAcceptResult>
   discardRun(runId: string): Promise<RunActResult>
   /** Every run of the library (queue view). */
   runQueue(root: string): Promise<RunQueueView>

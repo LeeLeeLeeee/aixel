@@ -12,6 +12,7 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates } from '../../src/core/stages'
 import type { AixelRunsApi } from '../../src/shared/runs'
+import { STAGE_IPC } from '../../src/shared/stages'
 
 // The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
 // Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
@@ -72,6 +73,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.locator('#new-tool').selectOption('codex')
     await expect(page.getByRole('combobox', { name: '계정', exact: true })).toHaveValue(account)
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-default-model')
+    expect(await page.locator('.lib-side').evaluate((side) => side.scrollWidth - side.clientWidth)).toBe(0)
 
     // 빈 라이브러리: 요청 글이 없으면 만들 수 없고, 까닭이 버튼 밑에 있습니다.
     await expect(page.locator('h1')).toContainText('시험 라이브러리')
@@ -105,6 +107,15 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
       { file: join(SRC, 'cand3.png'), tool: 'codex', note: '꼬리를 길게 하고 눈을 키웠습니다' }
     ])
     await expect(page.locator('.cand')).toHaveCount(3, { timeout: 15_000 })
+    // An unpicked candidate has no source ID, even when it comes from a redo.
+    await writeFile(plan, JSON.stringify({ designFile: join(SRC, 'cand1.png') }))
+    await page.getByLabel('시안 수').selectOption('1')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('깃털을 더 크게 그려 주세요')
+    await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.locator('.cand')).toHaveCount(4, { timeout: 60_000 })
+    await expect(page.locator('.cand').nth(3)).toContainText('다시 요청 · codex')
+    await expect(page.locator('.cand').nth(3)).toContainText('요청 이유 「깃털을 더 크게 그려 주세요」')
+    await expect(page.locator('.pic-summary')).toHaveText('시안 4장 · 첫 요청 3장, 다시 요청 1장')
     await page.locator('.cand').nth(1).click()
     await expect(page.getByRole('button', { name: '시안 2로 확정' })).toBeEnabled()
     await shot(page, '2-0-stage-design')
@@ -119,6 +130,11 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '2-x-pixel-start')
     await page.getByRole('button', { name: '실행', exact: true }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await expect(page.locator('.stage-title')).toContainText('스크립트 결과')
+    await expect(page.locator('.pic-tag-left')).toHaveText('01 디자인 v1')
+    await expect(page.locator('.pic-area .pic-layer').first().locator('img')).toHaveCount(1)
+    await expect(page.getByText('바뀐 칸 0개', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.pic-summary')).not.toContainText('AI가 받은 작업본')
     await shot(page, '2-3x-pixel-result')
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
@@ -129,6 +145,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
     await expect(box(page, '03 정리')).toContainText('v1 확정')
+    await expect(page.getByText('정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.')).toBeVisible()
 
     // 04 손질 starts from 03 v1.
     await box(page, '04 손질').click()
@@ -186,20 +203,42 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     // The right-hand picture is what accepting leaves: the person's colour until the overlap is picked.
     await expect.poll(() => shownColor(page, cell)).toBe(others[1])
     await shot(page, '2-3-stage-result')
-    await page.locator('.overlap-row').getByRole('button', { name: /AI 것/ }).click()
+    await expect(page.locator('.overlap-list')).toHaveCSS('overflow-y', 'visible')
+    await expect(page.locator('.overlap-state')).toHaveCSS('white-space', 'nowrap')
+    await page.getByRole('button', { name: '모두 AI 것' }).click()
     await expect.poll(() => shownColor(page, cell)).toBe(others[0])
-    await page.locator('.overlap-row').getByRole('button', { name: /내 것/ }).click()
+    await page.getByRole('button', { name: '모두 내 것' }).click()
     await expect.poll(() => shownColor(page, cell)).toBe(others[1])
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled()
     await shot(page, '2-3a-overlap-mine')
+
+    // Suppress stage watcher updates until a redo begins. Its hash must come from accepting.
+    await page.locator('.overlap-row').getByRole('button', { name: /AI 것/ }).click()
+    await app.evaluate(({ BrowserWindow }, stageChannel) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      const send = contents.send
+      contents.send = function (channel, ...args) {
+        if (channel !== stageChannel) send.call(this, channel, ...args)
+      }
+      const scope = globalThis as typeof globalThis & { resumeStageUpdates?: () => void }
+      scope.resumeStageUpdates = () => {
+        contents.send = send
+        delete scope.resumeStageUpdates
+      }
+    }, STAGE_IPC.changed)
     await page.getByRole('button', { name: '받아들이기' }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
-    expect((await gridOf((await touch.readDraft()).document)).cells[filled]).toBe(others[1])
+    expect((await gridOf((await touch.readDraft()).document)).cells[filled]).toBe(others[0])
 
     // A run canceled while it waits: the draft stays, a late result is refused.
-    await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before: others[1], after: others[0] }], [{ ...cell, before: others[0], after: others[1] }]], waitAfterFirstMs: 15_000 }))
+    await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before: others[0], after: others[1] }], [{ ...cell, before: others[1], after: others[0] }]], waitAfterFirstMs: 15_000 }))
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('다시 한 번')
     await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
+    await app.evaluate(() => {
+      const scope = globalThis as typeof globalThis & { resumeStageUpdates?: () => void }
+      scope.resumeStageUpdates?.()
+    })
     await page.getByRole('button', { name: '실행 취소' }).click({ timeout: 30_000 })
     await expect(page.locator('.stage-message')).toContainText('취소했습니다', { timeout: 30_000 })
     await shot(page, '2-1h-canceled')
@@ -260,10 +299,27 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: 'v1로 확정' }).click()
     await expect(box(page, '04 손질')).toContainText('v1 확정')
 
-    // 02 again: a new 02 version flows into 03, and 04 says 앞이 바뀜.
+    // The deterministic result keeps 02 v1 and does not enqueue another 03.
     await box(page, '02 픽셀').click()
+    await expect(page.getByText('정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.')).toBeVisible()
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('외곽선을 정리해 주세요')
     await page.getByRole('button', { name: '다시 요청' }).click()
+    await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
+    await page.getByRole('button', { name: '받아들이기' }).click()
+    await expect(page.locator('.confirm-card')).toContainText('같은 결과라 새 판을 만들지 않았습니다.')
+    await expect(page.getByRole('button', { name: 'v2로 확정' })).toBeDisabled()
+    expect(await workers('03-clean')).toHaveLength(1)
+    await expect(box(page, '04 손질')).toContainText('v1 확정')
+
+    // A different 02 version flows into 03, and 04 says 앞이 바뀜.
+    await box(page, '01 디자인').click()
+    await page.locator('.cand').first().click()
+    await page.getByRole('button', { name: '시안 1로 확정' }).click()
+    await expect(box(page, '01 디자인')).toContainText('v2 확정')
+    await box(page, '02 픽셀').click()
+    await page.getByRole('button', { name: /01 디자인 v2에서 다시 시작/ }).click()
+    await page.getByRole('tab', { name: '처음부터 다시' }).click()
+    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v2로 확정' }).click()

@@ -30,13 +30,13 @@ const editorApi: AixelEditorApi = {
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
 
 // AI runs (M2).
-import { RUN_IPC, type AixelRunsApi, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
+import { RUN_IPC, type AixelRunsApi, type RunAcceptResult, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
 
 const runsApi: AixelRunsApi = {
   startRun: (request) => ipcRenderer.invoke(RUN_IPC.start, request) as Promise<RunActResult>,
   cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult>,
   runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
-  acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunActResult>,
+  acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunAcceptResult>,
   discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
   runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,
   assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,

@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { RUN_IPC, type RunAcceptRequest, type RunStartRequest } from '../../shared/runs'
+import { openStage } from '../../core/stages'
+import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
 
@@ -20,7 +21,12 @@ export function registerRunIpc(): void {
       return { ok: false, error: errorText(error) }
     }
   })
-  ipcMain.handle(RUN_IPC.accept, (_e, request: RunAcceptRequest) => runs.accept(request))
+  ipcMain.handle(RUN_IPC.accept, async (_e, request: RunAcceptRequest): Promise<RunAcceptResult> => {
+    const accepted = await runs.accept(request)
+    if (!accepted.ok) return accepted
+    const stage = await openStage(accepted.run.target).catch(() => null)
+    return { ...accepted, stage }
+  })
   ipcMain.handle(RUN_IPC.discard, (_e, runId: string) => runs.discard(runId))
   ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))

@@ -562,10 +562,6 @@
   gap: 16px;
   min-height: 0;
 }
-.overlap-list {
-  max-height: 120px;
-  overflow: auto;
-}
 .overlap-row {
   display: flex;
   align-items: center;
@@ -578,6 +574,7 @@
 }
 .overlap-state {
   flex: 1;
+  white-space: nowrap;
 }
 .overlap-row .seg button {
   display: inline-flex;
