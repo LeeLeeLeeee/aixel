@@ -77,11 +77,11 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   if (design?.pick) {
     const { output, source } = await readAssetOutput(asset.lib.root, design)
     if (output.shape === 'picture-set') {
-      for (const name of selected) {
+      for (const [index, name] of selected.entries()) {
         const cut = design.pick.directions.find(({ id }) => id === name)?.frames[0]
         const guide = cut && output.set.directions.find(({ id }) => id === name)?.frames[cut.frame]
         if (!guide) continue
-        const filename = `reference-${name}.png`
+        const filename = `reference-${String(index + 3).padStart(2, '0')}-${name}.png`
         const path = join(dir, filename)
         await writeFile(path, await source.blobs.get(guide.blob))
         images.push(path)

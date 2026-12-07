@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { REPEAT_LABELS } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
@@ -259,8 +260,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const scope = redo?.kind === 'painted' ? `고칠 곳 (x, y)\n${redo.cells.map(({ x, y }) => `(${x}, ${y})`).join(' ')}`
       : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
     const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-      `기준\n${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · ${spec.defaults.canvas.width}×${spec.defaults.canvas.height} ${tile ? '' : `· 키 ${spec.defaults.characterHeight}칸`}`.trimEnd(),
-      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
+      `기준 캔버스 ${spec.defaults.canvas.width}×${spec.defaults.canvas.height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}`,
+      ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
+        spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
     return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
   })
 }
@@ -537,29 +539,49 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const dirPath = resolve(dir)
   const out = join(dirPath, 'out')
   await mkdir(out, { recursive: true })
-  const refs = []
-  for (const [i, { name, blob }] of spec.references.entries()) {
-    const file = join(dirPath, `reference-${i + 1}.png`)
-    await writeFile(file, await asset.blobs.get(blob))
-    refs.push({ name, file })
-  }
+  const refs: { name: string; file: string }[] = []
   const addReference = async (name: string, filename: string, bytes: Uint8Array): Promise<void> => {
-    const file = join(dirPath, filename)
+    const order = String(refs.length + 1).padStart(3, '0')
+    const file = join(dirPath, `reference-auto-${order}-${filename}`)
     await writeFile(file, bytes)
     refs.push({ name, file })
   }
+  for (const [index, { name, blob }] of spec.references.entries()) {
+    const file = join(dirPath, `reference-${index + 1}.png`)
+    await writeFile(file, await asset.blobs.get(blob))
+    refs.push({ name, file })
+  }
   const tile = await readTileRequest(asset)
-  if (tile?.settings.kind === 'tileset') {
-    await addReference('섬 본보기', 'island-guide.png', tilesetReferencePng(tile.settings.tileset))
+  const settings = tile?.settings
+  const viewLabel = (view: 'side' | 'top-down' | 'quarter') => ({ side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' })[view]
+  const rules: string[] = []
+  if (settings?.kind === 'material') {
+    const { tileSize, view, repeat, variants } = settings.material
+    rules.push(`${viewLabel(view)} · 한 칸 ${tileSize}px · 논리 견본 ${tileSize * 2}×${tileSize * 2}칸 · ${REPEAT_LABELS[repeat]} 반복 · 변형 ${variants}장`)
+  } else if (settings?.kind === 'tileset') {
+    const shape = settings.tileset
+    rules.push(`${viewLabel(shape.view)} · 한 칸 ${shape.tileSize}px · 경계 타일 ${shape.layout}장`)
+    if (shape.layout === 47) rules.push('섬 오른쪽에 위 재질 변형 견본을 4×4칸으로 그립니다.')
+    await addReference('섬 본보기', 'tileset-ref.png', tilesetReferencePng(shape))
     const materials = await tileMaterialPictures(prepared)
-    for (const side of ['upper', 'lower'] as const) {
-      const material = materials[side]
-      if (material) await addReference(side === 'upper' ? '위 재질 첫 타일' : '아래 재질 첫 타일', `material-${side}.png`, material.bytes)
+    const palette = new Set([...(spec.defaults.palette ?? []), ...Object.values(materials).flatMap(({ palette }) => palette)])
+    if (palette.size > 64) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+    if (palette.size) {
+      rules.push(spec.defaults.palette ? `합친 팔레트 ${[...palette].join(' ')}` : `재질에서 유지할 색 ${[...palette].join(' ')}`)
     }
-  } else if (tile?.settings.kind === 'wall') {
-    const { frame, room } = wallReferencePngs(tile.settings.wall)
-    await addReference('벽 조각 틀', 'wall-frame.png', frame)
-    await addReference('이은 방 본보기', 'wall-room.png', room)
+    for (const side of ['upper', 'lower'] as const) {
+      const label = side === 'upper' ? '위 재질' : '아래 재질'
+      const choice = shape[side]
+      const material = materials[side]
+      if (choice.source === 'words') rules.push(`${label} · ${choice.description}`)
+      if (material) await addReference(`${label} 첫 타일`, `material-${side}.png`, material.bytes)
+    }
+  } else if (settings?.kind === 'wall') {
+    const { tileSize, height, layout } = settings.wall
+    rules.push(`쿼터뷰 · 한 칸 ${tileSize}px · 벽 높이 ${height}칸 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
+    const { frame, room } = wallReferencePngs(settings.wall)
+    await addReference('벽 조각 틀', 'wall-ref.png', frame)
+    await addReference('이은 방 본보기', 'wall-ref-room.png', room)
   }
   for (const pin of prepared.inputs) {
     if (!isAssetInputRef(pin) || pin.slot !== 'design' || !pin.pick) continue
@@ -588,7 +610,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const references = refs.length
     ? refs.map(({ name, file }) => `${name} — ${file}`).join('\n')
     : '참조 없음: 요청 글만으로 그립니다.'
-  const drawingPrompt = [prepared.prompt, references].join('\n\n')
+  const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
