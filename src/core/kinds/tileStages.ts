@@ -1,0 +1,54 @@
+import type { AssetInputSlot } from '../../shared/assetInputs'
+import type { StageDef } from '../../shared/stages'
+import {
+  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, materialCanvas, tileKindSettingsProblem,
+  tilesetCanvas, wallSlots, type TileKind, type TileKindSettings
+} from '../../shared/tileKinds'
+import { TOUCH } from '../stages/character'
+import { base, withCanvas } from './registry'
+import type { TileKindStages } from './tileRegistry'
+
+export function isTileKind(kind: string): kind is TileKind {
+  return kind === 'material' || kind === 'tileset' || kind === 'wall'
+}
+
+export function tileInputSlots(settings: TileKindSettings): AssetInputSlot[] {
+  if (settings.kind !== 'tileset') return []
+  const sides = ['upper', 'lower'] as const
+  return sides.flatMap((side) => settings.tileset[side].source === 'asset' ? [{
+    id: side, label: side === 'upper' ? '위 재질' : '아래 재질', stageId: '01-design',
+    shape: 'picture', kinds: ['material'], required: true
+  }] : [])
+}
+
+function entry(kind: TileKind, id: string): TileKindStages {
+  return {
+    kind,
+    defaults(settings, profile) {
+      if (settings.kind !== kind) throw new Error('종류와 설정이 맞지 않습니다')
+      const problem = tileKindSettingsProblem(settings)
+      if (problem) throw new Error(problem)
+      const canvas = settings.kind === 'material' ? materialCanvas(settings.material) :
+        settings.kind === 'tileset' ? tilesetCanvas(settings.tileset) : wallSlots(settings.wall)
+      const view = settings.kind === 'material' ? settings.material.view : settings.kind === 'tileset' ? settings.tileset.view : settings.wall.view
+      const fit = settings.kind === 'material' ? 'tile' : settings.kind === 'tileset' ? 'island' : 'wall'
+      return { ...withCanvas(profile, { width: canvas.width, height: canvas.height }, canvas.height, fit), view: view === 'top-down' ? 'top' : 'side' }
+    },
+    graph(asset) {
+      const finish: StageDef = {
+        id, label: '05 마무리', branch: 'base', runner: 'script', inputs: [TOUCH],
+        candidates: false, editable: kind !== 'wall', autoNext: null, kindPanel: kind,
+        ...(kind === 'wall' ? {} : { redoRunner: 'ai' })
+      }
+      return { kind, method: asset.meta.method, stages: [...base(kind), finish], exportStage: id }
+    },
+    exportStage: () => id,
+    assetInputs: (request) => tileInputSlots(request.settings)
+  }
+}
+
+export const TILE_KIND_STAGES: Readonly<Record<TileKind, TileKindStages>> = {
+  material: entry('material', MATERIAL_FINISH_STAGE),
+  tileset: entry('tileset', TILESET_FINISH_STAGE),
+  wall: entry('wall', WALL_FINISH_STAGE)
+}

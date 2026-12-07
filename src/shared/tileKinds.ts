@@ -76,7 +76,7 @@ export interface TilesetSettings {
   view: TileView
   /** 16: corner masks on a half-tile shifted layer (dual grid). 47: eight-neighbour masks for per-cell terrain. */
   layout: TilesetLayout
-  /** 위 재질(땅) and 아래 재질(빈 곳). Not the same material, not the same words. Words are 1–200 characters. */
+  /** 위 재질(땅) and 아래 재질(빈 곳). Slots are independent. Descriptions must differ. Words are 1–200 characters. */
   upper: TilesetMaterialChoice
   lower: TilesetMaterialChoice
 }
@@ -267,7 +267,6 @@ function wordsProblem(choice: TilesetMaterialChoice): string | null {
 }
 
 function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boolean {
-  if (a.source === 'asset' && b.source === 'asset') return a.assetId === b.assetId
   if (a.source === 'words' && b.source === 'words') return a.description.trim() === b.description.trim()
   return false
 }

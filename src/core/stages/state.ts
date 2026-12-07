@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { PictureSetPick } from '../../shared/assetInputs'
+import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
+import { assetInputViews, choiceRef, latestAssetInput, pickPictureSet, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -16,7 +19,7 @@ import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionSetsToAdd as directionSetsAdded, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
-import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
@@ -25,7 +28,7 @@ import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
-type CandidateRecord = Omit<DesignCandidate, 'preview'>
+type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs'> & { inputs?: InputRef[] }
 
 interface StageArtifacts {
   checks: StageCheck[]
@@ -55,7 +58,11 @@ export async function readPinned(asset: AssetHandle, input: InputRef): Promise<P
 
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
-  return inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
+  const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
+  if (ctx.id !== DESIGN) return own
+  const foreign = await Promise.all((await readAssetInputs(ctx.asset)).map((choice) =>
+    latestAssetInput(ctx.asset, choiceRef(choice)).catch(() => null)))
+  return [...own, ...foreign.flatMap((value) => value ? [value.ref] : [])]
 }
 
 export async function readDraft(ctx: StageContext): Promise<PixelDraft | null> {
@@ -74,6 +81,36 @@ export async function selectedRestartInput(ctx: StageContext, origin: DraftOrigi
   if (choice.originHash === hashJson(origin ?? null)) return latest.find((input) => hashJson(input) === hashJson(choice.input))
 }
 
+type DesignChoice = { choice: UpstreamChoice; latest: AssetInputRef }
+
+const designChoicesPath = (ctx: StageContext): string => join(store(ctx).dir, 'design-input-state.json')
+
+async function designChoices(ctx: StageContext): Promise<DesignChoice[]> {
+  const path = designChoicesPath(ctx)
+  return await exists(path) ? await readJson(path) as DesignChoice[] : []
+}
+
+async function initialDesignInputs(ctx: StageContext): Promise<AssetInputRef[]> {
+  return (await readAssetInputs(ctx.asset)).map(choiceRef)
+}
+
+export async function designRunInputs(ctx: StageContext, used: InputRef[] | undefined, latest: InputRef[]): Promise<InputRef[]> {
+  const chosen = await designChoices(ctx)
+  const initial = await initialDesignInputs(ctx)
+  const base = initial.map((pin) => used?.find((input) => inputKey(input) === inputKey(pin)) ?? pin)
+  return base.map((input) => {
+    const current = latest.find((ref) => inputKey(ref) === inputKey(input))
+    const decision = chosen.find(({ latest }) => sameInput(latest, current))
+    if (current && current.version > input.version && !decision) throw new Error('바뀐 입력 판을 어떻게 쓸지 먼저 골라 주세요')
+    return decision?.choice === 'restart' ? decision.latest : input
+  })
+}
+
+function sameInput(input: InputRef, other: InputRef | undefined): boolean {
+  return !!other && inputKey(input) === inputKey(other) && input.assetId === other.assetId &&
+    input.stageId === other.stageId && input.version === other.version && input.hash === other.hash
+}
+
 async function comparePicture(asset: AssetHandle, doc: PixelDocument) {
   const first = doc.layers[0]
   if (doc.layers.length === 1 && first.kind === 'reference') return decodePng(await asset.blobs.get(first.image))
@@ -84,11 +121,20 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
   const newest = await newestInputs(ctx)
   const changes: UpstreamChange[] = []
   for (const used of state.inputs) {
-    const latest = newest.find((input) => input.stageId === used.stageId)
-    if (!latest || latest.version <= used.version || state.kept?.some((input) => hashJson(input) === hashJson(latest))) continue
+    const latest = newest.find((input) => inputKey(input) === inputKey(used))
+    if (!latest || latest.version <= used.version || state.kept?.some((input) => sameInput(input, latest))) continue
+    if (isAssetInputRef(used)) {
+      const input = (await assetInputViews(ctx.asset, [used])).find(({ slot }) => slot === used.slot)
+      if (input?.source) {
+        const { name, assetId } = input.source
+        changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: [],
+          asset: { slot: used.slot, source: { name, assetId }, text: `${input.label} 「${name}」 v${used.version} → v${latest.version}` } })
+      }
+      continue
+    }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
     const [a, b] = await Promise.all([comparePicture(ctx.asset, before.document), comparePicture(ctx.asset, after.document)])
-    changes.push({ stageId: used.stageId, used, latest, changedCells: changedCells(a, b) })
+    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: changedCells(a, b) })
   }
   return changes
 }
@@ -103,7 +149,10 @@ export async function readCandidates(asset: AssetHandle): Promise<CandidateRecor
 }
 
 async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Promise<DesignCandidate> {
-  return { ...candidate, preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })) }
+  const { inputs, ...visible } = candidate
+  const assetInputs = inputs?.length ? (await assetInputViews(asset, inputs)).flatMap(({ slot, label, source, used }) =>
+    used ? [{ slot, label, source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
+  return { ...visible, assetInputs, preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })) }
 }
 
 export interface CandidateInput {
@@ -113,35 +162,59 @@ export interface CandidateInput {
   tool?: string
   fromCandidate?: string | null
   note?: string | null
+  inputs?: InputRef[]
 }
 
-export async function appendDesignCandidates(target: StageTarget, inputs: CandidateInput[], guard?: () => void): Promise<DesignCandidate[]> {
+async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
+  guard?.()
+  const candidates = await readCandidates(ctx.asset)
+  const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
+  const fit = (await readTileRequest(ctx.asset))?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'character'
+  const added: CandidateRecord[] = []
+  for (const input of inputs) {
+    const bytes = input.bytes ?? (input.file ? await readFile(input.file) : null)
+    if (!bytes) throw new Error('시안 PNG 파일이 없습니다')
+    const { width, height, data } = decodePng(bytes)
+    const needsTransparent = candidateAlphaRule(fit, input.tool ?? 'human') === 'transparent-background'
+    if (!data.some((alpha, i) => i % 4 === 3 && alpha >= (needsTransparent ? 1 : 128))) throw new Error('시안 PNG에 그림이 없습니다')
+    if (needsTransparent && !data.some((alpha, i) => i % 4 === 3 && alpha === 0)) throw new Error('시안 PNG는 배경이 투명해야 합니다')
+    if (input.fromCandidate && !candidates.some(({ id }) => id === input.fromCandidate)) throw new Error('다시 그릴 시안이 없습니다')
+    const blob = await ctx.asset.blobs.put(bytes, 'png')
+    added.push({
+      id: randomUUID(), number: candidates.length + added.length + 1, runId: input.runId ?? null,
+      tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, note: input.note ?? null,
+      blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
+    })
+  }
+  await verify?.()
+  guard?.()
+  await writeJsonAtomic(candidateFile(ctx.asset), [...candidates, ...added])
+  return Promise.all(added.map((candidate) => candidateView(ctx.asset, candidate)))
+}
+
+export async function appendDesignCandidates(target: StageTarget, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
   const ctx = await stageContext(target)
   if (ctx.id !== DESIGN || inputs.length === 0) throw new Error('01 디자인에 추가할 시안이 없습니다')
-  return graphLock(ctx.asset, async () => {
-    guard?.()
-    const candidates = await readCandidates(ctx.asset)
-    const added: CandidateRecord[] = []
-    const views: DesignCandidate[] = []
-    for (const input of inputs) {
-      const bytes = input.bytes ?? (input.file ? await readFile(input.file) : null)
-      if (!bytes) throw new Error('시안 PNG 파일이 없습니다')
-      const { width, height, data } = decodePng(bytes)
-      if (!data.some((alpha, i) => i % 4 === 3 && alpha > 0)) throw new Error('시안 PNG에 그림이 없습니다')
-      if (!data.some((alpha, i) => i % 4 === 3 && alpha === 0)) throw new Error('시안 PNG는 배경이 투명해야 합니다')
-      if (input.fromCandidate && !candidates.some(({ id }) => id === input.fromCandidate)) throw new Error('다시 그릴 시안이 없습니다')
-      const blob = await ctx.asset.blobs.put(bytes, 'png')
-      const candidate: CandidateRecord = {
-        id: randomUUID(), number: candidates.length + added.length + 1, runId: input.runId ?? null,
-        tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, note: input.note ?? null,
-        blob: blob.hash, width, height, createdAt: new Date().toISOString()
-      }
-      added.push(candidate)
-      views.push({ ...candidate, preview: pngUrl(bytes) })
-    }
-    guard?.()
-    await writeJsonAtomic(candidateFile(ctx.asset), [...candidates, ...added])
-    return views
+  return graphLock(ctx.asset, () => appendCandidates(ctx, inputs, guard, verify))
+}
+
+async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRef[]): Promise<void> {
+  const { source, output } = await readAssetOutput(ctx.asset.lib.root, pin)
+  if (output.shape !== 'picture-set' || !pin.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
+  const { direction, frame } = pickPictureSet(output.set, pin.pick).design
+  const picture = output.set.directions.find(({ id }) => id === direction)!.frames[frame]
+  await appendCandidates(ctx, [{ bytes: await source.blobs.get(picture.blob), tool: 'asset',
+    note: `그림 세트 「${source.meta.name}」 v${pin.version} · ${direction} · ${frame + 1}번째 컷`, inputs }])
+}
+
+export async function ensureDesign(ctx: StageContext): Promise<void> {
+  if (ctx.id !== DESIGN) return
+  await graphLock(ctx.asset, async () => {
+    const inputs = await initialDesignInputs(ctx)
+    const design = inputs.find(({ slot }) => slot === 'design')
+    if (!design || (await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
+    const view = (await assetInputViews(ctx.asset, inputs)).find(({ slot }) => slot === 'design')
+    if (!view?.problem) await seedDesign(ctx, design, inputs)
   })
 }
 
@@ -156,7 +229,7 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
     const doc = pixelDocument(candidate.width, candidate.height, [])
     doc.layers = [reference('design', `시안 ${candidate.number}`, { hash: candidate.blob, ext: 'png' })]
     await store(ctx).replaceDraft(doc, 'human', {
-      inputs: [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
+      inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
     }, old)
   })
   return viewStage(ctx)
@@ -324,8 +397,14 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount)
   const newest = await newestInputs(ctx)
   const restart = await selectedRestartInput(ctx, origin, newest)
-  const inputOrigin = origin ?? { inputs: latest?.inputs ?? [] }
-  const upstream = await upstreamChanges(ctx, restart ? { ...inputOrigin, kept: [...(origin?.kept ?? []), restart] } : inputOrigin)
+  const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
+  const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
+  const upstream = await upstreamChanges(ctx, {
+    ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
+  })
+  const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await pinnedAssetInputs(ctx.asset, inputOrigin)
+  const assetInputs = await assetInputViews(ctx.asset, pinned)
+  const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
   const artifacts = subject ? await stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []) : { checks: [], proposals: [] }
   if (picked) artifacts.checks.push({
@@ -350,7 +429,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       ? await body(ctx.asset, (await readPinned(ctx.asset, startedFrom)).document) : blankImage(image.width, image.height)
     changed = changedCells(start, image).length
   }
-  const missingInput = ctx.def.inputs.length > newest.length
+  const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
@@ -363,7 +442,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
-    upstream, design: candidates && {
+    upstream, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
     },
@@ -377,8 +456,8 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
           sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
-    redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
-      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null,
+    redoWhy: inputProblem ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null)
   }
@@ -397,6 +476,7 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
   if (methodStage) return viewMethodStage(methodStage.asset, methodStage.def)
   const ctx = await stageContext(target)
+  await ensureDesign(ctx)
   await ensureTouch(ctx)
   return viewStage(ctx)
 }
@@ -442,15 +522,35 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
   return { ...document, layers: [reference(`old-${randomUUID()}`, '이전 손질본', image), ...document.layers] }
 }
 
-export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice): Promise<StageView> {
+export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageView> {
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
-    const origin: DraftOrigin = draft?.origin ?? { inputs: version?.inputs ?? [], startedFrom: null }
+    if (choice !== 'keep' && choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
+    const origin: DraftOrigin = draft?.origin ?? { inputs: version?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []), startedFrom: null }
+    if (ctx.id === DESIGN) {
+      const initial = await initialDesignInputs(ctx)
+      const used = initial.map((pin) => origin.inputs.find((input) => inputKey(input) === inputKey(pin)) ?? pin)
+      const change = (await upstreamChanges(ctx, { inputs: used })).find(({ key }) => key === inputStageId)
+      if (!change || !isAssetInputRef(change.latest)) throw new Error('고를 수 있는 새 입력 판이 없습니다')
+      const latest = change.latest
+      const previous = (await designChoices(ctx)).filter((decision) => inputKey(decision.latest) !== inputStageId)
+      if (choice === 'restart' && latest.slot === 'design') {
+        const { output } = await readAssetOutput(ctx.asset.lib.root, latest)
+        const selection = pick ?? (isAssetInputRef(change.used) ? change.used.pick : undefined)
+        if (output.shape !== 'picture-set' || !selection) throw new Error('디자인 입력의 방향과 컷을 다시 골라 주세요')
+        latest.pick = pickPictureSet(output.set, selection)
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
+          previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
+        await seedDesign(ctx, latest, inputs)
+      }
+      await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])
+      return
+    }
     const selected = await selectedRestartInput(ctx, draft?.origin, await newestInputs(ctx))
     const compared = choice === 'restart' || selected ? { ...origin, kept: [] } : origin
-    const change = (await upstreamChanges(ctx, compared)).find(({ stageId }) => stageId === inputStageId)
+    const change = (await upstreamChanges(ctx, compared)).find(({ key }) => key === inputStageId)
     if (!change) throw new Error('고를 수 있는 새 앞 판이 없습니다')
     if (choice === 'keep') {
       const kept = [...(origin.kept ?? []).filter(({ stageId }) => stageId !== inputStageId), change.latest]
@@ -461,7 +561,6 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       if (selected) await rm(nextInputPath(ctx), { force: true })
       return
     }
-    if (choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
     if (ctx.id === PIXEL || ctx.id === CLEAN || ctx.id === JOINTS || ctx.id === PARTS || ctx.id === DIRECTIONS_STAGE) {
       await writeJsonAtomic(nextInputPath(ctx), { originHash: hashJson(draft?.origin ?? null), input: change.latest })
       return

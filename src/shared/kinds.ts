@@ -4,6 +4,8 @@
  * Explained in docs/contracts/m6a-kinds.md.
  */
 
+import type { AssetInputChoice } from './assetInputs'
+import type { TileKindFinish, TileKindPanel, TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 
 // ── 종류 ───────────────────────────────────────────────────
@@ -66,7 +68,7 @@ export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
  * - `effect-frames`: the M4 timeline (frames, durations, onion skin) for an effect's frames.
  * - `effect`: the sheet played at its durations, the anchor and 반복.
  */
-export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect'
+export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' | TileKindPanel
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
@@ -118,6 +120,7 @@ export interface EffectSettings {
 }
 
 export type KindSettings =
+  | TileKindSettings
   | { kind: 'item'; item: ItemSettings }
   | { kind: 'prop'; prop: PropSettings }
   | { kind: 'effect'; effect: EffectSettings }
@@ -163,6 +166,7 @@ export interface PoseCell {
  * - `effect.anchor`: pixel edges inside one frame, 0 to frameWidth or frameHeight inclusive (the game's `sheet.anchor`).
  */
 export type KindFinish =
+  | TileKindFinish
   | { kind: 'item'; grip: CellPoint | null }
   | { kind: 'poses'; poses: Record<WeaponPose, PoseCell> }
   | {
@@ -259,6 +263,7 @@ export interface KindExportFields {
 
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
+  assetInputs?: AssetInputChoice[]
   root: string
   name: string
   request: string

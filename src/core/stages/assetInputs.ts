@@ -1,0 +1,153 @@
+import { join } from 'node:path'
+import type { AssetInputChoice, AssetInputSlot, AssetInputView, AssetInputsFile, AssetOutput, PictureSet, PictureSetPick } from '../../shared/assetInputs'
+import { openAsset, type AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
+import { TILE_KIND_STAGES } from '../kinds/tileStages'
+import { openLibrary } from '../library'
+import { getMethod } from '../method'
+import { StageStore, type InputRef } from '../stage'
+import { exportStageOf, readTileRequest } from './kinds'
+
+const inputPath = (asset: AssetHandle): string => join(asset.dir, ASSET_INPUTS_FILE)
+
+export async function readAssetInputs(asset: AssetHandle): Promise<AssetInputChoice[]> {
+  if (!(await exists(inputPath(asset)))) return []
+  const file = await readJson(inputPath(asset)) as AssetInputsFile
+  if (file.schemaVersion !== 1 || !Array.isArray(file.choices)) throw new Error('에셋 입력 기록을 읽을 수 없습니다')
+  return file.choices
+}
+
+export async function assetInputSlots(asset: AssetHandle): Promise<AssetInputSlot[]> {
+  if (asset.meta.method !== 'pixel') return []
+  const request = await readTileRequest(asset)
+  const slots = request ? TILE_KIND_STAGES[request.settings.kind].assetInputs(request) : []
+  return [...slots, { id: 'design', label: '디자인 입력', stageId: '01-design', shape: 'picture-set', kinds: [], required: false }]
+}
+
+function validId(id: string): boolean {
+  return typeof id === 'string' && /^[\w-]+$/.test(id)
+}
+
+export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
+  if (!validId(ref.assetId) || !validId(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
+    throw new Error('에셋 입력 판 번호나 경로가 올바르지 않습니다')
+  }
+  const source = await openAsset(await openLibrary(root), ref.assetId)
+  const method = getMethod(source.meta.method)
+  if (!method.output) throw new Error('이 방식은 다른 에셋에 입력을 넘기지 않습니다')
+  const version = await new StageStore(source, ref.stageId).readVersion(ref.version)
+  if (version.documentHash !== ref.hash) throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
+  return { source, output: await method.output(version.document, { blobs: source.blobs }) }
+}
+
+export function choiceRef(choice: AssetInputChoice): AssetInputRef {
+  return { ...choice.version, slot: choice.slot, ...(choice.pick ? { pick: choice.pick } : {}) }
+}
+
+export function pickPictureSet(set: PictureSet, pick: PictureSetPick): PictureSetPick {
+  const frameAt = (id: PictureSet['baseDirection'], frame: number) => {
+    const picture = Number.isSafeInteger(frame) && frame >= 0 ? set.directions.find((row) => row.id === id)?.frames[frame] : undefined
+    if (!picture) throw new Error(`새 판에 ${id} ${frame + 1}번째 컷이 없습니다. 방향과 컷을 다시 골라 주세요.`)
+    return picture
+  }
+  frameAt(pick.design.direction, pick.design.frame)
+  if (pick.design.direction !== set.baseDirection) throw new Error('기준 방향에서 시작 그림을 다시 골라 주세요.')
+  if (!pick.directions.length || new Set(pick.directions.map(({ id }) => id)).size !== pick.directions.length) {
+    throw new Error('쓸 방향을 중복 없이 골라 주세요')
+  }
+  const directions = pick.directions.map(({ id, frames }) => {
+    if (!frames.length || new Set(frames.map(({ frame }) => frame)).size !== frames.length) throw new Error('쓸 컷을 중복 없이 골라 주세요')
+    return { id, frames: frames.map(({ frame }) => ({ frame, durationMs: frameAt(id, frame).durationMs })) }
+  })
+  return { design: pick.design, directions, loop: set.loop }
+}
+
+export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputChoice[]): Promise<void> {
+  const slots = await assetInputSlots(asset)
+  const request = await readTileRequest(asset)
+  const palette = new Set(request?.defaults.palette ?? [])
+  const seen = new Set<string>()
+  const visit = async (id: string, ancestors: ReadonlySet<string>): Promise<void> => {
+    if (ancestors.has(id)) throw new Error('자기 자신으로 돌아오는 에셋 입력은 고를 수 없습니다')
+    if (!validId(id)) throw new Error('에셋 입력 ID가 올바르지 않습니다')
+    const source = await openAsset(asset.lib, id)
+    for (const dependency of await readAssetInputs(source)) await visit(dependency.assetId, new Set([...ancestors, id]))
+  }
+  const saved: AssetInputChoice[] = []
+  for (const choice of choices) {
+    const slot = slots.find(({ id }) => id === choice.slot)
+    if (!slot || seen.has(slot.id) || choice.version.assetId !== choice.assetId) throw new Error('에셋 입력 자리를 하나씩 골라 주세요')
+    seen.add(slot.id)
+    await visit(choice.assetId, new Set([asset.meta.assetId]))
+    const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
+    if (choice.version.stageId !== await exportStageOf(source) || output.shape !== slot.shape ||
+        (slot.kinds.length > 0 && !slot.kinds.includes(source.meta.kind))) throw new Error(`${slot.label}에 맞는 확정 판을 골라 주세요`)
+    if (output.shape === 'picture-set') {
+      if (!choice.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
+      saved.push({ ...choice, pick: pickPictureSet(output.set, choice.pick) })
+      continue
+    }
+    if (request?.settings.kind !== 'tileset' || (slot.id !== 'upper' && slot.id !== 'lower')) throw new Error('재질을 쓸 자리를 골라 주세요')
+    const settings = request.settings.tileset
+    const side = settings[slot.id]
+    if (side.source !== 'asset' || side.assetId !== choice.assetId ||
+        output.width !== settings.tileSize || output.height !== settings.tileSize) throw new Error(`${slot.label}의 에셋과 한 칸 크기를 확인해 주세요`)
+    for (const color of output.palette) palette.add(color)
+    saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version })
+  }
+  if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error('위아래 재질의 확정 판을 골라 주세요')
+  if (palette.size > 64) throw new Error('프로필과 재질의 팔레트를 합하면 64색이 넘습니다')
+  if (saved.length) await writeJsonAtomic(inputPath(asset), { schemaVersion: 1, choices: saved } satisfies AssetInputsFile)
+}
+
+export async function latestAssetInput(asset: AssetHandle, ref: AssetInputRef): Promise<{ ref: AssetInputRef; source: AssetHandle } | null> {
+  const source = await openAsset(asset.lib, ref.assetId)
+  const stageId = await exportStageOf(source)
+  const version = await new StageStore(source, stageId).latestVersion()
+  return version ? { source, ref: { assetId: ref.assetId, stageId, version: version.version, hash: version.documentHash, slot: ref.slot } } : null
+}
+
+export async function assetInputViews(asset: AssetHandle, used: InputRef[]): Promise<AssetInputView[]> {
+  const choices = await readAssetInputs(asset)
+  const slots = await assetInputSlots(asset)
+  return Promise.all(choices.map(async (choice) => {
+    const input = used.filter(isAssetInputRef).find(({ slot }) => slot === choice.slot)
+    const label = slots.find(({ id }) => id === choice.slot)?.label ?? choice.slot
+    const base = { slot: choice.slot, label, used: input ?? null, pick: input?.pick ?? choice.pick ?? null }
+    try {
+      const latest = await latestAssetInput(asset, input ?? choiceRef(choice))
+      const meta = latest?.source.meta ?? (await openAsset(asset.lib, choice.assetId)).meta
+      return { ...base, source: { assetId: meta.assetId, name: meta.name, kind: meta.kind }, latest: latest?.ref ?? null, problem: null }
+    } catch {
+      return { ...base, source: null, latest: null, problem: `입력 에셋 「${choice.assetId}」을 찾을 수 없습니다.` }
+    }
+  }))
+}
+
+export async function pinnedAssetInputs(asset: AssetHandle, from: { inputs: InputRef[] }): Promise<AssetInputRef[]> {
+  const found = new Map<string, AssetInputRef>()
+  const visited = new Set<string>()
+  const visit = async (inputs: InputRef[]): Promise<void> => {
+    for (const input of inputs) {
+      if (isAssetInputRef(input)) {
+        if (!found.has(input.slot)) found.set(input.slot, input)
+        continue
+      }
+      if (input.assetId !== asset.meta.assetId) continue
+      const key = `${input.stageId}:${input.version}:${input.hash}`
+      if (visited.has(key)) continue
+      visited.add(key)
+      const version = await new StageStore(asset, input.stageId).readVersion(input.version)
+      if (version.documentHash !== input.hash) throw new Error('앞 판의 기록과 그림 해시가 다릅니다')
+      await visit(version.inputs)
+    }
+  }
+  await visit(from.inputs)
+  return [...found.values()]
+}
+
+export async function copyAssetPicture(asset: AssetHandle, source: AssetHandle, blob: Extract<AssetOutput, { shape: 'picture' }>['picture']) {
+  const bytes = await source.blobs.get(blob)
+  return { bytes, blob: await asset.blobs.put(bytes, 'png') }
+}

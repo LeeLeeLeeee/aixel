@@ -4,6 +4,7 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionSetName } from './rig'
 
@@ -38,6 +39,7 @@ export interface StageDef {
   label: string
   branch: StageBranch
   runner: StageRunner
+  redoRunner?: StageRunner
   /** Stages whose confirmed version this stage starts from. Empty for the first stage. */
   inputs: StageId[]
   /** Results are several candidates and the person picks one (01 디자인). */
@@ -85,6 +87,7 @@ export interface StageVersionRow {
   /** The run whose result was taken into the draft last, or null when only a person or script filled it. */
   runId: string | null
   committedAt: string
+  confirmNote?: ConfirmNote
   documentHash: string
   /** 01 디자인: which candidate became this version. */
   candidateId: string | null
@@ -110,6 +113,8 @@ export type StageState = 'empty' | 'working' | 'review' | 'confirmed' | 'upstrea
 
 /** 앞이 바뀜: which input moved, from which version to which. */
 export interface UpstreamChange {
+  key?: string
+  asset?: AssetUpstream
   stageId: StageId
   /** The input version this stage's latest version and draft were made from. */
   used: InputVersionRef
@@ -162,6 +167,7 @@ export interface DesignRedo {
 // ── 01 디자인 시안 ─────────────────────────────────────────
 
 export interface DesignCandidate {
+  assetInputs?: CandidateAssetInput[]
   id: string
   /** 시안 1, 2, 3… in arrival order; never reused. */
   number: number
@@ -284,6 +290,8 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 
 /** One stage as the stage screen and the library row read it. */
 export interface StageView {
+  assetInputs?: AssetInputView[]
+  confirmReason?: { checks: string[]; text: string }
   assetId: string
   def: StageDef
   state: StageState
@@ -332,7 +340,7 @@ export interface AixelStagesApi {
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
   confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
-  chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
+  chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageResult>
   /**
    * M6a. Replaces the draft's finishing values (grip, anchor, box, light point, pose points, 반복) as one undoable
    * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
