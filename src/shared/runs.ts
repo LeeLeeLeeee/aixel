@@ -54,8 +54,8 @@ export interface RunTarget {
  * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
  */
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[] }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number } }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; tileCut?: string }
   | { kind: 'check'; question: string }
 
 /**

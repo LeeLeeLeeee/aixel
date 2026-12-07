@@ -338,7 +338,7 @@ export interface AixelStagesApi {
   /** 01: look at a candidate before confirming. */
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
-  confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
+  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
   chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageResult>
   /**

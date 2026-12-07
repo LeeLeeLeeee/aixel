@@ -12,7 +12,7 @@
 
 import { canonicalJson } from '../hash'
 import type { ValueChange } from '../edits'
-import { asBool, asInt, asRecord, asString, type JsonValue } from '../json'
+import { asArray, asBool, asInt, asRecord, asString, type JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
@@ -21,12 +21,12 @@ import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
 const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
-  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, effect: 'effect'
+  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall'
 }
 
 /** What a finish of each kind is called in sentences. */
-const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값' }
-const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트' }
+const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값', material: '변형', tileset: '타일 배치와 비중', wall: '벽 조각' }
+const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트', material: '재질', tileset: '타일셋', wall: '벽 세트' }
 
 const point = (value: unknown, what: string): CellPoint => {
   const raw = asRecord(value, what)
@@ -56,6 +56,51 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
       collision: { x: asInt(box.x, 'finish.collision.x'), y: asInt(box.y, 'finish.collision.y'), width: asInt(box.width, 'finish.collision.width', 1), height: asInt(box.height, 'finish.collision.height', 1) },
       light: raw.light === null ? null : propLight(raw.light)
     }
+  }
+  const cut = (value: unknown) => {
+    const id = asString(value, '컷 ID')
+    if (!frameIds.has(id)) throw new Error(`마무리 값이 문서에 없는 컷을 가리킵니다. ${id}`)
+    return id
+  }
+  if (raw.kind === 'material') {
+    if (raw.route === 'drafts' && raw.swatch === null) return { kind: 'material', route: 'drafts', swatch: null }
+    if (raw.route !== 'swatch') throw new Error('재질 변형의 출처를 확인해 주세요.')
+    const swatch = asArray(raw.swatch, '견본 위치').map((value) => {
+      const at = asRecord(value, '견본 위치')
+      return { cut: cut(at.cut), x: asInt(at.x, '견본 x', 0), y: asInt(at.y, '견본 y', 0) }
+    })
+    if (swatch.length < 2 || new Set(swatch.map(({ cut }) => cut)).size !== swatch.length) throw new Error('견본에서 가져온 컷을 확인해 주세요.')
+    return { kind: 'material', route: 'swatch', swatch }
+  }
+  if (raw.kind === 'tileset') {
+    const sides = asRecord(raw.variants, '변형')
+    const tiles = asArray(raw.tiles, '타일 컷').map(cut)
+    const lower = raw.lower === null ? null : cut(raw.lower)
+    const variants = { upper: asArray(sides.upper, '위 변형').map(cut), lower: asArray(sides.lower, '아래 변형').map(cut) }
+    const ids = [...tiles, ...(lower ? [lower] : []), ...variants.upper, ...variants.lower]
+    if ((tiles.length !== 16 && tiles.length !== 47) || !!lower !== (tiles.length === 47) || new Set(ids).size !== ids.length) {
+      throw new Error('타일 배치와 컷을 확인해 주세요.')
+    }
+    const weights = raw.weights === null ? null : asRecord(raw.weights, '변형 비중')
+    const weight = (side: 'upper' | 'lower') => {
+      const values = asArray(weights?.[side], '변형 비중').map((n) => asInt(n, '변형 비중', 1))
+      if (values.length !== variants[side].length + 1) throw new Error('변형 수와 비중 수가 다릅니다.')
+      return values
+    }
+    const harmonized = raw.harmonized === null ? null : asRecord(raw.harmonized, '경계 정리')
+    return { kind: 'tileset', tiles, lower, variants,
+      weights: weights ? { upper: weight('upper'), lower: weight('lower') } : null,
+      harmonized: harmonized ? { changedPixels: asInt(harmonized.changedPixels, '정리한 칸 수', 0) } : null }
+  }
+  if (raw.kind === 'wall') {
+    if (raw.pieces === null) return { kind: 'wall', pieces: null }
+    const pieces = asRecord(raw.pieces, '벽 조각')
+    const png = (value: unknown) => {
+      const { hash, ext } = asRecord(value, '벽 조각 PNG')
+      if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || ext !== 'png') throw new Error('벽 조각 PNG의 기록이 올바르지 않습니다.')
+      return { hash, ext: 'png' as const }
+    }
+    return { kind: 'wall', pieces: { high: png(pieces.high), low: png(pieces.low) } }
   }
   if (raw.kind !== 'poses') throw new Error(`finish: 모르는 종류 ${String(raw.kind)}`)
   const poses = asRecord(raw.poses, 'finish.poses')
@@ -137,7 +182,13 @@ export function finishProblem(doc: PixelDocument, finish: KindFinish, panel: Kin
     if (!(finish.light.radius > 0)) return '빛 반지름은 0보다 커야 합니다'
     return edgeProblem(doc, finish.light.at, '빛 자리')
   }
-  return edgeProblem(doc, finish.anchor, '기준점')
+  if (finish.kind === 'effect') return edgeProblem(doc, finish.anchor, '기준점')
+  try {
+    parseFinish(finish, new Set(doc.frames.map(({ id }) => id)))
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : '마무리 값을 확인해 주세요.'
+  }
 }
 
 /**

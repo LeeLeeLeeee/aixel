@@ -25,6 +25,8 @@ import { pngUrl } from './pictures'
 export interface KindArtifacts {
   /** 05 소품: the box from the lowest three opaque rows. */
   suggestedCollision: EdgeBox | null
+  found?: number
+  tileSourceHash?: string
   /** Review pictures with the label the screen shows. */
   review: { label: string; blob: BlobRef }[]
 }
@@ -151,8 +153,10 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
+  const tile = await readTileRequest(asset)
   return {
     panel: def.kindPanel, firstRun, finish,
+    ...(tile && { tileSettings: tile.settings, found: saved?.found }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))

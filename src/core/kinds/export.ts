@@ -9,7 +9,11 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { StageStore, type VersionFile } from '../stage'
-import { readKindRequest } from '../stages/kinds'
+import { join } from 'node:path'
+import { exportTileFiles } from './tileExport'
+import { isTileKind } from './tileStages'
+import type { TileKindEntry } from './tileRegistry'
+import { readKindRequest, readTileRequest } from '../stages/kinds'
 import { checkEffect, insidePoint } from './effectChecks'
 import { isM6aKind, KIND_STAGES, type KindEntry } from './registry'
 
@@ -127,6 +131,19 @@ const KIND_EXPORTS: Readonly<Record<M6aKind, KindEntry>> = {
   effect: { ...KIND_STAGES.effect, exportFiles: exportEffect }
 }
 
-export function kindExporter(asset: AssetHandle): KindEntry['exportFiles'] | null {
+function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): TileKindEntry['exportFiles'] {
+  return async (asset, version) => {
+    const request = await readTileRequest(asset)
+    if (!request) throw new Error('타일 제작 설정을 읽을 수 없습니다.')
+    const finish = version.document.finish
+    if (finish?.kind !== request.settings.kind) throw new Error('05 마무리를 다시 실행하고 확정해 주세요.')
+    return exportTileFiles(asset, version, request.settings, finish, {
+      resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath, workRoot: join(asset.dir, 'work')
+    })
+  }
+}
+
+export function kindExporter(asset: AssetHandle, options: { resourceRoot?: string; pythonPath?: string } = {}): KindEntry['exportFiles'] | TileKindEntry['exportFiles'] | null {
+  if (asset.meta.method === 'pixel' && isTileKind(asset.meta.kind)) return tileExporter(options)
   return asset.meta.method === 'pixel' && isM6aKind(asset.meta.kind) ? KIND_EXPORTS[asset.meta.kind].exportFiles : null
 }

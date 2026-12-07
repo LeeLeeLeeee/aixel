@@ -5,7 +5,7 @@
  */
 
 import type { AssetInputChoice } from './assetInputs'
-import type { TileKindFinish, TileKindPanel, TileKindSettings } from './tileKinds'
+import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 
 // ── 종류 ───────────────────────────────────────────────────
@@ -180,6 +180,8 @@ export type KindFinish =
 
 /** What a finishing stage shows beside the picture (`StageView.kindPanel`). */
 export interface KindPanelView {
+  tileSettings?: TileKindSettings
+  found?: number
   panel: KindPanel
   /**
    * The stage still needs its first run: a finishing stage its script never judged, or 04 프레임 still holding only the
@@ -276,17 +278,17 @@ export interface KindAssetRequest {
 // ── M6a-core ──────────────────────────────────────────────
 
 /** Every stage id the M6a kinds add; the stage context accepts these besides the character base. */
-export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE] as const
+export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, WALL_FINISH_STAGE] as const
 export type KindStageId = (typeof KIND_STAGE_IDS)[number]
 
 /**
  * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
  * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
  */
-export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE]
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
 
 /** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
-export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE]
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE]
 
 const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
 
@@ -317,7 +319,8 @@ export function effectSettingsProblem(effect: EffectSettings): string | null {
 export function kindSettingsProblem(settings: KindSettings): string | null {
   if (settings.kind === 'item') return itemSettingsProblem(settings.item)
   if (settings.kind === 'prop') return propSettingsProblem(settings.prop)
-  return effectSettingsProblem(settings.effect)
+  if (settings.kind === 'effect') return effectSettingsProblem(settings.effect)
+  return tileKindSettingsProblem(settings)
 }
 
 /** game-workbench `propCanvas`: the picture size for a prop's footprint, view and height allowance. */
@@ -338,6 +341,8 @@ export function propCanvas(prop: PropSettings): { width: number; height: number 
 export interface RunScope {
   /** Cell edit tools work (still limited to `KeyGrant.cuts` when set). false: refused. */
   cells: boolean
+  durations?: boolean
+  painted?: { x: number; y: number }[]
   /**
    * What `finish_set` may change: the item's grip (05), the grip and tip of these poses (06), or nothing. The cut a pose
    * is bound to (`frameId`) is never changed by `finish_set`.

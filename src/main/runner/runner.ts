@@ -680,6 +680,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
       // A check (다시 검사) makes no picture: nothing waits to be accepted.
       if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
+      else if (result.keptDraft) await finishDone(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', 'accepted')
       else await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
@@ -758,15 +759,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           }
           return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing)
         }
+        const prepared = l.prepared
+        const verifyDesignInputs = opts.bridge.verifyDesignInputs
         const added = await opts.bridge.appendDesignCandidates(
           view.target,
           outputs.map((o) => {
             const from = o.fromCandidate ?? fromCandidate
-            return { file: o.file, runId: view.runId, ...(tool ? { tool } : {}), ...(from ? { fromCandidate: from } : {}), ...(o.note ? { note: o.note } : {}) }
+            return { file: o.file, runId: view.runId, ...(tool ? { tool } : {}), ...(from ? { fromCandidate: from } : {}), ...(o.note ? { note: o.note } : {}), ...(o.inputs ? { inputs: o.inputs } : {}) }
           }),
           () => {
             if (l.cancelRequested) throw new Error('취소한 실행의 시안은 받지 않습니다')
-          }
+          },
+          verifyDesignInputs && (() => verifyDesignInputs(prepared))
         )
         l.record.candidateIds = added.map((c) => c.id)
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }

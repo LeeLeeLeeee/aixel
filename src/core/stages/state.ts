@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PictureSetPick } from '../../shared/assetInputs'
+import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
+import type { ConfirmNote, PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { assetInputViews, choiceRef, latestAssetInput, pickPictureSet, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
@@ -25,6 +26,9 @@ import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
+
+const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
+  TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
 
 export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
@@ -169,7 +173,7 @@ async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], gua
   guard?.()
   const candidates = await readCandidates(ctx.asset)
   const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
-  const fit = (await readTileRequest(ctx.asset))?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'character'
+  const fit = (await readTileRequest(ctx.asset))?.fit ?? (await readKindRequest(ctx.asset))?.fit ?? 'stand'
   const added: CandidateRecord[] = []
   for (const input of inputs) {
     const bytes = input.bytes ?? (input.file ? await readFile(input.file) : null)
@@ -362,6 +366,13 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       amount: occupied ? '1장' : '0장', cells: [], cellCount: 0, frameId: doc.frames[0].id, candidateId: null, proposalId: null
     })
   }
+  if (isTileKindStage(ctx.id)) {
+    const panel = ctx.def.kindPanel
+    const sourceHash = doc.finish?.kind === 'wall' ? documentHash({ ...doc, finish: undefined }) : null
+    if (doc.finish?.kind !== panel || (sourceHash && sourceHash !== saved.kind?.tileSourceHash)) {
+      checks.push(rigCheck('tileFinish', false, '05 마무리를 실행하고 결과를 받아들여 주세요.', 'block'))
+    }
+  }
   checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames[0].id))
@@ -376,6 +387,7 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
   if (versions > 0) return false
   // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
   if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
+  if (isTileKindStage(ctx.id)) return draft?.finish?.kind !== ctx.def.kindPanel
   if (KIND_JUDGED_STAGES.includes(ctx.id)) return !(await judgedOnce(ctx))
   const wanted = await effectFrameCount(ctx.asset, ctx.def)
   return wanted !== null && wanted > 1 && (draft?.frames.length ?? 1) === 1
@@ -411,7 +423,12 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
   })
-  const blocked = artifacts.checks.filter((check) => check.level === 'block' && !check.ok).length
+  const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
+  const blocked = failedChecks.length
+  const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
+  const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
+    (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
+    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = !!ready && latest?.documentHash === hash
@@ -436,7 +453,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
-        documentHash: version.documentHash, candidateId: version.candidateId ?? null,
+        documentHash: version.documentHash, confirmNote: version.confirmNote, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
         preview: await preview(ctx.asset, version.document)
       }
@@ -451,11 +468,12 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       documentHash: documentHash(subject), checkedAt: new Date().toISOString(), checks: artifacts.checks
     } : null,
     proposals: artifacts.proposals, activeRunId: null,
+    confirmReason,
     confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
       !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
-          sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
+          sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked && !confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
     redoWhy: inputProblem ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
@@ -490,10 +508,11 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   return { graph: { ...graph, directionSetsToAdd }, stages }
 }
 
-export async function confirmStage(target: StageTarget, seenHash: string): Promise<StageView> {
+export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
   if (methodStage) {
     const { asset, def } = methodStage
+    if (note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
     return graphLock(asset, async () => {
       const view = await viewMethodStage(asset, def)
       if (view.confirmWhy) throw new Error(view.confirmWhy)
@@ -509,9 +528,16 @@ export async function confirmStage(target: StageTarget, seenHash: string): Promi
     }
     const view = await viewStage(ctx)
     if (view.confirmWhy) throw new Error(view.confirmWhy)
+    const reason = typeof note?.reason === 'string' ? note.reason.trim() : ''
+    if (view.confirmReason) {
+      if (!reason || Array.from(reason).length > CONFIRM_REASON_LIMIT) throw new Error('확정 까닭을 1–200자로 적어 주세요.')
+      if (!Array.isArray(note?.checks) || hashJson([...note.checks].sort()) !== hashJson([...view.confirmReason.checks].sort())) {
+        throw new Error('확정을 막는 검사가 바뀌었습니다. 검사 결과를 보고 다시 확정해 주세요.')
+      }
+    } else if (note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    }, view.design?.candidates.at(-1)?.number)
+    }, view.design?.candidates.at(-1)?.number, view.confirmReason && { reason, checks: view.confirmReason.checks })
   })
   return viewStage(ctx)
 }

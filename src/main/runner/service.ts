@@ -70,6 +70,9 @@ export function stagesBridge(
     readDesignOutputs: (prepared, runDir) =>
       'motion' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir),
     appendDesignCandidates: stages.appendDesignCandidates,
+    verifyDesignInputs: async (prepared) => {
+      if (!('motion' in prepared)) await stages.assertStageInputs(prepared)
+    },
     runPixelStage: (prepared, runDir, options) =>
       'motion' in prepared ? runHoldMotion(prepared, runDir, options) : stages.runPixelStage(prepared, runDir, options),
     parseScriptResult: stages.parseScriptResult,

@@ -1,3 +1,4 @@
+import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { app, ipcMain, type WebContents } from 'electron'
@@ -146,12 +147,12 @@ async function act(target: StageTarget, operation: () => Promise<StageView>, mes
   }
 }
 
-async function confirm(target: StageTarget, hash: string): Promise<StageResult> {
+async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null): Promise<StageResult> {
   let message: string | null = null
   return act(target, async () => {
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
-    const stage = await confirmStage(target, hash)
+    const stage = await confirmStage(target, hash, note)
     if (!stage.def.autoNext) return stage
     const nextTarget = { ...target, stageId: stage.def.autoNext }
     try {
@@ -199,12 +200,12 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
-  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string) => confirm(target, hash))
+  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null) => confirm(target, hash, note))
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
   )
-  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice) =>
-    act(target, () => chooseUpstream(target, id, choice))
+  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
+    act(target, () => chooseUpstream(target, id, choice, pick))
   )
   ipcMain.handle(STAGE_SETUP_IPC.createCharacter, async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
     try {

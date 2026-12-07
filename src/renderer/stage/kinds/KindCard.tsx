@@ -18,10 +18,14 @@ function rows(finish: KindFinish | null, view: KindPanelView): [string, string][
       ['빛', light ? `${point(light.at)}에서 반지름 ${light.radius}px` : '내지 않음']
     ]
   }
+  if (finish.kind === 'material') return [['변형 만들기', finish.route === 'swatch' ? '견본에서 자름' : '한 장에서 만듦']]
+  if (finish.kind === 'tileset') return [['타일', `${finish.tiles.length}장`]]
+  if (finish.kind === 'wall') return [['벽 조각', finish.pieces ? '높은 조각과 낮은 조각' : '조각 만들기 전']]
   return [['기준점', point(finish.anchor)], ['재생', finish.loop ? '반복' : '한 번']]
 }
 
 const TITLES: Record<KindPanelView['panel'], string> = {
+  material: '재질 변형', tileset: '타일과 변형', wall: '벽 조각',
   item: '마무리 · 아이템', poses: '자세 넷', prop: '마무리 · 소품', 'effect-frames': '이펙트 프레임', effect: '마무리 · 이펙트'
 }
 
@@ -56,6 +60,7 @@ function fieldsOf(finish: KindFinish): Field[] {
       ...(finish.light ? [point('light', '빛 자리', finish.light.at)] : [])
     ]
   }
+  if (finish.kind !== 'effect') return []
   return [point('anchor', '기준점', finish.anchor), { key: 'loop', label: '반복', kind: 'loop', empty: false, value: String(finish.loop) }]
 }
 

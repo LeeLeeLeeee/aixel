@@ -87,6 +87,10 @@ async function applyCells(
   scale: number | undefined
 ): Promise<ToolOutput> {
   if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
+  if (ctx.key.scope?.painted) {
+    const allowed = new Set(ctx.key.scope.painted.map(({ x, y }) => x + ',' + y))
+    if (cells.some(({ x, y }) => !allowed.has(x + ',' + y))) throw new Error('이 실행은 칠한 칸만 고칠 수 있습니다.')
+  }
   const change: CellsChange = { type: 'cells', layerId: args.layer, frameId: args.frameId, cells }
   const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes: [change], guard: () => assertLive(ctx) }))
   if (!saved) return { text: `모든 칸이 이미 그 색이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
@@ -343,7 +347,7 @@ const durationsTool = defineTool({
   },
   async run(ctx, args) {
     requireEdit(ctx)
-    if (ctx.key.scope?.cells === false) throw new Error('이 실행은 컷 시간을 바꿀 수 없습니다.')
+    if (ctx.key.scope?.cells === false || ctx.key.scope?.durations === false) throw new Error('이 실행은 컷 시간을 바꿀 수 없습니다.')
     const t = await target(ctx, args.asset)
     const doc = (await t.stage.readDraft()).document
     const ids = Object.keys(args.durations)
@@ -431,6 +435,7 @@ export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColor
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
   return AI_TOOLS.filter((t) => {
+    if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
     if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
     if (t.name === 'finish_set') return key.permission === 'edit' && !!key.aiDraft && !!key.scope?.finish
     return t.readOnly || key.permission === 'edit'
