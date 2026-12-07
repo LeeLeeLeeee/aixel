@@ -2,13 +2,13 @@ import { readFile } from 'node:fs/promises'
 import { createAsset, type AssetKind } from './asset'
 import type { Library } from './library'
 import { PIXEL_EXPORT_STAGE } from './methods/pixel'
-import type { PixelDocument } from './methods/pixel/document'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from './methods/pixel/document'
 import { decodePng, encodePng, pixelAt } from './png'
 import { StageStore } from './stage'
 
 /**
  * Brings one finished picture (e.g. a character's `기준그림.png`) into the library as a new pixel asset, with a
- * 04 손질 draft. It is not confirmed: a person confirms it. Reading `.aseprite` comes in M1.
+ * 04 손질 draft. It is not confirmed: a person confirms it.
  */
 export async function importPicture(
   lib: Library,
@@ -40,11 +40,12 @@ export async function importPicture(
   const asset = await createAsset(lib, { kind: opts.kind ?? 'character', method: 'pixel', name: opts.name })
   const ref = await asset.blobs.put(encodePng(image), 'png')
   const doc: PixelDocument = {
-    schemaVersion: 1,
+    schemaVersion: PIXEL_SCHEMA_VERSION,
     width: image.width,
     height: image.height,
     palette,
     frames: [{ id: 'f1', durationMs: 100 }],
+    tags: [],
     layers: [{ id: 'body', name: '몸', visible: true, kind: 'pixel', cels: { f1: { image: ref, x: 0, y: 0, z: 0 } } }]
   }
   await new StageStore<PixelDocument>(asset, PIXEL_EXPORT_STAGE).createDraft(doc, 'tool:import-picture')

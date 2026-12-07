@@ -2,7 +2,7 @@ import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
 
-export const PIXEL_SCHEMA_VERSION = 1
+export const PIXEL_SCHEMA_VERSION = 2
 
 export interface Point {
   x: number
@@ -85,20 +85,33 @@ export interface Frame {
   durationMs: number
 }
 
+export const TAG_DIRECTIONS = ['forward', 'reverse', 'ping-pong', 'ping-pong-reverse'] as const
+
+export interface FrameTag {
+  name: string
+  /** Inclusive frame IDs. */
+  from: string
+  to: string
+  direction: (typeof TAG_DIRECTIONS)[number]
+  repeat: number
+}
+
 export interface PixelDocument {
-  schemaVersion: 1
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
   palette: string[]
   frames: Frame[]
+  tags: FrameTag[]
   /** Bottom first. */
   layers: Layer[]
 }
 
 export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
-  if (raw.schemaVersion !== PIXEL_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  const legacy = raw.schemaVersion === 1
+  if (!legacy && raw.schemaVersion !== PIXEL_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -113,13 +126,31 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   return {
-    schemaVersion: 1,
+    schemaVersion: PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
     palette,
     frames,
+    tags: legacy ? [] : parseTags(raw.tags, frames),
     layers
   }
+}
+
+function parseTags(value: unknown, frames: Frame[]): FrameTag[] {
+  const positions = new Map(frames.map((frame, index) => [frame.id, index]))
+  return asArray(value, 'tags').map((entry, i) => {
+    const at = `tags[${i}]`
+    const tag = asRecord(entry, at)
+    const name = asString(tag.name, `${at}.name`)
+    const from = asString(tag.from, `${at}.from`)
+    const to = asString(tag.to, `${at}.to`)
+    const start = positions.get(from)
+    const end = positions.get(to)
+    if (start === undefined || end === undefined || start > end) throw new Error(`${at}: 프레임 범위가 올바르지 않습니다`)
+    const direction = TAG_DIRECTIONS.find((value) => value === tag.direction)
+    if (!direction) throw new Error(`${at}: 모르는 재생 방향 ${String(tag.direction)}`)
+    return { name, from, to, direction, repeat: asInt(tag.repeat, `${at}.repeat`, 0) }
+  })
 }
 
 function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer {

@@ -29,7 +29,7 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       return
     }
     const cel = layer.cels[frameId]
-    if (cel) drawables.push({ order: [index + cel.z, index], image: cel.image, x: cel.x, y: cel.y })
+    if (cel) drawables.push({ order: [index + cel.z, cel.z], image: cel.image, x: cel.x, y: cel.y })
   })
   drawables.sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1])
   const out = blankImage(doc.width, doc.height)

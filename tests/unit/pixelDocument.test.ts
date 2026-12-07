@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createAsset } from '../../src/core/asset'
-import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -23,11 +23,12 @@ describe('pixel document', () => {
     const trail = await asset.blobs.put(dot(4, 4, 3, 3, RED), 'png')
     const ref = await asset.blobs.put(dot(4, 4, 1, 1, DARK), 'png')
     const doc: PixelDocument = {
-      schemaVersion: 1,
+      schemaVersion: PIXEL_SCHEMA_VERSION,
       width: 4,
       height: 4,
       palette: [DARK, RED, '#f0c09a'],
       frames: [{ id: 'f1', durationMs: 120 }, { id: 'f2', durationMs: 80 }],
+      tags: [{ name: '동작', from: 'f1', to: 'f2', direction: 'forward', repeat: 0 }],
       layers: [
         { id: 'ref', name: '참고', visible: true, kind: 'reference', image: ref, x: 0, y: 0 },
         { id: 'body', name: '몸', visible: true, kind: 'pixel', cels: { f1: { image: body, x: 0, y: 0, z: 0 } } },
