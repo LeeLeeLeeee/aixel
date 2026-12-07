@@ -22,7 +22,7 @@
 | M2 | 끝 (2026-12-08) | 약속 f1f992e, run 324d115·b81985b, stages 36878b7·d64b630, screens 6fe90f8, 실제 확인 고침 65e0bc8, 닫기 8282677, Codex 01 01acb3d, 합침 8b06141 | 닫기를 막던 예외를 던진 코드는 못 찾음(다시 나면 `<userData>/logs/main-errors.log`) |
 | M3 | 끝 (2026-12-08) | aixel 합침 f1d2448, gw 합침 7fbc59f7 + 시험 고침 9680bbd0 | 없음 |
 | M4 | 끝 (2026-12-08) | aixel 합침 774d4ed, gw 합침 3ee42f70 | 리그 동작의 컷 구조 편집은 컷별 계획을 컷 ID에 잇기 전까지 막음(M5) |
-| M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 main에서 이어 고침. 고침 전 시험 에셋의 세트(22)는 followups |
+| M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 m5/tail ba8e15a로 고쳐 main 918d489에 합침(typecheck, vitest 189 통과). 고침 전 시험 에셋의 세트(22)는 followups |
 | M6a | 진행 중(앞당김) | m6a/integrate 33ebf71(core+tools 합침, 리뷰 고침), gw m6a/gw b4d41220 | main 합친 뒤 실제 확인과 판 시험 |
 | M6b | 진행 중(앞당김) | 약속 m6b/kinds 89433be, tools m6b/tools 9d38f64, core m6b/core(구현 중), gw m6b/gw a5466e9c | core 구현 중 |
 
