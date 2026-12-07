@@ -7,7 +7,9 @@ import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
 import { decodePng, pixelAt } from '../../src/core/png'
+import { assetGameState, exportedAs, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
+import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 async function confirmedAsset() {
@@ -71,5 +73,27 @@ describe('export bundle', () => {
     const second = await writeExportBundle(lib, assetId)
     expect(second.exportJson.exportVersion).toBe(2)
     expect(second.exportJson.motions['기준그림'].motionId).toBe(first.exportJson.motions['기준그림'].motionId)
+  })
+})
+
+describe('게임에 보내기 (M3)', () => {
+  it('sends the confirmed version the person saw once, refuses a stale or repeated send, and says which bundle it became', async () => {
+    const { lib, assetId } = await confirmedAsset()
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('확정한 판이 없어 게임에 보낼 수 없습니다')
+    const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
+    await stage.commitVersion('human')
+    expect(await assetGameState(lib, assetId)).toEqual({ profile: null, exported: null })
+
+    expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보낸 판 v1입니다')
+    expect(await exportedAs(stage.dir, 1)).toBe(1)
+    expect((await assetGameState(lib, assetId)).exported?.exportVersion).toBe(1)
+
+    // A newer version confirmed after the screen was drawn is not sent in place of the one the person saw.
+    await stage.commitVersion('human')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('보내려던 사이 v2가 확정됐습니다')
+    expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 2 })
+    const rows = await summarizeAssets(lib)
+    expect(rows[0]).toMatchObject({ exportText: '게임에 보낸 판 v2', exportVersion: 2, profileText: null, profileChanged: false })
   })
 })

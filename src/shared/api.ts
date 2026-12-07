@@ -13,6 +13,10 @@ export interface AssetRow {
   preview: string | null
   previewSize: { width: number; height: number } | null
   problem: string | null
+  /** The bundle version last sent to the game (게임에 보낸 판 vN), or null. Added in M3. */
+  exportVersion?: number | null
+  /** The game profile the asset was made with, in words; `changed` when the library's copy is not that version. */
+  profile?: { text: string; changed: boolean } | null
 }
 
 export interface LibraryView {
@@ -68,3 +72,25 @@ export const EDITOR_IPC = {
 
 // AI runs (M2): the window's calls are `AixelRunsApi` in ./runs, exposed as `window.aixelRuns`.
 export type { AixelRunsApi } from './runs'
+
+// 게임에 보내기 (M3): an asset's newest confirmed version goes to `exports/<assetId>/` as the next bundle version.
+
+export interface AssetGameInfo {
+  /** The game profile the asset was made with, in words, or null when made without one. */
+  profile: { text: string; changed: boolean } | null
+  /** The bundle last sent, or null. */
+  exported: { exportVersion: number; at: string } | null
+}
+
+export type SendResult = { ok: true; version: number; exportVersion: number; message: string } | { ok: false; error: string }
+
+export interface AixelExportApi {
+  /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
+  sendToGame(target: { root: string; assetId: string }, version: number): Promise<SendResult>
+  gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
+}
+
+export const EXPORT_IPC = {
+  send: 'export:send',
+  info: 'export:info'
+} as const

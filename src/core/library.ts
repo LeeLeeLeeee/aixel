@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
+import { ro } from '../shared/korean'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
@@ -103,7 +104,7 @@ export function profileText(state: ProfileState): string | null {
   switch (state.state) {
     case 'none': return null
     case 'same': return `게임 프로필 ${state.gameId} v${state.version}`
-    case 'changed': return `게임 프로필 ${state.gameId}이 v${state.from}에서 v${state.to}로 바뀜 · 이 에셋은 v${state.from} 기준`
+    case 'changed': return `게임 프로필 ${state.gameId}이 v${state.from}에서 v${state.to}${ro(state.to)} 바뀜 · 이 에셋은 v${state.from} 기준`
     case 'missing': return `게임 프로필 ${state.gameId}이 라이브러리에 없음 · 에셋에 복사한 v${state.version} 기준`
     case 'unreadable': return `게임 프로필 ${state.gameId}을 읽지 못함 · 에셋에 복사한 v${state.version} 기준 (${state.problem})`
   }

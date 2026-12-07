@@ -382,5 +382,36 @@ h1 {
 }
 
 /* 새 에셋 요청의 크기 칸 */
-.size-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .size-field { display: flex; flex-direction: column; gap: 2px; }
+.size-field .input { width: 100%; min-width: 0; }
+
+/* 내보내기 (M3) */
+.export-card {
+  margin-top: 16px;
+}
+.export-facts {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 6px 8px;
+  margin: 0;
+}
+.export-facts dt {
+  color: #a3a3a3;
+}
+.export-facts dd {
+  margin: 0;
+}
+.export-folder .mono {
+  overflow-wrap: anywhere;
+}
+.export-folder summary {
+  cursor: pointer;
+  color: #a3a3a3;
+}
+.export-list {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  max-height: 160px;
+  overflow: auto;
+}

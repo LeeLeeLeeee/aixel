@@ -75,6 +75,8 @@ export interface StageVersionRow {
   candidateId: string | null
   /** Sent to the game in an export bundle. */
   exported: boolean
+  /** The export bundle version it went out as (게임에 보낸 판 vN), or null when not sent. */
+  exportVersion?: number | null
   /** data: URL of the preview PNG, or null while it is not drawn yet. */
   preview: string | null
 }
@@ -242,6 +244,8 @@ export interface StageDefaults {
   personSize?: boolean
   /** 02 widened the default canvas so a wide body fits at the same height; the size it started from. */
   widenedFrom?: { width: number; height: number }
+  /** The profile's own version (listProfiles), copied into the asset with it. */
+  profileVersion?: number
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */

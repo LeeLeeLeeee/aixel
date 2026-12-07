@@ -267,7 +267,7 @@ describe('game profile read (plan 5-5)', () => {
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3 })
     expect(await profileState(lib, asset.meta.profile)).toEqual({ state: 'changed', gameId: 'game-1', from: 1, to: 3 })
     const [row] = await summarizeAssets(lib)
-    expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3로 바뀜 · 이 에셋은 v1 기준')
+    expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
 
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
     expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')

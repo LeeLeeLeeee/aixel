@@ -9,6 +9,7 @@ import { checkPixelDocument } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
+import { exportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
@@ -283,12 +284,15 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const missingInput = ctx.def.inputs.length > newest.length
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
-    versions: await Promise.all(versions.map(async (version) => ({
-      version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
-      documentHash: version.documentHash, candidateId: version.candidateId ?? null,
-      exported: await exists(join(stage.dir, 'exported', `v${version.version}.json`)),
-      preview: await preview(ctx.asset, version.document)
-    }))),
+    versions: await Promise.all(versions.map(async (version) => {
+      const exportVersion = await exportedAs(stage.dir, version.version)
+      return {
+        version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
+        documentHash: version.documentHash, candidateId: version.candidateId ?? null,
+        exported: exportVersion !== null, exportVersion,
+        preview: await preview(ctx.asset, version.document)
+      }
+    })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,

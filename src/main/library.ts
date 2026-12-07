@@ -45,7 +45,9 @@ async function view(root: string): Promise<LibraryView> {
         exportDate: row.exportDate,
         preview: row.previewPng ? `data:image/png;base64,${row.previewPng.toString('base64')}` : null,
         previewSize: image ? { width: image.width, height: image.height } : null,
-        problem: row.problem
+        problem: row.problem,
+        exportVersion: row.exportVersion,
+        profile: row.profileText === null ? null : { text: row.profileText, changed: row.profileChanged }
       }
     })
   }

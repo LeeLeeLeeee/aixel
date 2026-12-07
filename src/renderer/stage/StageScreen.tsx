@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AssetGameInfo } from '../../shared/api'
 import type { OverlapCell, RunLog, RunResult, RunTool, RunView } from '../../shared/runs'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { allowedTool, saveChoice, savedChoice } from '../common/choice'
@@ -44,6 +45,19 @@ function useNow(on: boolean): number {
     return () => clearInterval(timer)
   }, [on])
   return now
+}
+
+/** The profile line and the last bundle sent; read again whenever a version is sent (`key` changes). */
+function useGameInfo(root: string, assetId: string, key: string): AssetGameInfo | null {
+  const [info, setInfo] = useState<AssetGameInfo | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.aixelExport.gameInfo({ root, assetId }).then((r) => live && r.ok && setInfo(r.info))
+    return () => {
+      live = false
+    }
+  }, [root, assetId, key])
+  return info
 }
 
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
@@ -346,6 +360,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
+  const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
+  const game = useGameInfo(root, assetId, sentKey)
+  const sendable = latest && stage.def.editable && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const sendToGame = async (): Promise<void> => {
+    if (!sendable || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
+      p.setMessage(r.ok ? r.message : r.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const choose = async (inputStageId: string, choice: 'keep' | 'restart'): Promise<void> => {
     p.setBusy(true)
     try {
@@ -364,7 +394,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const next = nextVersion(stage)
   // The draft or the picked candidate may be exactly the latest version: then it is 확정, not 확정 전.
   const isLatest = latest !== null &&
-    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : latest.documentHash === stage.draft?.documentHash)
+    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
   const sameAsLatest = stage.state === 'confirmed' && isLatest
   const chip = stageChip(stage, run)
   const titleLine = (() => {
@@ -564,7 +594,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
           캐릭터 · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+          {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
+          {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
+        {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
+        <span className="hint asset-export">내보내기: {game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}</span>
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -636,15 +670,29 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
           <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
-          <ConfirmCard
-            stage={stage}
-            text={confirmText}
-            label={confirmLabel(stage, next)}
-            why={stage.confirmWhy}
-            busy={p.busy}
-            onConfirm={() => void confirm()}
-            onEdit={stage.def.editable ? p.onEditor : null}
-          />
+          {sendable ? (
+            <ConfirmCard
+              stage={stage}
+              text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 게임에 보낸 판 v${(game?.exported?.exportVersion ?? 0) + 1}${ro((game?.exported?.exportVersion ?? 0) + 1)} 내보내기 폴더에 씁니다.`}
+              label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              why={sendable.exportVersion
+                ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다(게임에 보낸 판 v${sendable.exportVersion}). 내보내기 폴더에 썼고, game-workbench가 가져갈 수 있습니다.`
+                : game ? null : '내보내기 상태를 읽는 중입니다…'}
+              busy={p.busy}
+              onConfirm={() => void sendToGame()}
+              onEdit={p.onEditor}
+            />
+          ) : (
+            <ConfirmCard
+              stage={stage}
+              text={confirmText}
+              label={confirmLabel(stage, next)}
+              why={stage.confirmWhy}
+              busy={p.busy}
+              onConfirm={() => void confirm()}
+              onEdit={stage.def.editable ? p.onEditor : null}
+            />
+          )}
         </aside>
       </div>
     </div>
@@ -757,6 +805,11 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
       {locked ? <p className="hint">{locked}</p> : null}
     </div>
   )
+}
+
+/** The draft is exactly this confirmed version (확정 직후, or nothing changed since). */
+function isLatestDraft(stage: StageView, latest: StageView['versions'][number]): boolean {
+  return latest.documentHash === stage.draft?.documentHash
 }
 
 function formatDay(iso: string): string {

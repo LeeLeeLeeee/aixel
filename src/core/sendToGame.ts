@@ -1,0 +1,62 @@
+import { stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { josa } from '../shared/korean'
+import { openAsset } from './asset'
+import { writeExportBundle } from './exportBundle'
+import { asInt, asRecord } from './json'
+import { exists, readJson } from './fsx'
+import { libraryPaths, profileState, profileText, type Library } from './library'
+import { getMethod } from './method'
+import { StageStore } from './stage'
+import { withStageLock } from './stageLock'
+
+/** The export bundle version a confirmed version went out as (`stages/<id>/exported/v<N>.json`), or null. */
+export async function exportedAs(stageDir: string, version: number): Promise<number | null> {
+  const path = join(stageDir, 'exported', `v${version}.json`)
+  if (!(await exists(path))) return null
+  return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
+}
+
+/**
+ * 게임에 보내기: the whole asset at its newest confirmed version of the export stage becomes the next bundle version.
+ * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
+ * Runs under the stage graph lock so a confirm cannot land halfway.
+ */
+export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number }> {
+  const asset = await openAsset(lib, assetId)
+  return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
+    const stage = new StageStore(asset, getMethod(asset.meta.method).exportStage)
+    const latest = await stage.latestVersion()
+    if (!latest) throw new Error('확정한 판이 없어 게임에 보낼 수 없습니다. 먼저 확정해 주세요.')
+    if (latest.version !== version) {
+      throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
+    }
+    const sent = await exportedAs(stage.dir, version)
+    if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
+    const { exportJson } = await writeExportBundle(lib, assetId)
+    return { version, exportVersion: exportJson.exportVersion }
+  })
+}
+
+/** What an asset screen says about the game: the profile it was made with and the last bundle sent. */
+export interface AssetGameState {
+  profile: { text: string; changed: boolean } | null
+  exported: { exportVersion: number; at: string } | null
+}
+
+/** The bundle last published in `exports/<assetId>/`, or null when the asset was never sent. */
+export async function lastExport(lib: Library, assetId: string): Promise<{ exportVersion: number; at: string } | null> {
+  const path = join(libraryPaths.export(lib.root, assetId), 'export.json')
+  if (!(await exists(path))) return null
+  return {
+    exportVersion: asInt(asRecord(await readJson(path), 'export.json').exportVersion, 'exportVersion', 1),
+    at: (await stat(path)).mtime.toISOString()
+  }
+}
+
+export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameState> {
+  const asset = await openAsset(lib, assetId)
+  const state = await profileState(lib, asset.meta.profile)
+  const text = profileText(state)
+  return { profile: text === null ? null : { text, changed: state.state !== 'same' }, exported: await lastExport(lib, assetId) }
+}

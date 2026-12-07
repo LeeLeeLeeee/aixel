@@ -8,6 +8,15 @@
   padding: 8px 24px 0;
   border-bottom: 1px solid #262626;
 }
+.asset-line > .hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-export {
+  margin-left: auto;
+  flex: none;
+}
 .asset-name {
   font-size: 16px;
   font-weight: 700;

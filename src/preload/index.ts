@@ -77,3 +77,13 @@ const stageSetupApi: AixelStageSetupApi = {
 
 contextBridge.exposeInMainWorld('aixelStages', stagesApi)
 contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
+
+// 게임에 보내기 (M3).
+import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
+
+const exportApi: AixelExportApi = {
+  sendToGame: (target, version) => ipcRenderer.invoke(EXPORT_IPC.send, target, version),
+  gameInfo: (target) => ipcRenderer.invoke(EXPORT_IPC.info, target)
+}
+
+contextBridge.exposeInMainWorld('aixelExport', exportApi)
