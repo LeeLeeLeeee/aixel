@@ -100,12 +100,14 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
 }
 
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */
-async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions, firstBuild = false) {
+async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions, firstBuild: boolean, confirmed?: PixelDocument | null) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
-  // A replayed partrig motion is checked on its new pixels: Python compares each rebuilt cut with its picture now.
-  const before = input.plan.rig.reconstructed ? await writeBefore(input.asset, input.document, input.document, folder) : null
-  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts, firstBuild, ...(before ? { before } : {}) })
+  // A replayed partrig motion is checked on its new pixels: Python compares each rebuilt cut with the last confirmed
+  // version, as the recheck does, so a fault does not turn into a warning by building the same cut twice.
+  const earlier = confirmed && findRigLayer(confirmed) ? confirmed : input.document
+  const before = input.plan.rig.reconstructed ? await earlierArgs(input.asset, input.document, earlier, folder) : {}
+  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts, firstBuild, ...before })
   const failures = await readFailures(result)
   if (!result.files.includes('motions/motion.json')) throw new Error(failures.join('\n') || '리그 컷을 짓지 못했습니다.')
   const built: BuildOutput = {
@@ -117,10 +119,10 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   return { built, failures }
 }
 
-export async function buildRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
+export async function buildRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions, confirmed?: PixelDocument | null) {
   const layer = hasRig(input.document)
   const firstBuild = input.cuts.length === input.document.frames.length && Object.values(layer.frames).every((parts) => !parts.length)
-  const { built, failures } = await buildRigOutput(input, folder, options, firstBuild)
+  const { built, failures } = await buildRigOutput(input, folder, options, firstBuild, confirmed)
   const changes = await rebuildCuts(input.document, { blobs: input.asset.blobs }, {
     layerId: layer.id, cuts: input.cuts, plan: input.plan.rig, built, firstBuild
   })
@@ -141,6 +143,16 @@ async function writeBefore(asset: AssetHandle, document: PixelDocument, earlier:
     await writeFile(join(folder, name), encodePng(await renderFrame(body, { blobs: asset.blobs }, id, BODY_KINDS)))
     return name
   }))
+}
+
+/**
+ * `before` and `oldShapes` for the replayed-motion checks: the cuts as `earlier` drew them, and the shapes `earlier`
+ * has that `document` still has unchanged (Python's `part.variant`), whose thin faults are old artwork.
+ */
+async function earlierArgs(asset: AssetHandle, document: PixelDocument, earlier: PixelDocument, folder: string) {
+  const was = new Map(hasRig(earlier).shapes.map((shape) => [shape.id, shape.image.hash]))
+  const oldShapes = hasRig(document).shapes.filter((shape) => was.get(shape.id) === shape.image.hash).map((shape) => `${shape.partId}.${variantOf(shape)}`)
+  return { before: await writeBefore(asset, document, earlier, folder), oldShapes }
 }
 
 /** The rig layer without effect parts: what the body checks look at. */
@@ -179,9 +191,9 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
     return Buffer.from(before.data).equals(Buffer.from(images[i].data)) ? null : id
   }))).filter((id): id is string => id !== null) : null
   const keep = characterKeepColors(await readCharacterSpec(asset))
-  const before = old && confirmed ? await writeBefore(asset, document, confirmed, folder) : null
+  const before = old && confirmed ? await earlierArgs(asset, document, confirmed, folder) : {}
   const report = await runRigPython(folder, 'inspect', sourceHash(input, keep), options, {
-    keep, frames: files, ...(changed ? { cuts: changed } : {}), ...(before ? { before } : {})
+    keep, frames: files, ...(changed ? { cuts: changed } : {}), ...before
   })
   const pending = new Set(layer.needsRebuild)
   const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [`${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.`] : [])
@@ -222,7 +234,7 @@ export function createRigBuilder(root: string, options: PythonOptions, aiDraft?:
     if (rig.poses.some((pose) => !pose)) throw new Error('컷을 지을 자세가 없습니다. 동작 계획을 확인해 주세요')
     const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-build-'))
     try {
-      const { built, failures } = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options)
+      const { built, failures } = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options, false, (await stage.latestVersion())?.document)
       return { plan: rig, built, failures }
     } finally {
       await rm(folder, { recursive: true, force: true })

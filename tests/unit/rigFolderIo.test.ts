@@ -7,6 +7,8 @@ import { moveCells, paintShape, rebuildCuts, rigScope, scopeProblem, setPartPoin
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { partrigMotionPlan, partrigSetup } from '../../src/core/methods/pixel/partrigPose'
 import { renderFrame } from '../../src/core/methods/pixel/render'
+import { solveSkeleton, solvedCell } from '../../src/core/methods/pixel/rigSolve'
+import type { RigPose } from '../../src/shared/rig'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import {
   angleFromVariant,
@@ -289,7 +291,11 @@ describe('rig edits', () => {
   it('moves an anchor by moving the parent shape anchors and recomputing following places', async () => {
     const { doc } = await setup()
     const layer = doc.layers[0] as RigPartLayer
-    const withFollow = { ...layer, frames: { ...layer.frames, f2: layer.frames.f1.map((p) => (p.partId === 'arm_near_up' ? { ...p, offset: { x: 0, y: 0 } } : p)) } }
+    const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+    const withFollow = {
+      ...layer, frames: { ...layer.frames, f2: layer.frames.f1.map((p) => (p.partId === 'arm_near_up' ? { ...p, offset: { x: 0, y: 0 } } : p)) },
+      poses: { f1: { ...neutral, fixedParts: ['arm_near_up'] }, f2: neutral }
+    }
     const start = { ...doc, layers: [withFollow] }
     const after = apply(start, setPartPoint(start, 'rig', 'arm_near_up', 'anchor', { before: { x: 3, y: 2 }, after: { x: 3, y: 3 } }))
     const rig = after.layers[0] as RigPartLayer
@@ -304,6 +310,12 @@ describe('rig edits', () => {
     const bone = (l: RigPartLayer, id: string) => l.skeleton!.bones.find((b) => b.id === id)!.pivot
     expect(bone(rig, arm.joint!)).toEqual({ x: bone(layer, arm.joint!).x, y: bone(layer, arm.joint!).y + 1 })
     expect(rig.parts.find((p) => p.id === 'torso')?.pivot).toEqual(layer.parts.find((p) => p.id === 'torso')?.pivot)
+    // A rebuild keeps each cut as shown: the arm placed on the canvas in f1 stays, the following arm in f2 moves down.
+    const cellOf = (l: RigPartLayer, cut: string) => solvedCell(solveSkeleton(l.skeleton!, l.poses![cut]).get(arm.joint!)!)
+    expect(rig.poses!.f1.move[arm.joint!]).toEqual({ x: 0, y: -1 })
+    expect(cellOf(rig, 'f1')).toEqual(cellOf(withFollow, 'f1'))
+    expect(cellOf(rig, 'f2')).toEqual({ x: cellOf(withFollow, 'f2').x, y: cellOf(withFollow, 'f2').y + 1 })
+    expect(rig.poses!.f2.move).toEqual({})
     // A setup cut places every part on the canvas: only the hang point changes there.
     const still = (apply(doc, setPartPoint(doc, 'rig', 'arm_near_up', 'anchor', { before: { x: 3, y: 2 }, after: { x: 3, y: 3 } })).layers[0] as RigPartLayer)
     expect(still.parts.find((p) => p.id === 'arm_near_up')?.pivot).toEqual(was.pivot)

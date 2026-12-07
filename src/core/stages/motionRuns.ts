@@ -326,7 +326,7 @@ export async function completeMotionCli(
     if (!answer.ok) throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
     await assertMotionStart(prepared)
     guard()
-    const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
+    const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     guard()
     await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
     return document

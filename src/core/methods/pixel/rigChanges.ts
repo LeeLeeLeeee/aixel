@@ -13,6 +13,7 @@ import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
+import { solveSkeleton, solvedCell } from './rigSolve'
 import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, variantOf, variantToShape } from './rigFolderIo'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
@@ -168,7 +169,7 @@ function followHang(before: RigPartLayer, after: RigPartLayer, partId: string, d
   if (!skeleton) return { ...after, parts }
   const bones = new Set(skeleton.bones.filter((b) => moved.has(b.partId)).map((b) => b.id))
   const shiftIn = (points: Record<string, Point>) => Object.fromEntries(Object.entries(points).map(([id, p]) => [id, bones.has(id) ? shift(p) : p]))
-  return {
+  return keepPlaces(before, {
     ...after, parts,
     skeleton: {
       ...skeleton,
@@ -177,7 +178,48 @@ function followHang(before: RigPartLayer, after: RigPartLayer, partId: string, d
       tips: shiftIn(skeleton.tips),
       rest: skeleton.rest ? { pivots: shiftIn(skeleton.rest.pivots), ends: shiftIn(skeleton.rest.ends) } : null
     }
+  })
+}
+
+/**
+ * After bones moved under a moved anchor, each posed cut's `move` is corrected so that a rebuild puts every part where
+ * the cut shows it now: a part placed on the canvas in that cut (or hung on a hidden parent) keeps its cell, a part
+ * that followed the anchor lands on its new cell. A bone turned by IK may still turn differently; only places are kept.
+ */
+function keepPlaces(before: RigPartLayer, after: RigPartLayer): RigPartLayer {
+  const old = before.skeleton
+  const now = after.skeleton
+  if (!old || !now || !after.poses) return after
+  const jointOf = (partId: string): string | undefined =>
+    after.parts.find((p) => p.id === partId)?.joint ?? now.bones.find((b) => b.partId === partId)?.id
+  const poses = { ...after.poses }
+  for (const [cut, pose] of Object.entries(after.poses)) {
+    const was = solveSkeleton(old, pose)
+    const targets = new Map<string, Point>()
+    for (const placed of after.frames[cut] ?? []) {
+      const prior = before.frames[cut]?.find((p) => p.partId === placed.partId)
+      const joint = jointOf(placed.partId)
+      const solved = joint ? was.get(joint) : undefined
+      if (!prior || !joint || !solved) continue
+      const cell = solvedCell(solved)
+      targets.set(joint, { x: cell.x + placed.x - prior.x, y: cell.y + placed.y - prior.y })
+    }
+    let next = pose
+    for (const bone of now.bones) {
+      const target = targets.get(bone.id)
+      const solved = target && solveSkeleton(now, next).get(bone.id)
+      if (!target || !solved) continue
+      const cell = solvedCell(solved)
+      if (cell.x === target.x && cell.y === target.y) continue
+      const current = next.move[bone.id] ?? { x: 0, y: 0 }
+      const moved = { x: current.x + target.x - cell.x, y: current.y + target.y - cell.y }
+      const move = { ...next.move, [bone.id]: moved }
+      if (moved.x === 0 && moved.y === 0) delete move[bone.id]
+      next = { ...next, move }
+    }
+    poses[cut] = next
   }
+  return { ...after, poses }
 }
 
 /** Moves a part in the default back-to-front order (index in `parts`). Every cut follows; per-cut `z` stays. */

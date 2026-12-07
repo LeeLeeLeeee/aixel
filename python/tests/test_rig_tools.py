@@ -261,5 +261,25 @@ class MouseRigBoundaryTest(unittest.TestCase):
         self.assertEqual(run_rig(self, self.root, "joints", error="기준 그림과 관절의 캔버스가 다릅니다."), [])
 
 
+
+class KeptFaultTest(unittest.TestCase):
+    def test_thin_fault_is_old_only_on_an_unchanged_shape(self):
+        sys.path.insert(0, str(TOOLS))
+        import rig_ops
+        now = np.zeros((6, 6, 4), np.uint8)
+        now[2, 2] = (48, 48, 48, 255)
+        earlier = now.copy()
+        earlier[0, 5] = (48, 48, 48, 255)  # a cell cut away far from the faults' own cells
+        fault = lambda kind, key, x, y: {"rule": kind, "kind": kind, "x": x, "y": y, "cell": [key, -1, -1], "fix": None}
+        outline = {"rule": "darkest", "checked": True, "frames": [{"frame": 1, "faults": [
+            fault("thin", "arm.base", 2, 2), fault("thin", "arm.p010_0", 2, 2), fault("closed", "arm.base", 2, 2)]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "before.png"
+            Image.fromarray(earlier).save(path)
+            new, kept = rig_ops.split_kept_faults(outline, [now], [str(path)], ["arm.base"])
+        self.assertEqual([f["cell"][0] for f in new["frames"][0]["faults"]], ["arm.p010_0"])
+        self.assertEqual([(f["kind"], f["cell"][0]) for f in kept["frames"][0]["faults"]], [("thin", "arm.base"), ("closed", "arm.base")])
+
+
 if __name__ == "__main__":
     unittest.main()

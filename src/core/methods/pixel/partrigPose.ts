@@ -1,6 +1,7 @@
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { Point, RigPartLayer, RigPlacement, RigSkeleton } from './document'
 import type { PartrigPartsJson } from './rigFolder'
+import { rotate, roundHalfEven } from './rigSolve'
 
 const origin: Point = { x: 0, y: 0 }
 const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
@@ -59,21 +60,6 @@ export function partrigSetup(layer: RigPartLayer, header: PartrigPartsJson, fram
     ...layer, skeleton, frames: { [frameId]: ordered },
     parts: layer.parts.map((part) => ({ ...part, ...joints.get(part.id)!, joint: part.id, bones: [part.id] }))
   }
-}
-
-/** Counter-clockwise on screen (y grows down), as `rig2d.rot`. */
-function rotate(v: Point, degrees: number): Point {
-  const c = Math.cos((degrees * Math.PI) / 180)
-  const s = Math.sin((degrees * Math.PI) / 180)
-  return { x: v.x * c + v.y * s, y: -v.x * s + v.y * c }
-}
-
-/** Python's `round`: halves go to the even neighbour. */
-function roundHalfEven(n: number): number {
-  const floor = Math.floor(n)
-  const diff = n - floor
-  if (Math.abs(diff - 0.5) > 1e-9) return Math.round(n)
-  return floor % 2 === 0 ? floor : floor + 1
 }
 
 const tenth = (n: number): number => Math.round(n * 10) / 10

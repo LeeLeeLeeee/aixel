@@ -231,14 +231,18 @@ def pose_request(args, source):
 
 
 def earlier_pictures(args, root):
-    """`before`: per cut, the picture the cut had before this run ('' for none). A replayed partrig motion reports outline
-    faults on cells that are still exactly as they were drawn as warnings."""
+    """`before`: per cut, the picture the cut had before this run ('' for none); `oldShapes`: the shapes (`part.variant`)
+    that picture was drawn with, unchanged. A replayed partrig motion reports outline faults on cells that are still
+    exactly as they were drawn, and thin faults on those shapes, as warnings."""
     before = args.get("before")
     if before is None:
         return {}
     if not isinstance(before, list) or any(not isinstance(path, str) for path in before):
         raise ValueError("이전 컷 그림 목록을 확인해 주세요.")
-    return {"before": [str(root / path) if path else None for path in before]}
+    old_shapes = args.get("oldShapes", [])
+    if not isinstance(old_shapes, list) or any(not isinstance(key, str) for key in old_shapes):
+        raise ValueError("이전 모양 목록을 확인해 주세요.")
+    return {"before": [str(root / path) if path else None for path in before], "oldShapes": old_shapes}
 
 
 def build(root, out, scratch, args):
