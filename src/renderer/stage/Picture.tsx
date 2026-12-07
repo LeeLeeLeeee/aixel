@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, useImageSize } from '../common/images'
 
@@ -267,4 +268,30 @@ export function Crop({ src, cell, cells = 16, px = 80 }: { src: string | null; c
     img.src = src
   }, [src, cell, cells, px])
   return <canvas ref={canvas} className="crop" width={px} height={px} />
+}
+
+const DIRECTION_KIND_WORDS: Record<DirectionPicture['kind'], string> = { base: ' · 기준 그림', drawn: '', flip: ' · 좌우 뒤집음' }
+
+/** 07 방향: every direction side by side with its name, the base first (the slider shows only one cut). */
+export function DirectionStrip({ pictures, label, backdrop }: { pictures: DirectionPicture[]; label: string; backdrop: Backdrop }): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  const box = useBoxSize(ref)
+  const gap = 16
+  const count = Math.max(1, pictures.length)
+  // Room above for the tag and below for the names.
+  const side = Math.floor(Math.max(48, Math.min((box.width - gap * (count + 1)) / count, box.height - 120)))
+  return (
+    <div ref={ref} className={`pic pic-${backdrop}`}>
+      <div className="dir-strip">
+        {pictures.map((picture) => (
+          <figure key={picture.direction} className="dir-pic">
+            <Mini src={picture.preview} width={side} height={side} />
+            <figcaption>{DIRECTION_WORDS[picture.direction]}{DIRECTION_KIND_WORDS[picture.kind]}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <Tag side="left" text={label} />
+      {!pictures.length ? <p className="pic-empty">아직 보여 줄 방향 그림이 없습니다.</p> : null}
+    </div>
+  )
 }

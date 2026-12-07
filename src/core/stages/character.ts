@@ -52,11 +52,11 @@ export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefa
 }
 
 /**
- * 「방향 그림 더하기」 choices: the sets it may add, and the others with why. Both empty when the asset takes none
- * (not a pixel character, already has a set, side view): there is nothing to offer.
+ * 「방향 그림 더하기」 choices: the sets it may add, and the others with why (a side view blocks both). Both empty
+ * when the asset takes none (not a pixel character, already has a set): there is nothing to offer.
  */
 export function directionChoices(meta: DirectionMeta, defaults: DirectionDefaults): { sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[] } {
-  if (directionAssetProblem(meta) || defaults.view === 'side' || defaults.camera === 'side') return { sets: [], blocked: [] }
+  if (directionAssetProblem(meta)) return { sets: [], blocked: [] }
   const sets = DIRECTION_SET_NAMES.filter((set) => directionSetProblem(meta, defaults, set) === null)
   const blocked = DIRECTION_SET_NAMES.flatMap((set) => {
     const why = directionSetProblem(meta, defaults, set)

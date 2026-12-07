@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
 import type { OverlapCell, RigRunJob, RunLog, RunResult, RunView } from '../../shared/runs'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
@@ -10,7 +10,7 @@ import {
   checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
@@ -202,7 +202,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [directions, setDirections] = useState<Direction[]>([])
   const [hiddenParts, setHiddenParts] = useState('')
   const [passReason, setPassReason] = useState('')
-  const pickedWorker = useRunChoice(stage.def.candidates)
+  // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
+  const lastChoice = [...runs].sort((a, b) => b.number - a.number)
+    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId)
+    .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
+    .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
+  const pickedWorker = useRunChoice(stage.def.candidates, lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -375,6 +380,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
           item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)[0]?.worker
     : undefined
+  // The other model's review (06 부위 검토, 07 방향 검토) runs as a check; when it fails, why stays beside its button.
+  const reviewRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'check' && item.worker.type === 'cli')
+    .sort((a, b) => b.number - a.number)[0] ?? null
+  const reviewFailed = reviewRun?.state === 'failed'
+    ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
+    : null
   const pickedTool = pickedWorker.choice.tool
   const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
     ? pickedTool === 'claude' ? 'codex' : 'claude'
@@ -539,9 +550,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
     // 칠한 곳만 다시: cells the AI changed outside the painted area, marked apart from the overlaps.
     ...(result?.outsidePainted ?? []).slice(0, 40).map((cell, i) => ({ key: `p${i}`, cell, label: i === 0 ? '칠한 곳 밖' : null, strong: false }))
   ]
+  // 07: the directions side by side instead of one cut; the slider choices and cell counts say nothing there.
+  const stripShown = !stage.def.candidates && ((waiting && !!result?.directionPictures) ||
+    (!(waiting && result?.afterPreview) && !upstreamShown && !painting && !!stage.directionPictures?.length))
   const picture = (() => {
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
+    }
+    if (waiting && result?.directionPictures) {
+      return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop} />
     }
     if (waiting && result && result.afterPreview) {
       const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
@@ -587,6 +604,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (stage.directionPictures?.length) {
+      return <DirectionStrip pictures={stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop} />
+    }
     if (stage.draft && comparePreview && !going) {
       return split ? (
         <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={compareLabel} rightLabel="작업본" leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} />
@@ -617,8 +637,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return list.length ? `시안 ${list.length}장 · 첫 요청 ${first}장${list.length - first ? `, 다시 요청 ${list.length - first}장` : ''}` : ''
     }
     if (painting) return `칠한 곳 ${form.painted.length}칸`
+    if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
     if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
+    if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
     if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
     return ''
   })()
@@ -665,6 +687,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onAccept={(cellsOnly) => void accept(cellsOnly)}
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
+          directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}
         />
       )
     }
@@ -673,9 +696,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     return (
       <>
@@ -718,7 +741,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          캐릭터 · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+          캐릭터 · 픽셀{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}칸` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -773,7 +796,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </>
             ) : (
               <>
-                <div className="seg">
+                <div className="seg" style={stripShown ? { visibility: 'hidden' } : undefined}>
                   <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
                     밀어 보기
                   </button>
@@ -814,7 +837,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p className="hint">{rigBusyWhy ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <p className={!rigBusyWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
             </div>
           ) : null}
           {partsStage && stage.draft ? (
@@ -880,7 +903,9 @@ function AddDirections(p: {
   const [adding, setAdding] = useState(false)
   const set = picked !== null && p.sets.includes(picked) ? picked : p.sets[0] ?? null
   // The sets it cannot add stay in words beside the button (the game's view, parts with a quarter view).
-  const why = p.blocked.map((b) => `${DIRECTION_SET_LABELS[b.set]}: ${b.why}`).join(' · ')
+  // One reason for several sets (옆모습 게임) is said once.
+  const why = [...new Set(p.blocked.map((b) => b.why))]
+    .map((reason) => `${p.blocked.filter((b) => b.why === reason).map((b) => DIRECTION_SET_LABELS[b.set]).join(', ')}: ${reason}`).join(' · ')
   const add = async (): Promise<void> => {
     if (set === null) return
     setAdding(true)
@@ -906,6 +931,12 @@ function AddDirections(p: {
   )
 }
 
+/** 방향 그림 3장 · 기준 그림과 나란히: the base is counted apart, as on the result card. */
+function directionSummary(pictures: DirectionPicture[]): string {
+  const drawn = pictures.filter(({ kind }) => kind !== 'base').length
+  return `방향 그림 ${drawn}장${pictures.length > drawn ? ' · 기준 그림과 나란히 봅니다' : ''}`
+}
+
 function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; runs: RunView[]; current: string; onStage: (id: string) => void }): React.JSX.Element {
   return (
     <div className="strip">
@@ -916,7 +947,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
           return (
             <li key={s.def.id} className="strip-item">
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
-              <button type="button" className="strip-box" aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
+              <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
                   {s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}

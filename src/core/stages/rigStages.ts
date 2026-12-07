@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { directionCheckWords } from '../../shared/rig'
 import type { StageCheck } from '../../shared/stages'
 import { writeJsonAtomic } from '../fsx'
 import { asArray, asBool, asRecord, asString } from '../json'
@@ -34,8 +35,10 @@ export function readRigChecks(raw: unknown): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
     const check = asRecord(item, '리그 검사 항목')
     const id = asString(check.id, '리그 검사 이름')
-    return rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
+    const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
       asString(check.detail, '리그 검사 내용'), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+    const words = directionCheckWords(id, out.text)
+    return words ? { ...out, ...words } : out
   })
 }
 

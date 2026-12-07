@@ -438,6 +438,12 @@ describe('runner: picture-only reviews must see their pictures', () => {
     const ended = await lookRun('codex', { message: '그림을 볼 수 없음: 첨부가 비어 있습니다' })
     expect(ended).toMatchObject({ state: 'failed', failure: { reason: '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', detail: '첨부가 비어 있습니다' } })
   })
+
+  it('a Read error that was never undone stays in the detail when claude then stops for another reason', async () => {
+    const ended = await lookRun('claude', { readError: 'File does not exist.' })
+    expect(ended).toMatchObject({ state: 'failed', failure: { reason: 'AI가 일을 끝내지 못하고 멈췄습니다.' } })
+    expect(ended?.failure?.detail).toMatch(/^최대 턴 수에 도달해 멈췄습니다\. · 열지 못한 그림 1장: .+\.png\(File does not exist\.\)$/)
+  })
 })
 
 describe('runner: owners, overlapping starts, decisions cut short (review)', () => {

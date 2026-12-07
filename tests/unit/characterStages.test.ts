@@ -190,6 +190,26 @@ describe('픽셀 캐릭터 단계', () => {
     await expect(addDirections(target, 'quarter')).rejects.toThrow('탑다운 게임은')
   })
 
+  it('저장한 옆모습보다 지금 프로필의 세부 시점을 따르고, 옆모습이면 까닭을 한 번 보인다', async () => {
+    const lib = await tempLibrary()
+    const write = (camera?: 'top-down') => writeJsonAtomic(join(lib.root, 'profiles', 'side.json'), {
+      schemaVersion: 1, gameId: 'side', version: 1, view: 'side', ...(camera ? { camera } : {}), tileSize: null, referenceHeight: null,
+      palette: null, style: null, characters: [], items: []
+    })
+    await write()
+    const made = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: 'side' })
+    const target = { root: lib.root, assetId: made.asset.meta.assetId }
+    const side = '옆모습 게임은 방향 세트를 쓰지 않습니다'
+    expect((await listStages(target)).graph).toMatchObject({
+      directionSetsToAdd: [], directionSetsBlocked: [{ set: 'top-down', why: side }, { set: 'quarter', why: side }]
+    })
+    // game-workbench writes the game's view and the making camera apart: the camera decides.
+    await write('top-down')
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
+    await addDirections(target, 'top-down')
+    expect((await listStages(target)).graph.directionSet).toBe('top-down')
+  })
+
   it('동시에 온 시안 중 첫 안을 확정하고 나중에 온 시안만 검토로 표시한다', async () => {
     const { target } = await newCharacter()
     const stage = target(DESIGN)

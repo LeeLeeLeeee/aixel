@@ -4,7 +4,7 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { DirectionSetName } from './rig'
+import type { DirectionPicture, DirectionSetName } from './rig'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -293,6 +293,8 @@ export interface StageView {
   } | null
   /** Set when `state` is `upstream-changed`. */
   upstream: UpstreamChange[]
+  /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
+  directionPictures?: DirectionPicture[] | null
   /** 01 디자인 only. */
   design: DesignCandidates | null
   checks: CheckReport | null

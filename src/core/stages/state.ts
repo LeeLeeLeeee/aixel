@@ -12,8 +12,8 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
-import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
@@ -191,6 +191,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   const file = artifactPath(ctx, documentHash(doc))
   const own = await exists(file)
   let saved = own ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
+  // 07 checks saved before they had names show as `n-height`; they read in the same words as new ones.
+  if (ctx.id === DIRECTIONS_STAGE) saved = { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
   if (ctx.id === TOUCH && input && !own) {
@@ -317,6 +319,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     changed = changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.length
+  const setupRef = ((ready ? origin?.inputs : latest?.inputs) ?? [])[0]
+  const directionPics = ctx.id === DIRECTIONS_STAGE && subject
+    ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
@@ -329,6 +334,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
+    directionPictures: directionPics,
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])

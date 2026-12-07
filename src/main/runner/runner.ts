@@ -35,7 +35,7 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
-import { body } from '../../core/stages/pictures'
+import { body, directionPictures } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
@@ -122,8 +122,8 @@ interface Live<P, S> {
   end: LineEvent['end'] | null
   lastError: string | null
   lastStderr: string | null
-  /** Picture-only review: the pictures this process was asked to look at, and the ones Claude opened. */
-  looking: { images: string[]; opened: Set<string> } | null
+  /** Picture-only review: the pictures this process was asked to look at, the ones Claude opened, and Read errors. */
+  looking: Looking | null
   spawnError: string | null
   cancelRequested: boolean
   scriptResult: S | null
@@ -137,13 +137,31 @@ interface Live<P, S> {
  * Why a picture-only review did not see its pictures, or null: it said so (both CLIs), or Claude never opened
  * one of them with Read (Claude -p has no attachments; Codex gets them with -i).
  */
-function notSeen(looking: { images: string[]; opened: Set<string> }, worker: RunRecord['request']['worker'], answer: string | null): string | null {
+function notSeen(looking: Looking, worker: RunRecord['request']['worker'], answer: string | null): string | null {
   const said = unseenReason(answer)
   if (said) return said
   if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return null
   const missed = looking.images.filter((file) => !looking.opened.has(file))
   if (!missed.length) return null
   return `열지 않은 그림 ${missed.length}장: ${missed.map((file) => basename(file)).join(', ')}`
+}
+
+interface Looking {
+  images: string[]
+  opened: Set<string>
+  /** Read errors by path, cleared when a later Read opens the file. */
+  failed: Map<string, string>
+}
+
+/** A failure detail with the pictures Claude tried and failed to open, so a later end (최대 턴 수) does not hide it. */
+function withReadErrors(detail: string | null, looking: Looking | null): string | null {
+  const errors = (looking?.images ?? []).flatMap((file) => {
+    const error = looking?.failed.get(file)
+    return error ? [`${basename(file)}(${error})`] : []
+  })
+  if (!errors.length) return detail
+  const read = `열지 못한 그림 ${errors.length}장: ${errors.join(', ')}`
+  return detail ? `${detail} · ${read}` : read
 }
 
 const now = (): string => new Date().toISOString()
@@ -606,7 +624,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         note(l, `부위 그림 검토 ${answers.length + 1}/${groupReviews.length}`)
       }
       const shown = group ? { ...spec, ...group } : spec
-      l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set() } : null
+      l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set(), failed: new Map() } : null
       const args = toolArgs(shown)
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       l.child = child
@@ -638,7 +656,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
           }
           if (e.error) l.lastError = e.error
-          if (e.opened) l.looking?.opened.add(resolve(l.workDir, e.opened))
+          if (e.opened) {
+            l.looking?.opened.add(resolve(l.workDir, e.opened))
+            l.looking?.failed.delete(resolve(l.workDir, e.opened))
+          }
+          if (e.readFailed) l.looking?.failed.set(resolve(l.workDir, e.readFailed.path), e.readFailed.error)
           if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
           if (e.activity) {
             note(l, e.activity)
@@ -749,14 +771,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const code = l.child?.exitCode ?? null
       const signal = l.child?.signalCode ?? null
       if (l.spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', l.spawnError)
-      if (l.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', l.end.message ?? l.lastError)
+      if (l.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(l.end.message ?? l.lastError, l.looking))
       if (code !== 0) {
         const how = signal ? `신호 ${signal}로 끝났습니다` : `끝 코드 ${code ?? '없음'}로 끝났습니다`
-        return await finishFailed(l, `프로그램이 ${how}.`, l.lastError ?? l.lastStderr)
+        return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(l.lastError ?? l.lastStderr, l.looking))
       }
       if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', l.lastStderr)
       const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
-      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', blind)
+      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
         repeat(l.end.message)
@@ -892,8 +914,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       edits,
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
-      afterPreview: await preview(aiDraft.document, ctx)
+      afterPreview: await preview(aiDraft.document, ctx),
+      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null
     }
+  }
+
+  /** The 06 (or 04) version a 07 run drew its directions from, or null for records from before pinned inputs. */
+  const runSetup = async (asset: AssetHandle, view: RunView): Promise<PixelDocument | null> => {
+    const pinned = view.inputs?.[0]
+    if (!pinned) return null
+    return (await new StageStore<PixelDocument>(asset, pinned.stageId).readVersion(pinned.version)).document
   }
 
   const readScriptResult = async (l: Live<P, S>): Promise<S> => {

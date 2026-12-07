@@ -13,6 +13,8 @@ export interface LineEvent {
   end?: { ok: boolean; message: string | null }
   /** A file Claude's Read tool opened without an error (picture-only reviews check every picture was seen). */
   opened?: string
+  /** A file Claude's Read tool failed to open, with the tool's error: kept for the failure detail if never opened. */
+  readFailed?: { path: string; error: string }
 }
 
 type Json = Record<string, unknown>
@@ -100,8 +102,10 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
         }
         const output = Array.isArray(block.content) ? block.content.filter(isObject).map((p) => text(p.text)).join('\n') : text(block.content)
         const description = tools.get(id) ?? '도구'
-        if (/^Permission to use \S+ has been denied|haven't granted/.test(output)) return deny(id, description)
-        return [{ activity: `주의: ${oneLine(output) || `${description} 호출 실패`}` }]
+        const path = reads.get(id)
+        const failed: LineEvent[] = path ? [{ readFailed: { path, error: oneLine(output) || `${description} 호출 실패` } }] : []
+        if (/^Permission to use \S+ has been denied|haven't granted/.test(output)) return [...deny(id, description), ...failed]
+        return [{ activity: `주의: ${oneLine(output) || `${description} 호출 실패`}` }, ...failed]
       })
     }
     if (e.type !== 'result') return []

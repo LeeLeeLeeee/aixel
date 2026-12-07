@@ -129,10 +129,11 @@ const CAMERA_GAME: Record<DirectionSetName, string> = { 'top-down': '탑다운 �
 
 /**
  * Why a set does not go with the game's view and the body, or null (game-workbench `attachDirections`: the set is
- * the game's view). A profile without `camera` knows only side or top, so a top view may take either set.
+ * the game's view). `camera` decides when the profile has it, also over a `view` saved before; a profile without
+ * `camera` knows only side or top, so a top view may take either set.
  */
 export function directionSetWhy(game: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, partRig: boolean, set: DirectionSetName): string | null {
-  if (game.view === 'side' || game.camera === 'side') return '옆모습 게임은 방향 세트를 쓰지 않습니다'
+  if (game.camera === 'side' || (game.camera === undefined && game.view === 'side')) return '옆모습 게임은 방향 세트를 쓰지 않습니다'
   if (game.camera !== undefined && game.camera !== set) return `${CAMERA_GAME[game.camera]}은 ${DIRECTION_SET_LABELS[game.camera]} 세트만 씁니다`
   if (set === 'quarter' && partRig) return '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다'
   return null
@@ -151,6 +152,35 @@ export interface DirectionSet {
   drawn: Partial<Record<Direction, string>>
   /** Mirrored direction → the base or a drawn direction it mirrors (`{ w: 'e' }`). Never a drawn key itself. */
   flip: Partial<Record<Direction, Direction>>
+}
+
+/** Plain names of the directions, for the screen (선택한 방향, 방향 검사). */
+export const DIRECTION_WORDS: Record<Direction, string> = {
+  e: '오른쪽', s: '아래쪽(정면)', n: '위쪽(뒷면)', w: '왼쪽',
+  ne: '오른쪽 위', se: '오른쪽 아래', sw: '왼쪽 아래', nw: '왼쪽 위'
+}
+
+/** 07 방향 검사 (python `directions.picture_checks`), checked once per direction as `<direction>-<id>`. */
+const directionCheckLabels: Record<string, string> = {
+  canvas: '캔버스', height: '키', ground: '발 줄', palette: '팔레트', alpha: '반투명 칸',
+  outline2px: '두 칸 외곽선', outlineGaps: '외곽선 끊김', outlineMix: '외곽선 섞임', outlineClumps: '외곽선 뭉침'
+}
+
+/** `n-height` → `위쪽(뒷면) · 키`, and the detail's `n · ` prefix in the same words; null for other checks. */
+export function directionCheckWords(id: string, text: string): { label: string; text: string } | null {
+  const [, direction, kind] = /^([a-z]{1,2})-(\w+)$/.exec(id) ?? []
+  if (!direction || !Object.hasOwn(DIRECTION_WORDS, direction) || !Object.hasOwn(directionCheckLabels, kind)) return null
+  const word = DIRECTION_WORDS[direction as Direction]
+  const label = directionCheckLabels[kind]
+  return { label: `${word} · ${label}`, text: text.startsWith(`${direction} · `) ? `${word} · ${text.slice(direction.length + 3)}` : text }
+}
+
+/** One direction of a 07 document drawn for the screen: the base (06 or 04 picture), a drawn cut or a mirrored one. */
+export interface DirectionPicture {
+  direction: Direction
+  kind: 'base' | 'drawn' | 'flip'
+  /** data: URL of the PNG. */
+  preview: string
 }
 
 // ── AI 도구 (MCP) ───────────────────────────────────────────

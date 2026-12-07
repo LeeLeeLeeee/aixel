@@ -6,7 +6,7 @@
  */
 
 import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
-import type { Direction } from './rig'
+import type { Direction, DirectionPicture } from './rig'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -180,6 +180,8 @@ export interface RunResult {
   afterPreview: string | null
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
   rig?: { summary: string; blocked: string | null } | null
+  /** 07 방향: the AI draft's directions one by one, the base first (the slider shows only the first cut). */
+  directionPictures?: DirectionPicture[] | null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────
