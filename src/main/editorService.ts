@@ -13,6 +13,7 @@ import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, 
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
+import { partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
@@ -54,6 +55,19 @@ function lockedWhy(layer: Layer, rigOn: boolean): string | null {
   if (layer.kind === 'reference') return '밑그림 레이어는 밑에 깔아 보기만 하고 고치지 않습니다'
   if (layer.kind === 'rig-part' && !rigOn) return '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다'
   return null
+}
+
+/** 받침 of the word's last syllable, or null when it is not Hangul (an id like `torso.base`). */
+function lastBatchim(word: string): number | null {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  return code >= 0 && code < 11172 ? code % 28 : null
+}
+/** 을/를 after a word. */
+const eul = (word: string): string => `${word}${lastBatchim(word) ? '을' : '를'}`
+/** 으로/로 after a word (ㄹ받침도 로). */
+const euro = (word: string): string => {
+  const b = lastBatchim(word)
+  return `${word}${b && b !== 8 ? '으로' : '로'}`
 }
 
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
@@ -358,27 +372,27 @@ export class EditorSession {
     switch (action.type) {
       case 'rigPoint': {
         const word = action.which === 'anchor' ? '앵커' : '기준점'
-        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${word}를 (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, action), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigOrder':
-        return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${name(action.partId)}를 ${action.after > action.before ? '앞으로' : '뒤로'}` }
+        return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
         return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 칠함` }
       }
       case 'rigMoveCells':
-        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${name(action.to)}로 옮김` }
+        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
       case 'rigDuplicateShape': {
         const made = duplicateShape(doc, layer.id, action.shapeId, action.name)
-        return { changes: made.changes, reason: `모양 ${action.shapeId}를 ${made.shapeId}로 복제` }
+        return { changes: made.changes, reason: `모양 ${action.shapeId} 복제 → ${made.shapeId}` }
       }
       case 'rigDeleteShape':
         return { changes: deleteShape(doc, layer.id, action.shapeId), reason: `모양 ${action.shapeId} 지움` }
       case 'rigJoint': {
         const edit = { [action.name]: { before: action.before, after: action.after } }
         const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
-        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${action.name}를 (${action.after.x}, ${action.after.y})로 옮김` }
+        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name))} (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigRamp':
         return { changes: await setRamp(doc, this.ctx, action.name, action.before, action.after), reason: `램프 ${action.name} 고침` }

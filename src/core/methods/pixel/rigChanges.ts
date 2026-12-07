@@ -131,7 +131,7 @@ function markRebuild(layer: RigPartLayer, parts: Set<string>): RigPartLayer {
 export function setPartPoint(doc: PixelDocument, layerId: string, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point }): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
   const part = partOf(layer, partId)
-  if (!samePoint(part[which], edit.before)) throw new Error(`부위 ${part.name}의 지금 ${which === 'anchor' ? '앵커' : '기준점'}가 before와 다릅니다 (지금 ${part[which].x}, ${part[which].y})`)
+  if (!samePoint(part[which], edit.before)) throw new Error(`부위 ${part.name}의 지금 ${which === 'anchor' ? '앵커가' : '기준점이'} before와 다릅니다 (지금 ${part[which].x}, ${part[which].y})`)
   if (samePoint(edit.before, edit.after)) return []
   const d = { x: edit.after.x - edit.before.x, y: edit.after.y - edit.before.y }
   const owners = which === 'anchor' ? new Set(part.parent ? [part.parent] : []) : new Set([partId])
