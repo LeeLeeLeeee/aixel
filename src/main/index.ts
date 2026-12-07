@@ -64,3 +64,7 @@ void app.whenReady().then(registerRunIpc)
 app.on('before-quit', () => {
   void stopRuns()
 })
+
+// Character stages (M2).
+import { registerStageIpc } from './stages'
+void app.whenReady().then(registerStageIpc)

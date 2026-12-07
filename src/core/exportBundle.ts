@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta, type AssetKind } from './asset'
-import { exists, readJson } from './fsx'
+import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asInt, asRecord } from './json'
 import { libraryPaths, type Library } from './library'
@@ -38,7 +38,8 @@ export interface ExportHooks {
 export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks): Promise<{ dir: string; exportJson: ExportJson }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
-  const version = await new StageStore(asset, method.exportStage).latestVersion()
+  const stage = new StageStore(asset, method.exportStage)
+  const version = await stage.latestVersion()
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${method.exportStage} 단계). 먼저 확정해 주세요`)
   const out = await method.exportFiles(version.document, { blobs: asset.blobs }, asset.meta)
 
@@ -80,6 +81,7 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)
     await publish(tmpDir, finalDir)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
     asset.meta.lastExportVersion = exportVersion
     await saveAssetMeta(asset)
     return { dir: finalDir, exportJson }
