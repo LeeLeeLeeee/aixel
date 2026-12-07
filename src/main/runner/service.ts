@@ -4,6 +4,11 @@ import { join, resolve } from 'node:path'
 import type { RunTarget, RunView } from '../../shared/runs'
 import * as stages from '../../core/stages'
 import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '../../core/stages'
+import { isMotionStage } from '../../shared/motions'
+import {
+  acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
+  restoreMotionRun, runHoldMotion, serializeMotionRun, type PreparedMotionRun
+} from '../../core/stages/motionRuns'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -34,25 +39,41 @@ export function configureRunBridge<P extends PreparedRun, S extends ScriptResult
 export function stagesBridge(
   options: () => Promise<PrepareStageOptions>,
   notify: (target: RunTarget) => void
-): StageBridge<PreparedStageRun, PixelStageResult> {
+): StageBridge<PreparedStageRun | PreparedMotionRun, PixelStageResult> {
   return {
-    prepare: async (request) => stages.prepareStageRun(request, await options()),
-    serializePreparedRun: stages.serializePreparedRun,
-    restorePreparedRun: stages.restorePreparedRun,
+    prepare: async (request) => isMotionStage(request.target.stageId)
+      ? prepareMotionRun(request, await options())
+      : stages.prepareStageRun(request, await options()),
+    serializePreparedRun: (prepared) => 'motion' in prepared ? serializeMotionRun(prepared) : stages.serializePreparedRun(prepared),
+    restorePreparedRun: (raw) => raw && typeof raw === 'object' && 'motion' in raw && raw.motion === true
+      ? restoreMotionRun(raw as Parameters<typeof restoreMotionRun>[0])
+      : stages.restorePreparedRun(raw),
+    prepareStageCli: async (prepared, runDir) => 'motion' in prepared ? prepareMotionCli(prepared, runDir) : null,
+    completeStageCli: async (prepared, runDir, message, guard) =>
+      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard) : null,
+    motionPreview,
     async prepareDesignRun(prepared, runDir) {
+      if ('motion' in prepared) throw new Error('동작 단계에는 디자인 시안이 없습니다')
       const run = await stages.prepareDesignRun(prepared, runDir)
       const { worker } = prepared
       if (worker.type !== 'cli' || worker.choice.tool !== 'claude') return run
       return { ...run, command: [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), resolve(runDir), String(run.count)] }
     },
-    readDesignOutputs: stages.readDesignOutputs,
+    readDesignOutputs: (prepared, runDir) =>
+      'motion' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir),
     appendDesignCandidates: stages.appendDesignCandidates,
-    runPixelStage: stages.runPixelStage,
+    runPixelStage: (prepared, runDir, options) =>
+      'motion' in prepared ? runHoldMotion(prepared, runDir, options) : stages.runPixelStage(prepared, runDir, options),
     parseScriptResult: stages.parseScriptResult,
-    acceptPixelStage: stages.acceptPixelStage,
-    acceptFreshDocument: stages.acceptFreshDocument,
-    withStageAcceptance: stages.withStageAcceptance,
-    notifyStageChanged: notify
+    acceptPixelStage: (prepared, result, runId, guard) =>
+      'motion' in prepared ? acceptMotion(prepared, result.document, runId, guard) : stages.acceptPixelStage(prepared, result, runId, guard),
+    acceptFreshDocument: (prepared, document, runId, guard) =>
+      'motion' in prepared ? acceptMotion(prepared, document, runId, guard) : stages.acceptFreshDocument(prepared, document, runId, guard),
+    withStageAcceptance: (prepared, runId, accept, guard) => {
+      if ('motion' in prepared) throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
+      return stages.withStageAcceptance(prepared, runId, accept, guard)
+    },
+    notifyStageChanged: (target) => { if (!isMotionStage(target.stageId)) notify(target) }
   }
 }
 

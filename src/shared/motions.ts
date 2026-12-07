@@ -1,0 +1,68 @@
+import type { StageTarget } from './stages'
+
+export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
+
+export type MotionKind = 'hold' | 'draw'
+
+export interface MotionRequest {
+  name: string
+  description: string
+  frameCount: number
+  loop: boolean
+}
+
+export interface MotionPose {
+  pose: string
+  durationMs: number
+  x: number
+  y: number
+}
+
+export interface MotionPlan {
+  kind: MotionKind
+  rows: MotionPose[]
+}
+
+export interface MotionSummary {
+  stageId: string
+  name: string
+  version: number | null
+  upstreamChanged: boolean
+}
+
+export interface MotionMeasurement {
+  top: number | null
+  bottom: number | null
+  areaPercent: number
+}
+
+export interface MotionView extends MotionSummary {
+  request: MotionRequest
+  plan: MotionPlan
+  sourceVersion: number
+  reference: string
+  latestSourceVersion: number
+  selectedSourceVersion: number
+  draftHash: string | null
+  frames: { id: string; durationMs: number; preview: string }[]
+  versions: number[]
+  review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[] } | null
+  producer: 'claude' | 'codex' | null
+  canConfirm: boolean
+}
+
+export const MOTIONS_IPC = {
+  list: 'motions:list', open: 'motions:open', create: 'motions:create',
+  plan: 'motions:plan', rebase: 'motions:rebase', confirm: 'motions:confirm'
+} as const
+
+type AssetTarget = Omit<StageTarget, 'stageId'>
+
+export interface AixelMotionsApi {
+  list(target: AssetTarget): Promise<{ motions: MotionSummary[]; sourceVersion: number | null }>
+  open(target: StageTarget): Promise<MotionView>
+  create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
+  plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
+  rebase(target: StageTarget): Promise<MotionView>
+  confirm(target: StageTarget, seenHash: string): Promise<MotionView>
+}

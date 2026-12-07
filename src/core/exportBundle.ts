@@ -7,20 +7,25 @@ import { sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
+import { BASE_PICTURE, motionFrames } from './methods/pixel'
+import { parsePixelDocument } from './methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { blankImage, encodePng, paste } from './png'
+import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
-export const EXPORT_BUNDLE_VERSION = 1
+export const EXPORT_BUNDLE_VERSION = 2
 
-/** `exports/<assetId>/export.json` (export bundle spec v1). */
+/** `exports/<assetId>/export.json` (export bundle spec v2). */
 export interface ExportJson {
-  version: 1
+  version: 2
   libraryId: string
   assetId: string
   exportVersion: number
   kind: AssetKind
   name: string
-  motions: Record<string, { motionId: string }>
+  motions: Record<string, { motionId: string; cutIds: string[] }>
   /** Path inside the bundle → SHA-256 (lowercase hex). Every file but export.json. */
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
@@ -34,10 +39,14 @@ export interface ExportHooks {
 }
 
 /** `stages/<export stage>/exported/pending.json`: the confirmed version a bundle is being written from. */
-interface PendingExport {
+interface ExportedVersion {
   version: number
-  exportVersion: number
   documentHash: string
+}
+
+interface PendingExport extends ExportedVersion {
+  exportVersion: number
+  motions?: Record<string, ExportedVersion>
 }
 
 const pendingPath = (stageDir: string): string => join(stageDir, 'exported', 'pending.json')
@@ -49,7 +58,12 @@ async function readPending(stageDir: string): Promise<PendingExport | null> {
   return {
     version: asInt(raw.version, 'pending.json version', 1),
     exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
-    documentHash: asString(raw.documentHash, 'pending.json documentHash')
+    documentHash: asString(raw.documentHash, 'pending.json documentHash'),
+    ...(raw.motions !== undefined && { motions: Object.fromEntries(Object.entries(asRecord(raw.motions, 'pending.json motions')).map(([id, value]) => {
+      if (!/^motion-[0-9a-f-]{36}$/.test(id)) throw new Error('pending.json 동작 ID가 맞지 않습니다')
+      const motion = asRecord(value, 'pending.json motion')
+      return [id, { version: asInt(motion.version, 'pending.json motion version', 1), documentHash: asString(motion.documentHash, 'pending.json motion documentHash') }]
+    })) })
   }
 }
 
@@ -81,11 +95,45 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${method.exportStage} 단계). 먼저 확정해 주세요`)
-  const out = await method.exportFiles(version.document, { blobs: asset.blobs }, asset.meta)
+  const ctx = { blobs: asset.blobs }
+  const out = await method.exportFiles(version.document, ctx, asset.meta)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
-  for (const name of out.motions) motions[name.normalize('NFC')] = { motionId: motionIdFor(asset.meta, name.normalize('NFC')) }
+  const motionVersions: NonNullable<PendingExport['motions']> = {}
+  if (asset.meta.method === 'pixel') {
+    const doc = parsePixelDocument(version.document)
+    const tagged = motionFrames(doc)
+    const baseId = tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
+    for (const { name, frames } of tagged) {
+      motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
+    }
+    motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
+    const layout = asRecord(out.assetJson.motions, 'asset.json motions')
+    const names = new Set(Object.keys(motions).map((name) => name.toLowerCase()))
+    for (const { stage, settings, latest } of await findMotions(asset)) {
+      if (!latest) continue
+      const { name, loop } = settings.request
+      if (names.has(name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${name}`)
+      names.add(name.toLowerCase())
+      const { document } = latest
+      const sheet = blankImage(document.width * document.frames.length, document.height)
+      for (const [i, frame] of document.frames.entries()) {
+        paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
+      }
+      out.files.push({ path: `${name}.png`, bytes: encodePng(sheet) })
+      layout[name] = {
+        frameWidth: document.width, frameHeight: document.height,
+        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop
+      }
+      motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
+      motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
+    }
+  } else {
+    for (const name of out.motions.map((name) => name.normalize('NFC'))) {
+      motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: [] }
+    }
+  }
   await saveAssetMeta(asset)
 
   const finalDir = libraryPaths.export(lib.root, assetId)
@@ -98,7 +146,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     const hashes: Record<string, string> = {}
     for (const file of files) {
       const path = file.path.normalize('NFC')
-      if (path === 'export.json' || path.includes('..') || path.startsWith('/')) throw new Error(`묶음에 넣을 수 없는 경로: ${path}`)
+      if (Object.hasOwn(hashes, path) || path === 'export.json' || path.includes('..') || path.startsWith('/')) throw new Error(`묶음에 넣을 수 없는 경로: ${path}`)
       const target = join(tmpDir, path)
       await mkdir(dirname(target), { recursive: true })
       await writeFile(target, file.bytes)
@@ -122,7 +170,10 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)
-    const pending: PendingExport = { version: version.version, exportVersion, documentHash: version.documentHash }
+    const pending: PendingExport = {
+      version: version.version, exportVersion, documentHash: version.documentHash,
+      ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
+    }
     await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
     published = true
@@ -141,6 +192,10 @@ async function markExported(asset: AssetHandle, stageDir: string, pending: Pendi
   asset.meta.lastExportVersion = Math.max(asset.meta.lastExportVersion, pending.exportVersion)
   await saveAssetMeta(asset)
   await writeJsonAtomic(join(stageDir, 'exported', `v${pending.version}.json`), { exportVersion: pending.exportVersion, documentHash: pending.documentHash })
+  for (const [stageId, { version, documentHash }] of Object.entries(pending.motions ?? {})) {
+    const stage = new StageStore(asset, stageId)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version}.json`), { exportVersion: pending.exportVersion, documentHash })
+  }
   await rm(pendingPath(stageDir), { force: true })
 }
 

@@ -7,6 +7,7 @@ import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, profileState, profileText, type Library } from './library'
 import { getMethod } from './method'
+import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
@@ -15,10 +16,11 @@ import { withStageLock } from './stageLock'
  * A bundle published just before the app stopped counts too; the next send writes its missing mark.
  */
 export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
+  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  if (pending?.version === version) return pending.exportVersion
   const path = join(stage.dir, 'exported', `v${version}.json`)
   if (await exists(path)) return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
-  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
-  return pending?.version === version ? pending.exportVersion : null
+  return null
 }
 
 /**
@@ -36,7 +38,13 @@ export async function sendToGame(lib: Library, assetId: string, version: number)
       throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
     const sent = await exportedAs(stage, version)
-    if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
+    if (sent !== null) {
+      const pending = await pendingExport(lib, assetId, stage.dir)
+      const changed = await Promise.all((await findMotions(asset)).map(async ({ stage: motion, latest }) =>
+        latest && (pending?.motions?.[motion.stageId]?.version === latest.version ? pending.exportVersion : await exportedAs(motion, latest.version)) !== sent
+      ))
+      if (!changed.some(Boolean)) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
+    }
     // The version checked above, not whatever is newest by then: the editor or the CLI may confirm meanwhile.
     const { exportJson } = await writeExportBundle(lib, assetId, undefined, version)
     return { version, exportVersion: exportJson.exportVersion }

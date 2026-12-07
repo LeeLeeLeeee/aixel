@@ -27,6 +27,7 @@ export interface StageScreenProps {
   onLibrary: () => void
   onStage: (stageId: string) => void
   onEditor: () => void
+  onMotions: () => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null }
@@ -618,6 +619,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
+        {stage.def.id === '04-touch' ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">

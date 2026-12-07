@@ -1,0 +1,289 @@
+import { execFile } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import type { MotionMeasurement } from '../../shared/motions'
+import type { RunStartRequest, RunTask } from '../../shared/runs'
+import type { AssetHandle } from '../asset'
+import type { BlobStore } from '../blobs'
+import { applyValueChange, isValueChange, type EditChange } from '../edits'
+import { writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import { pixelMethod } from '../methods/pixel'
+import type { PixelDocument } from '../methods/pixel/document'
+import { changedCuts, newCutId, restoreCut } from '../methods/pixel/frameChanges'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { blankImage, decodePng, encodePng, paste } from '../png'
+import { documentHash, type DraftFile, type StageStore } from '../stage'
+import {
+  latestReference, motionContext, motionProducer, motionReferenceImage, producerPath, readMotion, recordMotionReview, validatePlan,
+  type MotionSettings, type MotionTool
+} from './motions'
+import { pixelDocument, pngUrl } from './pictures'
+import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
+import { graphLock, readPinned } from './state'
+
+interface MotionRunSnapshot {
+  motion: true
+  settings: MotionSettings
+  target: RunStartRequest['target']
+  task: RunTask
+  worker: RunStartRequest['worker']
+  draft: DraftFile<PixelDocument> | null
+  inputs: MotionSettings['source'][]
+  aiDraft: { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
+  prompt: string
+  resourceRoot: string
+  pythonPath: string
+}
+
+export interface PreparedMotionRun extends MotionRunSnapshot {
+  asset: AssetHandle
+  stage: StageStore<PixelDocument>
+}
+
+const runProcess = promisify(execFile)
+const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : []
+const columnsFor = (count: number): number => Math.ceil(Math.sqrt(count))
+const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
+  worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
+
+export function serializeMotionRun({ asset: _asset, stage: _stage, ...snapshot }: PreparedMotionRun): MotionRunSnapshot {
+  return snapshot
+}
+
+export async function restoreMotionRun(snapshot: MotionRunSnapshot): Promise<PreparedMotionRun> {
+  return { ...snapshot, ...await motionContext(snapshot.target) }
+}
+
+async function protectHumanCuts(stage: StageStore<PixelDocument>, asset: AssetHandle, draft: DraftFile<PixelDocument>, selected: string[]) {
+  let after = draft.document
+  for (const id of [...draft.history.done].reverse()) {
+    const edit = await stage.readEdit(id)
+    let before = after
+    for (const change of [...edit.changes].reverse()) {
+      before = isValueChange(change) ? applyValueChange(before, change, 'backward') :
+        (await pixelMethod.applyChange(before, change, { blobs: asset.blobs }, 'backward')).doc
+    }
+    const { changed, added } = changedCuts(before, after)
+    if (edit.author === 'human' && [...changed, ...added].some((frame) => selected.includes(frame))) {
+      throw new Error('고른 컷에 손수정이 있습니다. 편집기에서 그 컷을 직접 고쳐 주세요.')
+    }
+    after = before
+  }
+}
+
+export async function prepareMotionRun(request: RunStartRequest, options: PrepareStageOptions): Promise<PreparedMotionRun> {
+  const { task, target, worker } = request
+  const { asset, stage } = await motionContext(target)
+  return graphLock(asset, async () => {
+    const settings = await readMotion(stage)
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    const latest = await latestReference(asset)
+    const tool = workerTool(worker)
+    const resourceRoot = options.resourceRoot ?? process.cwd()
+    const inputs = [task.kind === 'stage' ? settings.source : draft?.origin?.inputs[0] ?? settings.source]
+    if (latest?.documentHash !== inputs[0].hash || latest.version !== inputs[0].version) {
+      throw new Error('앞이 바뀌었습니다. 새 기준 그림에서 시작해 주세요.')
+    }
+    if (request.seenDraftHash !== (draft ? documentHash(draft.document) : null)) {
+      throw new Error('보고 있던 작업본이 바뀌었습니다. 다시 보고 실행해 주세요.')
+    }
+    const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion.md'), 'utf8')
+    const snapshot: PreparedMotionRun = {
+      motion: true, asset, stage, settings, target, task, worker, draft, inputs,
+      aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
+    }
+    if (task.kind === 'check') {
+      if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
+      if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
+      return snapshot
+    }
+    if (task.kind === 'redo') {
+      if (task.redo.kind !== 'cuts' || !draft || !tool) throw new Error('동작 편집기에서 컷을 골라 다시 요청해 주세요.')
+      const { frameIds, reason } = task.redo
+      if (!frameIds.length || new Set(frameIds).size !== frameIds.length || frameIds.some((id) => !draft.document.frames.some((frame) => frame.id === id)) || !reason.trim()) {
+        throw new Error('고칠 컷과 이유를 지정해 주세요.')
+      }
+      await protectHumanCuts(stage, asset, draft, frameIds)
+      return {
+        ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs },
+        prompt: `${guide}\n\n선택한 컷만 aixel MCP 도구로 고칩니다. 컷 ID: ${frameIds.join(', ')}. 요청: ${reason.trim()}`
+      }
+    }
+    const plan = validatePlan(settings, settings.plan)
+    if (draft?.origin?.inputs[0]?.hash === settings.source.hash && draft.origin.inputs[0].version === settings.source.version) {
+      throw new Error('이미 만든 동작입니다. 편집기에서 손질하거나 필요한 컷만 다시 요청해 주세요.')
+    }
+    if (plan.kind === 'hold' && worker.type !== 'app' || plan.kind === 'draw' && !tool) {
+      throw new Error('한 장 움직이기는 앱 스크립트, 새로 그리기는 그림 생성 모델로 실행해 주세요.')
+    }
+    const source = (await readPinned(asset, settings.source)).document
+    const document = pixelDocument(source.width, source.height, source.palette)
+    document.frames = plan.rows.map(({ durationMs }, i) => ({ id: draft?.document.frames[i]?.id ?? newCutId(), durationMs }))
+    document.tags = [{
+      name: settings.request.name, from: document.frames[0].id, to: document.frames.at(-1)!.id,
+      direction: 'forward', repeat: settings.request.loop ? 0 : 1
+    }]
+    return { ...snapshot, aiDraft: { from: 'document', document, inputs } }
+  })
+}
+
+async function preparePngs(prepared: PreparedMotionRun, folder: string) {
+  const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'reference-01.png'), encodePng(await motionReferenceImage(prepared.asset, source)))
+  if (prepared.task.kind !== 'check') {
+    await writeJsonAtomic(join(folder, 'motion.json'), {
+      palette: source.palette, rows: prepared.settings.plan.rows, columns: columnsFor(prepared.settings.plan.rows.length)
+    })
+  }
+}
+
+async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' | 'guide' | 'import' | 'look' | 'review', signal?: AbortSignal) {
+  try {
+    const { stdout } = await runProcess(prepared.pythonPath, ['-B', join(prepared.resourceRoot, 'python', 'motion.py'), mode, folder, ...(mode === 'import' ? ['--fit'] : [])], { cwd: folder, signal })
+    return stdout
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.split('\n').filter(Boolean).at(-1) : String(error)
+    throw new Error(detail || '동작 Python 스크립트를 실행하지 못했습니다.', { cause: error })
+  }
+}
+
+async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Promise<PixelDocument> {
+  const base = prepared.aiDraft?.document
+  if (!base) throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
+  const document = structuredClone(base)
+  const layer = document.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('동작의 픽셀 레이어가 없습니다.')
+  for (const [i, frame] of document.frames.entries()) {
+    const bytes = await readFile(join(folder, `frame-${i + 1}.png`))
+    const image = decodePng(bytes)
+    if (image.width !== document.width || image.height !== document.height || !image.data.some((alpha, i) => i % 4 === 3 && alpha)) {
+      throw new Error(`${i + 1}번 컷이 비었거나 캔버스 크기와 다릅니다.`)
+    }
+    layer.cels[frame.id] = { image: await prepared.asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 }
+  }
+  return document
+}
+
+export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  await preparePngs(prepared, folder)
+  options.progress?.('기준 그림을 계획대로 옮기는 중', 0, prepared.settings.request.frameCount)
+  await python(prepared, folder, 'hold', options.signal)
+  const document = await readMotionFrames(prepared, folder)
+  options.progress?.('동작 컷을 만들었습니다', document.frames.length, document.frames.length)
+  return { document, checks: [], proposals: [] }
+}
+
+export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
+  if (prepared.task.kind === 'redo') return null
+  await preparePngs(prepared, folder)
+  if (prepared.task.kind === 'check') {
+    const doc = prepared.draft!.document
+    for (const [i, frame] of doc.frames.entries()) {
+      const png = encodePng(await renderFrame(doc, { blobs: prepared.asset.blobs }, frame.id, PREVIEW_KINDS))
+      await writeFile(join(folder, `frame-${String(i + 1).padStart(4, '0')}.png`), png)
+    }
+    await python(prepared, folder, 'look')
+    const columns = columnsFor(doc.frames.length)
+    return {
+      imagesOnly: true,
+      images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
+      prompt: `review.png, onion.png, review-reference.png 세 그림만 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 기준 그림과 같은 방향·색·특징인지, 무슨 동작으로 읽히는지, 무게·리듬·실루엣이 자연스러운지 보세요. 각 지적에 컷 번호와 몸 부위를 붙이고, 바로 보이는 문제인지 작은 문제인지 알려 주세요. 한국어로 짧게 답하세요.`
+    }
+  }
+  await python(prepared, folder, 'guide')
+  await mkdir(join(folder, 'out'), { recursive: true })
+  const { request, plan } = prepared.settings
+  const columns = columnsFor(plan.rows.length)
+  const rows = Math.ceil(plan.rows.length / columns)
+  const table = plan.rows.map(({ pose, durationMs }, i) => `${i + 1} | ${pose} | ${durationMs}ms`).join('\n')
+  const work = `동작 「${request.name}」: ${request.description}\n반복: ${request.loop ? '예' : '아니요'}\n\n컷 | 자세와 변화 | 시간\n${table}\n\nreference-01.png는 캐릭터 외형입니다. reference-02-guide.png의 회색 실루엣은 위치와 크기만 나타냅니다. 같은 칸 크기로 ${columns}열 × ${rows}행의 투명 가로 시트 PNG를 한 장 생성합니다. 왼쪽 위부터 행 단위로 ${plan.rows.length}컷을 넣고 남는 마지막 슬롯은 투명하게 비워 주세요. 모든 컷에서 시점·옷·색은 기준과 같고, 들어 올린 발을 제외한 디딘 발의 바닥 높이는 같습니다. 테두리, 글자, 숫자, 배경 없이 그림만 둡니다. 생성한 파일을 out/candidate-1.png에 저장합니다.`
+  const prompt = `${prepared.prompt}\n\n${work}`
+  await writeFile(join(folder, 'prompt.txt'), prompt)
+  const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
+  const tool = workerTool(prepared.worker)
+  return {
+    imagesOnly: false,
+    write: true,
+    images: tool === 'codex' ? ['reference-01.png', 'reference-02-guide.png'].map((file) => join(folder, file)) : undefined,
+    command: tool === 'claude' ? command : undefined,
+    prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` :
+      `${prompt}\n내장 image_gen을 사용해 첨부 참조로 직접 그립니다.`
+  }
+}
+
+export async function completeMotionCli(prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void) {
+  if (prepared.task.kind === 'redo') return null
+  if (prepared.task.kind === 'stage') {
+    await python(prepared, folder, 'import')
+    return readMotionFrames(prepared, folder)
+  }
+  if (!message?.trim()) throw new Error('검토 모델이 그림을 본 결과를 남기지 않았습니다.')
+  const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
+  await graphLock(prepared.asset, async () => {
+    guard()
+    await assertMotionStart(prepared)
+    await recordMotionReview(prepared.stage, documentHash(prepared.draft!.document), prepared.inputs[0], workerTool(prepared.worker)!, message, measurements)
+  })
+  return null
+}
+
+async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
+  const { asset, stage, settings } = prepared
+  const latest = await latestReference(asset)
+  if (latest?.documentHash !== prepared.inputs[0].hash || latest.version !== prepared.inputs[0].version ||
+      hashJson(await readMotion(stage)) !== hashJson(settings)) {
+    throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')
+  }
+  const current = await stage.hasDraft() ? await stage.readDraft() : null
+  if (hashJson(current) !== hashJson(prepared.draft)) throw new Error('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
+}
+
+export async function acceptMotion(
+  prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void
+): Promise<void> {
+  await graphLock(prepared.asset, async () => {
+    guard?.()
+    await assertMotionStart(prepared)
+    const selected = cutIds(prepared.task)
+    const { stage, draft } = prepared
+    if (selected.length) {
+      if (!draft) throw new Error('고칠 작업본을 찾을 수 없습니다.')
+      const diff = changedCuts(draft.document, document)
+      if (diff.added.length || diff.removed.length || diff.reordered || diff.changed.some((id) => !selected.includes(id))) {
+        throw new Error('고른 컷 밖의 그림이나 시간이 바뀌어 결과를 넣지 않았습니다.')
+      }
+      let expected = draft.document
+      const changes: EditChange[] = []
+      for (const frame of selected) {
+        for (const change of restoreCut(expected, document, frame)) {
+          if (!isValueChange(change)) throw new Error('지원하지 않는 컷 변경입니다.')
+          expected = applyValueChange(expected, change, 'forward')
+          changes.push(change)
+        }
+      }
+      if (documentHash(expected) !== documentHash(document)) {
+        throw new Error('고른 컷 밖의 그림, 시간 또는 문서가 바뀌어 결과를 넣지 않았습니다.')
+      }
+      if (!changes.length) return
+      await writeJsonAtomic(producerPath(stage, runId), { tool: workerTool(prepared.worker) })
+      await stage.saveEdit({ author: `run:${runId}`, reason: '고른 컷만 다시 요청', baseHash: documentHash(draft.document), changes, guard })
+      return
+    }
+    // Both launchers generate the fitted sheet with Codex image generation.
+    await writeJsonAtomic(producerPath(stage, runId), { tool: prepared.settings.plan.kind === 'draw' ? 'codex' : null })
+    await stage.replaceDraft(document, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
+  })
+}
+
+export async function motionPreview(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string> {
+  const columns = columnsFor(document.frames.length)
+  const grid = blankImage(document.width * columns, document.height * Math.ceil(document.frames.length / columns))
+  for (const [i, frame] of document.frames.entries()) {
+    const image = await renderFrame(document, ctx, frame.id, PREVIEW_KINDS)
+    paste(grid, image, i % columns * document.width, Math.floor(i / columns) * document.height)
+  }
+  return pngUrl(encodePng(grid))
+}

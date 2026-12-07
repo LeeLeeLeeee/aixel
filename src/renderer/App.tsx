@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { LibraryResult } from '../shared/api'
+import { isMotionStage } from '../shared/motions'
 import { Editor } from './editor/Editor'
 import { Library, type OpenTarget } from './library/Library'
+import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
 import { useFocusCount } from './useFocus'
@@ -10,6 +12,7 @@ type Screen =
   | { kind: 'library' }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null }
   | { kind: 'editor'; assetId: string; stageId: string | null }
+  | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
@@ -40,11 +43,31 @@ export function App(): React.JSX.Element {
 
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
+    const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
+    const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     return (
       <Editor
-        target={{ root: library.root, assetId }}
-        onBack={toLibrary}
-        onStage={stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
+        target={{ root: library.root, assetId, ...(motionStageId ? { stageId: motionStageId } : {}) }}
+        onBack={motionStageId ? () => motion() : toLibrary}
+        onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
+        onRedoCuts={motionStageId ? motion : undefined}
+      />
+    )
+  }
+  if (library && screen.kind === 'motion') {
+    const { assetId, stageId, frameIds } = screen
+    return (
+      <MotionScreen
+        key={assetId}
+        root={library.root}
+        assetId={assetId}
+        assetName={nameOf(assetId)}
+        stageId={stageId}
+        frameIds={frameIds}
+        onLibrary={toLibrary}
+        onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
+        onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
+        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
       />
     )
   }
@@ -60,6 +83,7 @@ export function App(): React.JSX.Element {
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
         onEditor={() => setScreen({ kind: 'editor', assetId, stageId: '04-touch' })}
+        onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )
   }
