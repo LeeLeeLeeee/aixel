@@ -6,6 +6,7 @@ export interface GameProfile {
   gameId: string
   version: number
   view: 'side' | 'top'
+  camera?: 'side' | 'top-down' | 'quarter'
   tileSize: { width: number; height: number } | null
   palette: string[] | null
   style: string | null
@@ -24,6 +25,7 @@ export function parseGameProfile(value: unknown): GameProfile {
     gameId: asString(raw.gameId, '게임 프로필 gameId'),
     version: asInt(raw.version, '게임 프로필 version', 1),
     view: raw.view,
+    ...(raw.camera === 'side' || raw.camera === 'top-down' || raw.camera === 'quarter' ? { camera: raw.camera } : {}),
     tileSize: tile === null ? null : { width: asInt(tile.width, 'tileSize.width', 1), height: asInt(tile.height, 'tileSize.height', 1) },
     palette: raw.palette === null ? null : asArray(raw.palette, '게임 프로필 palette').map((c, i) => asString(c, `palette[${i}]`)),
     style: asNullableString(raw.style, '게임 프로필 style'),
