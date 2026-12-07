@@ -277,9 +277,30 @@ def turn(root, out, _scratch, args):
         Image.fromarray(body).save(dest / f"{i}.png")
 
 
+MODE_NAMES = {"propose": "관절 제안", "joints": "관절 확인", "recut": "부위 나누기", "fill-hidden": "가려진 곳 채우기",
+              "draw-hidden": "가려진 곳 그리기", "take-drawn": "그린 곳 받기", "look-input": "부위 검토 준비",
+              "plan": "자세 계획 검사", "build": "리그 컷 짓기", "inspect": "리그 컷 검사", "outline": "외곽선 정리",
+              "direction-fit": "방향 그림 맞추기", "direction-check": "방향 그림 검사", "turn": "돌려 보기"}
+
+
+def plain_failure(mode, error):
+    """A failure the code did not word itself, said for a person: which step stopped and the likely kind of cause.
+    The exception stays in `detail` for the run log."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        why = "필요한 파일이 실행 폴더에 없습니다"
+    elif isinstance(error, MemoryError):
+        why = "그림이 너무 커서 처리하지 못했습니다"
+    elif isinstance(error, (ValueError, IndexError, KeyError, TypeError)):
+        why = "관절, 부위, 자세 자료 가운데 프로그램이 예상하지 못한 값이 있습니다(예: 부위가 하나도 없는 슬롯 목록)"
+    else:
+        why = "리그 프로그램이 예상하지 못한 오류로 멈췄습니다"
+    step = MODE_NAMES.get(mode, mode)
+    return f"「{step}」 작업을 하지 못했습니다. {why}. 같은 입력으로 다시 해도 같으면 실행 기록의 자세한 내용을 함께 알려 주세요."
+
+
 MODES = {"propose": propose, "joints": joints, "recut": recut, "fill-hidden": fill_hidden,
          "draw-hidden": draw_hidden, "take-drawn": take_drawn, "look-input": look_input,
-         "plan": rig_partrig.plan, "build": rig_partrig.build, "outline": rig_partrig.outline,
+         "plan": rig_partrig.plan, "build": rig_partrig.build, "inspect": rig_partrig.inspect, "outline": rig_partrig.outline,
          "direction-fit": direction_fit, "direction-check": direction_check, "turn": turn}
 
 
@@ -313,8 +334,11 @@ def run(mode, root):
         except Exception as error:
             out.mkdir(exist_ok=True)
             message = str(error)
-            result["error"] = message if isinstance(error, ValueError) and re.search("[가-힣]", message) else (
-                "리그 작업의 입력 파일이나 값을 확인해 주세요.")
+            if isinstance(error, ValueError) and re.search("[가-힣]", message):
+                result["error"] = message
+            else:
+                result["error"] = plain_failure(mode, error)
+                result["detail"] = f"{type(error).__name__}: {message}"
         write_json(out / "result.json", result)
     return 0 if result["ok"] else 1
 

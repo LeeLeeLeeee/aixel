@@ -197,6 +197,13 @@ export interface KindPanelView {
   tileSize: number | null
   /** Review pictures the finishing script drew (data: URLs), with their labels. */
   review: { label: string; image: string }[]
+  /** 05 아이템: the item is held, so its grip can be set even while it is empty. */
+  held?: boolean
+  /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
+   * edit is something else or there is none. */
+  lastFinishEdit?: string | null
+  /** 04 프레임 of an effect: the first cut, kept from the 02 picture and never drawn again. */
+  firstCut?: string | null
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────

@@ -112,7 +112,9 @@ export async function profileState(lib: Library, used: { gameId: string; version
   if (!(await exists(path))) return { state: 'missing', ...used }
   try {
     const current = await readProfile(lib, used.gameId)
-    if (snapshot ? profileRules(current) === profileRules(snapshot) : current.version === used.version) return { state: 'same', ...used }
+    // Older request snapshots only recorded the broader side/top view.
+    const cameraChanged = snapshot?.camera !== undefined && current.camera !== undefined && snapshot.camera !== current.camera
+    if (snapshot ? !cameraChanged && profileRules(current) === profileRules(snapshot) : current.version === used.version) return { state: 'same', ...used }
     return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version }
   } catch (error) {
     return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }

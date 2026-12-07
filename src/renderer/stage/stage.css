@@ -42,10 +42,16 @@
   list-style: none;
 }
 .strip-item {
+  flex: 0 1 196px;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
+.strip-item:first-child {
+  flex-basis: 172px;
+}
 .strip-arrow {
+  flex: none;
   width: 24px;
   text-align: center;
   color: #525252;
@@ -54,7 +60,9 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: 172px;
+  flex: 1;
+  min-width: 0;
+  max-width: 172px;
   height: 50px;
   padding: 6px 12px;
   border: 1px solid #262626;
@@ -66,12 +74,17 @@
   cursor: pointer;
 }
 .strip-box[aria-current='step'] {
-  width: 192px;
   background: #262626;
   border-color: #404040;
 }
+.strip-box > .strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .strip-sub {
   display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 6px;
   color: #a3a3a3;
@@ -559,6 +572,12 @@
   justify-content: space-between;
   gap: 12px;
 }
+.why-slot {
+  min-height: 16px;
+}
+.confirm-card .why-slot {
+  min-height: 2lh;
+}
 .tabs {
   display: grid;
   grid-auto-flow: column;
@@ -665,6 +684,8 @@
 .kind-form .run-actions, .kind-form .why-slot, .asset-input-actions { grid-column: 1 / -1; }
 .asset-input-actions { min-height: 57px; }
 .kind-field { display: flex; flex-direction: column; gap: 2px; }
+.kind-field-row { display: flex; gap: 4px; align-items: center; }
+.kind-field-row .input { flex: 1; min-width: 0; }
 .kind-review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .kind-figure { margin: 0; display: flex; flex-direction: column; gap: 2px; }
 .kind-figure img { width: 100%; image-rendering: pixelated; background: #1b1b1b; }
@@ -679,3 +700,52 @@
 .tile-orientation img { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
 .kind-card figure { margin: 8px 0; }
 .kind-card fieldset { min-width: 0; }
+
+.dir-strip {
+  position: absolute;
+  inset: 48px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.dir-strip-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.dir-strip-label {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #000000b3;
+  color: #fff;
+  font-size: 13px;
+}
+.mini-frame {
+  position: relative;
+  display: block;
+}
+.mini-frame .px {
+  display: block;
+}
+.dir-pic {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.dir-pic .mini {
+  background: transparent;
+}
+.dir-pic figcaption {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #000000b3;
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}

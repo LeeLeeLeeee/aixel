@@ -5,8 +5,10 @@ import shutil
 
 import numpy as np
 
+import pixel
 import rig2d
 import rig_ops
+import rig_outline_rules as outline_rules
 from rig_io import part_name, read_json, write_json
 
 ANGLE = re.compile(r"^([pn])(\d{3})_(\d)$")
@@ -154,7 +156,7 @@ def size(shape):
     return [max(map(len, shape["rows"])), len(shape["rows"])]
 
 
-def formal_build(source, out, rig, header, shapes, cuts=None):
+def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
     native = read_json(source / "variant-rig.json")
     motion = read_json(source / "motion.json")
     colors = palette(rig)
@@ -174,7 +176,8 @@ def formal_build(source, out, rig, header, shapes, cuts=None):
     for path in (source / "parts").glob("*.json"):
         shape = read_json(path)
         name, variant = shape["part"], shape["variant"]
-        if (name, variant) in shapes or (cuts is not None and (name, variant) not in used):
+        if ((name, variant) in shapes and f"{name}.{variant}" not in repaired
+                or cuts is not None and (name, variant) not in used):
             continue
         layer_shapes[name][variant] = {key: shape[key] for key in ("part", "variant", "ref", "anchors", "rows")}
         layer_shapes[name][variant]["angle"] = shape["angle"] if variant != "base" else None
@@ -212,9 +215,13 @@ def formal_build(source, out, rig, header, shapes, cuts=None):
 
 def pose_request(args, source):
     request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", [])}
+    data = read_json(source / "poses.json")
+    if data.get("reconstructed"):
+        # Replayed partrig angles name existing drawings exactly; a near angle must not take another cut's drawing.
+        request["tolerance"] = 0
     cuts = args.get("cuts")
     if cuts is not None:
-        poses = read_json(source / "poses.json")["poses"]
+        poses = data["poses"]
         frames = {pose.get("cut", pose.get("label")): pose["frame"] for pose in poses}
         if not isinstance(cuts, list) or any(not isinstance(cut, str) or cut not in frames for cut in cuts):
             raise ValueError("다시 지을 컷이 자세 목록에 없습니다.")
@@ -223,22 +230,73 @@ def pose_request(args, source):
     return request
 
 
+def earlier_pictures(args, root):
+    """`before`: per cut, the picture the cut had before this run ('' for none); `oldShapes`: the shapes (`part.variant`)
+    that picture was drawn with, unchanged. A replayed partrig motion reports outline faults on cells that are still
+    exactly as they were drawn, and thin faults on those shapes, as warnings."""
+    before = args.get("before")
+    if before is None:
+        return {}
+    if not isinstance(before, list) or any(not isinstance(path, str) for path in before):
+        raise ValueError("이전 컷 그림 목록을 확인해 주세요.")
+    old_shapes = args.get("oldShapes", [])
+    if not isinstance(old_shapes, list) or any(not isinstance(key, str) for key in old_shapes):
+        raise ValueError("이전 모양 목록을 확인해 주세요.")
+    return {"before": [str(root / path) if path else None for path in before], "oldShapes": old_shapes}
+
+
 def build(root, out, scratch, args):
     source, rig, header, shapes, known = setup(root, scratch)
     staged = scratch / "build"
     staged.mkdir()
     report = scratch / "plan"
     report.mkdir()
-    request = pose_request(args, source)
+    request = {**pose_request(args, source), **earlier_pictures(args, root),
+               "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", [])}
     checks = rig_ops.rigplan(request, source, report)
     if not checks["pass"]:
         for name in ("check.json", "feedback.md", "sheet.png"):
             (report / name).replace(out / name)
         return
     rig_ops.rigbuild(request, source, staged, known=known)
-    checks = rig_ops.rigplan(request, source, out, built=staged)
-    if checks["pass"]:
-        formal_build(staged, out, rig, header, shapes, args.get("cuts"))
+    cleaned = scratch / "cleaned"
+    cleaned.mkdir()
+    # A first draft owns its copy of the setup shapes. A rebuild, and any replayed partrig motion, keeps every
+    # existing drawing: only the newly turned shapes are tidied.
+    locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
+    cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
+    repaired = cleanup["shapes"]
+    write_json(out / "cleanup.json", cleanup)
+    staged = cleaned
+    rig_ops.rigplan(request, source, out, built=staged)
+    (staged / "frames-sheet.png").replace(out / "built-sheet.png")
+    formal_build(staged, out, rig, header, shapes, args.get("cuts"), repaired)
+
+
+def inspect(root, out, scratch, args):
+    source, _, header, shapes, known = setup(root, scratch)
+    built = scratch / "build"
+    built.mkdir()
+    request = {**pose_request(args, source), **earlier_pictures(args, root)}
+    rig_ops.rigbuild(request, source, built, known=known)
+    native = outline_rules.Rig(built, pristine=True)
+    registered = outline_rules.registered_faults(native), native.drawn_joints
+    motion = native.motion
+    bases = {layer["part"]: layer["base_variant"] for layer in header["layers"]}
+    placements = read_json(root / "draft-placements.json")
+    if len(placements) != len(motion["frames"]):
+        raise ValueError("작업본의 부위 배치와 검사할 컷 수가 다릅니다.")
+    for (part, variant), shape in shapes.items():
+        path = built / "parts" / f"{part}.{variant}.json"
+        saved = read_json(path) if path.exists() else {"baseVariant": bases[part]}
+        write_json(path, {**saved, **shape, "angle": saved.get("angle", shape.get("angle") or 0)})
+    for frame, parts in zip(motion["frames"], placements):
+        frame["parts"] = parts
+    write_json(built / "motion.json", motion)
+    images = [pixel.load_rgba(root / file) for file in args["frames"]]
+    result = outline_rules.check(built, images=images, registered=registered)
+    write_json(built / "outline-check.json", result)
+    rig_ops.rigplan({**request, "frames": [str(root / file) for file in args["frames"]]}, source, out, built=built)
 
 
 def outline(root, out, scratch, args):

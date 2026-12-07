@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 
@@ -8,7 +7,7 @@ const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '아직
 function rows(finish: KindFinish | null, view: KindPanelView): [string, string][] {
   if (view.panel === 'effect-frames') return [['프레임', '편집기의 타임라인에서 그리고 장마다 시간을 고칩니다']]
   if (!finish) return [['마무리 값', '아직 실행하지 않았습니다']]
-  if (finish.kind === 'item') return [['잡는 점', finish.grip ? point(finish.grip) : '손에 들지 않는 물건']]
+  if (finish.kind === 'item') return [['잡는 점', finish.grip ? point(finish.grip) : view.held ? '아직 찍지 않았습니다' : '손에 들지 않는 물건']]
   if (finish.kind === 'poses') return WEAPON_POSES.map((pose) => [WEAPON_POSE_LABELS[pose], `잡는 점 ${point(finish.poses[pose].grip)} · 끝점 ${point(finish.poses[pose].tip)}`])
   if (finish.kind === 'prop') {
     const { anchor, collision, light } = finish
@@ -31,41 +30,47 @@ const TITLES: Record<KindPanelView['panel'], string> = {
 
 // ── 값 고치기 ──
 
-/** One value the person can type: a point 「x, y」 (empty: none yet, poses only), a box 「x, y, 너비, 높이」, or 반복. */
-interface Field {
+/** How a value is picked on the picture: a cell (잡는 점), a cell corner (기준점, 빛 자리: 0–width), or a dragged box. */
+export type PickKind = 'cell' | 'edge' | 'box'
+
+/** One value the person can type: a point 「x, y」 (empty: none yet), a box 「x, y, 너비, 높이」, or 반복. */
+export interface Field {
   key: string
   label: string
   kind: 'point' | 'box' | 'loop'
-  /** A point that may stay empty (06 before its points are marked). */
+  /** A point that may stay empty (06 before its points are marked, a held item before its grip is set). */
   empty: boolean
   value: string
+  /** How to pick it on the stage picture, or null where the picture is not the value's own (06 shows one cut). */
+  pick: PickKind | null
 }
 
 const pointText = (p: CellPoint | null): string => (p ? `${p.x}, ${p.y}` : '')
-const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.height}`
+export const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.height}`
 
-function fieldsOf(finish: KindFinish): Field[] {
-  const point = (key: string, label: string, p: CellPoint | null, empty = false): Field => ({ key, label, kind: 'point', empty, value: pointText(p) })
-  if (finish.kind === 'item') return finish.grip ? [point('grip', '잡는 점', finish.grip)] : []
+export function fieldsOf(finish: KindFinish, view: KindPanelView): Field[] {
+  const point = (key: string, label: string, p: CellPoint | null, pick: PickKind | null, empty = false): Field =>
+    ({ key, label, kind: 'point', empty, value: pointText(p), pick })
+  if (finish.kind === 'item') return finish.grip || view.held ? [point('grip', '잡는 점', finish.grip, 'cell', true)] : []
   if (finish.kind === 'poses') {
     return WEAPON_POSES.flatMap((pose) => [
-      point(`${pose}.grip`, `${WEAPON_POSE_LABELS[pose]} · 잡는 점`, finish.poses[pose].grip, true),
-      point(`${pose}.tip`, `${WEAPON_POSE_LABELS[pose]} · 끝점`, finish.poses[pose].tip, true)
+      point(`${pose}.grip`, `${WEAPON_POSE_LABELS[pose]} · 잡는 점`, finish.poses[pose].grip, null, true),
+      point(`${pose}.tip`, `${WEAPON_POSE_LABELS[pose]} · 끝점`, finish.poses[pose].tip, null, true)
     ])
   }
   if (finish.kind === 'prop') {
     return [
-      point('anchor', '기준점', finish.anchor),
-      { key: 'collision', label: '부딪히는 영역', kind: 'box', empty: false, value: boxText(finish.collision) },
-      ...(finish.light ? [point('light', '빛 자리', finish.light.at)] : [])
+      point('anchor', '기준점', finish.anchor, 'edge'),
+      { key: 'collision', label: '부딪히는 영역', kind: 'box', empty: false, value: boxText(finish.collision), pick: 'box' },
+      ...(finish.light ? [point('light', '빛 자리', finish.light.at, 'edge')] : [])
     ]
   }
   if (finish.kind !== 'effect') return []
-  return [point('anchor', '기준점', finish.anchor), { key: 'loop', label: '반복', kind: 'loop', empty: false, value: String(finish.loop) }]
+  return [point('anchor', '기준점', finish.anchor, 'edge'), { key: 'loop', label: '반복', kind: 'loop', empty: false, value: String(finish.loop), pick: null }]
 }
 
 /** Whole numbers from 「7, 20」 or 「7 20」, or null when the text is not `count` of them. */
-function numbers(text: string, count: number): number[] | null {
+export function numbers(text: string, count: number): number[] | null {
   const parts = text.trim().split(/[\s,]+/).filter(Boolean)
   if (parts.length !== count || parts.some((part) => !/^-?\d+$/.test(part))) return null
   return parts.map(Number)
@@ -109,16 +114,27 @@ export interface FinishEditing {
   /** Why the values cannot be saved now (no draft yet, busy), or null. */
   why: string | null
   onSave: (finish: KindFinish) => void
+  /** The typed values by field key (kept by the stage screen, so a pick on the picture can fill them). */
+  values: Record<string, string>
+  setValues: (values: Record<string, string>) => void
+  /** The field being picked on the picture, or null. */
+  picking: string | null
+  onPick: (field: Field | null) => void
+  /** Why 「되돌리기」 is off, or null. */
+  undoWhy: string | null
+  onUndo: () => void
 }
 
-/** Typed finishing values, saved as one undoable edit (`setFinish`). Resets when the stage's values change. */
-function FinishForm({ finish, edit }: { finish: KindFinish; edit: FinishEditing }): React.JSX.Element | null {
-  const fields = fieldsOf(finish)
-  const [values, setValues] = useState<Record<string, string>>({})
-  if (fields.length === 0) return null
+/** Typed finishing values, saved as one undoable edit (`setFinish`). The stage screen resets them when the values change. */
+function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPanelView; edit: FinishEditing }): React.JSX.Element | null {
+  const fields = fieldsOf(finish, view)
+  const { values, setValues } = edit
   const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
   const next = build(finish, fields, values)
   const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '값을 고치면 저장할 수 있습니다.')
+  const picking = fields.find((field) => field.key === edit.picking) ?? null
+  const suggested = view.suggestedCollision
+  const suggestedText = suggested ? boxText(suggested) : null
   return (
     <div className="kind-form">
       {fields.map((field) => (
@@ -130,8 +146,16 @@ function FinishForm({ finish, edit }: { finish: KindFinish; edit: FinishEditing 
               <option value="false">한 번</option>
             </select>
           ) : (
-            <input className="input input-sm mono" value={values[field.key] ?? field.value} placeholder={field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
-              onChange={(e) => setValues({ ...values, [field.key]: e.target.value })} />
+            <span className="kind-field-row">
+              <input className="input input-sm mono" value={values[field.key] ?? field.value} placeholder={field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
+                onChange={(e) => setValues({ ...values, [field.key]: e.target.value })} />
+              {field.pick ? (
+                <button type="button" className="btn btn-sm" aria-pressed={picking?.key === field.key} disabled={edit.why !== null}
+                  onClick={() => edit.onPick(picking?.key === field.key ? null : field)}>
+                  {picking?.key === field.key ? '다 찍음' : '그림에서 찍기'}
+                </button>
+              ) : null}
+            </span>
           )}
         </label>
       ))}
@@ -139,10 +163,27 @@ function FinishForm({ finish, edit }: { finish: KindFinish; edit: FinishEditing 
         <button type="button" className="btn btn-sm" disabled={why !== null} onClick={() => typeof next !== 'string' && edit.onSave(next)}>
           마무리 값 저장
         </button>
+        {suggestedText && finish.kind === 'prop' ? (
+          <button type="button" className="btn btn-sm" disabled={edit.why !== null || (values.collision ?? boxText(finish.collision)) === suggestedText}
+            onClick={() => setValues({ ...values, collision: suggestedText })}>
+            제안 영역 쓰기
+          </button>
+        ) : null}
+        <button type="button" className="btn btn-sm" disabled={edit.undoWhy !== null} onClick={edit.onUndo}>
+          되돌리기
+        </button>
       </div>
-      <p className="hint why-slot">{why ?? '저장하면 작업본에 편집 하나로 들어가고, 편집기의 되돌리기로 되돌릴 수 있습니다.'}</p>
+      <p className="hint why-slot">{edit.why ?? (typeof next === 'string' ? next : picking ? pickText(picking) : why ?? '저장하면 작업본에 편집 하나로 들어갑니다. 「되돌리기」로 저장 전 값으로 돌아갈 수 있습니다.')}</p>
+      <p className="hint why-slot">{edit.undoWhy ?? `되돌리기: 「${view.lastFinishEdit ?? ''}」 전으로 돌아갑니다.`}</p>
     </div>
   )
+}
+
+/** What to do on the picture while a value is being picked. */
+export function pickText(field: Field): string {
+  if (field.pick === 'box') return `${field.label}: 그림 위를 끌어 영역을 정한 뒤 저장해 주세요.`
+  if (field.pick === 'edge') return `${field.label}: 그림에서 칸 모서리를 누른 뒤 저장해 주세요.`
+  return `${field.label}: 그림에서 칸을 누른 뒤 저장해 주세요.`
 }
 
 /**
@@ -170,11 +211,11 @@ export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEdit
         {suggested ? (
           <div className="kind-row">
             <dt className="hint">제안 영역</dt>
-            <dd>{`왼쪽 ${suggested.x}, 위 ${suggested.y}, ${suggested.width}×${suggested.height} · 저절로 넣지 않음`}</dd>
+            <dd>{`왼쪽 ${suggested.x}, 위 ${suggested.y}, ${suggested.width}×${suggested.height} · 「제안 영역 쓰기」를 눌러야 들어감`}</dd>
           </div>
         ) : null}
       </dl>
-      {view.finish && edit ? <FinishForm key={JSON.stringify(view.finish)} finish={view.finish} edit={edit} /> : null}
+      {view.finish && edit ? <FinishForm finish={view.finish} view={view} edit={edit} /> : null}
       {view.review.length ? (
         <div className="kind-review">
           {view.review.map(({ label, image }) => (

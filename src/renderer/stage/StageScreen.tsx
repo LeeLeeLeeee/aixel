@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
 import type { OverlapCell, RigRunJob, RunLog, RunResult, RunTask, RunView } from '../../shared/runs'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
@@ -10,14 +10,13 @@ import {
   checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
-import { KindCard, type FinishEditing } from './kinds/KindCard'
+import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileCard } from './TileCard'
-import type { MaterialEdge } from '../../shared/tileKinds'
 import { AssetInputsCard } from './AssetInputsCard'
-import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { KIND_CARDS, KIND_JUDGED_STAGES, WEAPON_POSES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import {
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
@@ -210,10 +209,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
   const [confirmReason, setConfirmReason] = useState('')
   const [tileCut, setTileCut] = useState<string | null>(null)
-  const [directions, setDirections] = useState<Direction[]>([])
+  const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   const [hiddenParts, setHiddenParts] = useState('')
   const [passReason, setPassReason] = useState('')
-  const pickedWorker = useRunChoice(stage.def.candidates)
+  // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
+  const lastChoice = [...runs].sort((a, b) => b.number - a.number)
+    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId)
+    .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
+    .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
+  const pickedWorker = useRunChoice(stage.def.candidates, lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -225,6 +229,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sending = useRef(false)
   const [log, setLog] = useState<RunLog | null>(null)
   const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
+  // M6a: finishing values typed or picked on the picture, until saved; reset when the stage's values change.
+  const [finishValues, setFinishValues] = useState<Record<string, string>>({})
+  const [picking, setPicking] = useState<Field | null>(null)
+  const boxStart = useRef<CellPoint | null>(null)
+  const finishKey = `${stage.def.id}|${JSON.stringify(stage.kindPanel?.finish ?? null)}`
+  useEffect(() => {
+    setFinishValues({})
+    setPicking(null)
+  }, [finishKey])
 
   // The result of a done run waits for the person; read it again when the draft or the run changes.
   const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
@@ -283,6 +296,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }) }))
   }
   const shownPreview = activeTile?.preview ?? stage.draft?.preview ?? latest?.preview ?? null
+  // 07 판 비교: the compared version's row; the input it started from is the base picture alone.
+  const baseDirection = (latest?.directionPictures ?? stage.directionPictures)?.find((d) => d.kind === 'base')?.direction ?? null
+  const compareRowLabel = compare?.kind === 'version' ? `${compareLabel} · 방향마다` : `${compareLabel} · 기준 그림`
+  const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
+    : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
   const diff = useDiffCells(comparePreview, stage.draft?.preview ?? null)
 
@@ -290,6 +308,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const numbered = numberChecks(stage.checks)
   const allNumbered = [...numbered.failing, ...numbered.notices]
   const chosen = allNumbered.find((n) => checkKey(n.check) === selectedCheck) ?? null
+  // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
+  const checkPreview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
   const checkMarks: Mark[] = chosen
     ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
     : []
@@ -311,12 +331,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // A kind stage (05, 06, 04 프레임) opens with a copy of its input as the draft; the core says whether it still needs its first run.
   const firstRun = !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
   const directionStage = stage.def.id === DIRECTIONS_STAGE
-  // 05, 06, 07 of a rig character open their own draft in the editor once there is one; an empty one opens 04.
+  // 직접 고치기 always opens this stage's own draft (05, 06, 07 too: the part rig screen); with none yet it says why.
   const ownDraft = stage.draft !== null || stage.versions.length > 0
-  const editStageId = (RIG_STAGES.some((s) => s === stage.def.id) || directionStage) && !ownDraft ? '04-touch' : stage.def.id
+  const editWhy = ownDraft ? null : stage.def.runner === 'human' ? '앞 단계를 확정하면 고칠 작업본이 생깁니다.' : '이 단계를 한 번 실행하면 고칠 작업본이 생깁니다.'
+  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
+  const directions = (chosenDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
+    .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
+    .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
-  const task: RunTask = directionStage && directions.length ? { kind: 'stage', directions }
+  const task: RunTask = directionStage && ordinaryTask.kind !== 'check' ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice } : workerFor(stage.def, pickedWorker.choice)
@@ -327,11 +351,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const inputText = input ? `${input.label} v${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
-  const stageWhy = firstRun || (directionStage && directions.length > 0)
+  const stageWhy = firstRun
     ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
-  const sendWhy = stageWhy ?? tileWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
+  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (requested: RunTask = task): Promise<void> => {
     // A second press before the run shows up must not register a second run.
     if (sending.current || sendWhy) return
@@ -345,7 +370,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
-      setDirections([])
+      setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? 'reason' : form.kind, count: form.count })
     } finally {
       sending.current = false
@@ -404,10 +429,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
     note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
     onRun: () => void runCheck()
   } : null
-  const reviewer = directionStage || partsStage
-    ? runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
-          item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)[0]?.worker
-    : undefined
+  // 06 자세: the model that drew the poses (the first run, or a later 정한 컷만 다시 or 처음부터 다시) may not review them.
+  const posesStage = stage.kindPanel?.panel === 'poses'
+  const drawn = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
+    item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)
+  const reviewer = directionStage || partsStage ? drawn[0]?.worker
+    : posesStage ? (drawn.find((item) => item.task.kind === 'redo' && (item.task.redo.kind === 'cuts' || item.task.redo.kind === 'restart')) ??
+        drawn.filter((item) => item.task.kind === 'stage').at(-1))?.worker
+      : undefined
+  // The other model's review (06 부위 검토, 07 방향 검토) runs as a check; when it fails, why stays beside its button.
+  const reviewRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'check' && item.worker.type === 'cli')
+    .sort((a, b) => b.number - a.number)[0] ?? null
+  const reviewFailed = reviewRun?.state === 'failed'
+    ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
+    : null
   const pickedTool = pickedWorker.choice.tool
   const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
     ? pickedTool === 'claude' ? 'codex' : 'claude'
@@ -434,6 +469,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
   const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
+  const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
+  const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
+    ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
   const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위 ID를 적어 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
@@ -495,7 +533,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const exportStage = graph.exportStage ?? '04-touch'
   const pictureSet = graph.method === 'picture-set'
   const sendable = !pictureSet && latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
-  const onEditor = stage.def.editable ? () => p.onEditor(editStageId) : null
+  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id) : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
@@ -517,14 +555,42 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   // M6a: values typed in the kind panel go in as one edit on the draft the person sees.
+  const finishWhy = !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null
   const finishEditing: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
-    why: !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null,
+    why: finishWhy,
     onSave: (finish) => {
       const hash = stage.draft?.documentHash
       if (!hash) return
       p.setBusy(true)
       void window.aixelStages.setFinish(target, finish, hash).then((r) => p.applyStage(r, stage.def.id)).finally(() => p.setBusy(false))
+    },
+    values: finishValues,
+    setValues: setFinishValues,
+    picking: picking?.key ?? null,
+    onPick: (field) => {
+      boxStart.current = null
+      setPicking(field)
+    },
+    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '가장 최근 편집이 마무리 값 저장이 아니라 되돌릴 것이 없습니다.'),
+    onUndo: () => {
+      const hash = stage.draft?.documentHash
+      if (!hash) return
+      p.setBusy(true)
+      void window.aixelStages.undoFinish(target, hash).then((r) => p.applyStage(r, stage.def.id)).finally(() => p.setBusy(false))
     }
+  }
+  // 그림에서 찍기: a cell, a cell corner, or a box dragged from the cell first pressed.
+  const pickOnPicture = (cell: CellPoint, first: boolean, corner: CellPoint): void => {
+    if (!picking) return
+    if (picking.pick === 'box') {
+      if (first || !boxStart.current) boxStart.current = cell
+      const a = boxStart.current
+      const box = { x: Math.min(a.x, cell.x), y: Math.min(a.y, cell.y), width: Math.abs(a.x - cell.x) + 1, height: Math.abs(a.y - cell.y) + 1 }
+      setFinishValues({ ...finishValues, [picking.key]: boxText(box) })
+      return
+    }
+    const at = picking.pick === 'edge' ? corner : cell
+    setFinishValues({ ...finishValues, [picking.key]: `${at.x}, ${at.y}` })
   }
   const editTile = async (job: (hash: string) => Promise<StageResult>): Promise<void> => {
     if (!stage.draft || rigBusyWhy) return
@@ -535,6 +601,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  const pickedCells = useMemo((): CellPoint[] => {
+    if (!picking || !size) return []
+    const text = finishValues[picking.key] ?? picking.value
+    const box = picking.pick === 'box' ? numbers(text, 4) : null
+    if (box) {
+      const cells: CellPoint[] = []
+      for (let y = box[1]; y < Math.min(size.height, box[1] + box[3]); y++) {
+        for (let x = box[0]; x < Math.min(size.width, box[0] + box[2]); x++) cells.push({ x, y })
+      }
+      return cells
+    }
+    const xy = numbers(text, 2)
+    return xy ? [{ x: Math.min(size.width - 1, xy[0]), y: Math.min(size.height - 1, xy[1]) }] : []
+  }, [picking, finishValues, size])
   const pickCandidate = async (id: string): Promise<void> => {
     p.applyStage(await window.aixelStages.pickCandidate(target, id), stage.def.id)
   }
@@ -597,9 +677,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
     // 칠한 곳만 다시: cells the AI changed outside the painted area, marked apart from the overlaps.
     ...(result?.outsidePainted ?? []).slice(0, 40).map((cell, i) => ({ key: `p${i}`, cell, label: i === 0 ? '칠한 곳 밖' : null, strong: false }))
   ]
+  // 07: the directions side by side instead of one cut; the slider choices and cell counts say nothing there.
+  const stripShown = !stage.def.candidates && ((waiting && !!result?.directionPictures) ||
+    (!(waiting && result?.afterPreview) && !upstreamShown && !painting && !!stage.directionPictures?.length))
   const picture = (() => {
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
+    }
+    if (waiting && result?.directionPictures) {
+      return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop}
+        compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} />
     }
     if (waiting && result && result.afterPreview) {
       const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
@@ -634,6 +721,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (picking && stage.draft) {
+      return (
+        <Single
+          src={stage.draft.preview}
+          label={`작업본 · ${picking.label} 찍는 중`}
+          marks={[]}
+          backdrop={backdrop}
+          paint={{ cells: pickedCells, onCell: pickOnPicture }}
+        />
+      )
+    }
     if (painting) {
       return (
         <Single
@@ -643,6 +741,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
           backdrop={backdrop}
           paint={{ cells: form.painted, onCell: (cell) => paintCell(cell) }}
         />
+      )
+    }
+    if (stage.directionPictures?.length) {
+      // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
+      const same = !stage.draft && compare?.kind === 'version' && compare.version === latest?.version
+      return (
+        <DirectionStrip pictures={stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
+          compare={comparedPictures && !same ? { pictures: comparedPictures, label: compareRowLabel } : null}
+          marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
       )
     }
     if (stage.draft && comparePreview && !going && !activeTile) {
@@ -675,8 +782,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return list.length ? `시안 ${list.length}장 · 첫 요청 ${first}장${list.length - first ? `, 다시 요청 ${list.length - first}장` : ''}` : ''
     }
     if (painting) return `칠한 곳 ${form.painted.length}칸`
+    if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
     if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
+    if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
     if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
     return ''
   })()
@@ -685,19 +794,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pick = worker.type === 'app'
     ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
     : <RunChoiceFields pick={pickedWorker} />
-  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
   const directionPick = directionStage ? (
     <fieldset>
       <legend>그릴 방향</legend>
       <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰 세트입니다. 기준 그림은 오른쪽 아래입니다.' : '탑다운 세트입니다. 기준 그림이 보는 방향은 빼고 고르세요.'}</p>
-      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name))).filter((group) => group.length).map((group, i) => (
+      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name) && name !== baseDirection)).filter((group) => group.length).map((group, i) => (
         <div key={i}>
           {group.map(([name, label]) => (
             <label key={name}>
-              <input type="checkbox" checked={directions.includes(name)} onChange={() => setDirections((current) => {
-                if (current.includes(name)) return current.filter((item) => item !== name)
-                return [...current.filter((item) => group.some(([id]) => id === item)), name]
-              })} />
+              <input type="checkbox" checked={directions.includes(name)} onChange={(event) => setChosenDirections(event.currentTarget.checked
+                ? [...directions, name] : directions.filter((item) => item !== name))} />
               {label}{' '}
             </label>
           ))}
@@ -745,6 +851,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onAccept={(cellsOnly) => void accept(cellsOnly)}
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
+          directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}
         />
       )
     }
@@ -753,9 +860,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     return (
       <>
@@ -798,7 +905,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · 픽셀{size ? ` · ${size.width}×${size.height}칸` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · 픽셀{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}칸` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -813,8 +920,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {!pictureSet && graph.kind === 'character' && (stage.def.id === exportStage || directionStage) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {stage.def.id === exportStage && p.graph.directionSetsToAdd?.length ? (
-          <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        {!pictureSet && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+          <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
+            setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -852,7 +960,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </>
             ) : (
               <>
-                <div className="seg">
+                <div className="seg" style={stripShown ? { visibility: 'hidden' } : undefined}>
                   <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
                     밀어 보기
                   </button>
@@ -901,12 +1009,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
               onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
           ) : stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          {posesStage && stage.draft ? (
+            <div className="rig-actions">
+              <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void runCheck(true)}>
+                자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
+              </button>
+              <p className="hint">{poseLookWhy ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다. 답은 실행 기록에 남습니다'}</p>
+            </div>
+          ) : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p className="hint">{rigBusyWhy ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <p className={!rigBusyWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
             </div>
           ) : null}
           {partsStage && stage.draft ? (
@@ -929,7 +1045,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               ) : null}
             </section>
           ) : null}
-          <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           {pictureSet ? (
             <section className="card">
@@ -957,6 +1073,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               busy={p.busy}
               onConfirm={() => void sendToGame()}
               onEdit={onEditor}
+              editWhy={editWhy}
             />
           ) : (
             <ConfirmCard
@@ -967,6 +1084,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               busy={p.busy}
               onConfirm={() => void confirm()}
               onEdit={onEditor}
+              editWhy={editWhy}
             />
           )}
         </aside>
@@ -976,10 +1094,19 @@ function StageBody(p: BodyProps): React.JSX.Element {
 }
 
 /** 「방향 그림 더하기」: gives a character asked without directions a direction set, which adds 07 after this stage. */
-function AddDirections(p: { root: string; assetId: string; sets: DirectionSetName[]; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
-  const [set, setSet] = useState<DirectionSetName>(p.sets[0])
+function AddDirections(p: {
+  root: string; assetId: string; sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[]
+  setMessage: (m: string | null) => void; onAdded: () => void
+}): React.JSX.Element {
+  const [picked, setSet] = useState<DirectionSetName | null>(p.sets[0] ?? null)
   const [adding, setAdding] = useState(false)
+  const set = picked !== null && p.sets.includes(picked) ? picked : p.sets[0] ?? null
+  // The sets it cannot add stay in words beside the button (the game's view, parts with a quarter view).
+  // One reason for several sets (옆모습 게임) is said once.
+  const why = [...new Set(p.blocked.map((b) => b.why))]
+    .map((reason) => `${p.blocked.filter((b) => b.why === reason).map((b) => DIRECTION_SET_LABELS[b.set]).join(', ')}: ${reason}`).join(' · ')
   const add = async (): Promise<void> => {
+    if (set === null) return
     setAdding(true)
     const r = await window.aixelStages.addDirections({ root: p.root, assetId: p.assetId }, set)
     setAdding(false)
@@ -990,16 +1117,23 @@ function AddDirections(p: { root: string; assetId: string; sets: DirectionSetNam
   return (
     <span className="hint">
       {p.sets.length > 1 ? (
-        <select className="input input-sm" aria-label="더할 방향 세트" value={set} onChange={(e) => setSet(e.target.value as DirectionSetName)}>
+        <select className="input input-sm" aria-label="더할 방향 세트" value={set ?? ''} onChange={(e) => setSet(e.target.value as DirectionSetName)}>
           {p.sets.map((name) => <option key={name} value={name}>{DIRECTION_SET_LABELS[name]}</option>)}
         </select>
       ) : null}
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>
-        방향 그림 더하기{p.sets.length > 1 ? '' : ` · ${DIRECTION_SET_LABELS[set]}`}
+      <button type="button" className="btn btn-sm" disabled={adding || set === null} aria-describedby={why ? 'add-directions-why' : undefined} onClick={() => void add()}>
+        방향 그림 더하기{p.sets.length > 1 || set === null ? '' : ` · ${DIRECTION_SET_LABELS[set]}`}
       </button>
       {adding ? ' 더하는 중…' : null}
+      {why ? <span id="add-directions-why"> {why}</span> : null}
     </span>
   )
+}
+
+/** 방향 그림 3장 · 기준 그림과 나란히: the base is counted apart, as on the result card. */
+function directionSummary(pictures: DirectionPicture[]): string {
+  const drawn = pictures.filter(({ kind }) => kind !== 'base').length
+  return `방향 그림 ${drawn}장${pictures.length > drawn ? ' · 기준 그림과 나란히 봅니다' : ''}`
 }
 
 function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; runs: RunView[]; current: string; onStage: (id: string) => void }): React.JSX.Element {
@@ -1012,7 +1146,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
           return (
             <li key={s.def.id} className="strip-item">
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
-              <button type="button" className="strip-box" aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
+              <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
                   {s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}

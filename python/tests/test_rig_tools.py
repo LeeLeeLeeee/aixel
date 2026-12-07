@@ -141,7 +141,7 @@ class RigToolsTest(unittest.TestCase):
         run_rig(self, self.root, "outline")
         self.assertEqual(self.read("out/proposals.json"), [])
 
-    def test_built_frame_can_fail_keep_and_outline_after_plan_passes(self):
+    def test_post_build_checks_keep_the_editable_motion(self):
         self.write("poses.json", {"tag": "motion", "poses": [
             {"frame": 1, "cut": "rest", "ms": 75},
             {"frame": 2, "cut": "turn", "ms": 145, "rot": {"hand": 90}},
@@ -166,7 +166,10 @@ class RigToolsTest(unittest.TestCase):
         self.assertFalse(report["pass"])
         self.assertEqual(report["failRules"], ["keep", "outline"])
         self.assertIn("drawn-check.json", files)
-        self.assertFalse(any(f.startswith("motions/") for f in files))
+        self.assertIn("cleanup.json", files)
+        self.assertIn("motions/motion.json", files)
+        motion = self.read("out/motions/motion.json")
+        self.assertEqual([frame["ms"] for frame in motion["frames"]], [75, 145])
 
         self.write(turned, original)
         run_rig(self, self.root, "outline", shapes=["hand.p090_0"])
@@ -190,6 +193,25 @@ class RigToolsTest(unittest.TestCase):
                 self.assertFalse(report["pass"])
                 self.assertIn([1, 2], [issue["transition"] for issue in report["failures"]
                                        if issue["rule"] == "contact"])
+
+
+class RebuildShapeTest(unittest.TestCase):
+    """흠 24: rebuilding one cut takes the turned drawing a kept cut already shows at that angle."""
+
+    def test_rebuilt_cut_takes_the_kept_cut_drawing(self):
+        sys.path.insert(0, str(TOOLS))
+        import rig_ops
+        rig = {"slots": [{"name": "head", "part": "head", "bone": "head"}],
+               "bones": [{"name": "head", "parent": None, "pivot": [8, 8]}]}
+        plan = {"poses": [{"frame": n, "rot": {"head": deg}} for n, deg in ((1, 0), (2, 4), (3, 7), (4, 3))]}
+        layers = [{"layer": 0, "part": "head", "parent": None, "pivot": [8, 8], "radius": 2, "fx": False}]
+        # The first build gave the 4° cut and the 3° cut one drawing at 4°; cut 2 is rebuilt, the others stay.
+        known = [("head", "head", 0.0), ("head", "head", 4.0), ("head", "head", 7.0)]
+        _, poses = rig_ops.collect_poses(rig, plan, layers, 2.5, {1, 3, 4}, known)
+        self.assertEqual(poses[1]["head"]["angle"], 4.0)
+        # Without the kept drawings the rebuilt cut snaps to the kept cut's exact 3° and gets a new drawing.
+        _, poses = rig_ops.collect_poses(rig, plan, layers, 2.5, {1, 3, 4})
+        self.assertEqual(poses[1]["head"]["angle"], 3.0)
 
 
 class MouseRigBoundaryTest(unittest.TestCase):
@@ -256,6 +278,26 @@ class MouseRigBoundaryTest(unittest.TestCase):
         self.assertEqual(run_rig(self, self.root, "unknown", error="리그 작업 이름이 맞지 않습니다."), [])
         Image.new("RGBA", (1, 1), COLORS["a"]).save(self.root / "base.png")
         self.assertEqual(run_rig(self, self.root, "joints", error="기준 그림과 관절의 캔버스가 다릅니다."), [])
+
+
+
+class KeptFaultTest(unittest.TestCase):
+    def test_thin_fault_is_old_only_on_an_unchanged_shape(self):
+        sys.path.insert(0, str(TOOLS))
+        import rig_ops
+        now = np.zeros((6, 6, 4), np.uint8)
+        now[2, 2] = (48, 48, 48, 255)
+        earlier = now.copy()
+        earlier[0, 5] = (48, 48, 48, 255)  # a cell cut away far from the faults' own cells
+        fault = lambda kind, key, x, y: {"rule": kind, "kind": kind, "x": x, "y": y, "cell": [key, -1, -1], "fix": None}
+        outline = {"rule": "darkest", "checked": True, "frames": [{"frame": 1, "faults": [
+            fault("thin", "arm.base", 2, 2), fault("thin", "arm.p010_0", 2, 2), fault("closed", "arm.base", 2, 2)]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "before.png"
+            Image.fromarray(earlier).save(path)
+            new, kept = rig_ops.split_kept_faults(outline, [now], [str(path)], ["arm.base"])
+        self.assertEqual([f["cell"][0] for f in new["frames"][0]["faults"]], ["arm.p010_0"])
+        self.assertEqual([(f["kind"], f["cell"][0]) for f in kept["frames"][0]["faults"]], [("thin", "arm.base"), ("closed", "arm.base")])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, useImageSize } from '../common/images'
 
@@ -169,7 +170,7 @@ export function Single({ src, label, marks, backdrop, paint }: {
   label: string
   marks: Mark[]
   backdrop: Backdrop
-  paint: { cells: CellPoint[]; onCell: (cell: CellPoint, first: boolean) => void } | null
+  paint: { cells: CellPoint[]; onCell: PaintHandler } | null
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
@@ -185,11 +186,14 @@ export function Single({ src, label, marks, backdrop, paint }: {
   )
 }
 
+/** A cell pressed or dragged over; `corner` is the cell corner nearest the pointer (edge points, 0–width). */
+export type PaintHandler = (cell: CellPoint, first: boolean, corner: CellPoint) => void
+
 function PaintLayer({ size, scale, cells, onCell }: {
   size: { width: number; height: number }
   scale: number
   cells: CellPoint[]
-  onCell: (cell: CellPoint, first: boolean) => void
+  onCell: PaintHandler
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const down = useRef(false)
@@ -207,6 +211,11 @@ function PaintLayer({ size, scale, cells, onCell }: {
     if (x < 0 || y < 0 || x >= size.width || y >= size.height) return null
     return { x, y }
   }
+  const corner = (e: React.PointerEvent<HTMLCanvasElement>): CellPoint => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const clamp = (n: number, max: number): number => Math.min(max, Math.max(0, Math.round(n)))
+    return { x: clamp((e.clientX - rect.left) / scale, size.width), y: clamp((e.clientY - rect.top) / scale, size.height) }
+  }
   return (
     <canvas
       ref={canvas}
@@ -218,12 +227,12 @@ function PaintLayer({ size, scale, cells, onCell }: {
         down.current = true
         e.currentTarget.setPointerCapture(e.pointerId)
         const cell = at(e)
-        if (cell) onCell(cell, true)
+        if (cell) onCell(cell, true, corner(e))
       }}
       onPointerMove={(e) => {
         if (!down.current) return
         const cell = at(e)
-        if (cell) onCell(cell, false)
+        if (cell) onCell(cell, false, corner(e))
       }}
       onPointerUp={() => {
         down.current = false
@@ -233,13 +242,19 @@ function PaintLayer({ size, scale, cells, onCell }: {
 }
 
 /** A small picture fitted to a fixed box (cards, version strip). */
-export function Mini({ src, width, height }: { src: string | null; width: number; height: number }): React.JSX.Element {
+export function Mini({ src, width, height, marks }: { src: string | null; width: number; height: number; marks?: Mark[] }): React.JSX.Element {
   const size = useImageSize(src)
   if (!src || !size) return <span className="mini" style={{ width, height }} />
   const scale = fitScale(size, { width: width - 8, height: height - 8 })
+  const img = <img className="px" src={src} alt="" width={size.width * scale} height={size.height * scale} draggable={false} />
   return (
     <span className="mini" style={{ width, height }}>
-      <img className="px" src={src} alt="" width={size.width * scale} height={size.height * scale} draggable={false} />
+      {marks?.length ? (
+        <span className="mini-frame" style={{ width: size.width * scale, height: size.height * scale }}>
+          {img}
+          {marks.map((m) => <MarkBox key={m.key} mark={m} scale={scale} />)}
+        </span>
+      ) : img}
     </span>
   )
 }
@@ -267,4 +282,50 @@ export function Crop({ src, cell, cells = 16, px = 80 }: { src: string | null; c
     img.src = src
   }, [src, cell, cells, px])
   return <canvas ref={canvas} className="crop" width={px} height={px} />
+}
+
+const DIRECTION_KIND_WORDS: Record<DirectionPicture['kind'], string> = { base: ' · 기준 그림', drawn: '', flip: ' · 좌우 뒤집음' }
+
+/** 07 방향: every direction side by side with its name, the base first (the slider shows only one cut). */
+/**
+ * The pictures per direction in a row. `compare`: another version's row above, for 판 비교 (both rows the same size).
+ * `marks`: check cells drawn on the picture of that frame (07 checks name the direction's frame).
+ */
+export function DirectionStrip({ pictures, label, backdrop, compare = null, marks = null }: {
+  pictures: DirectionPicture[]
+  label: string
+  backdrop: Backdrop
+  compare?: { pictures: DirectionPicture[]; label: string } | null
+  marks?: { frameId: string; marks: Mark[] } | null
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  const box = useBoxSize(ref)
+  const gap = 16
+  const count = Math.max(1, pictures.length, compare?.pictures.length ?? 0)
+  // Room above for the tag and below for the names; two rows share the height.
+  const rowHeight = compare ? (box.height - 64) / 2 - 64 : box.height - 120
+  const side = Math.floor(Math.max(48, Math.min((box.width - gap * (count + 1)) / count, rowHeight)))
+  const row = (list: DirectionPicture[], marked: boolean): React.JSX.Element => (
+    <div className="dir-strip-row">
+      {list.map((picture) => (
+        <figure key={picture.direction} className="dir-pic">
+          <Mini src={picture.preview} width={side} height={side}
+            marks={marked && marks && picture.frameId === marks.frameId ? marks.marks : undefined} />
+          <figcaption>{DIRECTION_WORDS[picture.direction]}{DIRECTION_KIND_WORDS[picture.kind]}</figcaption>
+        </figure>
+      ))}
+    </div>
+  )
+  return (
+    <div ref={ref} className={`pic pic-${backdrop}`}>
+      <div className="dir-strip">
+        {compare ? <p className="dir-strip-label">{compare.label}</p> : null}
+        {compare ? row(compare.pictures, false) : null}
+        {compare ? <p className="dir-strip-label">{label}</p> : null}
+        {row(pictures, true)}
+      </div>
+      {compare ? null : <Tag side="left" text={label} />}
+      {!pictures.length ? <p className="pic-empty">아직 보여 줄 방향 그림이 없습니다.</p> : null}
+    </div>
+  )
 }

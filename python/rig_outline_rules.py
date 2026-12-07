@@ -255,11 +255,14 @@ def faults(rig, comp, protect=frozenset()):
     h, w = sym.shape
     out, taken = [], set()
 
-    def add(rule, kind, y, x, fix):
+    def add(rule, kind, y, x, fix, *, rear_overlap=False):
         if (y, x) in taken:
             return
         taken.add((y, x))
-        out.append({'rule': rule, 'kind': kind, 'y': int(y), 'x': int(x), 'cell': rig.cell(comp, y, x), 'fix': fix})
+        rank = idx[y, x]
+        part = comp['placed'][rank]['part'] if rank >= 0 else None
+        out.append({'rule': rule, 'kind': kind, 'y': int(y), 'x': int(x),
+                    'cell': rig.cell(comp, y, x), 'part': part, 'fix': fix, 'rearOverlap': rear_overlap})
 
     doubles = {(y, x) for y, x, _ in clean.inner_doubles(img, rig.line_rgb)}
     # A doubled step is trimmed, never a part's tip or a cell at the ground: a pointed foot's last cell has the same
@@ -278,7 +281,8 @@ def faults(rig, comp, protect=frozenset()):
                 rear_double = True
                 break
         if (y, x) in doubles or rear_double:
-            add('thick', 'thick', y, x, 'fill' if can_fill(rig, comp, y, x, seam) else None)
+            add('thick', 'thick', y, x, 'fill' if can_fill(rig, comp, y, x, seam) else None,
+                rear_overlap=rear_double)
         elif clean.stair_double(img, y, x, rig.line_rgb):
             add('corner', 'stair', y, x, 'clear' if can_clear(rig, comp, y, x, tips) else None)
         elif seam:
@@ -303,8 +307,9 @@ def faults(rig, comp, protect=frozenset()):
         if s['variant'] != 'base' and rig.fill_ratio(p['key']) < THIN_SHARE * rig.fill_ratio(f"{s['part']}.{s['raw']['baseVariant']}"):
             ys, xs = np.nonzero(comp['idx'] == p['rank'])
             if len(ys):
-                out.append({'rule': 'thin', 'kind': 'thin', 'y': int(ys.mean()), 'x': int(xs.mean()),
-                            'cell': (p['key'], -1, -1), 'fix': None})
+                nearest = np.argmin((ys - ys.mean()) ** 2 + (xs - xs.mean()) ** 2)
+                out.append({'rule': 'thin', 'kind': 'thin', 'y': int(ys[nearest]), 'x': int(xs[nearest]),
+                            'cell': (p['key'], -1, -1), 'part': p['part'], 'fix': None})
     return out
 
 
@@ -313,13 +318,13 @@ def registered_faults(rig):
     return {(f['kind'], f['cell']) for f in faults(rig, rig.compose(rig.rest()))}
 
 
-def check(data, outline='darkest', images=None):
+def check(data, outline='darkest', images=None, *, registered=None):
     """Per frame (1-based) the faults that break the 외곽선 기준, the registered pose's own cells excepted. With
     `images` (RGBA arrays, one per frame) the colours are those pictures', the parts in front the rig's."""
     if outline != 'darkest':
         return {'rule': outline, 'frames': [], 'checked': False}
     rig = Rig(data)
-    known = registered_faults(rig)
+    known, rig.drawn_joints = registered if registered is not None else (registered_faults(rig), rig.drawn_joints)
     frames = []
     for k, parts in enumerate(rig.frames(), 1):
         comp = rig.compose(parts)
@@ -339,7 +344,9 @@ def summary(report, limit=6):
             by[(f['rule'], f['kind'])].append(f)
         for (rule, kind), fs in sorted(by.items(), key=lambda e: list(RULES).index(e[0][0])):
             cells = ', '.join(f"({f['x']},{f['y']})" for f in fs[:limit]) + (' …' if len(fs) > limit else '')
-            lines.append({'frame': fr['frame'], 'rule': rule,
+            lines.append({'frame': fr['frame'], 'rule': rule, 'kind': kind,
+                          'cells': [{**{k: f[k] for k in ('x', 'y', 'part', 'fix')},
+                                     'rearOverlap': f.get('rearOverlap', False)} for f in fs],
                           'text': f"{fr['frame']}번: 외곽선 기준 {RULES[rule]}({WHAT[kind]}) {len(fs)}곳 — 칸(x,y): {cells}"})
     return lines
 
@@ -397,7 +404,7 @@ def apply_edits(rig, frames, edits):
     return edits
 
 
-def tidy(data, outline='darkest'):
+def tidy(data, outline='darkest', locked=frozenset()):
     """Shape fixes the 외곽선 기준 asks for (thickness, seams, turned leftovers, doubled steps), applied where every frame
     showing the cell in front agrees, never on a base cell the registered pose shows. {cells, shapes, before, after}."""
     if outline != 'darkest':
@@ -423,7 +430,7 @@ def tidy(data, outline='darkest'):
         after = total
         edits = {}
         for cell, fixes in wants.items():
-            if cell in protected or len(fixes) != shown[cell] or len(set(fixes)) != 1:
+            if cell[0] in locked or cell in protected or len(fixes) != shown[cell] or len(set(fixes)) != 1:
                 continue
             grid = rig.shape(cell[0])['grid']
             new = '.' if fixes[0] == 'clear' else inside_colour(grid, cell[1], cell[2], rig.line)
@@ -440,7 +447,7 @@ def tidy(data, outline='darkest'):
     return {'cells': sum(len(c) for c in changed.values()), 'shapes': sorted(changed), 'before': before, 'after': after}
 
 
-def restore_rest(data):
+def restore_rest(data, locked=frozenset()):
     """Restore the source drawing's exposed setup cells, ground contact and outline."""
     rig, clean_rig = Rig(data), Rig(data, pristine=True)
     want = clean_rig.compose(clean_rig.rest())
@@ -450,7 +457,7 @@ def restore_rest(data):
         edits = 0
         for y, x in zip(*np.nonzero(now['sym'] != want['sym'])):
             for key, ty, tx in (rig.cell(now, y, x), clean_rig.cell(want, y, x)):
-                if key is None or not key.endswith('.base'):
+                if key is None or key in locked or not key.endswith('.base'):
                     continue
                 g, p = rig.shape(key)['grid'], clean_rig.shape(key)['grid']
                 if 0 <= ty < min(g.shape[0], p.shape[0]) and 0 <= tx < min(g.shape[1], p.shape[1]) and g[ty, tx] != p[ty, tx]:
@@ -464,6 +471,8 @@ def restore_rest(data):
         ground = [(y, x) for y, x in zip(*np.nonzero((was['sym'] != '.') & (now['sym'] == '.'))) if y >= rig.ground - 1]
         for y, x in ground:
             key, ty, tx = clean_rig.cell(was, y, x)
+            if key in locked:
+                continue
             g = rig.shape(key)['grid']
             symbol = was['sym'][y, x]
             if 0 <= ty < g.shape[0] and 0 <= tx < g.shape[1] and g[ty, tx] == '.':
@@ -488,6 +497,8 @@ def restore_rest(data):
                     end = max(start, now['idx'][y, x]) + 1
                     for p in now['placed'][start:end]:
                         key = p['key']
+                        if key in locked:
+                            continue
                         tx, ty = x - p['pos'][0], y - p['pos'][1]
                         g, original = rig.shape(key)['grid'], clean_rig.shape(key)['grid']
                         if 0 <= ty < g.shape[0] and 0 <= tx < g.shape[1] and ty < original.shape[0] and tx < original.shape[1] and g[ty, tx] != original[ty, tx]:
@@ -502,9 +513,9 @@ def restore_rest(data):
 
 
 
-def repair(data):
+def repair(data, locked=frozenset()):
     """Restore protected cells and fix agreed changes on newly exposed outlines."""
-    restored = restore_rest(data)
+    restored = restore_rest(data, locked)
     composer = Rig(data)
     line = composer.line
     frames = [(parts, composer.compose(parts)) for parts in composer.frames()]
@@ -525,7 +536,7 @@ def repair(data):
     protected = {composer.cell(rest, y, x) for y, x in zip(*np.nonzero(rest["idx"] >= 0))}
     edits = {}
     for cell, flags in seen.items():
-        if cell in protected:
+        if cell in protected or cell[0] in locked:
             continue
         if all(nub[cell]):
             edits[cell] = "."
@@ -534,6 +545,8 @@ def repair(data):
     # A base shape whose edge only shows once a part in front of it moves away (the shoulder under a raised arm) gets the
     # outline one cell outside that edge, where the registered pose hides it under a part drawn in front of it.
     for key, ty, tx in sorted(outside):
+        if key in locked:
+            continue
         shape = composer.shape(key)
         grid = shape["grid"]
         if not (0 <= ty < grid.shape[0] and 0 <= tx < grid.shape[1]) or grid[ty, tx] != ".":
@@ -550,7 +563,7 @@ def repair(data):
     trimmed = sum(new == "." for new in edits.values())
     for key in changed_shapes:
         composer.save(key)
-    standard = tidy(data)
+    standard = tidy(data, locked=locked)
     return {"cells": len(edits) - trimmed, "trimmed": trimmed,
             "shapes": sorted(changed_shapes | set(standard["shapes"]) | set(restored["shapes"])),
             "standard": {"cells": standard["cells"], "faultsBefore": standard["before"], "faultsAfter": standard["after"]},

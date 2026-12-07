@@ -216,8 +216,9 @@ function changeText(from: KindFinish | null, to: KindFinish | null): string {
     return `잡는 점 ${before} → ${to.grip ? at(to.grip) : '없음'}`
   }
   if (to?.kind === 'poses' && from?.kind === 'poses') {
-    const moved = WEAPON_POSES.filter((pose) => canonicalJson(from.poses[pose]) !== canonicalJson(to.poses[pose])).length
-    return `자세 ${moved}개의 점이 바뀜`
+    const moved = posesChanged(from, to)
+    const emptied = moved.filter((pose) => !to.poses[pose].grip && !to.poses[pose].tip && (from.poses[pose].grip || from.poses[pose].tip))
+    return emptied.length === moved.length ? `자세 ${moved.length}개의 점을 비움(${moved.map((pose) => WEAPON_POSE_LABELS[pose]).join(', ')})` : `자세 ${moved.length}개의 점이 바뀜`
   }
   if (to === null || from === null || to.kind !== from.kind) return '마무리 값을 새로 정함'
   const names: string[] = []
@@ -245,6 +246,13 @@ export function compareFinish(start: KindFinish | null, ai: KindFinish | null, m
   if (same(start, ai)) return null
   const text = changeText(start, ai)
   if (same(start, mine)) return { text, takeable: true, why: null }
+  if (start?.kind === 'poses' && ai?.kind === 'poses' && mine?.kind === 'poses') {
+    // Poses go in one by one: a pose the person changed meanwhile blocks only when the run changed it too.
+    const both = posesChanged(start, ai).filter((pose) => posesChanged(start, mine).includes(pose))
+    if (!both.length) return { text, takeable: true, why: null }
+    const names = both.map((pose) => WEAPON_POSE_LABELS[pose]).join(', ')
+    return { text, takeable: false, why: `실행을 시작한 뒤 ${names} 자세의 점을 옮겨서 AI가 바꾼 점을 넣지 않았습니다. 그림 칸만 받아들이거나 실행을 다시 하세요` }
+  }
   const name = FINISH_NAMES[(mine ?? ai ?? start)?.kind ?? 'item']
   return {
     text,
@@ -258,6 +266,17 @@ export function compareFinish(start: KindFinish | null, ai: KindFinish | null, m
  * nothing to take or it is not takeable. Checked again under the stage lock with the cells (one edit bundle).
  */
 export function finishTake(start: KindFinish | null, ai: KindFinish | null, mine: PixelDocument): ValueChange | null {
-  const change = compareFinish(start, ai, readFinish(mine))
-  return change?.takeable ? finishEdit(mine, ai) : null
+  const now = readFinish(mine)
+  const change = compareFinish(start, ai, now)
+  if (!change?.takeable) return null
+  if (start?.kind !== 'poses' || ai?.kind !== 'poses' || now?.kind !== 'poses') return finishEdit(mine, ai)
+  // The run's poses over the person's: the person's other poses stay as they are now.
+  const next = structuredClone(now)
+  for (const pose of posesChanged(start, ai)) next.poses[pose] = structuredClone(ai.poses[pose])
+  return finishEdit(mine, next)
+}
+
+/** The poses whose cut or points differ between two pose finishes. */
+function posesChanged(a: Extract<KindFinish, { kind: 'poses' }>, b: Extract<KindFinish, { kind: 'poses' }>): WeaponPose[] {
+  return WEAPON_POSES.filter((pose) => canonicalJson(a.poses[pose]) !== canonicalJson(b.poses[pose]))
 }

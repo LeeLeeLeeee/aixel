@@ -312,6 +312,8 @@ def sides_check(base, skeleton, slots, line, mats):
     or more: mean brightness of the fill they show, and odd when the pair's brighter side differs from most pairs'
     (a tie: the pairs whose far side is brighter). Brightness alone cannot tell near from far (a mouse's small paws
     disagree), but a character whose pairs disagree has a pair the wrong way round (2026-11-21 rock golem arms)."""
+    if not slots:
+        return []
     owner = assign(base, skeleton, slots, line, mats, [], "05-joints")
     fill = (owner >= 0) & ~line_mask(base, line)
     lum = base[..., :3].astype(float) @ np.array([0.2126, 0.7152, 0.0722])

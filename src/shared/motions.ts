@@ -50,6 +50,18 @@ export interface MotionMeasurement {
   areaPercent: number
 }
 
+export interface RigMotionIssueCell {
+  frameId: string
+  x: number
+  y: number
+  partId: string | null
+}
+
+export interface RigMotionIssue {
+  text: string
+  cell?: RigMotionIssueCell
+}
+
 export interface MotionView extends MotionSummary {
   request: MotionRequest
   plan: MotionPlan
@@ -64,6 +76,7 @@ export interface MotionView extends MotionSummary {
   producer: 'claude' | 'codex' | null
   needsSourceChoice: boolean
   canRetryDraw: boolean
+  rigFailures?: RigMotionIssue[]
   canConfirm: boolean
 }
 
@@ -83,3 +96,7 @@ export interface AixelMotionsApi {
   keep(target: StageTarget): Promise<MotionView>
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
 }
+
+/** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */
+export const RIG_CUTS_TEXT = '리그 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 06 부위 모양으로 다시 짓습니다. ' +
+  '같은 각도의 부위는 그대로 둔 컷과 같은 모양을 씁니다. 자세를 바꾸려면 컷 계획의 리그 자세 값을 고쳐 주세요.'

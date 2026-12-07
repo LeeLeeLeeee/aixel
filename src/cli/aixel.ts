@@ -32,10 +32,11 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
-  aixel migrate <라이브러리> <게임 사본> <등록 에셋 이름>
+  aixel migrate <라이브러리> <게임 사본> <등록 에셋 이름> [--profile 게임ID]
       게임에 등록된 캐릭터 하나(기준 그림과 동작)를 라이브러리 에셋으로 옮겨 판으로 확정하고 묶음으로 냅니다.
       마지막 손수정본과 프레임마다 픽셀과 시간이 같을 때만 게임 사본 art/make/<이름>/aixel-managed.json에 잠금 파일을 씁니다.
-  aixel migrate <라이브러리> <partrig 데이터 루트> <캐릭터 폴더 이름> --format partrig [--rig rig.json]
+  aixel migrate <라이브러리> <partrig 데이터 루트> <캐릭터 폴더 이름> --format partrig [--rig rig.json] [--profile 게임ID]
+    라이브러리에 게임 프로필이 하나면 연결합니다. 여러 개면 --profile로 고릅니다.
       partrig 모양과 동작을 옮기고 손수정 Aseprite와 대조합니다.
 ${AI_USAGE}`
 

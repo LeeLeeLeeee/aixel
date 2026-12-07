@@ -38,15 +38,12 @@ export function prepareKindDraft(stage: string, settings: KindSettings, base: Pi
     throw new Error('작업본에 있는 서로 다른 컷을 한 장 이상 골라 주세요.')
   }
   if (stage === '06-poses') {
-    if (old?.finish?.kind === 'poses' && redo?.kind !== 'restart') {
-      if (!cuts) return null
-      const next = structuredClone(old)
-      if (next.finish?.kind !== 'poses') throw new Error('자세를 작업본에 먼저 넣어 주세요.')
-      for (const pose of WEAPON_POSES) {
-        const cell = next.finish.poses[pose]
-        if (cuts.includes(cell.frameId)) next.finish.poses[pose] = { ...cell, grip: null, tip: null }
-      }
-      return next
+    const finish = old?.finish
+    if (finish?.kind === 'poses' && redo?.kind !== 'restart') {
+      // Points runs and 「정한 컷만 다시」 work on a copy of the person's draft: the result is compared with the draft now
+      // (cells and points apart), and the drawing clears the redrawn poses' points when it comes back.
+      if (cuts?.some((id) => !WEAPON_POSES.some((pose) => finish.poses[pose].frameId === id))) throw new Error('자세에 묶인 컷만 골라 주세요.')
+      return null
     }
     if (cuts) throw new Error('네 자세를 작업본에 먼저 넣어 주세요.')
     const next = pixelDocument(base.width, base.height, base.palette)
@@ -90,6 +87,11 @@ function pointGuide(size: number, poses: (typeof WEAPON_POSES)[number][]): Buffe
 function selectedCuts(prepared: PreparedStageRun): string[] | null {
   const { task } = prepared
   return task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : null
+}
+
+/** 06 「정한 컷만 다시」 on the person's draft: draws the chosen poses into the run's copy of it. */
+function redrawsPoses(prepared: PreparedStageRun): boolean {
+  return prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && selectedCuts(prepared) !== null
 }
 
 function effectInput(prepared: PreparedStageRun, document: PixelDocument, settings: Extract<KindSettings, { kind: 'effect' }>): DrawFramesInput {
@@ -146,9 +148,10 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
       return { withMcp: true, images, prompt: `${prepared.prompt}\n검토할 그림: ${images.join(', ')}` }
     }
   }
-  if (task.kind === 'check' || aiDraft?.from !== 'document' || !['04-frames', '06-poses'].includes(ctx.id)) return null
-  const { document } = aiDraft
   const cuts = selectedCuts(prepared)
+  if (task.kind === 'check' || !aiDraft || !['04-frames', '06-poses'].includes(ctx.id)) return null
+  const document = aiDraft.from === 'document' ? aiDraft.document : redrawsPoses(prepared) ? prepared.baseDocument : null
+  if (!document) return null
   const kindRequest = await readKindRequest(prepared.asset)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   const reference = await framePng(prepared.asset, source)
@@ -186,16 +189,18 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
 export async function completeKindStageCli(
   prepared: PreparedStageRun, folder: string, guard: () => void, runId?: string, note?: (text: string) => void
 ): Promise<PixelDocument | null> {
-  const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft')
+  const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && !redrawsPoses(prepared))
   if (runId && pointRun && prepared.task.kind !== 'check') {
     const { document } = await openAiDraft(prepared.asset, prepared.ctx.id, runId).readDraft()
     guard()
     await runKindFinishing({ ...prepared, baseDocument: document, task: { kind: 'check', question: '실행 결과 검사' } }, folder, {}, true, guard)
     return null
   }
-  if (prepared.task.kind === 'check' || prepared.aiDraft?.from !== 'document' ||
-      !['04-frames', '06-poses'].includes(prepared.ctx.id)) return null
-  const document = structuredClone(prepared.aiDraft.document)
+  if (prepared.task.kind === 'check' || !prepared.aiDraft || !['04-frames', '06-poses'].includes(prepared.ctx.id)) return null
+  let document: PixelDocument
+  if (prepared.aiDraft.from === 'document') document = structuredClone(prepared.aiDraft.document)
+  else if (redrawsPoses(prepared) && runId) document = (await openAiDraft(prepared.asset, prepared.ctx.id, runId).readDraft()).document
+  else return null
   const layer = document.layers.find((entry) => entry.kind === 'pixel' && entry.visible)
   if (layer?.kind !== 'pixel') throw new Error('그림을 넣을 보이는 레이어가 없습니다.')
   const cuts = selectedCuts(prepared)
@@ -227,6 +232,8 @@ export async function completeKindStageCli(
       if (!bytes) throw new Error(`${WEAPON_POSE_LABELS[pose]} 그림이 없습니다.`)
       return bytes
     })
+    // A redrawn pose's points were marked on the old picture: they go empty with it (2-1절).
+    for (const pose of poses) finish.poses[pose] = { ...finish.poses[pose], grip: null, tip: null }
   } else {
     await motionScript(prepared, folder, 'import', true)
     source = await Promise.all(frames.map((_, i) => readFile(join(folder, `frame-${i + 1}.png`))))

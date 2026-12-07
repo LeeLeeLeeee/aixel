@@ -13,7 +13,7 @@ import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/l
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
-  openStage, pickCandidate, setFinish, type PrepareStageOptions
+  openStage, pickCandidate, setFinish, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
@@ -225,6 +225,9 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
+  )
+  ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
+    act(target, () => undoFinish(target, hash))
   )
   ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
     act(target, () => chooseUpstream(target, id, choice, pick))

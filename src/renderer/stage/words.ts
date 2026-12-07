@@ -6,6 +6,7 @@ import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, ty
 import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
 import { josa, wordJosa } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
+import { DIRECTION_WORDS } from '../../shared/rig'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -200,12 +201,15 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (form.kind === 'cuts' && form.cuts.length === 0) {
     return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
+  const firstCut = stage.kindPanel?.firstCut
+  if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
   return null
 }
 
 export function redoTask(stage: StageView, form: RedoForm): RunTask {
   const reason = form.reason.trim()
-  // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo.
+  // 06's point run on the drawn poses is a stage run (m6a-kinds.md 2-1); with a reason it goes as a redo, which marks
+  // the points again with that reason (it never draws).
   if (marksPoints(stage, form) && !reason) return { kind: 'stage' }
   const redo: RedoRequest =
     form.kind === 'reason' ? { kind: 'reason', reason }
@@ -250,10 +254,10 @@ function finishTarget(stage: StageView, first: boolean): string | null {
 export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
+    if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
       if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'}`
-      if (task.directions?.length) return `선택한 방향 ${task.directions.join(', ')}`
       const finish = finishTarget(stage, true)
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`

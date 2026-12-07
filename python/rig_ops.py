@@ -32,6 +32,37 @@ def read_plan(request, root):
     return {**plan, "poses": [{**pose, "ms": ms} for pose, ms in zip(poses, durations)]}
 
 
+def split_kept_faults(outline, drawn, before, old_shapes=()):
+    """Outline faults on cells whose 3x3 neighbourhood still looks exactly as the cut did before (old artwork) apart
+    from those near a changed cell (new pixels). A thin fault is about a whole shape: it is old only on a shape the
+    earlier picture already used unchanged (`old_shapes`). -> (new report, kept report)."""
+    old_shapes = set(old_shapes)
+    new_frames, kept_frames = [], []
+    for frame in outline["frames"]:
+        k = frame["frame"]
+        path = before[k - 1] if k - 1 < len(before) else None
+        earlier = pixel.load_rgba(path) if path else None
+        now = drawn[k - 1]
+        if earlier is None or earlier.shape != now.shape:
+            new_frames.append(frame)
+            continue
+        changed = (earlier != now).any(axis=-1)
+        h, w = changed.shape
+        fresh, old = [], []
+        for fault in frame["faults"]:
+            if fault["kind"] == "thin":
+                (old if fault["cell"][0] in old_shapes else fresh).append(fault)
+                continue
+            x, y = fault["x"], fault["y"]
+            near = changed[max(0, y - 1):min(h, y + 2), max(0, x - 1):min(w, x + 2)]
+            (fresh if near.any() else old).append(fault)
+        if fresh:
+            new_frames.append({**frame, "faults": fresh})
+        if old:
+            kept_frames.append({**frame, "faults": old})
+    return {**outline, "frames": new_frames}, {**outline, "frames": kept_frames}
+
+
 def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     original = pixel.load_rgba(root / request["original"]) if "original" in request else plan.setup["img"]
     if original.shape != plan.setup["img"].shape:
@@ -42,7 +73,11 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     contact = {"travel": plan.travel, "loop": loop}
     fixed = set(request.get("fixedFrames", []))
     fixed_contact = request.get("fixedContact", contact)
-    if len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
+    # Replayed partrig poses describe existing frames, with no authored ground constraints.
+    if data.get("reconstructed"):
+        warnings += [issue for issue in failures if issue["rule"] == "loop"]
+        failures = [issue for issue in failures if issue["rule"] != "loop"]
+    elif len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
         grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
                                     {**data, "ground": None, "travel": fixed_contact["travel"]})
         ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"))
@@ -53,18 +88,29 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     diagnostics = {}
     if drawn is not None:
         palette = {c.lower() for c in plan.rig["symbols"].values() if c is not None}
-        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=True)) if built else plan
+        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=not data.get("reconstructed"))) if built else plan
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
             reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
         )
-        failures += failures_drawn
+        for issue in failures_drawn:
+            target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
+            target.append(issue)
         warnings += warnings_drawn
         diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
     if built:
         outline = read_json(built / "outline-check.json")
         diagnostics["outline"] = outline
-        failures += [{**issue, "outlineRule": issue["rule"], "rule": "outline"} for issue in outline_rules.summary(outline)]
+        kept = None
+        if data.get("reconstructed") and drawn is not None and request.get("before"):
+            outline, kept = split_kept_faults(outline, drawn, request["before"], request.get("oldShapes", ()))
+        for issue in outline_rules.summary(outline):
+            # Existing partrig artwork was made with its own outlines: its kept cuts only warn, rebuilt cuts are checked.
+            target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
+            target.append({**issue, "outlineRule": issue["rule"], "rule": "outline"})
+        for issue in outline_rules.summary(kept) if kept else []:
+            warnings.append({**issue, "outlineRule": issue["rule"], "rule": "outline",
+                             "text": issue["text"] + " · 원래 그림 그대로인 칸"})
     plan_checks.sheet(plan, drawn, out)
     result = {
         "pass": not failures, "failRules": sorted({issue["rule"] for issue in failures}),
@@ -97,11 +143,11 @@ def rigplan(request, root, out, *, built=None):
     data = read_plan(request, root)
     plan = plan_checks.Plan(rig_directory(root / request["rig"]), data)
     drawn = None
-    if built:
+    if "frames" in request:
+        drawn = [pixel.load_rgba(root / path) for path in request["frames"]]
+    elif built:
         # Body geometry excludes effect layers, as does the posed reference.
         drawn = [pixel.load_rgba(built / row["body"]) for row in read_json(built / "frames.json")]
-    elif "frames" in request:
-        drawn = [pixel.load_rgba(root / path) for path in request["frames"]]
     if drawn is not None and (
         len(drawn) != len(plan.frames) or any(img.shape != plan.setup["img"].shape for img in drawn)
     ):
@@ -160,15 +206,23 @@ def layers_for(rig):
     return layers
 
 
-def collect_poses(rig, data, layers, tolerance, fixed):
+def collect_poses(rig, data, layers, tolerance, fixed, known_angles=()):
     slots = {s["name"]: s for s in rig["slots"]}
     angles = {(name, s["part"]): [0.0] for name, s in slots.items() if s["part"] is not None}
+    # A rebuild of some cuts first offers the turned shapes the kept cuts already use (a kept 3° cut may show the
+    # 4° drawing), so a rebuilt cut at the same angle takes the same drawing instead of a new one beside it.
+    for name, attachment, angle in known_angles:
+        pool = angles.setdefault((name, attachment), [0.0])
+        if round(angle, 1) not in pool:
+            pool.append(round(angle, 1))
     poses = []
     for pose in data["poses"]:
         channels = rig2d.pose_channels(pose)
         world = rig2d.solve(rig, channels)
-        order = sorted(layers, key=lambda layer: (channels["order"].get(layer["part"], 0), layer["layer"]))
-        z = {layer["part"]: rank - layer["layer"] for rank, layer in enumerate(order)}
+        z = channels["order"]
+        if not data.get("reconstructed"):
+            order = sorted(layers, key=lambda layer: (z.get(layer["part"], 0), layer["layer"]))
+            z = {layer["part"]: rank - layer["layer"] for rank, layer in enumerate(order)}
         snapshots = {}
         for name, slot in slots.items():
             attachment = channels["attach"].get(name, slot["part"])
@@ -176,7 +230,7 @@ def collect_poses(rig, data, layers, tolerance, fixed):
                 continue
             deg, pivot = world[slot["bone"]]
             deg = angle_delta(deg, 0)
-            snapshots[name] = {"attachment": attachment, "angle": deg, "pivot": np.round(pivot).astype(int).tolist(), "z": z[name]}
+            snapshots[name] = {"attachment": attachment, "angle": deg, "pivot": np.round(pivot).astype(int).tolist(), "z": z.get(name, 0)}
         poses.append(snapshots)
     for pose, entries in zip(data["poses"], poses):
         if pose["frame"] not in fixed:
@@ -237,6 +291,12 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
             width, height = sizes.get(name, (0, 0))
             sizes[name] = max(width, max(map(len, shape["rows"]))), max(height, len(shape["rows"]))
     for shape in shapes.values():
+        name = shape["part"]
+        base = shapes.get((name, by_name[name], 0.0))
+        if base is not None:
+            shape["baseVariant"] = base["variant"]
+        elif (name, shape["attachment"], 0.0) in shapes:
+            shape["baseVariant"] = shapes[name, shape["attachment"], 0.0]["variant"]
         width, height = sizes[shape["part"]]
         rows = [row.ljust(width, ".") for row in shape["rows"]]
         shape["rows"] = rows + ["." * width] * (height - len(rows))
@@ -247,7 +307,7 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
     return shapes, kept, made
 
 
-def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
+def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True, fixed_parts=()):
     by_name = {layer["part"]: layer for layer in layers}
     placed = {}
 
@@ -261,7 +321,7 @@ def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
         parent = by_name[name]["parent"]
         pos = np.subtract(target["pivot"], drawing["ref"])
         entry = {"part": name, "variant": shape["variant"], "z": target["z"]}
-        if parent in pose and follow_anchors:
+        if parent in pose and follow_anchors and name not in fixed_parts:
             parent_entry = place(parent)
             par = pose[parent]
             parent_shape = shapes[parent, par["attachment"], par["angle"]]
@@ -278,6 +338,25 @@ def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
         return placed[name]
 
     return [place(layer["part"]) for layer in layers if layer["part"] in pose]
+
+
+def ground_parts(entries, shapes, fx, ground, *, pristine=False):
+    bottoms = []
+    for entry in entries:
+        if entry["part"] in fx:
+            continue
+        shape = shapes[entry["part"], entry["variant"]]
+        rows = (shape["sourceShape"] if pristine else shape)["rows"]
+        bottom = next((y for y in range(len(rows) - 1, -1, -1) if rows[y].strip(".")), None)
+        if bottom is not None:
+            bottoms.append(bottom + entry["pos"][1])
+    if not bottoms:
+        return
+    delta = ground - max(bottoms)
+    for entry in entries:
+        entry["pos"][1] += delta
+        if "at" in entry:
+            entry["at"][1] += delta
 
 
 def render_motion(build):
@@ -326,7 +405,9 @@ def rigbuild(request, root, out, *, known=None):
     fixed = set(request.get("fixedFrames", []))
     if fixed - {pose["frame"] for pose in data["poses"]}:
         raise ValueError("고정할 프레임이 자세 목록 밖에 있습니다.")
-    angles, poses = collect_poses(rig, data, layers, tolerance, fixed)
+    known_angles = sorted((name, attachment, angle) for name, attachment, angle in (known or {})
+                          if fixed and angle is not None)
+    angles, poses = collect_poses(rig, data, layers, tolerance, fixed, known_angles)
     if known:
         # An explicitly picked drawing replaces the turned shape. Its origin is already the selected ref.
         for entries in poses:
@@ -353,9 +434,21 @@ def rigbuild(request, root, out, *, known=None):
     rest = place_parts(layers, shapes, setup, follow_anchors=False)
     source_rest = place_parts(layers, shapes, setup, pristine=True, follow_anchors=False)
     frames = [{"label": p.get("cut", p.get("label", f"{tag}:{p['frame']}")), "ms": p["ms"], "note": p.get("note", ""),
-               "parts": place_parts(layers, shapes, pose),
-               "sourceParts": place_parts(layers, shapes, pose, pristine=True)}
+               "parts": place_parts(layers, shapes, pose, fixed_parts=p.get("fixedParts", ())),
+               "sourceParts": place_parts(layers, shapes, pose, pristine=True, fixed_parts=p.get("fixedParts", ()))}
               for p, pose in zip(data["poses"], poses)]
+    kept_placements = request.get("keptPlacements", {})
+    ground_frames = set(request.get("groundFrames", []))
+    if kept_placements or ground_frames:
+        drawings = {(shape["part"], shape["variant"]): shape for shape in shapes.values()}
+        fx = {layer["part"] for layer in layers if layer["fx"]}
+        for frame in frames:
+            old = kept_placements.get(frame["label"])
+            if old and {(p["part"], p["variant"]) for p in old} == {(p["part"], p["variant"]) for p in frame["parts"]}:
+                frame["parts"] = old
+            if frame["label"] in ground_frames and rig["ground_y"] is not None:
+                ground_parts(frame["parts"], drawings, fx, rig["ground_y"])
+                ground_parts(frame["sourceParts"], drawings, fx, rig["ground_y"], pristine=True)
     loop = bool(data.get("loop", request.get("loop", False)))
     write_json(out / "motion.json", {"tag": tag, "loop": loop, "rest": rest, "sourceRest": source_rest, "frames": frames})
     result = render_motion(out)
@@ -389,13 +482,13 @@ def rigwhere(request, root, out):
     return result
 
 
-def rigoutline(request, root, out):
+def rigoutline(request, root, out, *, locked=frozenset()):
     source = root / request["build"]
     for name in ("variant-rig.json", "motion.json"):
         shutil.copyfile(source / name, out / name)
     shutil.copytree(source / "parts", out / "parts")
     rule = request.get("outline", "darkest")
-    changes = outline_rules.repair(out) if rule == "darkest" else {"shapes": [], "skipped": rule}
+    changes = outline_rules.repair(out, locked) if rule == "darkest" else {"shapes": [], "skipped": rule}
     result = render_motion(out)
     write_json(out / "outline-check.json", outline_rules.check(out, rule))
     return {**result, **changes, "outlineCheck": "outline-check.json"}
