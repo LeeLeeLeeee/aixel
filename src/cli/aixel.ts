@@ -10,6 +10,7 @@ import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
+import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 
 const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
 
@@ -22,7 +23,7 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel export <라이브러리> <assetId>
       확정한 마지막 판을 exports/<assetId>/ 내보내기 묶음으로 씁니다.
   aixel list <라이브러리>
-`
+${AI_USAGE}`
 
 interface Parsed {
   positional: string[]
@@ -108,6 +109,7 @@ async function run(argv: string[]): Promise<void> {
       return
     }
     default:
+      if (command && AI_COMMANDS[command]) return AI_COMMANDS[command]({ positional, options })
       console.log(USAGE)
       if (command && command !== 'help' && command !== '--help') process.exitCode = 1
   }
