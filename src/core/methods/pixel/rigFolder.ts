@@ -110,7 +110,8 @@ export interface PartrigPartsJson {
   canvas: Xy
   ground_y: number
   facing: 'right' | 'left'
-  /** Symbol → `transparent`, `outline` or `<ramp>.<step>` (`stone.2`). */
+  /** Symbol → `transparent`, `outline` or `<ramp>.<step>` (`stone.2`). The core writes `#rrggbb` for a colour that
+   * is in no ramp of the document (aixel documents need not have ramps). */
   symbols: Record<string, string>
   layers: {
     layer: number
@@ -148,6 +149,26 @@ export interface PartrigMotionJson {
     ms: number
     note?: string
     parts: { part: string; variant: string; z: number; anchor: string | null; offset: Xy; pos: Xy }[]
+  }[]
+}
+
+/**
+ * `poses.json`: the rig motion plan the core writes for `plan` and `build` (game-workbench `plans/<동작>.json`
+ * shape). One entry per cut, in cut order; `frame` counts from 1. `move` and `ik` are cells as [x, y].
+ */
+export interface RigPosesJson {
+  tag: string
+  loop: boolean
+  poses: {
+    frame: number
+    ms: number
+    note?: string
+    rot: Record<string, number>
+    world: Record<string, number>
+    move: Record<string, Xy>
+    ik: Record<string, Xy>
+    attach: Record<string, string | null>
+    order: Record<string, number>
   }[]
 }
 

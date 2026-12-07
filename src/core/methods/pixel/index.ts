@@ -4,7 +4,7 @@ import type { DrawingMethod, MethodContext, MethodExport } from '../../method'
 import { blankImage, encodePng, paste } from '../../png'
 import { applyCellsChange } from './cells'
 import { checkPixelDocument } from './checks'
-import { parsePixelDocument, type Frame, type PixelDocument } from './document'
+import { hasSchema3Fields, parsePixelDocument, type Frame, type PixelDocument } from './document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './render'
 
 export const PIXEL_EXPORT_STAGE = '04-touch'
@@ -15,9 +15,13 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
   label: '픽셀',
   exportStage: PIXEL_EXPORT_STAGE,
   parseDocument: parsePixelDocument,
-  legacyDocumentHash({ tags, ...doc }) {
-    if (tags.length === 0) return hashJson({ ...doc, schemaVersion: 1 })
-    return undefined
+  legacyDocumentHashes(doc) {
+    // Schema 3 only added optional rig fields, so a document without them hashes as it was saved under schema 2.
+    if (hasSchema3Fields(doc)) return []
+    const { tags, ...rest } = doc
+    const hashes = [hashJson({ ...doc, schemaVersion: 2 })]
+    if (tags.length === 0) hashes.push(hashJson({ ...rest, schemaVersion: 1 }))
+    return hashes
   },
   applyChange: applyCellsChange,
 
