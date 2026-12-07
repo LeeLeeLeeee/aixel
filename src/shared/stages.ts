@@ -4,6 +4,7 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionSetName } from './rig'
@@ -345,6 +346,9 @@ export interface AixelStagesApi {
    * M6a. Replaces the draft's finishing values (grip, anchor, box, light point, pose points, 반복) as one undoable
    * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
    */
+  addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
+  removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
+  transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
@@ -360,6 +364,9 @@ export const STAGE_IPC = {
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
   setFinish: 'stages:set-finish',
+  addTileVariant: 'stages:add-tile-variant',
+  removeTileVariant: 'stages:remove-tile-variant',
+  transformTile: 'stages:transform-tile',
   changed: 'stages:changed'
 } as const
 

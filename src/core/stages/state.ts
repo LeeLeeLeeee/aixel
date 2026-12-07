@@ -608,6 +608,10 @@ export async function setFinish(target: StageTarget, finish: KindFinish, draftHa
   const draft = await readDraft(ctx)
   if (!draft) throw new Error('마무리 값을 넣을 작업본이 없습니다. 먼저 단계를 실행해 주세요')
   if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
+  if (isTileKindStage(ctx.id) && (finish.kind !== 'tileset' || draft.document.finish?.kind !== 'tileset' ||
+    hashJson({ ...finish, weights: null }) !== hashJson({ ...draft.document.finish, weights: null }))) {
+    throw new Error('여기서는 타일의 변형 비율만 저장할 수 있습니다.')
+  }
   const problem = finishProblem(draft.document, finish, ctx.def.kindPanel)
   if (problem) throw new Error(problem)
   await store(ctx).saveEdit({ author: 'human', reason: '마무리 값 옮김', baseHash: draftHash, changes: [finishEdit(draft.document, finish)] })

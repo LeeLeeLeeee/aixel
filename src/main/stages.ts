@@ -1,3 +1,5 @@
+import { changeTileVariant, transformTile } from '../core/stages/tileEdits'
+import type { TileTransform } from '../shared/tileKinds'
 import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -201,6 +203,15 @@ export function registerStageIpc(): void {
     act(target, () => pickCandidate(target, candidateId))
   )
   ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null) => confirm(target, hash, note))
+  ipcMain.handle(STAGE_IPC.addTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
+    act(target, () => changeTileVariant(target, side, hash))
+  )
+  ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
+    act(target, () => changeTileVariant(target, side, hash, cut))
+  )
+  ipcMain.handle(STAGE_IPC.transformTile, (_event, target: StageTarget, transform: TileTransform, hash: string) =>
+    act(target, () => transformTile(target, transform, hash))
+  )
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
   )
