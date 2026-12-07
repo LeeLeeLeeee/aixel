@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { sentText } from '../../shared/api'
 import type { MotionPlan, MotionPose, MotionRequest, MotionSummary, MotionView } from '../../shared/motions'
 import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
@@ -6,6 +7,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { Single, Slider } from './Picture'
+import { motionConfirmedText } from './words'
 import './stage.css'
 import './motion.css'
 
@@ -324,7 +326,7 @@ function MotionDetail({
                 <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
                   const next = await window.aixelMotions.confirm(target, view.draftHash!)
                   setView(next)
-                  setStatus(`${next.name} v${next.version}을 확정했습니다.`)
+                  setStatus(motionConfirmedText(next.name, next.version))
                   onSummaryChange()
                 })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
               </div>
@@ -338,7 +340,7 @@ function MotionDetail({
               <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
                 const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
                 if (!answer.ok) throw new Error(answer.error)
-                setStatus(answer.message)
+                setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
               })}>게임에 보내기</button>
             </section>
           ) : null}

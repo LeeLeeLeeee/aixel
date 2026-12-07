@@ -17,6 +17,20 @@ if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// codex-cli 0.174.0: `-i` takes every following word up to the next flag, so a prompt right after the pictures
+// is read as one more picture unless `--` comes first.
+if (codex && args.includes('-i') && !args.slice(args.indexOf('-i')).includes('--')) {
+  process.stderr.write('No prompt provided via stdin.\n')
+  process.exit(1)
+}
+
+// A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
+const standalone = codex ? args.includes('--ignore-user-config') : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
+if (standalone) {
+  out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '가짜 실행을 끝냈습니다' })
+  process.exit(0)
+}
+
 if (codex && plan.designFile) {
   await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
   out({ type: 'turn.completed' })

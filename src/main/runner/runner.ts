@@ -741,8 +741,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
         const store = openAiDraft(l.prepared.asset, view.target.stageId, view.runId)
         const draft = await store.readDraft()
-        if (!draft.origin) throw new Error('AI 작업본의 입력 판을 찾을 수 없습니다.')
-        await store.replaceDraft(document, `run:${view.runId}`, draft.origin, draft, guard)
+        // The run's copy has no origin of its own (createAiDraft); accepting takes its cells or document, not the origin.
+        await store.replaceDraft(document, `run:${view.runId}`, draft.origin ?? { inputs: [], startedFrom: null, runId: view.runId }, draft, guard)
       }
       if (first !== undefined) {
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 2 } }

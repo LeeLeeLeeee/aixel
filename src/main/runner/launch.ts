@@ -109,6 +109,8 @@ export function codexArgs(spec: LaunchSpec): string[] {
     spec.cwd,
     ...spec.write.filter((d) => d !== spec.cwd).flatMap((dir) => ['--add-dir', dir]),
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
+    // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
+    '--',
     `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone ? DRAW_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
