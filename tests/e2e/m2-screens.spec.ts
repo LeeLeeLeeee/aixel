@@ -203,10 +203,16 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     // Another AI or a long model name changes only the 범위 line's words; the fields and the button stay put.
     const tool = page.getByRole('combobox', { name: '실행할 AI', exact: true })
     const firstTool = await tool.inputValue()
-    const otherTool = await tool.locator('option').evaluateAll((options, first) => options.map((o) => (o as HTMLOptionElement).value).find((v) => v !== first) ?? first, firstTool)
+    const tools = await tool.locator('option').evaluateAll((options) => options.map((o) => o.getAttribute('value') ?? ''))
+    const otherTool = tools.find((v) => v !== firstTool) ?? firstTool
     await tool.selectOption(otherTool)
     expect(await redoButton.boundingBox()).toEqual(redoBox)
     await tool.selectOption(firstTool)
+    await page.getByRole('tab', { name: '처음부터 다시' }).click()
+    await expect(page.getByText(/^쓸 .+ 판$/)).toBeVisible()
+    expect((await tool.boundingBox())?.y).toBe(toolBox.y)
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await page.getByLabel('모델', { exact: true }).fill('a-very-long-model-name-that-keeps-going-past-the-field-width-2026-12')
     expect(await redoButton.boundingBox()).toEqual(redoBox)
     expect((await page.getByLabel('모델', { exact: true }).boundingBox())?.y).toBe(modelBox.y)
