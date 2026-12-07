@@ -275,11 +275,13 @@ def cleared_hidden(edits):
 def cut(base, out, skeleton, colors, line, mats, edits, base_name):
     if len(colors) > len(SYMBOLS):
         raise ValueError(f"팔레트에 색을 {len(SYMBOLS)}개까지 넣을 수 있습니다.")
-    sym = dict(zip(colors, SYMBOLS))
+    sym = {color.lower(): symbol for symbol, color in skeleton.get("symbols", {}).items() if color is not None}
+    if not sym:
+        sym = dict(zip(colors, SYMBOLS))
     used = {f"#{r:02x}{g:02x}{b:02x}" for r, g, b in base[base[..., 3] > 0][:, :3]}
-    if used - set(colors):
-        raise ValueError(f"기준 PNG에 팔레트 밖 색이 있습니다: {sorted(used - set(colors))}")
-    slots = [s for s in skeleton["slots"] if s["part"]]
+    if used - sym.keys():
+        raise ValueError(f"기준 PNG에 팔레트 밖 색이 있습니다: {sorted(used - sym.keys())}")
+    slots = [s for s in skeleton["slots"] if s["part"] and not s.get("fx")]
     for slot in slots:
         part_name(slot["part"])
     owner = assign(base, skeleton, slots, line, mats, edits)

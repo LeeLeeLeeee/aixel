@@ -21,6 +21,7 @@ import type {
   RunView
 } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
 import { RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
@@ -29,9 +30,12 @@ import type { BlobStore } from '../../core/blobs'
 import type { EditChange } from '../../core/edits'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
+import { hashJson } from '../../core/hash'
 import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
+import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
+import { body } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
@@ -434,6 +438,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     } catch (error) {
       return refuse(errorText(error))
     }
+    const sourceRun = prepared.draft?.origin?.runId
+    const producer = sourceRun ? runs.get(sourceRun)?.record.view : undefined
+    if ((target.stageId === DIRECTIONS_STAGE || target.stageId === '06-parts') && request.task.kind === 'check' && request.worker.type === 'cli' &&
+        producer?.worker.type === 'cli' && producer.worker.choice.tool === request.worker.choice.tool) {
+      return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
+    }
     const runId = newRunId()
     const folder = runFolder(root, target.assetId, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up
@@ -520,7 +530,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         stageId: view.target.stageId,
         permission: l.record.aiDraft ? 'edit' : 'read',
         ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
-        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {})
+        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {}),
+        ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})
       }).token
     }
     if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
@@ -552,7 +563,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const ruleProblem = claudeRuleProblem(spec)
       if (ruleProblem) return finishFailed(l, ruleProblem, null)
     }
-    const args = choice.tool === 'claude' ? claudeArgs(spec) : codexArgs(spec)
+    const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
+    const answers: (string | null)[] = []
+    const toolArgs = choice.tool === 'claude' ? claudeArgs : codexArgs
     if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
     if (l.cancelRequested) return finishCanceled(l)
     const startProcess = (first?: string | null): void => {
@@ -566,11 +579,25 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
         note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
       }
+      const group = groupReviews?.[answers.length]
+      if (group && groupReviews) {
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: answers.length, total: groupReviews.length } }
+        note(l, `부위 그림 검토 ${answers.length + 1}/${groupReviews.length}`)
+      }
+      const args = toolArgs(group ? { ...spec, ...group } : spec)
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       l.child = child
       const finish = (): void => {
         if (l.child !== child) return
-        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined, first)
+        if (groupReviews && answers.length < groupReviews.length - 1) {
+          void finishProcess(l, (answer) => {
+            answers.push(answer ?? null)
+            startProcess()
+          })
+          return
+        }
+        void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
+          groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
       const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
@@ -688,7 +715,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishProcess = async (
-    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null
+    l: Live<P, S>, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
   ): Promise<void> => {
     if (ended(l.record.view.state) || l.busy) return
     l.busy = true
@@ -741,9 +768,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         await store.replaceDraft(document, `run:${view.runId}`, draft.origin, draft, guard)
       }
       if (first !== undefined) {
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 2 } }
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
       }
-      await finishDone(l, first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
+      await finishDone(l, reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.' : first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
@@ -897,6 +924,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         return await decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
       }
       const base = await readAiBase(asset, view.target.stageId, view.runId)
+      if (view.task.kind === 'stage' && view.task.rig) {
+        const ai = aiDraft.document
+        const problem = scopeProblem(base, rigScope(base, ai), { parts: view.task.rig.parts })
+        if (problem) throw new Error(problem)
+        const ordinary = ({ layers, ...doc }: PixelDocument) => ({ ...doc, layers: layers.filter(({ kind }) => kind !== 'rig-part') })
+        if (hashJson(ordinary(base)) !== hashJson(ordinary(ai))) throw new Error('부위 작업에서 다른 레이어나 문서 설정이 바뀌었습니다')
+        const [before, after] = await Promise.all([body(asset, base), body(asset, ai)])
+        if (!Buffer.from(before.data).equals(after.data)) throw new Error('부위 작업에서 기준 자세의 합친 그림이 바뀌었습니다')
+      }
       const reasons = await Promise.all(aiDraft.history.done.map(async (id) => (await aiStore.readEdit(id)).reason))
       const reason = oneLine(`실행 ${view.number} 받아들임: ${[...new Set(reasons)].join(' / ') || '고친 칸'}`, 400)
       const taken = await opts.bridge.withStageAcceptance(
@@ -916,7 +952,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           }),
         guard
       )
-      return await decide(l, 'accepted', taken.taken === 0 ? `실행 ${view.number}: 넣을 칸이 없어 작업본은 그대로입니다` : `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`)
+      const accepted = taken.taken > 0 ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸)`
+        : taken.bundle ? `실행 ${view.number}의 리그 편집을 받아들였습니다` : `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다`
+      return await decide(l, 'accepted', accepted)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be
       // looked at again or the stage run again (the stage says which in its message).

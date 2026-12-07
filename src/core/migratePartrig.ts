@@ -1,0 +1,185 @@
+import { readdir, readFile, realpath } from 'node:fs/promises'
+import { basename, join, relative, resolve, sep } from 'node:path'
+import type { MotionPlan } from '../shared/motions'
+import type { RigMotionPlan } from '../shared/rig'
+import { createAsset, motionIdFor, saveAssetMeta, type AssetHandle } from './asset'
+import { exists, readJson, writeJsonAtomic } from './fsx'
+import type { Library } from './library'
+import { parseAsepriteForComparison } from './methods/pixel/aseprite'
+import { PIXEL_SCHEMA_VERSION, type Frame, type PixelDocument } from './methods/pixel/document'
+import type { PartrigMotionJson, RigFolderJson, RigFolderPart, RigPosesJson } from './methods/pixel/rigFolder'
+import { poseFromJson, readPartrig, readRigFolder, type PartrigFolder } from './methods/pixel/rigFolderIo'
+import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { confirmMigrationStage, countDifferentCells, MigrationDeferred, type MigrationDifference } from './migrate'
+import { readPaletteFile } from './palette'
+import { encodePng } from './png'
+import { StageStore } from './stage'
+import { JOINTS, PARTS, TOUCH } from './stages/character'
+import { motionStageId, settingsPath, type MotionSettings } from './stages/motions'
+import { rigFileName } from './stages/rigPython'
+import { versionRef } from './stages/state'
+
+async function json<T>(path: string): Promise<T> {
+  return await readJson(path) as T
+}
+
+async function dataPath(root: string, path: string): Promise<string> {
+  const full = await realpath(resolve(root, path))
+  const rel = relative(root, full)
+  if (rel === '..' || rel.startsWith('..' + sep)) throw new Error(`partrig 데이터 폴더 밖의 경로입니다: ${path}`)
+  return full
+}
+
+async function records<T>(folder: string, skip?: string): Promise<T[]> {
+  const names = (await readdir(folder, { withFileTypes: true })).filter((file) => file.isFile() && file.name !== skip && file.name.endsWith('.json'))
+  return Promise.all(names.map(({ name }) => json<T>(join(folder, name))))
+}
+
+async function readSetup(folder: string, supplied: string | undefined) {
+  const path = supplied ? resolve(supplied) : join(folder, 'rig.json')
+  if (!(await exists(path))) {
+    if (supplied) throw new Error(`기준 리그가 없습니다: ${path}`)
+    return null
+  }
+  const rig = await json<RigFolderJson>(path)
+  const parts: Record<string, RigFolderPart> = {}
+  for (const { part } of rig.slots) {
+    if (part === null) continue
+    const id = rigFileName(part)
+    parts[id] = await json<RigFolderPart>(resolve(path, '..', 'parts', `${id}.json`))
+  }
+  return { rig, parts }
+}
+
+type LegacyPlan = Omit<RigPosesJson, 'poses'> & { poses: (Partial<RigPosesJson['poses'][number]> & { frame: number })[] }
+
+async function readPlan(folder: string, motion: PartrigMotionJson, frames: Frame[], hasSetup: boolean): Promise<MotionPlan> {
+  const plan: MotionPlan = {
+    kind: 'rig',
+    rows: motion.frames.map((frame) => ({ pose: frame.note || frame.label, durationMs: frame.ms, x: 0, y: 0 }))
+  }
+  const path = join(folder, 'plans', `${rigFileName(motion.tag)}.json`)
+  if (!hasSetup || !(await exists(path))) return plan
+  const data = await json<LegacyPlan>(path)
+  if (data.poses.length !== frames.length || data.poses.some((pose, i) => pose.frame !== i + 1)) return plan
+  const hit = data.hit && frames[data.hit.frame - 1]
+  const rig: RigMotionPlan = {
+    poses: data.poses.map((entry) => {
+      const pose = poseFromJson(entry)
+      // Legacy plans can place an IK target between cells; editable rig targets use whole cells.
+      for (const point of [...Object.values(pose.ik), ...Object.values(pose.move)]) {
+        point.x = Math.round(point.x)
+        point.y = Math.round(point.y)
+      }
+      return pose
+    }),
+    // Older plans recorded deliberate front/back changes in `order` without a `turn` flag.
+    cuts: data.poses.map(({ air, turn, hand, order }) => ({ air, turn: turn ?? Object.values(order ?? {}).some((z) => z !== 0), hand })),
+    loop: data.loop, ground: data.ground ?? 'floor', travel: data.travel ?? 0,
+    hit: data.hit && hit ? { cutId: hit.id, chain: data.hit.chain } : null
+  }
+  plan.rig = rig
+  return plan
+}
+
+async function compareMotion(
+  asset: AssetHandle, against: string, expected: PixelDocument, actual: PixelDocument, motion: string, onlyMotion: boolean
+): Promise<MigrationDifference[]> {
+  const tag = expected.tags.find(({ name }) => name === motion)
+  const index = (id: string) => expected.frames.findIndex((frame) => frame.id === id)
+  const a = tag ? expected.frames.slice(index(tag.from), index(tag.to) + 1) : onlyMotion && !expected.tags.length ? expected.frames : []
+  const differences: MigrationDifference[] = []
+  if (a.length !== actual.frames.length) {
+    return [{ motion, frame: null, against, text: `컷 수가 다릅니다(partrig ${actual.frames.length}컷, 손수정본 ${a.length}컷)` }]
+  }
+  for (const [i, frame] of actual.frames.entries()) {
+    const [one, two] = await Promise.all([
+      renderFrame(actual, asset, frame.id, PREVIEW_KINDS), renderFrame(expected, asset, a[i].id, PREVIEW_KINDS)
+    ])
+    const cells = countDifferentCells(one, two)
+    const add = (text: string) => differences.push({ motion, frame: i + 1, against, text })
+    if (cells) add(cells < 0 ? '캔버스 크기가 다릅니다' : `${cells}칸이 다릅니다`)
+    if (frame.durationMs !== a[i].durationMs) add(`시간이 다릅니다(partrig ${frame.durationMs}ms, 손수정본 ${a[i].durationMs}ms)`)
+  }
+  return differences
+}
+
+/** A standalone partrig project belongs to the library. It has no registration in a game to lock. */
+export async function migratePartrig(lib: Library, dataDir: string, name: string, rigPath?: string) {
+  const root = await realpath(resolve(dataDir))
+  const folder = await dataPath(root, rigFileName(name))
+  const partsDir = join(folder, 'parts')
+  const parts = await json<PartrigFolder['parts']>(join(partsDir, 'parts.json'))
+  if (!parts.palette || !parts.palette.toLowerCase().endsWith('.gpl')) throw new Error('partrig parts.json에 .gpl 팔레트 경로가 없습니다')
+  const [palette, colors, variants, motions, setup] = await Promise.all([
+    dataPath(root, parts.palette).then(readPaletteFile),
+    parts.colors ? dataPath(root, parts.colors).then(json<PartrigFolder['colors']>) : Promise.resolve(null),
+    records<PartrigFolder['variants'][number]>(partsDir, 'parts.json'),
+    records<PartrigMotionJson>(join(folder, 'motions')),
+    readSetup(folder, rigPath)
+  ])
+  if (!motions.length || motions.some((motion) => !motion.frames.length) || new Set(motions.map(({ tag }) => tag)).size !== motions.length) {
+    throw new Error('partrig 동작 이름은 겹치지 않고 동작마다 컷이 있어야 합니다')
+  }
+  const against = `${basename(folder)}.aseprite`
+  const expected = parseAsepriteForComparison(await readFile(join(folder, against)))
+  const created = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: setup?.rig.body ?? 'custom' }, async (asset) => {
+    let cut = 0
+    const decoded = await readPartrig({ parts, colors, variants, motions }, asset, { layerId: 'rig', newFrameId: () => `cut-${++cut}` })
+    const declared = new Set(palette)
+    const unknown = [...new Set([...decoded.colors, ...decoded.ramps.flatMap((ramp) => ramp.colors), ...(colors ? [colors.outline] : [])])]
+      .filter((color) => !declared.has(color.toLowerCase()))
+    if (unknown.length) throw new Error(`.gpl 팔레트에 없는 색: ${unknown.join(', ')}`)
+    for (const bytes of expected.images.values()) await asset.blobs.put(bytes, 'png')
+    const [width, height] = parts.canvas
+    const doc: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION, width, height, palette, ramps: decoded.ramps,
+      frames: decoded.frames, tags: decoded.tags, layers: [decoded.layer]
+    }
+    const entries = []
+    const differences = []
+    for (const motion of motions) {
+      const tag = doc.tags.find(({ name }) => name === motion.tag)!
+      const frames = doc.frames.slice(doc.frames.findIndex(({ id }) => id === tag.from), doc.frames.findIndex(({ id }) => id === tag.to) + 1)
+      const layer = { ...decoded.layer, frames: Object.fromEntries(frames.map(({ id }) => [id, decoded.layer.frames[id]])) }
+      const motionDoc = { ...doc, frames, tags: [tag], layers: [layer] }
+      differences.push(...await compareMotion(asset, against, expected.document, motionDoc, motion.tag, motions.length === 1))
+      const plan = await readPlan(folder, motion, frames, !!setup)
+      entries.push({ motion, motionDoc, layer, plan })
+    }
+    if (differences.length) throw new MigrationDeferred(differences, [])
+    const baseFrame = { id: 'setup', durationMs: 100 }
+    const base = setup
+      ? (await readRigFolder(setup, asset, { layerId: 'rig', frameId: baseFrame.id })).layer
+      : { ...decoded.layer, frames: { [baseFrame.id]: decoded.layer.frames[doc.frames[0].id] } }
+    const baseDoc: PixelDocument = { ...doc, frames: [baseFrame], tags: [], layers: [base] }
+    const image = await asset.blobs.put(encodePng(await renderFrame(baseDoc, asset, baseFrame.id, PREVIEW_KINDS)), 'png')
+    const picture = { id: 'body', kind: 'pixel' as const, name: '기준 그림', visible: true, cels: { [baseFrame.id]: { image, x: 0, y: 0, z: 0 } } }
+    const touch = await confirmMigrationStage(asset, TOUCH, { ...baseDoc, layers: [picture] })
+    const joints = await confirmMigrationStage(asset, JOINTS, {
+      ...baseDoc, layers: base.skeleton ? [picture, { ...base, parts: [], shapes: [], frames: {} }] : [picture]
+    }, [versionRef(asset, touch)])
+    const version = await confirmMigrationStage(asset, PARTS, baseDoc, [versionRef(asset, joints)])
+    const source = versionRef(asset, version)
+    for (const { motion, motionDoc, layer, plan } of entries) {
+      if (plan.rig) {
+        layer.skeleton = base.skeleton
+        layer.poses = Object.fromEntries(motionDoc.frames.map(({ id }, i) => [id, plan.rig!.poses[i]]))
+      }
+      if (base.skeleton?.slots) {
+        layer.parts = layer.parts.map((part) => {
+          const slot = base.skeleton?.slots?.find(({ id }) => id === part.id)
+          return slot ? { ...part, joint: slot.bone, bones: slot.bones } : part
+        })
+      }
+      const stageId = motionStageId(motionIdFor(asset.meta, motion.tag))
+      const loop = plan.rig?.loop ?? motion.repeat !== 1
+      const request = { name: motion.tag, description: `${motion.tag} · partrig`, frameCount: motionDoc.frames.length, loop }
+      const stage = new StageStore<PixelDocument>(asset, stageId)
+      await writeJsonAtomic(settingsPath(stage), { request, plan, source } satisfies MotionSettings)
+      await confirmMigrationStage(asset, stageId, motionDoc, [source])
+    }
+    await saveAssetMeta(asset)
+  })
+  return { assetId: created.meta.assetId, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
+}

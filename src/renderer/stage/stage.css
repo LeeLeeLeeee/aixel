@@ -404,6 +404,24 @@
   gap: 6px;
   padding: 10px 14px;
 }
+
+.rig-actions {
+  display: grid;
+  gap: 8px;
+}
+.rig-actions label {
+  font-size: 12px;
+}
+.rig-actions input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #404040;
+  border-radius: 4px;
+  background: #171717;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
 /* 확정 stays in view at the bottom while the cards above scroll. */
 .stage-side .confirm-card {
   position: sticky;

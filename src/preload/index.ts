@@ -51,10 +51,11 @@ const runsApi: AixelRunsApi = {
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
 
 // Character stages (M2).
-import { STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 
 const stagesApi: AixelStagesApi = {
+  passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),

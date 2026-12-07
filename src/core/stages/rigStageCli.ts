@@ -1,0 +1,147 @@
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
+import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
+import { encodePng } from '../png'
+import { documentHash } from '../stage'
+import { PARTS } from './character'
+import { completeRigDraw, prepareRigDraw } from './rigDraw'
+import { completeRigLook, prepareRigLook } from './rigLook'
+import { body, pixelDocument } from './pictures'
+import { runRigPython } from './rigPython'
+import { readRigChecks, rigCheck, setupInputs } from './rigStages'
+import { assertStageInputs, type PreparedStageRun } from './runs'
+import { graphLock, readDraft, saveStageArtifacts } from './state'
+
+const directionNames: Record<Direction, string> = {
+  e: '오른쪽', s: '아래쪽(정면)', n: '위쪽(뒷면)', w: '왼쪽',
+  ne: '오른쪽 위', se: '오른쪽 아래', sw: '왼쪽 아래', nw: '왼쪽 위'
+}
+
+function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
+  const picked = prepared.task.kind === 'stage' ? prepared.task.directions : undefined
+  const previous = prepared.baseDocument?.directions
+  const quarter = picked?.some((name) => (DIRECTION_SETS.quarter.allowed as readonly string[]).includes(name))
+  const set: DirectionSet = previous ?? (quarter
+    ? { set: 'quarter', base: 'se', drawn: {}, flip: {} }
+    : { set: 'top-down', base: prepared.spec.defaults.view === 'side' ? 'e' : 's', drawn: {}, flip: {} })
+  const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
+  const selected: Direction[] = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [quarter ? 'ne' : 'n'])
+  if (!selected.length || new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
+    throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
+  }
+  return { set, selected }
+}
+
+export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return prepareRigLook(prepared, dir)
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
+  if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
+  const { asset, task, baseDocument, resourceRoot } = prepared
+  if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
+  const { setup } = await setupInputs(prepared)
+  await mkdir(dir, { recursive: true })
+  const base = encodePng(await body(asset, setup))
+  if (task.kind === 'check') {
+    if (!baseDocument.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
+    const images = [join(dir, 'base.png')]
+    await writeFile(images[0], base)
+    for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
+      const path = join(dir, `${name}.png`)
+      await writeFile(path, encodePng(await renderFrame(baseDocument, { blobs: asset.blobs }, cut, BODY_KINDS)))
+      images.push(path)
+    }
+    return { prompt: [
+      `첫 그림은 기준(${baseDocument.directions.base})입니다. 다음 그림은 ${Object.keys(baseDocument.directions.drawn).join(', ')} 방향입니다.`,
+      '각 그림이 같은 캐릭터이며 표시한 방향인지 확인하세요. 얼굴, 장비, 실루엣과 무기 쥔 손을 보세요.',
+      '문제의 방향과 근거를 짧은 한국어로 적고 그림을 고치지 마세요.',
+      task.question
+    ].join('\n'), imagesOnly: true, images }
+  }
+
+  const { set, selected } = directionsOf(prepared)
+  const images = []
+  const reference = prepared.spec.references.find(({ name }) => /방향|각도|측면|후면|direction|turnaround/i.test(name))
+    ?? prepared.spec.references[0]
+  if (reference) {
+    images.push(join(dir, 'reference-01.png'))
+    await writeFile(images[0], await asset.blobs.get(reference.blob))
+  }
+  const setupPath = join(dir, 'reference-02.png')
+  images.push(setupPath)
+  await writeFile(setupPath, base)
+  const prompt = [
+    prepared.prompt,
+    reference ? '첫 그림은 방향을 참고하는 데 쓰고, 둘째 그림이 실제 캐릭터입니다.' : '첨부된 확정 그림의 캐릭터를 사용하세요.',
+    `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
+    '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
+    ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
+  ].join('\n\n')
+  await mkdir(join(dir, 'out'), { recursive: true })
+  await writeFile(join(dir, 'prompt.txt'), prompt)
+  return { prompt, write: true, images,
+    command: [join(resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(selected.length)] }
+}
+
+export async function completeRigStageCli(
+  prepared: PreparedStageRun, dir: string, message: string | null, guard: () => void, first?: string | null
+): Promise<PixelDocument | null> {
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard)
+  if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
+  const { asset, ctx, task, baseDocument, resourceRoot, pythonPath } = prepared
+  if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
+  guard()
+  await assertStageInputs(prepared)
+  const source = documentHash(baseDocument)
+  if (task.kind === 'check') {
+    const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath })
+    const checks = readRigChecks(await result.json('checks.json'))
+    if (message?.trim()) checks.push(rigCheck('directions', false, message.trim()))
+    await graphLock(asset, async () => {
+      guard()
+      await assertStageInputs(prepared)
+      const current = await readDraft(ctx)
+      if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 방향 작업본이 바뀌었습니다')
+      await saveStageArtifacts(ctx, baseDocument, { checks, proposals: [] })
+    })
+    return null
+  }
+
+  const { setup } = await setupInputs(prepared)
+  const { set, selected } = directionsOf(prepared)
+  const previous = baseDocument.directions
+  const doc = previous ? structuredClone(baseDocument) : pixelDocument(setup.width, setup.height, setup.palette)
+  if (!previous) doc.frames = []
+  let layer = doc.layers.find((item) => item.kind === 'pixel' && item.id === 'generated-directions')
+  if (!layer) {
+    layer = { id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림', cels: {} }
+    doc.layers = previous ? [...doc.layers, layer] : [layer]
+  }
+  if (layer.kind !== 'pixel') throw new Error('방향 픽셀 레이어를 만들지 못했습니다')
+  const directions: DirectionSet = structuredClone(set)
+  const work = join(dir, 'fit')
+  await mkdir(work, { recursive: true })
+  await writeFile(join(work, 'base.png'), encodePng(await body(asset, setup)))
+  for (const [index, name] of selected.entries()) {
+    guard()
+    const candidate = join(dir, 'out', `candidate-${index + 1}.png`)
+    if (!(await lstat(candidate).catch(() => null))?.isFile()) throw new Error(`${directionNames[name]} 방향의 후보 PNG가 없습니다`)
+    await writeFile(join(work, 'candidate.png'), await readFile(candidate))
+    const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, { direction: name, candidate: 'candidate.png' })
+    const image = await result.read(`${name}.png`)
+    let frameId = directions.drawn[name]
+    if (frameId === undefined) {
+      frameId = `dir-${name}`
+      while (doc.frames.some(({ id }) => id === frameId)) frameId += '-new'
+      doc.frames.push({ id: frameId, durationMs: 100 })
+    }
+    for (const item of doc.layers) if (item.kind === 'pixel' || item.kind === 'fx') delete item.cels[frameId]
+    layer.cels[frameId] = { image: await asset.blobs.put(image, 'png'), x: 0, y: 0, z: 0 }
+    directions.drawn[name] = frameId
+    delete directions.flip[name]
+  }
+  doc.directions = directions
+  return parsePixelDocument(doc)
+}

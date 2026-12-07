@@ -10,7 +10,7 @@ from pixel import darkest, load_rgba
 from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
 from split_pkg.geometry import fitted, on_canvas
-from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, take_drawn
+from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
 from split_pkg.segment import cut
@@ -102,17 +102,30 @@ def model_review_inputs(out, slots, images):
 
 
 def parts_split(request, root, out):
-    base, colors, line, mats = inputs(request, root)
     skeleton = read_json(root / request["skeleton"])
+    base, colors, line, mats = inputs(request, root, skeleton if "symbols" in skeleton else None)
     rig = fitted(skeleton, read_json(root / request["fit"])) if "fit" in request else skeleton
     if list(base.shape[1::-1]) != rig["canvas"]:
         raise ValueError("기준 그림과 리그의 캔버스가 다릅니다.")
     if not any(s["part"] is not None and not s.get("fx") for s in rig["slots"]):
         raise ValueError("기준 그림을 나눌 부위가 없습니다.")
-    edits = read_json(root / request["edits"]) if "edits" in request else []
+    edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
     cut(base, out, rig, colors, line, mats, edits, "base.png")
+    source = root / "parts"
+    for path in sorted(source.glob("*.json")):
+        target = out / "parts" / path.name
+        if not target.exists():
+            shutil.copyfile(path, target)
+    for slot in rig["slots"]:
+        if slot.get("fx") and slot["part"] is not None:
+            target = out / "parts" / f'{part_name(slot["part"])}.json'
+            if not target.exists():
+                write_json(target, {"at": [0, 0], "rows": ["."]})
     rig, parts = rig2d.load(out)
     slots, images = layout(rig, parts)
+    rig["thickness"] = {slots[i]["part"]: float(half) for i, (_, half) in
+                        limbs({**rig, "thickness": {}}, slots, images).items()}
+    write_json(out / "rig.json", rig)
     if request.get("fill", True):
         complete(rig, slots, images, line, out / "parts")
         rig, parts = rig2d.load(out)

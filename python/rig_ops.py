@@ -162,11 +162,12 @@ def collect_poses(rig, data, layers, tolerance, fixed):
     return angles, poses
 
 
-def build_shapes(rig, parts, layers, angles, previous, out):
+def build_shapes(rig, parts, layers, angles, previous, out, known=None):
     (out / "parts").mkdir()
     by_name = {s["name"]: s["part"] for s in rig["slots"]}
     by_layer = {layer["part"]: layer for layer in layers}
     kept, made, shapes, cache, sizes = [], [], {}, {}, {}
+    known = known or {}
     for (name, attachment), variants in angles.items():
         if attachment not in parts:
             raise ValueError(f"{name} 슬롯에 붙일 부위가 없습니다: {attachment}")
@@ -180,9 +181,14 @@ def build_shapes(rig, parts, layers, angles, previous, out):
             digest = hashlib.sha256(json.dumps([rig["symbols"], attachment, source], sort_keys=True).encode()).hexdigest()
             shape = {"part": name, "variant": variant, "attachment": attachment, "angle": angle,
                      "baseVariant": "base" + suffix, "sourceShape": source, "sourceSha256": digest, **source}
+            existing = known.get((name, attachment, angle))
+            if existing is not None:
+                shape.update({field: existing[field] for field in ("variant", "rows", "ref", "anchors")})
             old_file = previous / file if previous is not None else None
             old = read_json(old_file) if old_file is not None and old_file.is_file() else None
-            if old is not None and old.get("sourceSha256") == digest:
+            if existing is not None:
+                kept.append(f"{name}.{existing['variant']}")
+            elif old is not None and old.get("sourceSha256") == digest:
                 shape.update({field: old[field] for field in ("rows", "ref", "anchors")})
                 kept.append(key)
             else:
@@ -221,9 +227,9 @@ def place_parts(layers, shapes, pose, *, pristine=False, follow_anchors=True):
             parent_shape = shapes[parent, par["attachment"], par["angle"]]
             generated = parent_shape["sourceShape"]
             parent_draw = generated if pristine else parent_shape
-            anchor = parent_draw["anchors"].get(name, generated["anchors"][name])
+            anchor = parent_draw["anchors"].get(name, generated["anchors"].get(name, generated["ref"]))
             offset = (np.subtract(target["pivot"], par["pivot"])
-                      - np.subtract(generated["anchors"][name], generated["ref"]))
+                      - np.subtract(generated["anchors"].get(name, generated["ref"]), generated["ref"]))
             pos = np.array(parent_entry["pos"]) + anchor - np.array(drawing["ref"]) + offset
             entry.update(anchor=f"{parent}.{name}", offset=offset.tolist())
         else:
@@ -269,7 +275,7 @@ def render_motion(build):
     return {"rig": "variant-rig.json", "motion": "motion.json", "frames": "frames.json", "sheet": "frames-sheet.png"}
 
 
-def rigbuild(request, root, out):
+def rigbuild(request, root, out, *, known=None):
     data = read_plan(request, root)
     source = rig_directory(root / request["rig"])
     rig, parts = rig2d.load(source)
@@ -281,8 +287,19 @@ def rigbuild(request, root, out):
     if fixed - {pose["frame"] for pose in data["poses"]}:
         raise ValueError("고정할 프레임이 자세 목록 밖에 있습니다.")
     angles, poses = collect_poses(rig, data, layers, tolerance, fixed)
+    if known:
+        # An explicitly picked drawing replaces the turned shape. Its origin is already the selected ref.
+        for entries in poses:
+            for name, entry in entries.items():
+                if (name, entry["attachment"], None) in known:
+                    entry["angle"] = 0.0
+        for key in angles:
+            name, attachment = key
+            if (name, attachment, None) in known:
+                angles[key] = [0.0]
+                known[name, attachment, 0.0] = known[name, attachment, None]
     previous = root / request["previous"] if "previous" in request else None
-    shapes, kept, made = build_shapes(rig, parts, layers, angles, previous, out)
+    shapes, kept, made = build_shapes(rig, parts, layers, angles, previous, out, known)
     palette = {s: c for s, c in rig["symbols"].items() if c is not None}
     if not palette:
         raise ValueError("리그 팔레트에 칠할 색이 없습니다.")
@@ -295,7 +312,7 @@ def rigbuild(request, root, out):
              for s, layer in zip(rig["slots"], layers) if s["part"] is not None}
     rest = place_parts(layers, shapes, setup, follow_anchors=False)
     source_rest = place_parts(layers, shapes, setup, pristine=True, follow_anchors=False)
-    frames = [{"label": f"{tag}:{p['frame']}", "ms": p["ms"], "note": p.get("note", ""),
+    frames = [{"label": p.get("cut", p.get("label", f"{tag}:{p['frame']}")), "ms": p["ms"], "note": p.get("note", ""),
                "parts": place_parts(layers, shapes, pose),
                "sourceParts": place_parts(layers, shapes, pose, pristine=True)}
               for p, pose in zip(data["poses"], poses)]

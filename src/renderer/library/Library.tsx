@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
+import { RIG_STAGES } from '../../shared/rig'
 import { RUN_TOOL_LABELS, type RunTool, type RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
-import type { CharacterSize } from '../../shared/stageSetup'
+import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { allowedTool, saveChoice, savedChoice } from '../common/choice'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
@@ -201,10 +202,11 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-/** Assets whose newest 04 version has not gone to the game yet: the version to send, as the stage views show it. */
 function unsentVersions(library: LibraryView, views: Map<string, StageView[]>): { assetId: string; name: string; version: number }[] {
   return library.assets.flatMap((row) => {
-    const latest = views.get(row.assetId)?.find((s) => s.def.editable)?.versions.at(-1)
+    const stages = views.get(row.assetId) ?? []
+    const source = stages.find((s) => s.def.id === RIG_STAGES[1]) ?? stages.find((s) => s.def.id === '04-touch')
+    const latest = source?.versions.at(-1)
     return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
   })
 }
@@ -265,7 +267,7 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
       <p className={said?.includes('보내지 못했') ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '04 손질과 동작의 최신 확정 판을 에셋마다 묶어 보냅니다.' : '04 손질과 동작의 최신 확정 판을 모두 보냈습니다.')}
+        {busy ? '보내는 중입니다…' : said ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
       </p>
     </section>
   )
@@ -275,6 +277,12 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
 
 const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
 const METHODS = ['픽셀', '2D 그림', '3D']
+const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
+  '': { label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
+  biped: { label: '두발', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.' },
+  quadruped: { label: '네발', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.' },
+  custom: { label: '직접 정하기', hint: '몸의 관절과 부위 구성을 직접 정합니다.' }
+}
 
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
@@ -296,6 +304,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
+  const [partRig, setPartRig] = useState<RigBody | ''>('')
   const [tool, setTool] = useState<RunTool>(savedChoice().tool)
   const [agy, setAgy] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -330,7 +339,8 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
     setError(null)
     try {
       const made = await window.aixelStageSetup.createCharacter({
-        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed, profileVersion: chosen?.profileVersion
+        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed,
+        profileVersion: chosen?.profileVersion, partRig: partRig || undefined
       })
       if (!made.ok) {
         setError(made.error)
@@ -344,6 +354,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       })
       setRequest('')
       setName('')
+      setPartRig('')
       setSize({ width: '', height: '', characterHeight: '' })
       onMade({ assetId: made.assetId, stageId: '01-design', note: started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
     } finally {
@@ -371,6 +382,12 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
           </button>
         ))}
       </div>
+      <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
+      <select id="new-part-rig" className="input" value={partRig} aria-describedby="new-part-rig-hint"
+        onChange={(e) => setPartRig(e.target.value as RigBody | '')}>
+        {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
       <label className="field-label" htmlFor="new-request">
         요청 글
       </label>

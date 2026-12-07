@@ -3,13 +3,14 @@ import { join, resolve } from 'node:path'
 import { app, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { libraryPaths, listProfiles, openLibrary } from '../core/library'
+import { passRigLook } from '../core/stages/rigLook'
 import {
   checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, type PrepareStageOptions
 } from '../core/stages'
 import type { RunActResult, RunStartRequest, RunView } from '../shared/runs'
 import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings } from '../shared/stageSetup'
-import { STAGE_IPC, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -140,6 +141,9 @@ async function confirm(target: StageTarget, hash: string): Promise<StageResult> 
 }
 
 export function registerStageIpc(): void {
+  ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>
+    act(target, () => passRigLook(target, request), () => '부위 검토 지적과 넘어가는 까닭을 기록했습니다.')
+  )
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
       const { graph, stages } = await listStages(target)

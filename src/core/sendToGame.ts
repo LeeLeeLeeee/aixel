@@ -2,11 +2,10 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
-import { pendingExport, writeExportBundle } from './exportBundle'
+import { bundleDirections, bundleStage, pendingExport, writeExportBundle } from './exportBundle'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, profileState, profileText, type Library } from './library'
-import { getMethod } from './method'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
@@ -26,7 +25,7 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
 /** New motion versions make the newest 04 version sendable again. Earlier versions keep their original marks. */
 export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
   const sent = await exportedAs(stage, version)
-  if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== getMethod('pixel').exportStage) return sent
+  if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== bundleStage(stage.asset)) return sent
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
   for (const { stage: motion, latest } of await findMotions(stage.asset)) {
     if (!latest) continue
@@ -34,6 +33,9 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
       ? pending.exportVersion : await exportedAs(motion, latest.version)
     if (marked !== sent) return null
   }
+  const directions = await bundleDirections(stage.asset, await stage.readVersion(version))
+  if (directions && pending?.motions?.[directions.stageId]?.version !== directions.version &&
+      await exportedAs(new StageStore(stage.asset, directions.stageId), directions.version) !== sent) return null
   return sent
 }
 
@@ -45,7 +47,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
 export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
-    const stage = new StageStore(asset, getMethod(asset.meta.method).exportStage)
+    const stage = new StageStore(asset, bundleStage(asset))
     const latest = await stage.latestVersion()
     if (!latest) throw new Error('확정한 판이 없어 게임에 보낼 수 없습니다. 먼저 확정해 주세요.')
     if (latest.version !== version) {

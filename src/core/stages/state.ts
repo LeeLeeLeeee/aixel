@@ -11,8 +11,11 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { body, changedCells, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { rigLookChecks } from './rigLook'
+import { rigBodyCheck, rigCheck } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
@@ -210,6 +213,28 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   }
   const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs })
   const checks: StageCheck[] = []
+  if (ctx.id === JOINTS) {
+    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'rigBody') }
+    checks.push(rigBodyCheck(ctx, doc))
+  }
+  if (ctx.id === PARTS) {
+    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
+    checks.push(...await rigLookChecks(ctx, doc))
+    const joints = inputs.find(({ stageId }) => stageId === JOINTS)
+    const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
+    if (!touch) checks.push(rigCheck('recompose', false, '05 관절 판에서 사용한 04 기준 그림이 없습니다.', 'block'))
+    else {
+      const source = await readPinned(ctx.asset, touch)
+      const cells = changedCells(await body(ctx.asset, source.document), await body(ctx.asset, doc))
+      checks.push({
+        ...rigCheck('recompose', cells.length === 0, cells.length ? '04 기준 그림과 다른 칸을 고쳐 주세요.' : '04 기준 그림과 모든 칸이 같습니다.', 'block'),
+        amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
+      })
+    }
+    if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({
+      ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
+    })
+  }
   if (!saved.checks.some(({ id }) => id === 'palette')) {
     for (const frame of doc.frames) {
       const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'palette').map(({ x, y }) => ({ x, y }))
@@ -306,7 +331,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
       !ready ? (ctx.id === DESIGN && candidates?.length ? '확정할 시안을 골라 주세요.' : '확정할 작업본이 없습니다.') :
-        sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
+        sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null
   }
@@ -367,7 +392,7 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       return
     }
     if (choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
-    if (ctx.id === PIXEL || ctx.id === CLEAN) {
+    if (ctx.id === PIXEL || ctx.id === CLEAN || ctx.id === JOINTS || ctx.id === PARTS || ctx.id === DIRECTIONS_STAGE) {
       await writeJsonAtomic(nextInputPath(ctx), { originHash: hashJson(draft?.origin ?? null), input: change.latest })
       return
     }

@@ -1,16 +1,18 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { createAsset, openAsset, type AssetHandle } from '../asset'
+import { createAsset, openAsset, type AssetHandle, type AssetMeta } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
+import { DIRECTIONS_STAGE, RIG_STAGES, RIG_STAGE_LABELS, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
+export const [JOINTS, PARTS] = RIG_STAGES
 
 const stages: StageDef[] = [
   { id: DESIGN, label: '01 디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
@@ -20,14 +22,22 @@ const stages: StageDef[] = [
 ]
 
 export function characterGraph(asset: AssetHandle): StageGraph {
-  const { kind, method } = asset.meta
-  return { kind, method, stages: kind === 'character' && method === 'pixel' ? structuredClone(stages) : [] }
+  const { kind, method, partRig } = asset.meta
+  if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
+  const graph = structuredClone(stages)
+  if (partRig) graph.push(
+    { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: [TOUCH], candidates: false, editable: true, autoNext: null },
+    { id: PARTS, label: RIG_STAGE_LABELS[PARTS], branch: 'rig', runner: 'script', inputs: [JOINTS], candidates: false, editable: true, autoNext: null }
+  )
+  graph.push({ id: DIRECTIONS_STAGE, label: RIG_STAGE_LABELS[DIRECTIONS_STAGE], branch: 'directions', runner: 'ai',
+    inputs: [partRig ? PARTS : TOUCH], candidates: false, editable: true, autoNext: null })
+  return { kind, method, stages: graph }
 }
 
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE
 }
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
@@ -40,7 +50,7 @@ export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle>
 export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
   const def = characterGraph(asset).stages.find(({ id }) => id === target.stageId)
-  const id = PIXEL_CHARACTER_BASE.find((stage) => stage === target.stageId)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
@@ -50,6 +60,7 @@ export interface CharacterRequest {
   request: string
   gameId: string | null
   size?: CharacterSize | null
+  partRig?: AssetMeta['partRig']
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
 }
@@ -100,7 +111,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []

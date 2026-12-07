@@ -56,14 +56,14 @@ def decode_parts(rig, raw):
         for y, r in enumerate(rows):
             for x, c in enumerate(r):
                 if c not in sym:
-                    raise ValueError(f"{name}.json row {y}: unknown symbol {c!r}")
+                    raise ValueError(f"{name}.json의 {y + 1}번째 줄에 모르는 색 기호 {c!r}가 있습니다.")
                 if sym[c]:
                     a[y, x] = (*sym[c], 255)
         parts[name] = {"at": p["at"], "img": a}
     names = {b["name"] for b in rig["bones"]}
     for s in rig["slots"]:
         if s["bone"] not in names or (s["part"] is not None and s["part"] not in parts):
-            raise ValueError(f"slot {s['name']}: bone {s['bone']!r} or part {s['part']!r} missing")
+            raise ValueError(f"{s['name']} 슬롯의 뼈 또는 부위가 없습니다.")
     return parts
 
 
@@ -220,7 +220,7 @@ def compose(rig, parts, p, *, world=None, cache=None, bottom_rows=None):
         if name is None:
             continue
         if name not in parts:
-            raise ValueError(f"attach {s['name']}: no part {name!r}")
+            raise ValueError(f"{s['name']} 슬롯에 붙일 부위 {name!r}가 없습니다.")
         target = body
         if s.get("fx"):
             target = fx.setdefault(s["name"], np.zeros((Hd, Wd, 4), np.uint8))

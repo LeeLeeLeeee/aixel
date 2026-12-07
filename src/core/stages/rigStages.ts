@@ -1,0 +1,208 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { StageCheck } from '../../shared/stages'
+import { writeJsonAtomic } from '../fsx'
+import { asArray, asBool, asRecord, asString } from '../json'
+import type { PixelDocument, RigPartLayer, RigSkeleton } from '../methods/pixel/document'
+import type { RigFitJson, RigFolderJson } from '../methods/pixel/rigFolder'
+import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../methods/pixel/rigFolderIo'
+import { encodePng, type Rgba } from '../png'
+import { documentHash } from '../stage'
+import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
+import { body, reference } from './pictures'
+import { runRigPython, writeRigInputs } from './rigPython'
+import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
+import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+
+export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
+  return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
+}
+
+const labels: Record<string, string> = {
+  rigBody: '몸 종류', boneOnFill: '그림 위의 뼈', offPicture: '그림 밖 관절', sharedLine: '팔다리 구분',
+  boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
+  misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
+  boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
+  look: '다른 모델의 검토', directions: '방향 그림'
+}
+
+export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
+  return { id, label: labels[id] ?? id, level, ok, text, amount: '', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null }
+}
+
+export function readRigChecks(raw: unknown): StageCheck[] {
+  return asArray(raw, '리그 검사').map((item) => {
+    const check = asRecord(item, '리그 검사 항목')
+    const id = asString(check.id, '리그 검사 이름')
+    return rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
+      asString(check.detail, '리그 검사 내용'), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+  })
+}
+
+export function rigBodyCheck(ctx: StageContext, doc: PixelDocument): StageCheck {
+  const expected = ctx.asset.meta.partRig
+  const found = rigLayer(doc)?.skeleton?.body
+  const ok = expected !== undefined && expected === found
+  const kinds = { biped: '두발', quadruped: '네발', custom: '직접 구성' }
+  return rigCheck('rigBody', ok, ok ? `에셋과 뼈대의 몸 종류가 모두 ${kinds[expected]}입니다.`
+    : `에셋의 몸 종류는 ${expected ? kinds[expected] : '미지정'}, 뼈대는 ${found ? kinds[found] : '미지정'}입니다. 에셋의 몸 종류에 맞는 뼈대로 05 관절을 시작해 주세요.`, 'block')
+}
+
+function starterSkeleton(kind: NonNullable<RigSkeleton['body']>, image: Rgba): RigSkeleton {
+  let left = image.width, right = -1, top = image.height, ground = -1
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      if (!image.data[(y * image.width + x) * 4 + 3]) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      ground = Math.max(ground, y)
+    }
+  }
+  if (right < left) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
+  const at = (x: number, y: number) => ({ x: Math.round(left + x * (right - left)), y: Math.round(top + y * (ground - top)) })
+  const skeleton: RigSkeleton = { body: kind, groundY: ground, height: ground - top + 1, bones: [], ik: {}, tips: {}, rest: null }
+  const add = (id: string, parent: string | null, x: number, y: number, partId = id) => {
+    const pivot = at(x, y)
+    skeleton.bones.push({ id, parent, partId, pivot, radius: Math.max(1, Math.round((right - left + 1) * (parent ? 0.09 : 0.2))) })
+    return pivot
+  }
+  const limb = (name: string, parent: string, x: number, y: number, endX: number, endY: number, bend: 1 | -1) => {
+    const upper = `${name}_up`, lower = `${name}_lo`
+    add(upper, parent, x, y)
+    add(lower, upper, (x + endX) / 2 + bend * 0.02, (y + endY) / 2)
+    skeleton.ik[name] = { bones: [upper, lower], end: at(endX, endY), bend }
+  }
+  if (kind === 'biped') {
+    add('torso', null, 0.49, 0.54)
+    add('head', 'torso', 0.53, 0.31)
+    skeleton.tips.head = at(0.56, 0.03)
+    limb('arm_far', 'torso', 0.54, 0.36, 0.80, 0.58, -1)
+    limb('arm_near', 'torso', 0.43, 0.37, 0.25, 0.66, 1)
+    limb('leg_far', 'torso', 0.53, 0.56, 0.71, 0.97, -1)
+    limb('leg_near', 'torso', 0.44, 0.57, 0.32, 0.99, 1)
+  } else if (kind === 'quadruped') {
+    add('spine', null, 0.34, 0.49)
+    add('chest', 'spine', 0.64, 0.43, 'spine')
+    add('head', 'chest', 0.78, 0.27)
+    add('tail', 'spine', 0.25, 0.47)
+    skeleton.tips = { head: at(0.97, 0.10), tail: at(0.03, 0.35) }
+    limb('fl_far', 'chest', 0.69, 0.53, 0.80, 0.98, -1)
+    limb('fl_near', 'chest', 0.63, 0.55, 0.62, 0.99, 1)
+    limb('hl_far', 'spine', 0.34, 0.55, 0.38, 0.98, -1)
+    limb('hl_near', 'spine', 0.29, 0.55, 0.20, 0.99, 1)
+  } else {
+    add('torso', null, 0.50, 0.67)
+    skeleton.tips.torso = at(0.50, 0.15)
+  }
+  skeleton.rest = {
+    pivots: Object.fromEntries(skeleton.bones.map(({ id, pivot }) => [id, pivot])),
+    ends: Object.fromEntries(Object.entries(skeleton.ik).map(([id, chain]) => [id, chain.end]))
+  }
+  const slots = new Map<string, NonNullable<RigSkeleton['slots']>[number]>()
+  for (const { id, partId } of skeleton.bones) {
+    const slot = slots.get(partId)
+    if (slot) slot.bones.push(id)
+    else slots.set(partId, { id: partId, bone: id, bones: [id], shown: true })
+  }
+  const depth = (id: string) => id.includes('_far') || id === 'tail' ? 0 : id.includes('_near') ? 2 : 1
+  skeleton.slots = [...slots.values()].sort((a, b) => depth(a.id) - depth(b.id))
+  return skeleton
+}
+
+function shownSlots(rig: RigFolderJson, skeleton: RigSkeleton): void {
+  for (const slot of rig.slots) {
+    const source = skeleton.slots?.find(({ id }) => id === slot.name)
+    if (source?.shown && !source.fx) slot.part = slot.name
+  }
+}
+
+export async function setupInputs(prepared: PreparedStageRun) {
+  const first = prepared.inputs[0]
+  if (!first) throw new Error('앞 단계를 먼저 확정해 주세요')
+  const pinned = await readPinned(prepared.asset, first)
+  if (prepared.ctx.id !== PARTS) return { setup: pinned.document, joints: null }
+  const touch = pinned.inputs.find(({ stageId }) => stageId === TOUCH)
+  if (!touch) throw new Error('05 확정 판에서 사용한 04 판을 찾을 수 없습니다')
+  return { setup: (await readPinned(prepared.asset, touch)).document, joints: pinned.document }
+}
+
+export async function runRigStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  const { asset, ctx, baseDocument } = prepared
+  if (!baseDocument) throw new Error('실행할 그림이 없습니다')
+  const kind = asset.meta.partRig
+  if (!kind) throw new Error('에셋에 부위 리그 몸 종류를 먼저 정해 주세요')
+  const check = prepared.task.kind === 'check'
+  const { setup, joints } = await setupInputs(prepared)
+  const method = { blobs: asset.blobs }
+  const setupImage = await body(asset, setup)
+  const base = encodePng(setupImage)
+  const source = documentHash(baseDocument)
+  const py = { resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal }
+  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, py)
+  let document = baseDocument
+  let checks: StageCheck[] = []
+  options.progress?.(ctx.id === JOINTS ? '관절을 확인합니다' : '부위를 확인합니다', 0, 1)
+  if (ctx.id === JOINTS) {
+    const previous = rigLayer(baseDocument)
+    if (previous && !rigBodyCheck(ctx, baseDocument).ok) {
+      checks = [rigBodyCheck(ctx, baseDocument)]
+      if (!check) throw new Error(checks[0].text)
+    } else {
+      if (check && !previous) throw new Error('05 관절 작업본을 먼저 만들어 주세요')
+      const initial: RigPartLayer = previous ?? {
+        id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
+        skeleton: starterSkeleton(kind, setupImage)
+      }
+      const files = await writeRigFolder(setup, initial, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves: [] })
+      await writeRigInputs(dir, files)
+      await writeFile(join(dir, 'base.png'), base)
+      const layer = previous ? initial : {
+        ...initial, skeleton: applyFit(initial.skeleton!, await (await execute('propose')).json('fit.json') as RigFitJson)
+      }
+      await writeJsonAtomic(join(dir, 'fit.json'), fitFromSkeleton(layer.skeleton!))
+      document = previous ? baseDocument : { ...setup, layers: [...setup.layers, layer] }
+      checks = [rigBodyCheck(ctx, document), ...readRigChecks(await (await execute('joints')).json('checks.json'))]
+    }
+  } else {
+    const pinnedRig = joints && rigLayer(joints)
+    if (!pinnedRig?.skeleton || pinnedRig.skeleton.body !== kind) throw new Error('에셋의 몸 종류와 같은 05 관절 판을 확정해 주세요')
+    const previous = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
+    const old = check ? baseDocument : previous
+    const oldParts = old && rigLayer(old)
+    if (check && !oldParts?.parts.length) throw new Error('검사할 부위 작업본을 먼저 만들어 주세요')
+    const moves = oldParts?.moves ?? []
+    const saved = old && oldParts && await writeRigFolder(old, oldParts, method, { char: asset.meta.name, frameId: old.frames[0].id, moves })
+    const files = check && saved ? saved : await writeRigFolder(setup, pinnedRig, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves })
+    if (!check) {
+      shownSlots(files.rig, pinnedRig.skeleton)
+      if (saved) {
+        const slots = new Map(saved.rig.slots.filter(({ fx, part }) => fx && part && saved.parts[part]).map((slot) => [slot.name, slot]))
+        files.rig.slots = files.rig.slots.map((slot) => {
+          const fx = slots.get(slot.name)
+          if (fx?.part) files.parts[fx.part] = saved.parts[fx.part]
+          return fx ?? slot
+        })
+      }
+    }
+    await writeRigInputs(dir, files)
+    await writeFile(join(dir, 'base.png'), base)
+    if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
+    const output = await execute(check ? 'look-input' : 'recut')
+    checks = readRigChecks(await output.json('checks.json'))
+    if (!check) {
+      const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id })
+      const original = reference('base-reference', '04 기준 그림', await asset.blobs.put(base, 'png'), false)
+      document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...(old ?? setup).layers.filter(({ kind }) => kind === 'fx')] }
+    }
+  }
+  if (check) await graphLock(asset, async () => {
+    options.signal?.throwIfAborted()
+    await assertStageInputs(prepared)
+    const current = await readDraft(ctx)
+    if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
+    await saveStageArtifacts(ctx, document, { checks, proposals: [] })
+  })
+  options.progress?.('리그 검사를 마쳤습니다', 1, 1)
+  return { document, checks, proposals: [] }
+}

@@ -4,6 +4,7 @@ import { isMotionStage } from '../shared/motions'
 import { EDITOR_IPC } from '../shared/api'
 import type { EditorAction, EditorResult, EditorTarget } from '../shared/editor'
 import { ConflictError, EditorSession } from './editorService'
+import { rigBuilderFor } from './rigBuilder'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
@@ -19,6 +20,7 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   open?.close()
   sessions.delete(sender.id)
   const next = await EditorSession.open(target.root, target.assetId, stageId)
+  if (isMotionStage(stageId)) next.rigBuilder = rigBuilderFor(target.root)
   sessions.set(sender.id, next)
   next.watch(() => {
     if (sender.isDestroyed()) return

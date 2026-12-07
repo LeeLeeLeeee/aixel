@@ -14,6 +14,7 @@ import {
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
 import type { RunStartRequest } from '../../src/shared/runs'
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -89,8 +90,9 @@ describe('픽셀 캐릭터 단계', () => {
     const { defaults, target } = await newCharacter()
     expect(defaults).toEqual(NO_PROFILE_DEFAULTS)
     const { graph, stages } = await listStages(target(DESIGN))
-    expect(graph.stages.map(({ id }) => id)).toEqual(PIXEL_CHARACTER_BASE)
-    expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty'])
+    expect(graph.stages.map(({ id }) => id)).toEqual([...PIXEL_CHARACTER_BASE, DIRECTIONS_STAGE])
+    expect(stages.map(({ state }) => state)).toEqual(['empty', 'empty', 'empty', 'empty', 'empty'])
+    expect(graph.stages.at(-1)?.inputs).toEqual([TOUCH])
 
     const first = await makeDesign(target(DESIGN))
     const [second] = await appendDesignCandidates(target(DESIGN), [{ bytes: figure('#226644'), fromCandidate: first.id }])
@@ -103,6 +105,16 @@ describe('픽셀 캐릭터 단계', () => {
     const confirmed = await confirmStage(target(DESIGN), hash(picked))
     expect(confirmed.versions.map(({ candidateId }) => candidateId)).toEqual([first.id, second.id])
     expect(confirmed.state).toBe('confirmed')
+  })
+
+  it('부위 리그를 고른 캐릭터는 06 부위를 07 방향의 기준으로 삼는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '늑대', request: '네발 늑대', gameId: null, partRig: 'quadruped' })
+    const { graph } = await listStages({ root: lib.root, assetId: asset.meta.assetId })
+    const [joints, parts] = RIG_STAGES
+    expect(graph.stages.slice(-3).map(({ id, inputs }) => ({ id, inputs }))).toEqual([
+      { id: joints, inputs: [TOUCH] }, { id: parts, inputs: [joints] }, { id: DIRECTIONS_STAGE, inputs: [parts] }
+    ])
   })
 
   it('동시에 온 시안 중 첫 안을 확정하고 나중에 온 시안만 검토로 표시한다', async () => {

@@ -133,7 +133,7 @@ def flex(rig, parts, images, slots):
         rows = []
         for tag, pose in poses:
             body, _, clipped = rig2d.compose(rig, parts, pose)
-            shown = rig2d.compose(rig, hid, {**pose, "attach": marked})[0]
+            shown = rig2d.compose(rig, {**parts, **hid}, {**pose, "attach": marked})[0]
             st = rig2d.stats(body)
             gaps, n = label(np.pad(body[..., 3] == 0, 1), N4)
             size = np.bincount(gaps[gaps >= 0], minlength=n)
@@ -209,7 +209,7 @@ def review_parts(out, sent, rig, parts, base, line, mats):
     canvas = rig["canvas"]
     body = rig2d.compose(rig, parts, rig2d.SETUP)[0]
     Image.fromarray(body).save(out / "recompose.png")
-    slots = [s for s in rig["slots"] if s["part"]]
+    slots = [s for s in rig["slots"] if s["part"] and not s.get("fx")]
     names = [s["part"] for s in slots]
     images = [on_canvas(parts[n], canvas) for n in names]
     for sub in ("layers", "review"):

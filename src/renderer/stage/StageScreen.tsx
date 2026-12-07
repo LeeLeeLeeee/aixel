@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
-import type { OverlapCell, RunLog, RunResult, RunTool, RunView } from '../../shared/runs'
+import type { OverlapCell, RigRunJob, RunLog, RunResult, RunTool, RunView } from '../../shared/runs'
+import { DIRECTIONS_STAGE, RIG_STAGES, type Direction } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { allowedTool, saveChoice, savedChoice } from '../common/choice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
@@ -31,6 +32,10 @@ export interface StageScreenProps {
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null }
+const DIRECTION_CHOICES = [
+  [['n', '위'], ['e', '오른쪽'], ['s', '아래'], ['w', '왼쪽']],
+  [['ne', '오른쪽 위'], ['sw', '왼쪽 아래'], ['nw', '왼쪽 위']]
+] as const
 
 type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
 
@@ -180,6 +185,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const now = useNow(going)
 
   const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  const [directions, setDirections] = useState<Direction[]>([])
+  const [hiddenParts, setHiddenParts] = useState('')
+  const [passReason, setPassReason] = useState('')
   const [tool, setTool] = useState<RunTool>(savedChoice().tool)
   const [agy, setAgy] = useState(false)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
@@ -271,12 +279,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // What the list shows is what is saved and sent: a tool not allowed here (agy turned off, 04) falls back.
   const shownTool = allowedTool(tool, tools)
   const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
-  const task = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const directionStage = stage.def.id === DIRECTIONS_STAGE
+  const partsStage = stage.def.id === RIG_STAGES[1]
+  const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const task = directionStage && directions.length ? { kind: 'stage' as const, directions } : ordinaryTask
   const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
   const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
   const scope = scopeText(stage, task, inputText, stage.def.runner === 'script' ? '스크립트' : workerLabel({ type: 'cli', choice: { tool: shownTool, account: null, model: null, effort: null } }))
-  const sendWhy = firstRun
-    ? going ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
+  const sendWhy = firstRun || (directionStage && directions.length > 0)
+    ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
   const send = async (): Promise<void> => {
     // A second press before the run shows up must not register a second run.
@@ -290,6 +301,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
+      setDirections([])
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? 'reason' : form.kind, count: form.count })
     } finally {
       sending.current = false
@@ -339,21 +351,65 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const checking = checkRun !== null && !isEnded(checkRun)
   // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
   const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
-  const recheck = stage.def.editable && stage.checks ? {
+  const recheck = !directionStage && stage.def.editable && stage.checks ? {
     why: checking ? '검사하는 중입니다…' : p.busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
     note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
     onRun: () => void runCheck()
   } : null
-  const runCheck = async (): Promise<void> => {
+  const reviewer = directionStage || partsStage
+    ? runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
+          item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)[0]?.worker
+    : undefined
+  const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === shownTool
+    ? shownTool === 'claude' ? 'codex' : 'claude'
+    : shownTool
+  const runCheck = async (review = false): Promise<void> => {
     if (!stage.draft || sending.current) return
     sending.current = true
     p.setBusy(true)
     try {
       const started = await window.aixelRuns.startRun({
-        target, task: { kind: 'check', question: '알림 검사를 지금 작업본으로 다시 합니다' },
-        worker: { type: 'app', job: 'script', name: `${stage.def.label} 검사` }, seenDraftHash: stage.draft.documentHash
+        target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
+        worker: review ? { type: 'cli', choice: { ...savedChoice(), tool: reviewTool } } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
+        seenDraftHash: stage.draft.documentHash
       })
       if (!started.ok) p.setMessage(started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+  const rigBusy = going || waiting || p.busy
+  const pickedLook = chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
+  const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
+  const runRigJob = async (rig: RigRunJob): Promise<void> => {
+    if (!stage.draft || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'stage', rig }, worker: { type: 'cli', choice: saveChoice(shownTool) },
+        seenDraftHash: stage.draft.documentHash
+      })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+  const passLook = async (): Promise<void> => {
+    if (!stage.draft || !pickedLook || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const result = await window.aixelStages.passRigLook(target, {
+        documentHash: stage.draft.documentHash, checkId: pickedLook.id, reason: passReason
+      })
+      p.applyStage(result, stage.def.id)
+      if (result.ok) {
+        setSelectedCheck(null)
+        setPassReason('')
+      }
     } finally {
       sending.current = false
       p.setBusy(false)
@@ -376,7 +432,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
-  const sendable = latest && stage.def.editable && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const exportStage = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  const sendable = latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
@@ -537,6 +594,25 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 오른쪽 카드 ──
   const pick = <RunPick stage={stage} tool={shownTool} tools={tools} onTool={setTool} />
+  const directionPick = directionStage ? (
+    <fieldset>
+      <legend>그릴 방향</legend>
+      <p className="hint">탑다운은 기준 그림이 보는 방향을 빼고 고르세요. 쿼터뷰의 기준은 오른쪽 아래입니다.</p>
+      {DIRECTION_CHOICES.map((group, i) => (
+        <div key={i}>
+          {group.map(([name, label]) => (
+            <label key={name}>
+              <input type="checkbox" checked={directions.includes(name)} onChange={() => setDirections((current) => {
+                if (current.includes(name)) return current.filter((item) => item !== name)
+                return [...current.filter((item) => group.some(([id]) => id === item)), name]
+              })} />
+              {label}{' '}
+            </label>
+          ))}
+        </div>
+      ))}
+    </fieldset>
+  ) : null
   const action = (() => {
     if (run && going) return <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (run && waiting && !stage.def.candidates) {
@@ -561,9 +637,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} pick={<>{directionPick}{pick}</>} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     return (
       <>
@@ -619,7 +695,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
-        {stage.def.id === '04-touch' ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {stage.def.id === exportStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -688,7 +764,32 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
+          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => {
+            setSelectedCheck(selectedCheck === id ? null : id)
+            setPassReason('')
+          }} recheck={recheck} />
+          {(partsStage || directionStage) && stage.draft ? (
+            <button type="button" className="btn btn-sm" disabled={going || waiting || p.busy} onClick={() => void runCheck(true)}>
+              {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
+            </button>
+          ) : null}
+          {partsStage && stage.draft ? (
+            <section className="card rig-actions">
+              <label htmlFor="hidden-parts">가려진 곳을 그릴 부위 ID</label>
+              <input id="hidden-parts" value={hiddenParts} onChange={(event) => setHiddenParts(event.target.value)} placeholder="편집기에 표시된 ID · 여러 개는 쉼표로 구분" />
+              <button type="button" className="btn btn-sm" disabled={rigBusy || !partsToDraw.length || partsToDraw.length > 9}
+                onClick={() => void runRigJob({ job: 'draw-hidden', parts: partsToDraw })}>가려진 곳 그리기</button>
+              {pickedLook ? (
+                <>
+                  <button type="button" className="btn btn-sm" disabled={rigBusy}
+                    onClick={() => void runRigJob({ job: 'fix-look', parts: [pickedLook.text.split(' · ')[0]] })}>이 부위만 다시</button>
+                  <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
+                  <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
+                  <button type="button" className="btn btn-sm" disabled={rigBusy || !passReason.trim()} onClick={() => void passLook()}>넘기기</button>
+                </>
+              ) : null}
+            </section>
+          ) : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           {sendable ? (

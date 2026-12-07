@@ -1,0 +1,288 @@
+"""The Aixel part rig run-folder entry point."""
+import argparse
+import json
+import math
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+import directions
+import pixel
+import rig2d
+import rig_partrig
+import split
+from rig_io import part_name, read_json, write_json
+from split_pkg.flex_review import flex, flex_sheet, limb_names
+from split_pkg.geometry import fitted
+from split_pkg.joints import joint_checks, joints_image
+
+BASE = {"base": "base.png", "rig": "."}
+DIRECTIONS = ("n", "ne", "e", "se", "s", "sw", "w", "nw")
+
+
+def propose(root, out, _scratch, _args):
+    if (root / "fit.json").is_file():
+        shutil.copyfile(root / "fit.json", out / "fit.json")
+        return
+    rig = read_json(root / "rig.json")
+    if list(pixel.load_rgba(root / "base.png").shape[1::-1]) != rig["canvas"]:
+        raise ValueError("기준 그림과 관절의 캔버스가 다릅니다.")
+    base, _, line, mats = split.inputs(BASE, root, rig)
+    write_json(out / "fit.json", split.propose(base, rig, line, mats))
+
+
+def joints(root, out, _scratch, args):
+    sent = read_json(root / "rig.json")
+    base, _, line, mats = split.inputs(BASE, root, sent)
+    if list(base.shape[1::-1]) != sent["canvas"]:
+        raise ValueError("기준 그림과 관절의 캔버스가 다릅니다.")
+    rig = fitted(sent, read_json(root / "fit.json")) if (root / "fit.json").is_file() else sent
+    review = out / "review"
+    review.mkdir()
+    joints_image(base, rig, 8, grid=True).save(review / "joints-8x.png")
+    if args.get("limb"):
+        limb = part_name(args["limb"])
+        if not any(b["name"].startswith(limb) for b in rig["bones"]):
+            raise ValueError(f"{limb}에 해당하는 뼈가 없습니다.")
+        joints_image(base, rig, 16, grid=True, only=limb).save(review / f"joints-{limb}-16x.png")
+    write_json(out / "checks.json", joint_checks(base, rig, sent, line, mats))
+
+
+def work(scratch, name):
+    folder = scratch / name
+    folder.mkdir()
+    return folder
+
+
+def recut(root, out, scratch, _args):
+    request = {**BASE, "skeleton": "rig.json"}
+    if (root / "fit.json").is_file():
+        request["fit"] = "fit.json"
+    if (root / "moves.json").is_file():
+        request["edits"] = "moves.json"
+    # Review from the new cut while keeping the original joints for the fit report.
+    split.parts_split(request, root, out)
+    review = work(scratch, "review")
+    rig, parts = rig2d.load(out)
+    base, _, line, mats = split.inputs(BASE, root, rig)
+    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats)
+    for name in ("review", "checks.json", "recompose.png"):
+        (review / name).replace(out / name)
+    (out / "base.png").unlink()
+
+
+def fill_hidden(root, out, scratch, _args):
+    filled = work(scratch, "filled")
+    split.parts_fill(BASE, root, filled)
+    review = work(scratch, "review")
+    split.parts_review(BASE, filled, review)
+    (filled / "parts").replace(out / "parts")
+    (review / "checks.json").replace(out / "checks.json")
+
+
+def draw_hidden(root, out, scratch, args):
+    staging = work(scratch, "drawing")
+    previous = staging / "draw"
+    previous.mkdir()
+    existing = set()
+    for path in (root / "draw").glob("*.in.png"):
+        if path.is_file():
+            existing.add(path.name)
+            (previous / path.name).touch()
+    recipe = split.parts_draw({**BASE, **({"parts": args["parts"]} if "parts" in args else {})}, root, staging)
+    target = out / "draw"
+    target.mkdir()
+    (previous / "whole.png").replace(target / "whole.png")
+    for row in recipe["draw"]:
+        name = row["name"]
+        png = f"{name}.in.png"
+        if png in existing:
+            raise ValueError(f"이미 만든 가려진 곳 그림입니다: {name}")
+        (previous / png).replace(target / png)
+        meta = f"{name}.in.json"
+        (previous / meta).replace(target / meta)
+        (target / f"{name}.prompt.txt").write_text(read_json(target / meta)["prompt"], encoding="utf-8")
+
+
+def take_drawn(root, out, scratch, args):
+    name = part_name(args.get("name"))
+    taken = work(scratch, "taken")
+    result = split.parts_take({**BASE, "name": name, "candidate": f"draw/{name}.png",
+                               "metadata": f"draw/{name}.in.json"}, root, taken)["take"]
+    path = f'parts/{part_name(result["part"])}.json'
+    (out / "parts").mkdir()
+    (out / "draw").mkdir()
+    (taken / path).replace(out / path)
+    write_json(out / "draw" / f"{name}.take.json", result)
+
+
+LOOK_PROMPT = """첫 그림은 기준 자세, 둘째 그림은 이름을 붙여 떼어 놓은 부위입니다.
+셋째 그림이 있으면 한 줄에 한 팔다리씩, 기준 자세와 앞·뒤로 돌린 자세, 중간을 굽힌 자세, 위로 든 자세를 보여 줍니다.
+볼 부위: {parts}
+가려졌던 곳까지 이어져 있는지 확인하세요. 관절에서 덩어리가 빠졌는지, 남의 부위가 붙었는지, 움직일 때 잘린 면이나 틈이 생기는지, 굵기와 모양이 이어지는지, 가려졌던 곳의 색과 외곽선이 끊기는지 보세요.
+문제가 보일 때만 part, kind, pose, severity, note를 반환하세요. kind는 빠진 곳, 남의 덩어리, 잘린 면, 굵기·모양, 관절 겹침, 채운 색 중 하나입니다. pose는 rest, fwd60, back45, bend60, up 중 하나이며 severity는 visible이나 minor입니다. note에는 보인 곳과 고치는 방법을 짧은 한국어로 쓰세요. 문제가 없으면 problems를 빈 배열로 반환하세요.
+"""
+
+
+def look_input(root, out, scratch, args):
+    review = work(scratch, "review")
+    split.parts_review(BASE, root, review)
+    (review / "checks.json").replace(out / "checks.json")
+    rig, parts = rig2d.load(root)
+    slots, images = split.layout(rig, parts)
+    target = out / "look"
+    target.mkdir()
+    Image.fromarray(rig2d.compose(rig, parts, rig2d.SETUP)[0]).resize(
+        tuple(x * 4 for x in rig["canvas"]), Image.Resampling.NEAREST).save(target / "figure.png")
+    (review / "review" / "whole-4x.png").replace(target / "parts.png")
+    flex_views = flex(rig, parts, images, slots)
+    group = args.get("group")
+    named = args.get("parts")
+    names = list(dict.fromkeys(slot["part"] for slot in slots))
+    if named is not None:
+        if not isinstance(named, list) or not names or any(name not in names for name in named):
+            raise ValueError("검토할 부위 이름이 올바르지 않습니다.")
+        names = named
+        limbs = limb_names(rig)
+        shown = {limbs.get(bone) for slot in slots if slot["part"] in named
+                 for bone in slot.get("bones", [slot["bone"]])}
+        flex_views = {name: rows for name, rows in flex_views.items() if name in shown}
+    elif group:
+        flex_views = {name: rows for name, rows in flex_views.items()
+                      if name == group or name.endswith(f"_{group}") or name.startswith(f"{group}_")}
+        if not flex_views:
+            raise ValueError(f"{group}에 해당하는 팔다리가 없습니다.")
+    if flex_views:
+        flex_sheet(flex_views, target / "flex-4x.png")
+    names = ", ".join(names)
+    (target / "prompt.txt").write_text(LOOK_PROMPT.format(parts=names), encoding="utf-8")
+
+
+def safe_input(root, name):
+    if not isinstance(name, str) or Path(name).is_absolute():
+        raise ValueError("실행 폴더 안의 입력 경로를 적어 주세요.")
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError("실행 폴더에 입력 파일이 없습니다.")
+    return path.relative_to(root)
+
+
+def direction_fit(root, out, scratch, args):
+    name = args.get("direction")
+    if name not in DIRECTIONS:
+        raise ValueError("여덟 방향 가운데 하나를 골라 주세요.")
+    candidate = safe_input(root, args.get("candidate"))
+    staged = work(scratch, "direction")
+    directions.direction({**BASE, "direction": name, "candidate": candidate}, root, staged, "normalize")
+    (staged / f"{name}.png").replace(out / f"{name}.png")
+
+
+def direction_check(root, out, _scratch, _args):
+    base = pixel.load_rgba(root / "base.png")
+    colors = directions.palette(base)
+    line = pixel.darkest(colors) if colors else None
+    pictures = [Image.fromarray(base)]
+    names = ["base"]
+    checks = []
+    for name in DIRECTIONS:
+        candidates = (root / f"{name}.png", root / "directions" / f"{name}.png")
+        path = next((p for p in candidates if p.is_file()), None)
+        if path is None:
+            continue
+        img = pixel.load_rgba(path)
+        pictures.append(Image.fromarray(img))
+        names.append(name)
+        checks.extend({**check, "id": f'{name}-{check["id"]}', "detail": f'{name} · {check["detail"]}'}
+                      for check in directions.picture_checks(img, base, colors, line))
+    review = out / "review"
+    review.mkdir()
+    width, height = (max(p.size[i] for p in pictures) for i in range(2))
+    width, height = width * 4 + 8, height * 4 + 22
+    columns = min(4, len(pictures))
+    sheet = Image.new("RGBA", (columns * width, -(-len(pictures) // columns) * height), "#e8e8e8")
+    draw = ImageDraw.Draw(sheet)
+    for i, (name, picture) in enumerate(zip(names, pictures)):
+        x, y = i % columns * width, i // columns * height
+        draw.text((x + 4, y + 2), name, fill="#303030")
+        sheet.alpha_composite(picture.resize((picture.width * 4, picture.height * 4), Image.Resampling.NEAREST),
+                              (x + 4, y + 18))
+    sheet.save(review / "directions.png")
+    write_json(out / "checks.json", checks)
+
+
+def turn(root, out, _scratch, args):
+    rig, parts = rig2d.load(root)
+    bones = {bone["name"] for bone in rig["bones"]}
+    bone = args.get("bone")
+    if not isinstance(bone, str) or bone not in bones:
+        raise ValueError("돌려 볼 뼈를 고르세요.")
+    degrees = args.get("degrees")
+    if not isinstance(degrees, list) or not 1 <= len(degrees) <= 9 or any(not isinstance(d, str) for d in degrees):
+        raise ValueError("미리보기 각도를 숫자로 적어 주세요.")
+    try:
+        degrees = [float(deg) for deg in degrees]
+        rot = json.loads(args.get("rot"))
+    except (TypeError, ValueError):
+        raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.") from None
+    if (any(not math.isfinite(deg) or abs(deg) > 360 for deg in degrees) or not isinstance(rot, dict)
+            or any(key not in bones or type(value) not in (int, float) or not -360 <= value <= 360 for key, value in rot.items())):
+        raise ValueError("미리보기 각도와 컷 자세를 확인해 주세요.")
+    dest = out / "turn"
+    dest.mkdir()
+    for i, deg in enumerate(degrees):
+        pose = {**rig2d.SETUP, "rot": {**rot, bone: rot.get(bone, 0) + deg}}
+        body, _, _ = rig2d.compose(rig, parts, pose)
+        Image.fromarray(body).save(dest / f"{i}.png")
+
+
+MODES = {"propose": propose, "joints": joints, "recut": recut, "fill-hidden": fill_hidden,
+         "draw-hidden": draw_hidden, "take-drawn": take_drawn, "look-input": look_input,
+         "plan": rig_partrig.plan, "build": rig_partrig.build, "outline": rig_partrig.outline,
+         "direction-fit": direction_fit, "direction-check": direction_check, "turn": turn}
+
+
+def run(mode, root):
+    root = root.resolve()
+    out = root / "out"
+    source_hash = ""
+    result = {"ok": False, "sourceHash": source_hash, "error": None, "files": []}
+    if out.is_symlink() or out.is_file():
+        out.unlink()
+    elif out.exists():
+        shutil.rmtree(out)
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        scratch = Path(temp)
+        written = work(scratch, "output")
+        try:
+            request = read_json(root / "in.json")
+            source_hash = request.get("sourceHash")
+            if not isinstance(source_hash, str) or not source_hash:
+                raise ValueError("원본 판의 해시를 적어 주세요.")
+            result["sourceHash"] = source_hash
+            if mode != request.get("mode") or mode not in MODES:
+                raise ValueError("리그 작업 이름이 맞지 않습니다.")
+            args = request.get("args")
+            if not isinstance(args, dict):
+                raise ValueError("리그 작업의 입력 항목을 확인해 주세요.")
+            MODES[mode](root, written, scratch, args)
+            files = sorted(p.relative_to(written).as_posix() for p in written.rglob("*") if p.is_file())
+            written.replace(out)
+            result.update(ok=True, files=files)
+        except Exception as error:
+            out.mkdir(exist_ok=True)
+            message = str(error)
+            result["error"] = message if isinstance(error, ValueError) and re.search("[가-힣]", message) else (
+                "리그 작업의 입력 파일이나 값을 확인해 주세요.")
+        write_json(out / "result.json", result)
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode")
+    parser.add_argument("folder", type=Path)
+    values = parser.parse_args()
+    raise SystemExit(run(values.mode, values.folder))
