@@ -255,11 +255,14 @@ def faults(rig, comp, protect=frozenset()):
     h, w = sym.shape
     out, taken = [], set()
 
-    def add(rule, kind, y, x, fix):
+    def add(rule, kind, y, x, fix, *, rear_overlap=False):
         if (y, x) in taken:
             return
         taken.add((y, x))
-        out.append({'rule': rule, 'kind': kind, 'y': int(y), 'x': int(x), 'cell': rig.cell(comp, y, x), 'fix': fix})
+        rank = idx[y, x]
+        part = comp['placed'][rank]['part'] if rank >= 0 else None
+        out.append({'rule': rule, 'kind': kind, 'y': int(y), 'x': int(x),
+                    'cell': rig.cell(comp, y, x), 'part': part, 'fix': fix, 'rearOverlap': rear_overlap})
 
     doubles = {(y, x) for y, x, _ in clean.inner_doubles(img, rig.line_rgb)}
     # A doubled step is trimmed, never a part's tip or a cell at the ground: a pointed foot's last cell has the same
@@ -278,7 +281,8 @@ def faults(rig, comp, protect=frozenset()):
                 rear_double = True
                 break
         if (y, x) in doubles or rear_double:
-            add('thick', 'thick', y, x, 'fill' if can_fill(rig, comp, y, x, seam) else None)
+            add('thick', 'thick', y, x, 'fill' if can_fill(rig, comp, y, x, seam) else None,
+                rear_overlap=rear_double)
         elif clean.stair_double(img, y, x, rig.line_rgb):
             add('corner', 'stair', y, x, 'clear' if can_clear(rig, comp, y, x, tips) else None)
         elif seam:
@@ -303,8 +307,9 @@ def faults(rig, comp, protect=frozenset()):
         if s['variant'] != 'base' and rig.fill_ratio(p['key']) < THIN_SHARE * rig.fill_ratio(f"{s['part']}.{s['raw']['baseVariant']}"):
             ys, xs = np.nonzero(comp['idx'] == p['rank'])
             if len(ys):
-                out.append({'rule': 'thin', 'kind': 'thin', 'y': int(ys.mean()), 'x': int(xs.mean()),
-                            'cell': (p['key'], -1, -1), 'fix': None})
+                nearest = np.argmin((ys - ys.mean()) ** 2 + (xs - xs.mean()) ** 2)
+                out.append({'rule': 'thin', 'kind': 'thin', 'y': int(ys[nearest]), 'x': int(xs[nearest]),
+                            'cell': (p['key'], -1, -1), 'part': p['part'], 'fix': None})
     return out
 
 
@@ -339,7 +344,9 @@ def summary(report, limit=6):
             by[(f['rule'], f['kind'])].append(f)
         for (rule, kind), fs in sorted(by.items(), key=lambda e: list(RULES).index(e[0][0])):
             cells = ', '.join(f"({f['x']},{f['y']})" for f in fs[:limit]) + (' …' if len(fs) > limit else '')
-            lines.append({'frame': fr['frame'], 'rule': rule,
+            lines.append({'frame': fr['frame'], 'rule': rule, 'kind': kind,
+                          'cells': [{**{k: f[k] for k in ('x', 'y', 'part', 'fix')},
+                                     'rearOverlap': f.get('rearOverlap', False)} for f in fs],
                           'text': f"{fr['frame']}번: 외곽선 기준 {RULES[rule]}({WHAT[kind]}) {len(fs)}곳 — 칸(x,y): {cells}"})
     return lines
 

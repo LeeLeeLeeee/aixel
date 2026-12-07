@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { isMotionStage, type MotionKind, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
+import { isMotionStage, type MotionKind, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
@@ -119,7 +119,9 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const review = reviewFile && await exists(reviewFile) ? await readJson(reviewFile) as MotionView['review'] : null
   const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
   const rigFile = draft && rig ? rigCheckPath(stage, draft.document, used) : null
-  const rigFailures = rigFile && await exists(rigFile) ? await readJson(rigFile) as string[] : undefined
+  const rigFailures = rigFile && await exists(rigFile)
+    ? (await readJson(rigFile) as (RigMotionIssue | string)[]).map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+    : undefined
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => ({
     id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
   }))) : []
@@ -258,7 +260,7 @@ function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument,
   return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}.json`)
 }
 
-export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: string[]): Promise<void> {
+export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[]): Promise<void> {
   await writeJsonAtomic(rigCheckPath(stage, document, source), failures)
 }
 

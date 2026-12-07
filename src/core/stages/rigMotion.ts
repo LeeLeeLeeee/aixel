@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { MotionPlan } from '../../shared/motions'
+import type { MotionPlan, RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { RigBuilder } from '../ai/rigTools'
 import type { AssetHandle } from '../asset'
@@ -84,18 +84,47 @@ async function writeMotionInputs(input: RigMotionBuild, folder: string) {
   ])
 }
 
-async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>): Promise<string[]> {
+const outlineAdvice: Record<string, string> = {
+  thick: '선이 두껍습니다. 바깥 선 한 줄을 남기고 안쪽을 몸 색으로 채워 주세요.',
+  stair: '모서리에 계단이 겹쳤습니다. 바깥 선이 끊기지 않도록 겹친 칸을 정리해 주세요.',
+  seam: '붙은 부위 사이에 선이 남았습니다. 부위 안쪽 색으로 이음매를 정리해 주세요.',
+  inside: '부위 안쪽에 선이 남았습니다. 주변 몸 색으로 채워 주세요.',
+  clump: '모서리의 선이 뭉쳤습니다. 윤곽 한 줄만 남도록 몸 색과 선을 정리해 주세요.',
+  closed: '바깥 선이 열렸습니다. 이 칸을 외곽선 색으로 이어 주세요.',
+  thin: '가는 부위가 선으로 뭉쳤습니다. 안쪽에 부위 색이 보이게 채워 주세요.'
+}
+
+async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, document: PixelDocument): Promise<RigMotionIssue[]> {
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
-  return asBool(report.pass, '리그 자세 검사 결과') ? [] :
-    asArray(report.fails, '리그 자세 검사 오류').map((entry) => asString(entry, '리그 자세 검사 항목'))
+  if (asBool(report.pass, '리그 자세 검사 결과')) return []
+  const parts = findRigLayer(document)?.parts ?? []
+  return asArray(report.failures, '리그 자세 검사 오류').flatMap((entry): RigMotionIssue[] => {
+    const issue = asRecord(entry, '리그 자세 검사 항목')
+    const text = asString(issue.text, '리그 자세 검사 문구')
+    const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
+    if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [{ text }]
+    const advice = outlineAdvice[issue.kind]
+    return issue.cells.map((entry): RigMotionIssue => {
+      const { x, y, part, fix, rearOverlap } = asRecord(entry, '리그 외곽선 검사 칸')
+      if (typeof x !== 'number' || typeof y !== 'number') return { text }
+      const owner = parts.find(({ id }) => id === part)
+      const how = fix === 'fill' ? '이 칸을 같은 부위의 주변 몸 색으로 채워 주세요.'
+        : fix === 'clear' ? '이 칸을 지워 겹친 선을 정리해 주세요.' : advice
+      const overlap = rearOverlap === true ? '앞 부위의 외곽선 바로 뒤에 선이 겹쳤습니다. ' : ''
+      return {
+        text: `컷 ${issue.frame} · ${owner?.name ?? '부위 경계'} · 칸 (${x}, ${y}) — ${overlap}${how ?? text}`,
+        cell: { frameId: frame.id, x, y, partId: owner?.id ?? null }
+      }
+    })
+  })
 }
 
 export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
   const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
-  const failures = await readFailures(result)
-  if (failures.length) throw new Error(failures.join('\n'))
+  const failures = await readFailures(result, input.document)
+  if (failures.length) throw new Error(failures.map(({ text }) => text).join('\n'))
   return [await result.path('sheet.png'), join(folder, 'base.png')]
 }
 
@@ -107,9 +136,12 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   // version, as the recheck does, so a fault does not turn into a warning by building the same cut twice.
   const earlier = confirmed && findRigLayer(confirmed) ? confirmed : input.document
   const before = input.plan.rig.reconstructed ? await earlierArgs(input.asset, input.document, earlier, folder) : {}
-  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts, firstBuild, ...before })
-  const failures = await readFailures(result)
-  if (!result.files.includes('motions/motion.json')) throw new Error(failures.join('\n') || '리그 컷을 짓지 못했습니다.')
+  const placements = input.plan.rig.reconstructed ? await replayPlacements(input) : {}
+  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
+    keep, cuts: input.cuts, firstBuild, ...before, ...placements
+  })
+  const failures = await readFailures(result, input.document)
+  if (!result.files.includes('motions/motion.json')) throw new Error(failures.map(({ text }) => text).join('\n') || '리그 컷을 짓지 못했습니다.')
   const built: BuildOutput = {
     parts: await result.json('parts/parts.json') as BuildOutput['parts'],
     motion: await result.json('motions/motion.json') as BuildOutput['motion'],
@@ -155,6 +187,44 @@ async function earlierArgs(asset: AssetHandle, document: PixelDocument, earlier:
   return { before: await writeBefore(asset, document, earlier, folder), oldShapes }
 }
 
+/** Keep a replayed drawing on an unchanged pose; keep floor contact when rebuilding a changed, grounded cut. */
+async function replayPlacements({ asset, document, plan, cuts }: RigMotionBuild) {
+  const layer = hasRig(document)
+  const body = bodyOnly(document)
+  const byId = new Map(layer.shapes.map((shape) => [shape.id, variantOf(shape)]))
+  const parentOf = new Map(layer.parts.map((part) => [part.id, part.parent]))
+  const keptPlacements: Record<string, {
+    part: string
+    variant: string | undefined
+    pos: [number, number]
+    z: number
+    anchor?: string
+    offset?: [number, number]
+    at?: [number, number]
+  }[]> = {}
+  const groundFrames: string[] = []
+  const ground = layer.skeleton?.groundY
+  for (const [i, { id }] of document.frames.entries()) {
+    const places = layer.frames[id]
+    if (!cuts.includes(id) || !places?.length || !layer.poses?.[id]) continue
+    if (hashJson(layer.poses[id]) === hashJson(plan.rig.poses[i])) {
+      keptPlacements[id] = places.map(({ partId, shapeId, x, y, z, offset }) => {
+        const parent = parentOf.get(partId)
+        return { part: partId, variant: byId.get(shapeId), pos: [x, y], z,
+          ...(parent && offset ? { anchor: `${parent}.${partId}`, offset: [offset.x, offset.y] } : { at: [x, y] }) }
+      })
+      continue
+    }
+    if (plan.rig.cuts[i]?.air || ground === null || ground === undefined || ground < 0 || ground >= document.height) continue
+    const image = await renderFrame(body, { blobs: asset.blobs }, id, BODY_KINDS)
+    let bottom = image.height - 1
+    while (bottom >= ground && !image.data.subarray(bottom * image.width * 4, (bottom + 1) * image.width * 4)
+      .some((value, index) => index % 4 === 3 && value !== 0)) bottom--
+    if (bottom === ground) groundFrames.push(id)
+  }
+  return { keptPlacements, groundFrames }
+}
+
 /** The rig layer without effect parts: what the body checks look at. */
 function bodyOnly(document: PixelDocument): PixelDocument {
   const layer = hasRig(document)
@@ -167,7 +237,7 @@ function bodyOnly(document: PixelDocument): PixelDocument {
  * Recheck the exact body on screen, including shape or placement edits made after the build. For a replayed partrig
  * motion, the cuts drawn as in `confirmed` keep their existing artwork: their old faults stay warnings.
  */
-export async function inspectRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions, confirmed?: PixelDocument | null): Promise<string[]> {
+export async function inspectRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions, confirmed?: PixelDocument | null): Promise<RigMotionIssue[]> {
   const { asset, document } = input
   const layer = hasRig(document)
   const body = bodyOnly(document)
@@ -196,8 +266,8 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
     keep, frames: files, ...(changed ? { cuts: changed } : {}), ...before
   })
   const pending = new Set(layer.needsRebuild)
-  const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [`${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.`] : [])
-  return [...dirty, ...await readFailures(report)]
+  const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])
+  return [...dirty, ...await readFailures(report, document)]
 }
 
 export async function renderRigTurns(
@@ -235,7 +305,7 @@ export function createRigBuilder(root: string, options: PythonOptions, aiDraft?:
     const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-build-'))
     try {
       const { built, failures } = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options, false, (await stage.latestVersion())?.document)
-      return { plan: rig, built, failures }
+      return { plan: rig, built, failures: failures.map(({ text }) => text) }
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

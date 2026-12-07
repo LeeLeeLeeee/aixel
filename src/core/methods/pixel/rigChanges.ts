@@ -129,7 +129,7 @@ function markRebuild(layer: RigPartLayer, parts: Set<string>): RigPartLayer {
  * stay; only coordinates move: the parent's shapes' `anchors[part]` (anchor) or the part's shapes' `pivot`
  * (pivot), turned by each shape's angle. Following places are recomputed; posed cuts are marked for rebuilding.
  */
-export function setPartPoint(doc: PixelDocument, layerId: string, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point }): EditChange[] {
+export function setPartPoint(doc: PixelDocument, layerId: string, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point; keepDrawn?: boolean }): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
   const part = partOf(layer, partId)
   if (!samePoint(part[which], edit.before)) throw new Error(`부위 ${part.name}의 지금 ${which === 'anchor' ? '앵커가' : '기준점이'} before와 다릅니다 (지금 ${part[which].x}, ${part[which].y})`)
@@ -146,7 +146,7 @@ export function setPartPoint(doc: PixelDocument, layerId: string, partId: string
   })
   const parts = layer.parts.map((p) => (p.id === partId ? { ...p, [which]: { ...edit.after } } : p))
   const placed = placeRelative({ ...layer, parts, shapes })
-  const next = which === 'anchor' ? followHang(layer, placed, partId, d) : placed
+  const next = which === 'anchor' ? followHang(layer, placed, partId, d, edit.keepDrawn === true) : placed
   return layerChange(doc, index, markRebuild(next, withChildren(layer, partId)))
 }
 
@@ -155,7 +155,7 @@ export function setPartPoint(doc: PixelDocument, layerId: string, partId: string
  * so their pivots (the cells they turn about) and their bones move with them. A part that is placed on the canvas in
  * every cut stays where it is and only its anchor changes.
  */
-function followHang(before: RigPartLayer, after: RigPartLayer, partId: string, d: Point): RigPartLayer {
+function followHang(before: RigPartLayer, after: RigPartLayer, partId: string, d: Point, keepDrawn: boolean): RigPartLayer {
   const family = withChildren(before, partId)
   const moved = new Set([...family].filter((id) => Object.entries(after.frames).some(([cut, list]) => {
     const now = list.find((p) => p.partId === id)
@@ -169,8 +169,18 @@ function followHang(before: RigPartLayer, after: RigPartLayer, partId: string, d
   if (!skeleton) return { ...after, parts }
   const bones = new Set(skeleton.bones.filter((b) => moved.has(b.partId)).map((b) => b.id))
   const shiftIn = (points: Record<string, Point>) => Object.fromEntries(Object.entries(points).map(([id, p]) => [id, bones.has(id) ? shift(p) : p]))
+  // A replayed cut has an existing drawing. Keep its position and absorb the anchor edit in the hanging part's offset.
+  const parentId = before.parts.find((p) => p.id === partId)?.parent
+  const frames = keepDrawn ? Object.fromEntries(Object.entries(before.frames).map(([cut, list]) => [cut, list.map((place) => {
+    if (place.partId !== partId || !place.offset) return place
+    const parent = list.find((p) => p.partId === parentId)
+    const angle = before.shapes.find((shape) => shape.id === parent?.shapeId)?.angle
+    if (!parent) return place
+    const t = turnOffset(d, angle)
+    return { ...place, offset: { x: place.offset.x - t.x, y: place.offset.y - t.y } }
+  })])) : after.frames
   return keepPlaces(before, {
-    ...after, parts,
+    ...after, parts, frames,
     skeleton: {
       ...skeleton,
       bones: skeleton.bones.map((b) => bones.has(b.id) ? { ...b, pivot: shift(b.pivot) } : b),

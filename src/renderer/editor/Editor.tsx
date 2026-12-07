@@ -1,3 +1,4 @@
+import type { RigMotionIssueCell } from '../../shared/motions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cellAt,
@@ -91,13 +92,15 @@ export function Editor({
   target,
   onBack,
   onStage,
-  onRedoCuts
+  onRedoCuts,
+  issueCell
 }: {
   target: EditorTarget
   onBack: () => void
   onStage: (() => void) | null
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
   onRedoCuts?: (frameIds: string[]) => void
+  issueCell?: RigMotionIssueCell
 }): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -202,6 +205,9 @@ export function Editor({
     if (proposal) {
       return proposalLeft.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === 0 ? `제안 · 남은 ${proposalLeft.length}칸` : null }))
     }
+    if (issueCell && issueCell.frameId === view?.frameId) {
+      return [{ cell: issueCell, label: `검사 칸 (${issueCell.x}, ${issueCell.y})` }]
+    }
     if (!chosen) return []
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
@@ -232,6 +238,25 @@ export function Editor({
     [accept]
   )
   const act = useCallback((action: EditorAction) => send(() => window.aixelEditor.editorAct(target, action)), [send, target])
+
+  const openedIssue = useRef(false)
+  const selectingIssueFrame = useRef(false)
+  useEffect(() => {
+    if (openedIssue.current || !issueCell || !view?.rig || !view.frames.some(({ id }) => id === issueCell.frameId)) return
+    if (view.frameId !== issueCell.frameId) {
+      if (!selectingIssueFrame.current) {
+        selectingIssueFrame.current = true
+        act({ type: 'selectFrame', frameId: issueCell.frameId })
+      }
+      return
+    }
+    openedIssue.current = true
+    const owner = issueCell.partId ?? view.rig.owners[issueCell.y * view.width + issueCell.x]
+    if (owner && view.rig.parts.some(({ id }) => id === owner)) {
+      setActiveId(view.rig.layerId)
+      setPartId(owner)
+    }
+  }, [act, issueCell, view])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
   const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {

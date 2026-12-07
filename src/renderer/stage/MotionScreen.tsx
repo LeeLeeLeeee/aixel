@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sentText } from '../../shared/api'
-import { RIG_CUTS_TEXT, type MotionPlan, type MotionPose, type MotionRequest, type MotionSummary, type MotionView } from '../../shared/motions'
+import { RIG_CUTS_TEXT, type MotionPlan, type MotionPose, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -33,7 +33,7 @@ interface Props {
   onLibrary: () => void
   onBase: () => void
   onOpen: (stageId: string | null) => void
-  onEditor: (stageId: string) => void
+  onEditor: (stageId: string, cell?: RigMotionIssueCell) => void
 }
 
 export function MotionScreen(props: Props): React.JSX.Element {
@@ -347,8 +347,15 @@ function MotionDetail({
               ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
               {view.rigFailures?.length ? (
                 <div>
-                  <p className="hint hint-warn">리그 검사에서 고칠 곳이 나왔습니다. 편집기에서 손질한 뒤 검토를 다시 요청해 주세요.</p>
-                  <ul>{view.rigFailures.map((failure, i) => <li key={i}>{failure}</li>)}</ul>
+                  <p className="hint hint-warn">편집기에서 지적을 고친 뒤 검토를 다시 요청해 주세요.
+                    {view.rigFailures.some(({ cell }) => cell) ? ' 칸을 누르면 해당 컷과 부위가 열립니다.' : null}</p>
+                  <ul className="motion-rig-issues">
+                    {view.rigFailures.map(({ text, cell }, i) => (
+                      <li key={i}>{cell
+                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, cell)}>{text}</button>
+                        : text}</li>
+                    ))}
+                  </ul>
                 </div>
               ) : null}
               <div className="motion-actions">

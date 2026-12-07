@@ -17,15 +17,16 @@ import { graphLock, readDraft, saveStageArtifacts } from './state'
 const directionNames = DIRECTION_WORDS
 
 function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
-  const picked = prepared.task.kind === 'stage' ? prepared.task.directions : undefined
+  const picked = prepared.task.kind === 'check' ? undefined : prepared.task.directions
   const previous = prepared.baseDocument?.directions
   const quarter = (previous?.set ?? prepared.asset.meta.directionSet) === 'quarter'
   const set: DirectionSet = previous ?? (quarter
     ? { set: 'quarter', base: 'se', drawn: {}, flip: {} }
     : { set: 'top-down', base: prepared.spec.defaults.view === 'side' ? 'e' : 's', drawn: {}, flip: {} })
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
-  const selected: Direction[] = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [quarter ? 'ne' : 'n'])
-  if (!selected.length || new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
+  const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
+  if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
+  if (new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
     throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
   }
   return { set, selected }

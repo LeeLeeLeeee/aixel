@@ -199,7 +199,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const now = useNow(going)
 
   const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
-  const [directions, setDirections] = useState<Direction[]>([])
+  const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   const [hiddenParts, setHiddenParts] = useState('')
   const [passReason, setPassReason] = useState('')
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
@@ -265,7 +265,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판' : '판'} v${compare.version}` : refText(startedFrom, labels) ?? ''
   const shownPreview = stage.draft?.preview ?? latest?.preview ?? null
   // 07 판 비교: the compared version's row; the input it started from is the base picture alone.
-  const baseDirection = stage.directionPictures?.find((d) => d.kind === 'base')?.direction ?? null
+  const baseDirection = (latest?.directionPictures ?? stage.directionPictures)?.find((d) => d.kind === 'base')?.direction ?? null
   const compareRowLabel = compare?.kind === 'version' ? `${compareLabel} · 방향마다` : `${compareLabel} · 기준 그림`
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
@@ -302,16 +302,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // 직접 고치기 always opens this stage's own draft (05, 06, 07 too: the part rig screen); with none yet it says why.
   const ownDraft = stage.draft !== null || stage.versions.length > 0
   const editWhy = ownDraft ? null : stage.def.runner === 'human' ? '앞 단계를 확정하면 고칠 작업본이 생깁니다.' : '이 단계를 한 번 실행하면 고칠 작업본이 생깁니다.'
+  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
+  const directions = (chosenDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
+    .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
+    .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
-  const task = directionStage && directions.length ? { kind: 'stage' as const, directions } : ordinaryTask
+  const task = directionStage && ordinaryTask.kind !== 'check' ? { ...ordinaryTask, directions } : ordinaryTask
   const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
   const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
   const scope = scopeText(stage, task, inputText, workerScope(worker))
-  const stageWhy = firstRun || (directionStage && directions.length > 0)
+  const stageWhy = firstRun
     ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
-  const sendWhy = stageWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const sendWhy = stageWhy ?? (directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (): Promise<void> => {
     // A second press before the run shows up must not register a second run.
     if (sending.current || sendWhy) return
@@ -325,7 +329,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
-      setDirections([])
+      setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? 'reason' : form.kind, count: form.count })
     } finally {
       sending.current = false
@@ -663,19 +667,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pick = worker.type === 'app'
     ? <span className="hint">실행: 앱의 {stage.def.label} 스크립트</span>
     : <RunChoiceFields pick={pickedWorker} />
-  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
   const directionPick = directionStage ? (
     <fieldset>
       <legend>그릴 방향</legend>
       <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰 세트입니다. 기준 그림은 오른쪽 아래입니다.' : '탑다운 세트입니다. 기준 그림이 보는 방향은 빼고 고르세요.'}</p>
-      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name))).filter((group) => group.length).map((group, i) => (
+      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name) && name !== baseDirection)).filter((group) => group.length).map((group, i) => (
         <div key={i}>
           {group.map(([name, label]) => (
             <label key={name}>
-              <input type="checkbox" checked={directions.includes(name)} onChange={() => setDirections((current) => {
-                if (current.includes(name)) return current.filter((item) => item !== name)
-                return [...current.filter((item) => group.some(([id]) => id === item)), name]
-              })} />
+              <input type="checkbox" checked={directions.includes(name)} onChange={(event) => setChosenDirections(event.currentTarget.checked
+                ? [...directions, name] : directions.filter((item) => item !== name))} />
               {label}{' '}
             </label>
           ))}
