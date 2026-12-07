@@ -168,9 +168,15 @@ def layers_for(rig):
     return layers
 
 
-def collect_poses(rig, data, layers, tolerance, fixed):
+def collect_poses(rig, data, layers, tolerance, fixed, known_angles=()):
     slots = {s["name"]: s for s in rig["slots"]}
     angles = {(name, s["part"]): [0.0] for name, s in slots.items() if s["part"] is not None}
+    # A rebuild of some cuts first offers the turned shapes the kept cuts already use (a kept 3° cut may show the
+    # 4° drawing), so a rebuilt cut at the same angle takes the same drawing instead of a new one beside it.
+    for name, attachment, angle in known_angles:
+        pool = angles.setdefault((name, attachment), [0.0])
+        if round(angle, 1) not in pool:
+            pool.append(round(angle, 1))
     poses = []
     for pose in data["poses"]:
         channels = rig2d.pose_channels(pose)
@@ -342,7 +348,9 @@ def rigbuild(request, root, out, *, known=None):
     fixed = set(request.get("fixedFrames", []))
     if fixed - {pose["frame"] for pose in data["poses"]}:
         raise ValueError("고정할 프레임이 자세 목록 밖에 있습니다.")
-    angles, poses = collect_poses(rig, data, layers, tolerance, fixed)
+    known_angles = sorted((name, attachment, angle) for name, attachment, angle in (known or {})
+                          if fixed and angle is not None)
+    angles, poses = collect_poses(rig, data, layers, tolerance, fixed, known_angles)
     if known:
         # An explicitly picked drawing replaces the turned shape. Its origin is already the selected ref.
         for entries in poses:

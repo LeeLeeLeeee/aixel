@@ -15,7 +15,7 @@ import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, characterGraph, directionCh
 import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
-import { rigBodyCheck, rigCheck } from './rigStages'
+import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
 
 export type PixelDraft = DraftFile<PixelDocument>
@@ -225,6 +225,11 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   if (ctx.id === JOINTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'rigBody') }
     checks.push(rigBodyCheck(ctx, doc))
+    // Joints moved by hand have no 05 checks under their hash yet: say so, block, and open 다시 검사 (흠 17).
+    if (!own && rigLayer(doc)) checks.push({
+      ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
+      amount: '다시 검사 필요'
+    })
   }
   if (ctx.id === PARTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
