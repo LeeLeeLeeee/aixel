@@ -15,7 +15,7 @@ import { applyFit, readRigFolder, skeletonFromJson, type RigFolderFiles, type Sk
 import type { RigFitJson, RigFolderPart } from './methods/pixel/rigFolder'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, pixelAt, type Rgba } from './png'
-import { JOINTS, PARTS } from './stages/character'
+import { JOINTS, PARTS, keepColorsFromRequest, readCharacterSpec, writeCharacterSpec } from './stages/character'
 import { reference } from './stages/pictures'
 import { rigFileName } from './stages/rigPython'
 import { versionRef } from './stages/state'
@@ -158,6 +158,11 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
 
   const rigInGame = await readGameRig(dir, seen)
   const rig = await readMigrationRig(makeDir, dir, name, originals)
+  const specPath = join(makeDir, 'spec.json')
+  const legacySpec = rig && await exists(specPath)
+    ? JSON.parse((await readOriginal(specPath, originals)).toString('utf8')) as { criteria?: { mustKeep?: unknown } } | null
+    : null
+  const keepColors = keepColorsFromRequest(legacySpec?.criteria?.mustKeep)
   let version: VersionFile<PixelDocument> | undefined
   const gameFiles = await hashFolder(dir)
   // A name `asset.json` spells in another case than the disk (case-insensitive file systems) keeps the disk spelling.
@@ -177,6 +182,7 @@ export async function migrateRegistered(lib: Library, gameFolder: string, name: 
     const touch = await confirmMigrationStage(staged, PIXEL_EXPORT_STAGE, doc.document)
     version = touch
     if (rig) {
+      if (keepColors.length) await writeCharacterSpec(staged, { ...await readCharacterSpec(staged), keepColors })
       version = await migrateRigStages(staged, game, touch, base, rig, notes)
       checked.get(BASE_PICTURE)?.push(relative(game, rig.asepritePath).split(sep).join('/'))
     }

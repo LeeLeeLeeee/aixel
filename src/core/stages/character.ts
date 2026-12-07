@@ -70,8 +70,26 @@ export interface CharacterSpec {
   profile: GameProfile | null
   defaults: StageDefaults
   references: { name: string; blob: BlobRef }[]
+  /** Colours identified in the reference request as part of the character's identity. */
+  keepColors?: string[]
   /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
   items?: { name: string; blob: BlobRef; grip: { x: number; y: number } }[]
+}
+
+export function keepColorsFromRequest(items: unknown): string[] {
+  if (!Array.isArray(items)) return []
+  const colors = items.flatMap((item: unknown) => {
+    if (typeof item !== 'object' || item === null || !('color' in item)) return []
+    return typeof item.color === 'string' && isHexColor(item.color) ? [item.color.toLowerCase()] : []
+  })
+  return [...new Set(colors)]
+}
+
+/** Requests can list exact colours on a line such as “꼭 남길 색: 눈 #e8c45a”. */
+export function characterKeepColors(spec: CharacterSpec): string[] {
+  const lines = spec.request.matchAll(/^[ \t]*(?:[-*][ \t]*)?꼭 (?:남길|보일) 색[ \t]*[:：]([^\r\n]*)/gm)
+  const requested = Array.from(lines).flatMap(([, line]) => line.match(/#[0-9a-f]{6}(?![0-9a-f])/gi) ?? [])
+  return [...new Set([...(spec.keepColors ?? []), ...requested].map((color) => color.toLowerCase()))]
 }
 
 export function defaultsFor(profile: GameProfile | null): StageDefaults {

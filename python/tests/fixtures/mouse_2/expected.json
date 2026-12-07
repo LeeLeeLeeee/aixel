@@ -1,0 +1,149 @@
+{
+  "joints": {
+    "checks": {
+      "boneOnFill": true,
+      "offPicture": true,
+      "sharedLine": true,
+      "boneLength": true,
+      "sides": true
+    }
+  },
+  "recut": {
+    "checks": {
+      "recompose": true,
+      "joints": true,
+      "misassigned": true,
+      "hidden": true,
+      "fit": true,
+      "crumbs": true,
+      "emptyParts": true,
+      "tinyParts": true,
+      "boneOnPart": true,
+      "stand": true,
+      "whole": true,
+      "stub": true,
+      "flex": true
+    },
+    "cells": {
+      "fl_far_foot": 37,
+      "fl_far_lo": 197,
+      "fl_far_up": 314,
+      "fl_near_foot": 42,
+      "fl_near_lo": 135,
+      "fl_near_up": 160,
+      "head": 608,
+      "hl_far_foot": 32,
+      "hl_far_shin": 493,
+      "hl_far_thigh": 414,
+      "hl_near_foot": 34,
+      "hl_near_shin": 60,
+      "hl_near_thigh": 128,
+      "spine": 1076,
+      "tail_1": 182
+    }
+  },
+  "fill-hidden": {
+    "checks": {
+      "recompose": true,
+      "joints": true,
+      "misassigned": true,
+      "hidden": true,
+      "fit": true,
+      "crumbs": true,
+      "emptyParts": true,
+      "tinyParts": true,
+      "boneOnPart": true,
+      "stand": true,
+      "whole": true,
+      "stub": true,
+      "flex": true
+    },
+    "cells": {
+      "fl_far_foot": 37,
+      "fl_far_lo": 197,
+      "fl_far_up": 328,
+      "fl_near_foot": 42,
+      "fl_near_lo": 135,
+      "fl_near_up": 159,
+      "head": 474,
+      "hl_far_foot": 32,
+      "hl_far_shin": 493,
+      "hl_far_thigh": 414,
+      "hl_near_foot": 34,
+      "hl_near_shin": 60,
+      "hl_near_thigh": 85,
+      "spine": 1180,
+      "tail_1": 182
+    }
+  },
+  "plan": {
+    "pass": true,
+    "ms": [
+      75,
+      145
+    ],
+    "warnings": [
+      [
+        2,
+        "still"
+      ]
+    ],
+    "top": 15
+  },
+  "build": {
+    "pass": true,
+    "warnings": [
+      [
+        2,
+        "still"
+      ],
+      [
+        1,
+        "gaps"
+      ],
+      [
+        2,
+        "gaps"
+      ]
+    ],
+    "keep": [
+      {
+        "#e8c45a": [
+          2,
+          2
+        ],
+        "#dde3ec": [
+          4,
+          4
+        ]
+      },
+      {
+        "#e8c45a": [
+          2,
+          2
+        ],
+        "#dde3ec": [
+          4,
+          4
+        ]
+      }
+    ],
+    "cells": {
+      "fl_far_foot.base": 33,
+      "fl_far_lo.base": 45,
+      "fl_far_up.base": 52,
+      "fl_near_foot.base": 38,
+      "fl_near_lo.base": 73,
+      "fl_near_up.base": 127,
+      "head.base": 424,
+      "hl_far_foot.base": 32,
+      "hl_far_shin.base": 100,
+      "hl_far_thigh.base": 28,
+      "hl_near_foot.base": 34,
+      "hl_near_shin.base": 42,
+      "hl_near_thigh.base": 68,
+      "spine.base": 1083,
+      "tail_1.base": 173
+    }
+  }
+}

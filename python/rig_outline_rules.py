@@ -1,4 +1,20 @@
-"""Check shared part shapes against the registered pose's outline rules."""
+"""외곽선 기준 (docs/asset-rules.md, 2026-11-24): the outline rules a part-rig frame is held to, and the shape fixes
+that follow them.
+
+A frame is composed from the built rig (one shape file per part and angle, placed per frame), the body only: effect layers are not part of it. Each outline cell is judged by what it is in that frame:
+
+1 두께   the outline is one cell: no outline cell between the outer line and the fill (clean.inner_doubles).
+2 닫힘   where the body meets the background the outline is not open (pixel.outline_gaps).
+3 위치   inside the body an outline cell is the edge of a part in front of another part, or a line the part's own
+         registered drawing has. Not at a joint between two joined parts (a seam), not a turned part's own leftover.
+4 모서리 no 2x2 outline blocks, no doubled 1-cell steps on the outer line (clean.stair_double).
+5 가는 부위 a turned part keeps its share of inside colour (not mostly outline).
+
+What the registered pose (every part as registered) already has is no fault: that is the original picture.
+The fix changes a shape cell only when every frame that shows it in front wants the same change, never a base cell the
+registered pose shows, so a shape shared by frames gets one answer and the registered picture stays as it is.
+Only the 'darkest' outline rule (one outline colour) is held to these rules.
+"""
 from collections import Counter, defaultdict
 from pathlib import Path
 
