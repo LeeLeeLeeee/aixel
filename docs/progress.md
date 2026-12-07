@@ -22,9 +22,9 @@
 | M2 | 끝 (2026-12-08) | 약속 f1f992e, run 324d115·b81985b, stages 36878b7·d64b630, screens 6fe90f8, 실제 확인 고침 65e0bc8, 닫기 8282677, Codex 01 01acb3d, 합침 8b06141 | 닫기를 막던 예외를 던진 코드는 못 찾음(다시 나면 `<userData>/logs/main-errors.log`) |
 | M3 | 끝 (2026-12-08) | aixel 합침 f1d2448, gw 합침 7fbc59f7 + 시험 고침 9680bbd0 | 없음 |
 | M4 | 끝 (2026-12-08) | aixel 합침 774d4ed, gw 합침 3ee42f70 | 리그 동작의 컷 구조 편집은 컷별 계획을 컷 ID에 잇기 전까지 막음(M5) |
-| M5 | 진행 중(앞당김) | m5/rig, m5/tools → m5/integrate, gw m5/gw | 합치는 중, 리뷰 고침 |
-| M6a | 진행 중(앞당김) | m6a/kinds(core), m6a/tools, gw m6a/gw | 약속 확정 be4219e, 구현 중 |
-| M6b | 진행 중(앞당김) | m6b/kinds | 약속 쓰는 중 |
+| M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 main에서 이어 고침. 고침 전 시험 에셋의 세트(22)는 followups |
+| M6a | 진행 중(앞당김) | m6a/integrate 33ebf71(core+tools 합침, 리뷰 고침), gw m6a/gw b4d41220 | main 합친 뒤 실제 확인과 판 시험 |
+| M6b | 진행 중(앞당김) | 약속 m6b/kinds 89433be, tools m6b/tools 9d38f64, core m6b/core(구현 중), gw m6b/gw a5466e9c | core 구현 중 |
 
 ## M1 기록
 
@@ -51,6 +51,14 @@
 - 실제 끝까지(claude-b-3, 실제 Claude·Codex, 이전한 생쥐): walk 요청 → 한 컷 손수정 → 정한 컷만 다시(다른 컷 그림과 시간 그대로, 손수정 컷은 멈춤) → 확정 → 보내기 → 게임 사본에 가져와 Godot에서 재생(컷 2 약 200ms) → 컷 옮기고 지운 새 판을 컷 ID대로 맞춤(지운 컷의 피격 영역만 물음). 흠 넷 고침(draw 결과 못 받음, Codex 그림 실행 -i가 프롬프트를 먹음, gw 목록이 v2 묶음을 건너뜀, 보내기 문구) 뒤 우회 없이 다시 확인.
 - 판 시험(2026-12-08): aixel main 774d4ed typecheck, vitest 15파일 151개, build, e2e 8개 통과. game-workbench 3ee42f70(= m4/gw-cutids 5923166f 트리) typecheck, build, 단위 14파일 293 통과·1 건너뜀, e2e aixel-import-ui·aixel-recovery 7 통과(claude-b-2, 같은 트리).
 
+## M5 기록
+
+- 조각: rig(05 관절, 06 부위, 리그 동작 짓기·외곽선 정리, ±15° 돌려 보기, 이 자세로 다시 짓기), tools(Python 리그 도구, partrig 이전), gw(방향 그림·부위 리그 묶음 가져오기, 관리 에셋 리그 요약, Aseprite 열기 막기). 묶음은 v2 그대로이고 리그 파일은 라이브러리에만 둠(기획 5-3). 방향 세트 = 게임 시점(프로필 camera가 있으면 그 세트만, 부위 리그는 쿼터뷰 세트 없음).
+- 실제 끝까지(claude-b-3, 세 번): 1차에서 높음 넷(05 관절이 빈 부위로 실패, Claude 그림 검토가 그림을 못 받음, 리그 짓기가 외곽선 기준으로 실패, 이전 골렘 관절 없음)과 중간 여럿 → 고친 뒤 2차에서 높음 하나(동작 편집기 다시 요청 멈춤) → 마지막 확인에서 막는 흠 없음: 새 두발 리그 캐릭터 05→06 확정, 생쥐 리그 동작 bow·idle 확정, 07 방향 미리보기, 이전 골렘 회전·앵커·다시 짓기, 게임 사본에 보내 gw 목록·상세에 「부위 리그 · 네발」.
+- 판 시험(2026-12-08): aixel 03edeab(= main 389caa3 트리) typecheck, vitest 19파일 188개(AIXEL_TEST_PYTHON 포함), build, Python 12개, e2e 8개 통과. game-workbench 197f12e5(= main ccb08f58의 M5 쪽) typecheck, build, 가져오기·등록·목록 단위 12파일 247 통과·1 건너뜀, e2e aixel-import-ui·aixel-recovery 7 통과. 합칠 때 M5 가지에 M3 리뷰 고침과 M4가 빠져 있어 main을 먼저 합침(aixel profile.ts, gw library.ts·aixelBundle.ts·규격 문서 충돌, gw 중복 선언 하나).
+
 ## 뒤 판으로 넘긴 것
 
 - 앱 묶음(패키징) 설정이 아직 없음. 만들 때 `resources/stages/gen.sh`와 `python/`을 asar 밖으로 풀어야 실행됨(2026-12-08 claude-b-3 발견).
+- 고침 전에 탑다운 세트를 붙여 만든 리그 캐릭터는 쿼터뷰 게임에서도 07을 그대로 받음(M5 흠 22, 시험 에셋에서만 생김).
+- gw 게임 설정 창 가운데가 크게 비어 있음(M5 실제 확인에서 봄).
