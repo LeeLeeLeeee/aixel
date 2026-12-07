@@ -22,6 +22,11 @@ export interface AssetMeta {
   /** Motion name → fixed motionId. Renaming a motion keeps its id. */
   motions: Record<string, string>
   lastExportVersion: number
+  /**
+   * Make fields of a motion that the editor does not edit yet (`keyPoses`, `hand`, `frameIntents`…), carried from
+   * a migrated game asset and written back into the bundle's `asset.json` as they are. Motion name → fields.
+   */
+  motionFields?: Record<string, Record<string, unknown>>
 }
 
 export function isAssetKind(value: unknown): value is AssetKind {
@@ -56,8 +61,14 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     createdAt: asString(raw.createdAt, 'meta.json createdAt'),
     profile: profile === null ? null : { gameId: asString(profile.gameId, 'profile.gameId'), version: asInt(profile.version, 'profile.version', 1) },
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
-    lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0)
+    lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
+    ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) })
   }
+}
+
+function parseMotionFields(value: unknown): Record<string, Record<string, unknown>> {
+  const raw = asRecord(value, 'meta.json motionFields')
+  return Object.fromEntries(Object.entries(raw).map(([name, fields]) => [name, asRecord(fields, `motionFields.${name}`)]))
 }
 
 export async function createAsset(

@@ -1,10 +1,10 @@
 import type { AssetMeta } from '../../asset'
 import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext, MethodExport } from '../../method'
-import { encodePng } from '../../png'
+import { blankImage, encodePng, paste } from '../../png'
 import { applyCellsChange } from './cells'
 import { checkPixelDocument } from './checks'
-import { parsePixelDocument, type PixelDocument } from './document'
+import { parsePixelDocument, type Frame, type PixelDocument } from './document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './render'
 
 export const PIXEL_EXPORT_STAGE = '04-touch'
@@ -35,21 +35,55 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
   },
 
   async exportFiles(doc: PixelDocument, ctx: MethodContext, meta: AssetMeta): Promise<MethodExport> {
-    if (meta.kind !== 'character') throw new Error(`지금은 캐릭터 기준 그림만 내보냅니다(이 에셋: ${meta.kind})`)
-    const base = await renderFrame(doc, ctx, doc.frames[0].id, BODY_KINDS)
+    if (meta.kind !== 'character') throw new Error(`지금은 캐릭터만 내보냅니다(이 에셋: ${meta.kind})`)
+    const motions = motionFrames(doc)
+    const baseFrame = motions.find((m) => m.name === BASE_PICTURE)?.frames[0] ?? doc.frames[0]
+    const base = await renderFrame(doc, ctx, baseFrame.id, BODY_KINDS)
     if (!base.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('기준 그림이 비어 있습니다')
-    const assetJson: Record<string, unknown> = {
-      version: 1,
-      kind: 'character',
-      motions: { [BASE_PICTURE]: { frameWidth: doc.width, frameHeight: doc.height, frameCount: 1 } }
+    const fields = (name: string): Record<string, unknown> => meta.motionFields?.[name] ?? {}
+    const layout: Record<string, unknown> = { [BASE_PICTURE]: { frameWidth: doc.width, frameHeight: doc.height, frameCount: 1, ...fields(BASE_PICTURE) } }
+    const files = [{ path: `${BASE_PICTURE}.png`, bytes: encodePng(base) }]
+    for (const motion of motions) {
+      if (motion.name === BASE_PICTURE) continue
+      const sheet = blankImage(doc.width * motion.frames.length, doc.height)
+      for (const [i, frame] of motion.frames.entries()) paste(sheet, await renderFrame(doc, ctx, frame.id, PREVIEW_KINDS), i * doc.width, 0)
+      files.push({ path: `${motion.name}.png`, bytes: encodePng(sheet) })
+      layout[motion.name] = {
+        frameWidth: doc.width,
+        frameHeight: doc.height,
+        frameCount: motion.frames.length,
+        durations: motion.frames.map((f) => f.durationMs),
+        loop: motion.loop,
+        ...fields(motion.name)
+      }
     }
+    const assetJson: Record<string, unknown> = { version: 1, kind: 'character', motions: layout }
     if (doc.palette.length >= 2 && doc.palette.length <= 256) assetJson.palette = { file: null, colors: doc.palette }
     const rigParts = doc.layers.flatMap((l) => (l.kind === 'rig-part' ? l.parts : []))
     return {
-      files: [{ path: `${BASE_PICTURE}.png`, bytes: encodePng(base) }],
+      files,
       assetJson,
-      motions: [BASE_PICTURE],
+      motions: Object.keys(layout),
       rig: { body: null, weaponPart: rigParts.some((p) => /weapon|무기/i.test(p.name)), hasPartRig: rigParts.length > 0 }
     }
   }
+}
+
+/**
+ * The motions a document carries: one per frame tag, named after the tag (`기준그림` is the base picture). A
+ * document without tags is one base picture. The game plays a motion forward; `loop` is a tag that repeats forever.
+ */
+export function motionFrames(doc: PixelDocument): { name: string; frames: Frame[]; loop: boolean }[] {
+  if (doc.tags.length === 0) return [{ name: BASE_PICTURE, frames: [doc.frames[0]], loop: false }]
+  const names = new Set<string>()
+  return doc.tags.map((tag) => {
+    const name = tag.name.normalize('NFC')
+    if (names.has(name)) throw new Error(`같은 이름의 동작 태그가 둘 있습니다: ${name}`)
+    names.add(name)
+    if (tag.direction !== 'forward') throw new Error(`게임 동작은 앞으로만 재생합니다. 태그 ${name}의 재생 방향을 forward로 바꿔 주세요`)
+    if (/[/\\]|^\.|\.\./.test(name)) throw new Error(`파일 이름으로 쓸 수 없는 동작 이름입니다: ${name}`)
+    const start = doc.frames.findIndex((f) => f.id === tag.from)
+    const end = doc.frames.findIndex((f) => f.id === tag.to)
+    return { name, frames: doc.frames.slice(start, end + 1), loop: tag.repeat === 0 }
+  })
 }

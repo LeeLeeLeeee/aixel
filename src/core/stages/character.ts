@@ -3,7 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { libraryPaths, openLibrary, readProfile } from '../library'
+import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
@@ -54,6 +54,8 @@ export interface CharacterSpec {
   profile: GameProfile | null
   defaults: StageDefaults
   references: { name: string; blob: BlobRef }[]
+  /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
+  items?: { name: string; blob: BlobRef; grip: { x: number; y: number } }[]
 }
 
 export function defaultsFor(profile: GameProfile | null): StageDefaults {
@@ -82,19 +84,24 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const defaults = defaultsFor(profile)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
-    for (const entry of profile?.characters ?? []) {
-      const dir = await realpath(libraryPaths.profiles(lib.root))
-      const path = resolve(dir, entry.file)
-      if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
-      const realPath = await realpath(path)
-      if (!realPath.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
-      const bytes = await readFile(realPath)
-      decodePng(bytes)
-      references.push({ name: entry.name, blob: await staged.blobs.put(bytes, 'png') })
-    }
-    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references } satisfies CharacterSpec)
+    for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
+    const items: NonNullable<CharacterSpec['items']> = []
+    for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items } satisfies CharacterSpec)
   })
   return { asset, defaults }
+}
+
+/** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */
+async function profilePicture(lib: Library, entry: { name: string; file: string }): Promise<Buffer> {
+  const dir = await realpath(libraryPaths.profiles(lib.root))
+  const path = resolve(dir, entry.file)
+  if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+  const realPath = await realpath(path)
+  if (!realPath.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+  const bytes = await readFile(realPath)
+  decodePng(bytes)
+  return bytes
 }
 
 export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {

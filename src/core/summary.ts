@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { openAsset, type AssetKind } from './asset'
 import { exists, readJson } from './fsx'
 import { asInt, asRecord } from './json'
-import { libraryPaths, listAssetIds, type Library } from './library'
+import { libraryPaths, listAssetIds, profileState, profileText, type Library } from './library'
 import { getMethod } from './method'
 import { documentHash, StageStore } from './stage'
 
@@ -22,6 +22,8 @@ export interface AssetSummary {
   exportText: string
   exportDate: string | null
   previewPng: Buffer | null
+  /** The game profile the asset was made with, and whether the library's copy has changed since. */
+  profileText: string | null
   problem: string | null
 }
 
@@ -53,6 +55,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       exportText: exported ? `내보낸 판 v${exported.version}` : '아직 안 내보냄',
       exportDate: exported?.date ?? null,
       previewPng: preview,
+      profileText: profileText(await profileState(lib, asset.meta.profile)),
       problem: null
     }
   } catch (error) {
@@ -67,6 +70,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       exportText: '-',
       exportDate: null,
       previewPng: null,
+      profileText: null,
       problem: error instanceof Error ? error.message : String(error)
     }
   }

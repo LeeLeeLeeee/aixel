@@ -76,3 +76,35 @@ export async function listProfiles(lib: Library): Promise<GameProfile[]> {
   const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
   return Promise.all(names.map((n) => readProfile(lib, n.slice(0, -'.json'.length))))
 }
+
+/** How the game profile an asset was made with stands against the library's current one (plan 5-5). */
+export type ProfileState =
+  | { state: 'none' }
+  | { state: 'same'; gameId: string; version: number }
+  | { state: 'changed'; gameId: string; from: number; to: number }
+  | { state: 'missing'; gameId: string; version: number }
+  | { state: 'unreadable'; gameId: string; version: number; problem: string }
+
+export async function profileState(lib: Library, used: { gameId: string; version: number } | null): Promise<ProfileState> {
+  if (!used) return { state: 'none' }
+  const path = join(libraryPaths.profiles(lib.root), `${used.gameId}.json`)
+  if (!(await exists(path))) return { state: 'missing', ...used }
+  try {
+    const current = await readProfile(lib, used.gameId)
+    if (current.version === used.version) return { state: 'same', ...used }
+    return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version }
+  } catch (error) {
+    return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** The line an asset screen shows about its profile, or null when it was made without one. */
+export function profileText(state: ProfileState): string | null {
+  switch (state.state) {
+    case 'none': return null
+    case 'same': return `게임 프로필 ${state.gameId} v${state.version}`
+    case 'changed': return `게임 프로필 ${state.gameId}이 v${state.from}에서 v${state.to}로 바뀜 · 이 에셋은 v${state.from} 기준`
+    case 'missing': return `게임 프로필 ${state.gameId}이 라이브러리에 없음 · 에셋에 복사한 v${state.version} 기준`
+    case 'unreadable': return `게임 프로필 ${state.gameId}을 읽지 못함 · 에셋에 복사한 v${state.version} 기준 (${state.problem})`
+  }
+}

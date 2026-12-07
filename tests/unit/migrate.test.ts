@@ -1,0 +1,140 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { sha256 } from '../../src/core/hash'
+import { libraryPaths, listAssetIds, profileState, profileText } from '../../src/core/library'
+import { parseAseprite } from '../../src/core/methods/pixel/aseprite'
+import { LOCK_FILE, MigrationDeferred, migrateRegistered, readLock } from '../../src/core/migrate'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { createCharacter, readCharacterSpec } from '../../src/core/stages/character'
+import { summarizeAssets } from '../../src/core/summary'
+import { tempDir, tempLibrary } from './helpers'
+
+const fixture = (name: string) => join(__dirname, '..', 'fixtures', 'aseprite', name)
+
+function sheet(frames: Rgba[]): Buffer {
+  const out = blankImage(frames[0].width * frames.length, frames[0].height)
+  frames.forEach((frame, i) => paste(out, frame, i * frame.width, 0))
+  return encodePng(out)
+}
+
+/**
+ * A game copy with one registered character `hero`: the base picture and a two-frame `walk` whose last hand edit is
+ * the `linked.aseprite` fixture (two 3×2 frames). `change` lets a test make the game differ from the hand edit.
+ */
+async function gameCopy(change: { walkPng?: (frames: Rgba[]) => void; durations?: number[] } = {}) {
+  const game = await tempDir()
+  const dir = join(game, 'assets', 'characters', 'hero')
+  await mkdir(dir, { recursive: true })
+  await mkdir(join(game, 'art', 'make', 'hero'), { recursive: true })
+  await writeFile(join(game, 'project.godot'), '')
+  const aseprite = await readFile(fixture('linked.aseprite'))
+  const durations = parseAseprite(aseprite).document.frames.map((f) => f.durationMs)
+  const frames = [decodePng(await readFile(fixture('linked-1.png'))), decodePng(await readFile(fixture('linked-2.png')))]
+  await writeFile(join(dir, '기준그림.png'), encodePng(frames[0]))
+  change.walkPng?.(frames)
+  await writeFile(join(dir, 'walk.png'), sheet(frames))
+  await writeFile(join(dir, 'walk.aseprite'), aseprite)
+  await writeJsonAtomic(join(dir, 'asset.json'), {
+    version: 1, kind: 'character', displayName: '나그네', role: 'enemy',
+    motions: {
+      기준그림: { frameWidth: 3, frameHeight: 2, frameCount: 1 },
+      walk: { frameWidth: 3, frameHeight: 2, frameCount: 2, durations: change.durations ?? durations, loop: true, keyPoses: [1] }
+    }
+  })
+  await writeJsonAtomic(join(game, 'art', 'make', 'hero', 'registered.json'), { version: 1, asset: 'hero', dir: 'assets/characters/hero', files: {} })
+  return { game, dir, durations }
+}
+
+describe('migrate: one registered character into the library (plan 7)', () => {
+  it('confirms a version, publishes the same pictures and times, and writes the lock file last', async () => {
+    const lib = await tempLibrary()
+    const { game, dir, durations } = await gameCopy()
+    const result = await migrateRegistered(lib, game, 'hero')
+
+    expect(result.version).toBe(1)
+    expect(result.exportVersion).toBe(1)
+    expect(result.motions).toEqual([
+      { name: '기준그림', frames: 1, checkedAgainst: ['assets/characters/hero/기준그림.png'] },
+      { name: 'walk', frames: 2, checkedAgainst: ['assets/characters/hero/walk.png', 'assets/characters/hero/walk.aseprite'] }
+    ])
+    const lock = await readLock(game, 'hero')
+    expect(lock).toMatchObject({
+      version: 1, managedBy: 'aixel', libraryId: lib.info.libraryId, assetId: result.assetId, name: 'hero',
+      registeredDir: 'assets/characters/hero', exportVersion: 1
+    })
+    expect(Object.keys(lock?.motions ?? {})).toEqual(['기준그림', 'walk'])
+    expect(lock?.gameFiles['walk.png']).toBe(sha256(await readFile(join(dir, 'walk.png'))))
+    expect(Object.keys(lock?.gameFiles ?? {}).sort()).toEqual(['asset.json', 'walk.aseprite', 'walk.png', '기준그림.png'].sort())
+
+    const bundle = libraryPaths.export(lib.root, result.assetId)
+    const exportJson = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as { motions: Record<string, { motionId: string }>; name: string }
+    expect(exportJson.name).toBe('hero')
+    expect(Object.fromEntries(Object.entries(exportJson.motions).map(([k, v]) => [k, v.motionId]))).toEqual(lock?.motions)
+    const assetJson = JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8')) as { motions: Record<string, unknown> }
+    // Only make fields: the game's displayName and role stay in the game.
+    expect(assetJson).not.toHaveProperty('displayName')
+    expect(assetJson).not.toHaveProperty('role')
+    expect(assetJson.motions.walk).toEqual({ frameWidth: 3, frameHeight: 2, frameCount: 2, durations, loop: true, keyPoses: [1] })
+    const inGame = decodePng(await readFile(join(dir, 'walk.png')))
+    const out = decodePng(await readFile(join(bundle, 'walk.png')))
+    for (let y = 0; y < inGame.height; y++) for (let x = 0; x < inGame.width; x++) expect(pixelAt(out, x, y)).toBe(pixelAt(inGame, x, y))
+
+    const asset = await openAsset(lib, result.assetId)
+    expect(asset.meta.motionFields).toEqual({ walk: { keyPoses: [1] } })
+    await expect(migrateRegistered(lib, game, 'hero')).rejects.toThrow('이미 aixel로 옮긴 에셋')
+  })
+
+  it('defers when a game frame differs from the last hand edit by one cell, writing nothing', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy({ walkPng: (frames) => setPixel(frames[1], 0, 0, pixelAt(frames[1], 0, 0) === null ? '#123456' : null) })
+    const error = await migrateRegistered(lib, game, 'hero').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(MigrationDeferred)
+    expect((error as MigrationDeferred).differences).toEqual([
+      { motion: 'walk', frame: 2, against: 'assets/characters/hero/walk.aseprite', text: '1칸이 다릅니다' }
+    ])
+    expect(await listAssetIds(lib)).toEqual([])
+    expect(await readLock(game, 'hero')).toBeNull()
+  })
+
+  it('defers when a frame time differs from the hand edit', async () => {
+    const lib = await tempLibrary()
+    const { game } = await gameCopy({ durations: [1, 2] })
+    const error = await migrateRegistered(lib, game, 'hero').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(MigrationDeferred)
+    expect((error as MigrationDeferred).differences.map((d) => d.text)).toEqual(expect.arrayContaining([expect.stringContaining('시간이 다릅니다(게임 1ms')]))
+    await expect(readFile(join(game, 'art', 'make', 'hero', LOCK_FILE))).rejects.toThrow()
+  })
+})
+
+describe('game profile read (plan 5-5)', () => {
+  const profile = {
+    schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: null, referenceHeight: null, palette: null, style: null,
+    characters: [], items: [{ name: '검', file: 'sword.png', grip: { x: 1, y: 2 } }]
+  }
+
+  it('copies the reference items with their grip into the asset, and tells when the library profile changes', async () => {
+    const lib = await tempLibrary()
+    const sword = blankImage(3, 3)
+    setPixel(sword, 1, 1, '#aa3300')
+    await writeFile(join(lib.root, 'profiles', 'sword.png'), encodePng(sword))
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), profile)
+    const { asset } = await createCharacter(lib.root, { name: '검사', request: '검을 든 검사', gameId: 'game-1' })
+
+    const spec = await readCharacterSpec(asset)
+    expect(spec.items).toEqual([{ name: '검', blob: { hash: sha256(encodePng(sword)), ext: 'png' }, grip: { x: 1, y: 2 } }])
+    expect(await asset.blobs.has(spec.items?.[0].blob ?? { hash: '', ext: 'png' })).toBe(true)
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 v1')
+
+    await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3 })
+    expect(await profileState(lib, asset.meta.profile)).toEqual({ state: 'changed', gameId: 'game-1', from: 1, to: 3 })
+    const [row] = await summarizeAssets(lib)
+    expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3로 바뀜 · 이 에셋은 v1 기준')
+
+    await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
+    expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')
+    expect(await profileState(lib, null)).toEqual({ state: 'none' })
+  })
+})
