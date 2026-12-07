@@ -187,6 +187,9 @@ export interface RigPartLayer extends LayerBase {
   poses?: Record<string, RigPose>
   /** M5. 06 only: the person's cell moves, re-applied after every recut (game-workbench `edits.json`). */
   moves?: RigCellMove[]
+  /** M5. Posed cuts whose part anchor, pivot or order changed since they were built: 「자세를 다시 지어야 함」.
+   * Rebuilding a cut takes it off. */
+  needsRebuild?: string[]
 }
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
@@ -303,7 +306,7 @@ export function hasSchema3Fields(doc: PixelDocument): boolean {
   if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
     if (layer.kind !== 'rig-part') return false
-    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined) return true
+    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
     const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
     const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
@@ -413,6 +416,9 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     layer.poses = poses
   }
   if (raw.moves !== undefined && raw.moves !== null) layer.moves = parseMoves(raw.moves, `${what}.moves`)
+  if (raw.needsRebuild !== undefined && raw.needsRebuild !== null) {
+    layer.needsRebuild = asArray(raw.needsRebuild, `${what}.needsRebuild`).map((c, i) => asString(c, `${what}.needsRebuild[${i}]`))
+  }
   return layer
 }
 
