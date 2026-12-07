@@ -123,7 +123,7 @@ def parts_split(request, root, out):
                 write_json(target, {"at": [0, 0], "rows": ["."]})
     rig, parts = rig2d.load(out)
     slots, images = layout(rig, parts)
-    rig["thickness"] = {slots[i]["part"]: float(half) for i, (_, half) in
+    rig["thickness"] = {slots[i]["part"]: round(half, 2) for i, (_, half) in
                         limbs({**rig, "thickness": {}}, slots, images).items()}
     write_json(out / "rig.json", rig)
     if request.get("fill", True):
@@ -172,8 +172,11 @@ def parts_fill(request, root, out):
     base, _, line, _ = inputs(request, root, rig)
     before = composite(rig, parts)
     copy_parts(source, out)
+    slots, images = layout(rig, parts)
+    if "thickness" not in rig:
+        rig["thickness"] = {slots[i]["part"]: round(half, 2) for i, (_, half) in limbs(rig, slots, images).items()}
     save_base(base, out, rig)
-    changed = complete(rig, *layout(rig, parts), line, out / "parts")
+    changed = complete(rig, slots, images, line, out / "parts")
     assert_composite(before, composite(*rig2d.load(out)))
     return {"rig": "rig.json", "changed": changed}
 

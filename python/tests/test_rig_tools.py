@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,22 @@ from PIL import Image
 
 TOOLS = Path(__file__).resolve().parents[1]
 COLORS = {"a": (48, 48, 48, 255), "b": (167, 115, 85, 255), "c": (235, 153, 153, 255)}
+
+
+def run_rig(test, root, mode, *, requested=None, error=None, **args):
+    (root / "in.json").write_text(json.dumps({"mode": requested or mode, "sourceHash": "test-version", "args": args}),
+                                  encoding="utf-8")
+    process = subprocess.run([sys.executable, "-B", str(TOOLS / "rig.py"), mode, str(root)],
+                             capture_output=True, text=True, check=False)
+    result = json.loads((root / "out/result.json").read_text(encoding="utf-8"))
+    test.assertEqual(process.returncode, int(error is not None), (result, process.stderr))
+    test.assertEqual(result["ok"], error is None)
+    test.assertEqual(result["sourceHash"], "test-version")
+    test.assertEqual(result["error"], error)
+    files = sorted(p.relative_to(root / "out").as_posix() for p in (root / "out").rglob("*")
+                   if p.is_file() and p != root / "out/result.json")
+    test.assertEqual(result["files"], files)
+    return files
 
 
 class RigToolsTest(unittest.TestCase):
@@ -101,6 +118,134 @@ class RigToolsTest(unittest.TestCase):
         self.run_tool("split", "review", "reviewed", base="base.png", rig="taken")
         with Image.open(self.root / "reviewed/recompose.png") as actual:
             self.assertEqual(actual.tobytes(), self.base.tobytes())
+
+    def test_outline_uses_the_composite_and_respects_registered_drawing(self):
+        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "cut": "rest", "ms": 75}]})
+        self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
+        (self.root / "shapes").mkdir()
+        self.write("shapes/parts.json", {"layers": [
+            {"part": part, "base_variant": "base", "variants": ["base"]} for part in self.parts
+        ]})
+        for part in self.parts:
+            shutil.copyfile(self.root / f"native/parts/{part}.base.json", self.root / f"shapes/{part}.base.json")
+        run_rig(self, self.root, "outline")
+        self.assertEqual(self.read("out/proposals.json"), [])
+
+    def test_built_frame_can_fail_keep_and_outline_after_plan_passes(self):
+        self.write("poses.json", {"tag": "motion", "poses": [
+            {"frame": 1, "cut": "rest", "ms": 75},
+            {"frame": 2, "cut": "turn", "ms": 145, "rot": {"hand": 90}},
+        ]})
+        args = {"keep": ["#eb9999"]}
+        run_rig(self, self.root, "plan", **args)
+        self.assertTrue(self.read("out/check.json")["pass"])
+
+        self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
+        (self.root / "shapes").mkdir()
+        self.write("shapes/parts.json", {"layers": [
+            {"part": "hand", "base_variant": "base", "variants": ["base", "p090_0"]},
+        ]})
+        for variant in ("base", "p090_0"):
+            file = f"hand.{variant}.json"
+            shutil.copyfile(self.root / "native/parts" / file, self.root / "shapes" / file)
+        turned = "shapes/hand.p090_0.json"
+        original = self.read(turned)
+        self.write(turned, {**original, "rows": ["b..", *original["rows"][1:]]})
+        files = run_rig(self, self.root, "build", **args)
+        report = self.read("out/check.json")
+        self.assertFalse(report["pass"])
+        self.assertEqual(report["failRules"], ["keep", "outline"])
+        self.assertIn("drawn-check.json", files)
+        self.assertFalse(any(f.startswith("motions/") for f in files))
+
+        self.write(turned, original)
+        run_rig(self, self.root, "outline", shapes=["hand.p090_0"])
+        self.assertEqual(self.read("out/proposals.json"), [{
+            "shapeId": "hand.p090_0", "part": "hand", "variant": "p090_0",
+            "cells": [{"x": 0, "y": 0, "before": "#eb9999", "after": "#303030"}],
+        }])
+
+    def test_ground_check_keeps_contact_between_fixed_cuts(self):
+        self.write("poses.json", {"tag": "motion", "ground": "none", "poses": [
+            {"frame": 1, "cut": "fixed-a", "ms": 75},
+            {"frame": 2, "cut": "fixed-b", "ms": 75, "move": {"torso": [2, 0]}},
+            {"frame": 3, "cut": "change", "ms": 145},
+        ]})
+        run_rig(self, self.root, "plan")
+        self.assertNotIn("contact", self.read("out/check.json")["failRules"])
+        for mode in ("plan", "build"):
+            with self.subTest(mode=mode):
+                run_rig(self, self.root, mode, cuts=["change"])
+                report = self.read("out/check.json")
+                self.assertFalse(report["pass"])
+                self.assertIn([1, 2], [issue["transition"] for issue in report["failures"]
+                                       if issue["rule"] == "contact"])
+
+
+class MouseRigBoundaryTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        fixture = Path(__file__).resolve().parent / "fixtures/mouse_2"
+        self.root = Path(temporary.name) / "mouse_2"
+        ignore = shutil.ignore_patterns("expected.json", "README.md")
+        shutil.copytree(fixture, self.root, ignore=ignore)
+        self.expected = json.loads((fixture / "expected.json").read_text(encoding="utf-8"))
+
+    def read(self, name):
+        return json.loads((self.root / name).read_text(encoding="utf-8"))
+
+    def assert_checks(self, mode):
+        self.assertEqual({c["id"]: c["ok"] for c in self.read("out/checks.json")}, self.expected[mode]["checks"])
+
+    def assert_cells(self, mode):
+        counts = {p.stem: sum(cell != "." for row in self.read(f"out/parts/{p.name}")["rows"] for cell in row)
+                  for p in (self.root / "out/parts").glob("*.json") if p.name != "parts.json"}
+        self.assertEqual(counts, self.expected[mode]["cells"])
+
+    def assert_motion_report(self, mode):
+        report = self.read("out/check.json")
+        self.assertEqual(report["pass"], self.expected[mode]["pass"], report["fails"])
+        self.assertEqual([[w["frame"], w["rule"]] for w in report["warningDetails"]], self.expected[mode]["warnings"])
+
+    def test_joints_and_recut(self):
+        (self.root / "skeleton.json").replace(self.root / "rig.json")
+        files = run_rig(self, self.root, "joints")
+        self.assertEqual(files, ["checks.json", "review/joints-8x.png"])
+        self.assert_checks("joints")
+        files = run_rig(self, self.root, "recut")
+        self.assertIn("recompose.png", files)
+        self.assert_checks("recut")
+        self.assert_cells("recut")
+
+    def test_fill_hidden(self):
+        run_rig(self, self.root, "fill-hidden")
+        self.assert_checks("fill-hidden")
+        self.assert_cells("fill-hidden")
+
+    def test_plan_and_partial_build(self):
+        args = {"keep": ["#e8c45a", "#dde3ec"], "cuts": ["rest-b"]}
+        files = run_rig(self, self.root, "plan", **args)
+        self.assertEqual(files, ["check.json", "feedback.md", "sheet.png"])
+        self.assert_motion_report("plan")
+        feedback = (self.root / "out/feedback.md").read_text(encoding="utf-8")
+        self.assertIn("## 프레임별 계획", feedback)
+        for duration in self.expected["plan"]["ms"]:
+            self.assertIn(f"{duration}ms · 맨 위 {self.expected['plan']['top']}행, 바닥 닿는 곳", feedback)
+        files = run_rig(self, self.root, "build", **args)
+        self.assertIn("motions/motion.json", files)
+        self.assert_motion_report("build")
+        self.assert_cells("build")
+        self.assertEqual([f["keep"] for f in self.read("out/drawn-check.json")], self.expected["build"]["keep"])
+        frames = self.read("out/motions/motion.json")["frames"]
+        self.assertEqual([(f["label"], f["ms"]) for f in frames], [("rest-b", self.expected["plan"]["ms"][1])])
+
+    def test_wrong_mode_and_canvas_report_korean_error(self):
+        self.assertEqual(run_rig(self, self.root, "joints", requested="recut",
+                                 error="리그 작업 이름이 맞지 않습니다."), [])
+        self.assertEqual(run_rig(self, self.root, "unknown", error="리그 작업 이름이 맞지 않습니다."), [])
+        Image.new("RGBA", (1, 1), COLORS["a"]).save(self.root / "base.png")
+        self.assertEqual(run_rig(self, self.root, "joints", error="기준 그림과 관절의 캔버스가 다릅니다."), [])
 
 
 if __name__ == "__main__":

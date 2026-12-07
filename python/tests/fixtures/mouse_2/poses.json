@@ -1,0 +1,15 @@
+{
+ "tag": "motion",
+ "poses": [
+  {
+   "frame": 1,
+   "cut": "rest-a",
+   "ms": 75
+  },
+  {
+   "frame": 2,
+   "cut": "rest-b",
+   "ms": 145
+  }
+ ]
+}

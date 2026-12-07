@@ -5,8 +5,6 @@ import shutil
 
 import numpy as np
 
-import directions
-import pixel
 import rig2d
 import rig_ops
 from rig_io import part_name, read_json, write_json
@@ -149,10 +147,7 @@ def setup(root, scratch):
 
 def plan(root, out, scratch, args):
     source, *_ = setup(root, scratch)
-    report = rig_ops.rigplan(pose_request(args), source, out)
-    messages = report["fails"] + report["warnings"]
-    (out / "feedback.md").write_text("\n".join(f"- {message}" for message in messages) + "\n"
-                                     if messages else "자세 검사 통과\n", encoding="utf-8")
+    rig_ops.rigplan(pose_request(args, source), source, out)
 
 
 def size(shape):
@@ -215,8 +210,17 @@ def formal_build(source, out, rig, header, shapes, cuts=None):
                                                 "repeat": 0 if motion["loop"] else 1, "frames": frames})
 
 
-def pose_request(args):
-    return {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", [])}
+def pose_request(args, source):
+    request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", [])}
+    cuts = args.get("cuts")
+    if cuts is not None:
+        poses = read_json(source / "poses.json")["poses"]
+        frames = {pose.get("cut", pose.get("label")): pose["frame"] for pose in poses}
+        if not isinstance(cuts, list) or any(not isinstance(cut, str) or cut not in frames for cut in cuts):
+            raise ValueError("다시 지을 컷이 자세 목록에 없습니다.")
+        selected = set(cuts)
+        request["fixedFrames"] = [number for cut, number in frames.items() if cut not in selected]
+    return request
 
 
 def build(root, out, scratch, args):
@@ -225,30 +229,39 @@ def build(root, out, scratch, args):
     staged.mkdir()
     report = scratch / "plan"
     report.mkdir()
-    request = pose_request(args)
+    request = pose_request(args, source)
     checks = rig_ops.rigplan(request, source, report)
     if not checks["pass"]:
-        write_json(out / "check.json", checks)
+        for name in ("check.json", "feedback.md", "sheet.png"):
+            (report / name).replace(out / name)
         return
     rig_ops.rigbuild(request, source, staged, known=known)
-    checks["outline"] = read_json(staged / "outline-check.json")
-    write_json(out / "check.json", checks)
-    formal_build(staged, out, rig, header, shapes, args.get("cuts"))
+    checks = rig_ops.rigplan(request, source, out, built=staged)
+    if checks["pass"]:
+        formal_build(staged, out, rig, header, shapes, args.get("cuts"))
 
 
-def outline(root, out, _scratch, args):
-    rig = read_json(root / "rig.json")
-    _, shapes = shape_inputs(root, rig)
-    line = pixel.darkest([c for c in rig["symbols"].values() if c])
+def outline(root, out, scratch, args):
+    source, rig, _, shapes, known = setup(root, scratch)
     wanted = args.get("shapes")
+    before = scratch / "build"
+    after = scratch / "repair"
+    before.mkdir()
+    after.mkdir()
+    rig_ops.rigbuild(pose_request(args, source), source, before, known=known)
+    rig_ops.rigoutline({"build": "build"}, scratch, after)
     proposal = []
     for (part, variant), shape in shapes.items():
         shape_id = shape.get("id", f"{part}.{variant}")
         if wanted is not None and shape_id not in wanted:
             continue
-        image = rig2d.decode_parts({**rig, "bones": [], "slots": []},
-                                   {part: {"at": [0, 0], "rows": shape["rows"]}})[part]["img"]
-        _, patches = directions.outline_proposal(image, line, args.get("keep", []))
+        file = before / "parts" / f"{part}.{variant}.json"
+        if not file.is_file() or read_json(file).get("inputVariant") != variant:
+            continue
+        # Native tiles may be padded. A proposal addresses only the editable drawing.
+        repaired = read_json(after / "parts" / file.name)["rows"]
+        patches = [{"x": x, "y": y, "before": rig["symbols"].get(cell), "after": rig["symbols"].get(repaired[y][x])}
+                   for y, row in enumerate(shape["rows"]) for x, cell in enumerate(row) if cell != repaired[y][x]]
         if patches:
             proposal.append({"shapeId": shape_id, "part": part, "variant": variant, "cells": patches})
     write_json(out / "proposals.json", proposal)

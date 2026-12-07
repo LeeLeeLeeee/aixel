@@ -1,5 +1,69 @@
-"""Check a planned or drawn animation against the source rig pose."""
+"""Check physical motion rules and consistency with the rig.
+
+poses.json  {poses: [{frame, note?, ms?, rot?, world?, move?, ik?, attach?, order?, air?, turn?}],
+             loop?, travel?, ground?, hit?}
+            one pose per frame 1..N. air: true = the body is off the ground; turn: true =
+            the body turns in this frame (a limb may change sides of the torso).
+            travel: cells per frame the body goes forward over the ground in an in-place loop (a planted point then
+            moves -travel a frame); ground: "none" for flying or swimming bodies; hit: {frame, chain} the frame an
+            IK chain's end strikes.
+Writes <out>/check.json, <out>/feedback.md (what to fix, plain Korean, frame by frame), <out>/sheet.png
+(plan | drawn | changed cells, 4x; blue = ground row and planned top, red = planned contacts).
+
+Nothing here names a motion or a character: the rules come from the rig (bones, parts, ground row) and the plan.
+Whether the motion looks natural is judged first, by eye, by another model; these numbers come after it,
+for the detail. Only what is physically wrong fails; how much of a part shows is an alert, since some motions rightly
+hide most of a limb (2026-11-21, user).
+  plan   reach       every IK end reaches its target (0.5 cell): a limb told to touch a point does touch it
+         ground      a ground frame has its lowest cell on the ground row; a frame off it says air: true
+         contact     a point of a part on the ground in two frames in a row stays where it was (-travel, 1 cell);
+                     followed in the part's own coordinates, so a foot rolling onto its toe does not slide
+         weight      on the ground the body's centre sits over the contacts, or the next frame takes the weight
+                     (a new contact on that side, the centre going on falling that way, or a jump)
+         arc         three or more air frames: the centre falls with a constant pull and keeps its sideways speed
+         side        a limb drawn over the torso in the registered pose stays in front of it, one drawn under it stays
+                     behind, wherever the two overlap, unless the frame says turn: true. Otherwise the limb went
+                     through the body (2026-11-21: the near arm sent behind the torso to keep the chest core showing)
+         (alerts)    visible: a must-keep colour (eyes, an emblem, a core) shows under half as much as in
+                     the registered original (the parts drawn over it are named); limb: a limb (a chain hanging
+                     from the root part, not the head) shows under half of what it showed in the registered pose,
+                     of its cells or of its end (fist, hand, foot), for two frames or more in a row (it may read as
+                     gone, then back; a spider's far legs show little even in the registered pose)
+         (warnings)  two overlapping parts swapping front and back between frames (an arm going behind the body),
+                     takeoff/landing without a crouch, a contact swap with no air between, a sudden change of the
+                     centre's speed, a frame identical to its neighbour, a part with no overlap with itself in the
+                     next frame, a hit that is not the fastest moment, a loop seam faster or slower than the rest,
+                     a part turned by under 3 degrees whose texture changes over 5 % (reads as shimmer, not a turn;
+                     not a part of an IK chain with a target in either frame, which cannot keep its angle),
+                     a part that was half visible and is almost wholly hidden in the next frame (reads as cut off)
+         twitch, limb and end alerts come one line per rule, every part and frame in it, so eight legs do not bury the rest
+  drawn  (repaint, the default, for frames painted over the posed picture; generated for frames a
+         picture model drew: placement and jitter 1 cell, and joints, shape, rigid, turned are not checked, since a
+         redrawn picture is judged by what the eye reads, not by matching cells)
+         placement   the planted contacts (in the air: the biggest part) are where the plan puts them (0 cells)
+         ground      lowest cell on the ground row in ground frames
+         height      top row within 1 cell of the plan
+         joints      every visible part sits on the part it hangs from (0 cells)
+         shape       every visible part covers 95 % of its planned cells; at most 10 cells outside the plan's outline
+         rigid       a part the plan does not turn keeps 97 % of its exact colours (an edge cell redrawn in the
+                     outline colour counts as kept)
+         jitter      between frames no part moves beyond what the plan moves it (0 cells)
+         same        frames the plan poses identically are drawn identically, cell for cell
+         mass        each frame's painted area against frame 1 stays within 5 % of the plan's ratio (no swelling)
+         (warning)   over 30 cells changed between frames where the plan, moved part by part, did not change
+         keep        each must-keep colour has at least the cells the plan shows
+         palette     no colour outside the rig's palette
+         turned      a turned part keeps 95 % of the posed picture's inner colours (only its edge is redrawn), or,
+                     when it turned under 3 degrees since the previous frame, 95 % of the previous drawn frame's
+                     part moved by the plan (texture carried over so it does not shimmer);
+                     one with under 20 inner cells may be redrawn, as a warning the verifier approves
+         clean       each outline defect at most the original's + 2 (stray cells + 4): 2x2 clumps, stair corners,
+                     thick lines, open outer line, holes punched into a planned part, single cells sticking out;
+                     a gap the plan leaves between parts and the drawing shuts in is a warning for the verifier
+A part is judged where at least 30 % of it (and 8 cells) shows.
+"""
 import math
+from copy import copy
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +88,7 @@ MAX = {'outside': 10, 'mass': 0.05, 'inner_line': 8}
 DEFECTS = {'clumps': ('2×2 외곽선 덩어리', 2), 'stray': ('둘레와 색이 다른 튀는 칸', 4), 'stairs': ('계단 모서리', 2),
            'thick': ('두꺼운 선', 2), 'open': ('외곽선이 끊긴 가장자리', 2), 'holes': ('부위 안에 뚫린 빈칸', 2),
            'spurs': ('혼자 튀어나온 칸', 2)}
+OUTLINE_COUNTS = {'clumps', 'stairs', 'thick', 'open'}
 
 
 def inner_line(a, line):
@@ -588,6 +653,25 @@ PROFILES = {
 }
 
 
+def built_reference(plan, pristine):
+    """Use the variants and placements the builder actually chose, before shape edits."""
+    reference = copy(plan)
+    reference.frames = []
+    for frame, parts in zip(plan.frames, pristine.frames()):
+        comp = pristine.compose(parts)
+        img = pristine.render(comp)
+        owner = np.full_like(comp['idx'], -1)
+        layers, angles = {}, {}
+        for part, placed in zip(pristine.draw_order(parts), comp['placed']):
+            name = placed['part']
+            owner[comp['idx'] == placed['rank']] = frame['names'].index(name)
+            layers[name] = pristine.compose([part])['idx'] >= 0
+            angles[name] = pristine.shape(placed['key'])['raw']['angle']
+        reference.frames.append({**frame, 'img': img, 'owner': owner, 'layers': layers,
+                                 'angles': angles, 'top': rows_of(img[..., 3] > 0)[0]})
+    return reference
+
+
 def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None):
     P = PROFILES[profile]
     fails, warns, record = [], [], []
@@ -633,6 +717,8 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         if top is not None and f['top'] is not None and abs(top - (f['top'] + shift[1])) > TOL['height']:
             d = top - (f['top'] + shift[1])
             fail('height', f"키가 계획보다 {abs(d)}칸 {'작음' if d > 0 else '큼'} (맨 위 {top}행, 계획 {f['top'] + shift[1]}행). 부위 길이를 자세 그림대로")
+        if top is None and f['top'] is not None:
+            fail('shape', "계획에는 몸이 있지만 지은 그림이 비어 있습니다")
         if P['cells'] and outside > MAX['outside']:
             fail('shape', f"계획 실루엣에서 1칸 넘게 벗어난 칸 {outside}개 (허용 {MAX['outside']})")
         for n, r in rows.items():
@@ -684,7 +770,7 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         prev = (rows, shift)
     area = [int((x[..., 3] > 0).sum()) for x in frames]
     plan_area = [int((f['img'][..., 3] > 0).sum()) for f in plan.frames]
-    for k in range(1, n_fr):
+    for k in range(1, n_fr) if area[0] and plan_area[0] else ():
         drawn_r, plan_r = area[k] / area[0], plan_area[k] / plan_area[0]
         record[k]['massRatio'] = [round(drawn_r, 3), round(plan_r, 3)]
         if abs(drawn_r - plan_r) > MAX['mass']:

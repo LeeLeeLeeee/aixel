@@ -15,6 +15,7 @@ import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
 import { variantOf, writePartrig, writePoses, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
+import { characterKeepColors, readCharacterSpec } from './character'
 import { motionContext, motionReferenceImage, readMotion } from './motions'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
 import { readPinned } from './state'
@@ -35,7 +36,7 @@ function hasRig(doc: PixelDocument) {
   return layer
 }
 
-const sourceHash = ({ plan, setup, document }: RigMotionBuild) => hashJson({ plan, setup, document })
+const sourceHash = ({ plan, setup, document }: RigMotionBuild, keep: string[]) => hashJson({ plan, setup, document, keep })
 
 async function setupRigFiles(asset: AssetHandle, setup: PixelDocument, document: PixelDocument, palette: string[]) {
   const setupLayer = hasRig(setup)
@@ -80,7 +81,8 @@ async function check(result: Awaited<ReturnType<typeof runRigPython>>) {
 
 export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
   await writeMotionInputs(input, folder)
-  const result = await runRigPython(folder, 'plan', sourceHash(input), options)
+  const keep = characterKeepColors(await readCharacterSpec(input.asset))
+  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
   await check(result)
   return [await result.path('sheet.png'), join(folder, 'base.png')]
 }
@@ -88,7 +90,8 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */
 async function buildRigOutput(input: RigMotionBuild, folder: string, options: PythonOptions): Promise<BuildOutput> {
   await writeMotionInputs(input, folder)
-  const result = await runRigPython(folder, 'build', sourceHash(input), options, { cuts: input.cuts })
+  const keep = characterKeepColors(await readCharacterSpec(input.asset))
+  const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, { keep, cuts: input.cuts })
   await check(result)
   return {
     parts: await result.json('parts/parts.json') as BuildOutput['parts'],

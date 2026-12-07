@@ -32,42 +32,81 @@ def read_plan(request, root):
     return {**plan, "poses": [{**pose, "ms": ms} for pose, ms in zip(poses, durations)]}
 
 
-def plan_report(plan, data, request, root, out, *, drawn=None):
+def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     original = pixel.load_rgba(root / request["original"]) if "original" in request else plan.setup["img"]
     if original.shape != plan.setup["img"].shape:
         raise ValueError("원본 PNG와 리그의 캔버스가 다릅니다.")
     loop = bool(data.get("loop", request.get("loop", False)))
     keep = [c.lower() for c in request.get("keep", [])]
     failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"))
+    contact = {"travel": plan.travel, "loop": loop}
+    fixed = set(request.get("fixedFrames", []))
+    fixed_contact = request.get("fixedContact", contact)
+    if len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
+        grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
+                                    {**data, "ground": None, "travel": fixed_contact["travel"]})
+        ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"))
+        failures += [issue for issue in ground_failures
+                     if issue["rule"] in ("contact", "weight", "arc") and fixed.issuperset(issue["transition"])
+                     and issue not in failures]
     warnings += plan_checks.check_visible(plan, keep, original)
+    diagnostics = {}
     if drawn is not None:
         palette = {c.lower() for c in plan.rig["symbols"].values() if c is not None}
-        failures_drawn, warnings_drawn, details = plan_checks.check_drawn(
-            plan, drawn, keep, palette, original, pixel.darkest(sorted(palette)),
+        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=True)) if built else plan
+        failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
+            reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
         )
         failures += failures_drawn
         warnings += warnings_drawn
+        diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
+    if built:
+        outline = read_json(built / "outline-check.json")
+        diagnostics["outline"] = outline
+        failures += [{**issue, "outlineRule": issue["rule"], "rule": "outline"} for issue in outline_rules.summary(outline)]
     plan_checks.sheet(plan, drawn, out)
     result = {
         "pass": not failures, "failRules": sorted({issue["rule"] for issue in failures}),
         "fails": [issue["text"] for issue in failures], "failures": failures,
         "warnings": [issue["text"] for issue in warnings], "warningDetails": warnings,
-        "contact": {"travel": plan.travel, "loop": loop}, "sheet": "sheet.png", "check": "check.json",
+        "contact": contact, "sheet": "sheet.png", "check": "check.json", **diagnostics,
     }
     write_json(out / result["check"], result)
+    write_feedback(plan, failures, warnings, out)
     return result
 
 
-def rigplan(request, root, out):
+def write_feedback(plan, failures, warnings, out):
+    status = f"고칠 곳 {len(failures)}개" if failures else "통과"
+    lines = [f"# 자세 검사 {status}", ""]
+    for title, issues in (("고칠 곳", failures), ("볼 곳", warnings)):
+        if issues:
+            lines += [f"## {title}", ""] + [f"- [{issue['rule']}] {issue['text']}" for issue in issues] + [""]
+    lines += ["## 프레임별 계획 (그릴 때 지킬 자리)", ""]
+    for number, frame in enumerate(plan.frames, 1):
+        touch = ", ".join(f"{plan_checks.ko(name)} {xs.min()}~{xs.max()}열" for name, xs in frame["touch"].items())
+        air = " (공중)" if frame["air"] else ""
+        top = f"{frame['top']}행" if frame["top"] is not None else "없음"
+        note = f" — {frame['note']}" if frame["note"] else ""
+        lines.append(f"- {number}번{air} · {frame['ms']}ms · 맨 위 {top}, 바닥 닿는 곳 {touch or '없음'}{note}")
+    (out / "feedback.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def rigplan(request, root, out, *, built=None):
     data = read_plan(request, root)
     plan = plan_checks.Plan(rig_directory(root / request["rig"]), data)
-    drawn = [pixel.load_rgba(root / path) for path in request["frames"]] if "frames" in request else None
+    drawn = None
+    if built:
+        # Body geometry excludes effect layers, as does the posed reference.
+        drawn = [pixel.load_rgba(built / row["body"]) for row in read_json(built / "frames.json")]
+    elif "frames" in request:
+        drawn = [pixel.load_rgba(root / path) for path in request["frames"]]
     if drawn is not None and (
         len(drawn) != len(plan.frames) or any(img.shape != plan.setup["img"].shape for img in drawn)
     ):
         raise ValueError("검사할 PNG의 수와 크기를 자세 목록과 맞춰 주세요.")
-    return plan_report(plan, data, request, root, out, drawn=drawn)
+    return plan_report(plan, data, request, root, out, drawn=drawn, built=built)
 
 
 def angle_delta(a, b):
@@ -184,6 +223,7 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
             existing = known.get((name, attachment, angle))
             if existing is not None:
                 shape.update({field: existing[field] for field in ("variant", "rows", "ref", "anchors")})
+                shape["inputVariant"] = existing["variant"]
             old_file = previous / file if previous is not None else None
             old = read_json(old_file) if old_file is not None and old_file.is_file() else None
             if existing is not None:
