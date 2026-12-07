@@ -1,0 +1,105 @@
+import { readFile, realpath } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
+import { createAsset, openAsset, type AssetHandle } from '../asset'
+import type { BlobRef } from '../blobs'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { libraryPaths, openLibrary, readProfile } from '../library'
+import { decodePng, isHexColor } from '../png'
+import { type GameProfile } from '../profile'
+import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
+
+export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
+
+const stages: StageDef[] = [
+  { id: DESIGN, label: '01 디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
+  { id: PIXEL, label: '02 픽셀', branch: 'base', runner: 'script', inputs: [DESIGN], candidates: false, editable: false, autoNext: CLEAN },
+  { id: CLEAN, label: '03 정리', branch: 'base', runner: 'script', inputs: [PIXEL], candidates: false, editable: false, autoNext: null },
+  { id: TOUCH, label: '04 손질', branch: 'base', runner: 'human', inputs: [CLEAN], candidates: false, editable: true, autoNext: null }
+]
+
+export function characterGraph(asset: AssetHandle): StageGraph {
+  const { kind, method } = asset.meta
+  return { kind, method, stages: kind === 'character' && method === 'pixel' ? structuredClone(stages) : [] }
+}
+
+export interface StageContext {
+  asset: AssetHandle
+  def: StageDef
+  id: PixelCharacterBaseStage
+}
+
+type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
+
+export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle> {
+  if (!target.assetId || target.assetId.startsWith('.') || /[/\\]/.test(target.assetId)) throw new Error('에셋 ID가 올바르지 않습니다')
+  return openAsset(await openLibrary(target.root), target.assetId)
+}
+
+export async function stageContext(target: StageTarget): Promise<StageContext> {
+  const asset = await stageAsset(target)
+  const def = characterGraph(asset).stages.find(({ id }) => id === target.stageId)
+  const id = PIXEL_CHARACTER_BASE.find((stage) => stage === target.stageId)
+  if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
+  return { asset, def, id }
+}
+
+export interface CharacterRequest {
+  name: string
+  request: string
+  gameId: string | null
+}
+
+export interface CharacterSpec {
+  request: string
+  profile: GameProfile | null
+  defaults: StageDefaults
+  references: { name: string; blob: BlobRef }[]
+}
+
+export function defaultsFor(profile: GameProfile | null): StageDefaults {
+  if (!profile) return structuredClone(NO_PROFILE_DEFAULTS)
+  const characterHeight = profile.referenceHeight ?? NO_PROFILE_DEFAULTS.characterHeight
+  const canvas = {
+    width: Math.max(3, profile.tileSize?.width ?? NO_PROFILE_DEFAULTS.canvas.width),
+    height: Math.max(characterHeight + 2, profile.tileSize?.height ?? NO_PROFILE_DEFAULTS.canvas.height)
+  }
+  const palette = profile.palette ? [...new Set(profile.palette.map((color) => color.toLowerCase()))] : null
+  if (palette && (!palette.length || palette.some((color) => !isHexColor(color)))) {
+    throw new Error('게임 프로필의 팔레트에는 #rrggbb 꼴의 색을 한 개 이상 적어 주세요')
+  }
+  return { source: 'profile', gameId: profile.gameId, view: profile.view, canvas, characterHeight, palette, maxColors: palette?.length ?? NO_PROFILE_DEFAULTS.maxColors }
+}
+
+export async function createCharacter(root: string, input: CharacterRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
+  const name = input.name.trim()
+  const request = input.request.trim()
+  if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
+    throw new Error('게임 프로필 ID가 올바르지 않습니다')
+  }
+  const lib = await openLibrary(root)
+  const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
+  const defaults = defaultsFor(profile)
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+    const references: CharacterSpec['references'] = []
+    for (const entry of profile?.characters ?? []) {
+      const dir = await realpath(libraryPaths.profiles(lib.root))
+      const path = resolve(dir, entry.file)
+      if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+      const realPath = await realpath(path)
+      if (!realPath.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
+      const bytes = await readFile(realPath)
+      decodePng(bytes)
+      references.push({ name: entry.name, blob: await staged.blobs.put(bytes, 'png') })
+    }
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references } satisfies CharacterSpec)
+  })
+  return { asset, defaults }
+}
+
+export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
+  const path = join(asset.dir, 'character-request.json')
+  if (await exists(path)) return await readJson(path) as CharacterSpec
+  const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId) : null
+  return { request: asset.meta.name, defaults: defaultsFor(profile), profile, references: [] }
+}

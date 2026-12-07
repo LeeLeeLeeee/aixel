@@ -31,6 +31,16 @@ export interface DraftFile<D> {
   createdBy: Author
   document: D
   history: { done: string[]; undone: string[] }
+  origin?: DraftOrigin
+}
+
+export interface DraftOrigin {
+  inputs: InputRef[]
+  startedFrom: InputRef | null
+  runId?: string
+  candidateId?: string
+  pending?: boolean
+  kept?: InputRef[]
 }
 
 /** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */
@@ -44,6 +54,8 @@ export interface VersionFile<D> {
   documentHash: string
   inputs: InputRef[]
   document: D
+  candidateId?: string
+  runId?: string
 }
 
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
@@ -119,11 +131,12 @@ export class StageStore<D = unknown> {
       history: {
         done: asArray(history.done, 'history.done').map((id, i) => asString(id, `history.done[${i}]`)),
         undone: asArray(history.undone, 'history.undone').map((id, i) => asString(id, `history.undone[${i}]`))
-      }
+      },
+      ...(raw.origin === undefined ? {} : { origin: raw.origin as DraftOrigin })
     }
   }
 
-  async createDraft(document: D, createdBy: Author): Promise<DraftFile<D>> {
+  async createDraft(document: D, createdBy: Author, origin?: DraftOrigin): Promise<DraftFile<D>> {
     await mkdir(this.dir, { recursive: true })
     return this.withLock(async () => {
       if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
@@ -134,10 +147,46 @@ export class StageStore<D = unknown> {
         createdAt: new Date().toISOString(),
         createdBy,
         document: this.method.parseDocument(document),
-        history: { done: [], undone: [] }
+        history: { done: [], undone: [] },
+        ...(origin === undefined ? {} : { origin })
       }
       await writeJsonAtomic(this.draftPath, draft, this.hooks)
       return draft
+    })
+  }
+
+  /** Installs a new attempt only if the entire current draft still matches. The old attempt stays readable. */
+  async replaceDraft(document: D, createdBy: Author, origin: DraftOrigin, expected: DraftFile<D> | null, guard?: () => void): Promise<DraftFile<D>> {
+    await mkdir(this.dir, { recursive: true })
+    return this.withLock(async () => {
+      guard?.()
+      const current = await this.hasDraft() ? await this.readDraft() : null
+      if (hashJson(current) !== hashJson(expected)) throw new Error(STALE_DRAFT)
+      const replacement: DraftFile<D> = {
+        schemaVersion: 1,
+        method: this.method.id,
+        stageId: this.stageId,
+        createdAt: new Date().toISOString(),
+        createdBy,
+        document: this.method.parseDocument(document),
+        history: { done: [], undone: [] },
+        origin
+      }
+      if (current && !current.origin?.pending) {
+        await writeJsonAtomic(join(this.dir, 'attempts', `${hashJson(current)}.json`), current)
+      }
+      guard?.()
+      await this.writeDraft(replacement)
+      return replacement
+    })
+  }
+
+  async updateOrigin(expected: DraftOrigin | undefined, origin: DraftOrigin, guard?: () => void): Promise<void> {
+    await this.withLock(async () => {
+      guard?.()
+      const draft = await this.readDraft()
+      if (hashJson(draft.origin ?? null) !== hashJson(expected ?? null)) throw new Error(STALE_DRAFT)
+      await this.writeDraft({ ...draft, origin })
     })
   }
 
@@ -267,7 +316,9 @@ export class StageStore<D = unknown> {
       committedBy: 'human',
       documentHash: hash,
       inputs: asArray(raw.inputs, `v${n}.json inputs`) as InputRef[],
-      document
+      document,
+      ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
+      ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {})
     }
   }
 
@@ -281,13 +332,15 @@ export class StageStore<D = unknown> {
    * document hash the person looked at; if the draft changed since, nothing is confirmed. A blocking check of
    * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
-  async commitVersion(by: Author, inputs: InputRef[] = [], seenHash?: string): Promise<VersionFile<D>> {
+  async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
+      if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
       if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
         throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
       }
+      validate?.(draft)
       const blockers = (await this.method.commitBlockers?.(draft.document, this.ctx)) ?? []
       if (blockers.length > 0) {
         const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
@@ -303,8 +356,10 @@ export class StageStore<D = unknown> {
         committedAt: new Date().toISOString(),
         committedBy: 'human',
         documentHash: documentHash(draft.document),
-        inputs,
-        document: draft.document
+        inputs: inputs ?? draft.origin?.inputs ?? [],
+        document: draft.document,
+        ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
+        ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
       }
       await writeJsonAtomic(this.versionPath(n), version)
       return version

@@ -28,3 +28,31 @@ const editorApi: AixelEditorApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
+
+// Character stages (M2).
+import { STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
+
+const stagesApi: AixelStagesApi = {
+  listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
+  openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
+  pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
+  confirmStage: (target, hash) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash),
+  chooseUpstream: (target, id, choice) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice),
+  onStageChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
+    ipcRenderer.on(STAGE_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(STAGE_IPC.changed, handler)
+  }
+}
+
+const stageSetupApi: AixelStageSetupApi = {
+  createCharacter: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createCharacter, input),
+  listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
+  getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
+  setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),
+  checkPython: () => ipcRenderer.invoke(STAGE_SETUP_IPC.python)
+}
+
+contextBridge.exposeInMainWorld('aixelStages', stagesApi)
+contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)

@@ -57,3 +57,7 @@ app.on('will-quit', () => {
 // Pixel editor (M1).
 import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
+
+// Character stages (M2).
+import { registerStageIpc } from './stages'
+void app.whenReady().then(registerStageIpc)
