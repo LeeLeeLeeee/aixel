@@ -477,7 +477,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     redoWhy: inputProblem ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
-      (draft ?? latest)?.document.finish ?? null)
+      (draft ?? latest)?.document.finish ?? null, (draft ?? latest)?.document)
   }
 }
 

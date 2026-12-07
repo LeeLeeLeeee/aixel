@@ -99,6 +99,14 @@ export interface AssetInputSlot {
   required: boolean
 }
 
+export interface AssetOutputChoice {
+  assetId: string
+  name: string
+  kind: string
+  version: InputVersionRef | null
+  output: AssetOutput | null
+}
+
 /**
  * What 새 에셋 chose for a slot, for any pixel asset (characters too). Stored in `assets/<assetId>/asset-inputs.json`
  * (`AssetInputsFile`), not in the request files. The receiving stage pins `version` (not the newest) when it first

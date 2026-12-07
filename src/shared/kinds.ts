@@ -35,9 +35,9 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'item', label: '아이템', examples: '칼, 물약, 열쇠', closedWhy: null },
   { id: 'prop', label: '소품', examples: '나무, 돌, 상자, 횃불', closedWhy: null },
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
-  { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: '재질은 다음 판(M6b)에서 엽니다' },
-  { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: '타일셋은 다음 판(M6b)에서 엽니다' },
-  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: '벽 세트는 다음 판(M6b)에서 엽니다' }
+  { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
+  { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
+  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null }
 ]
 
 // ── 단계 이름 ──────────────────────────────────────────────
@@ -180,6 +180,7 @@ export type KindFinish =
 
 /** What a finishing stage shows beside the picture (`StageView.kindPanel`). */
 export interface KindPanelView {
+  tileCuts?: { id: string; preview: string }[]
   tileSettings?: TileKindSettings
   found?: number
   panel: KindPanel

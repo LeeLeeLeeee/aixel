@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, type DirectionSetName } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
@@ -7,6 +8,8 @@ import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
+import { DesignInput } from './InputFields'
+import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
@@ -36,7 +39,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
       void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
         if (!live || !result.ok) return
         setViews((map) => new Map(map).set(row.assetId, result.stages))
-        setExportStages((map) => new Map(map).set(row.assetId, result.graph.exportStage ?? '04-touch'))
+        if (result.graph.method !== 'picture-set') setExportStages((map) => new Map(map).set(row.assetId, result.graph.exportStage ?? '04-touch'))
       })
     }
     const off = window.aixelStages.onStageChanged((stage) => {
@@ -279,7 +282,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
-const METHODS = ['픽셀', '2D 그림', '3D']
+const METHODS = ['픽셀', '가져온 그림 세트', '2D 그림', '3D'] as const
 const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
   '': { label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
   biped: { label: '두발', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.' },
@@ -308,10 +311,14 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-const CLOSED_KINDS = KIND_CARDS.filter((card) => card.closedWhy)
-
 function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
+  const [method, setMethod] = useState<'픽셀' | '가져온 그림 세트'>('픽셀')
+  const [file, setFile] = useState<string | null>(null)
+  const [tileForm, setTileForm] = useState(EMPTY_TILE)
+  const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
+  const [design, setDesign] = useState<AssetInputChoice | null>(null)
+  const [selectedSet, setSelectedSet] = useState<PictureSet | null>(null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
@@ -335,25 +342,39 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const focus = useFocusCount()
   useEffect(() => {
     void loadProfiles()
-  }, [loadProfiles, focus])
+    let active = true
+    void window.aixelStageSetup.listAssetOutputs(root).then((result) => {
+      if (active && result.ok) setOutputs(result.outputs)
+    })
+    return () => { active = false }
+  }, [loadProfiles, focus, root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
-  const other = kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen)
+  const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen) : null
+  const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
+  const importing = method === '가져온 그림 세트'
   // The set follows the game's view (game-workbench): a side view or no profile draws no extra directions.
   const topView = chosen?.view === 'top'
   const quarterAllowed = chosen?.camera === undefined || chosen.camera === 'quarter'
   const directions = topView && directionSet && (directionSet !== 'quarter' || quarterAllowed) ? directionSet : undefined
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-    : !other && directions === 'quarter' && partRig ? '쿼터뷰 방향 세트는 부위 리그와 함께 고를 수 없습니다.' : other?.why ?? (busy ? '만드는 중입니다…' : pick.why)
+  const why = importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+    : !other && directions === 'quarter' && partRig ? '쿼터뷰 방향 세트는 부위 리그와 함께 고를 수 없습니다.' : other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
 
   const make = async (): Promise<void> => {
     if (why) return
     setBusy(true)
     setError(null)
     try {
-      const asked = { root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
+      if (importing && file) {
+        const result = await window.aixelStageSetup.importPictureSet({ root, path: file, name, kind })
+        if (!result.ok) return setError(result.error)
+        onMade({ assetId: result.assetId, stageId: '01-import' })
+        return
+      }
+      const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design] : [])]
+      const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
       const made = other
         ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings })
         : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions })
@@ -361,8 +382,8 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
         setError(made.error)
         return void loadProfiles()
       }
-      saveTool(pick.choice.tool)
-      const started = await window.aixelRuns.startRun({
+      if (!design) saveTool(pick.choice.tool)
+      const started = design ? null : await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: { kind: 'stage', design: { count: 3 } },
         worker: { type: 'cli', choice: pick.choice },
@@ -373,7 +394,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       setPartRig('')
       setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
-      onMade({ assetId: made.assetId, stageId: '01-design', note: started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
+      onMade({ assetId: made.assetId, stageId: '01-design', note: !started || started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
     } finally {
       setBusy(false)
     }
@@ -393,16 +414,29 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       </div>
       <p className="hint">
         {`${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것. `}
-        {CLOSED_KINDS.length ? `${CLOSED_KINDS.map((card) => card.label).join(', ')}는 다음 판(M6b)에서 엽니다.` : ''}
       </p>
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
-        {METHODS.map((m) => (
-          <button key={m} type="button" className="pill" aria-pressed={m === '픽셀'} disabled={m !== '픽셀'}>
-            {m === '픽셀' ? m : `${m} · 준비 중`}
+        {METHODS.map((m) => {
+          const available = m === '픽셀' || m === '가져온 그림 세트'
+          return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={!available}
+            onClick={() => { if (available) setMethod(m) }}>
+            {available ? m : `${m} · 준비 중`}
           </button>
-        ))}
+        })}
       </div>
+      {importing ? <div className="kind-fields">
+        <label>이름 (비우면 파일이나 폴더 이름)
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <div className="pill-row">
+          {[false, true].map((folder) => <button key={String(folder)} type="button" className="btn"
+            onClick={() => void window.aixelStageSetup.choosePictureSet(folder).then((path) => { if (path) setFile(path) })}>
+            {folder ? '그림 세트 폴더 고르기' : 'PNG 한 장 고르기'}
+          </button>)}
+        </div>
+        <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '폴더는 set.json과 컷 PNG를 담아야 합니다.'}</p>
+      </div> : <>
       {kind === 'character' ? (
         <>
           <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
@@ -446,7 +480,8 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
             ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
             : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
-      {kind !== 'character' ? (
+      {tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} outputs={outputs} />
+        : kind !== 'character' ? (
         <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} />
       ) : (
         <div className="kind-fields">
@@ -478,13 +513,18 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
           <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       )}
-      <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
+      <DesignInput outputs={outputs} choice={design} selectedSet={selectedSet} onChange={(choice, set) => {
+        setDesign(choice)
+        if (set !== undefined) setSelectedSet(set)
+      }} />
+      {!design ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
+      </>}
       <div className="run-actions">
         <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-          에셋 만들기
+          {importing ? '그림 세트 가져오기' : '에셋 만들기'}
         </button>
       </div>
-      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
+      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (importing ? '가져온 뒤 01에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 01 시안으로 넣습니다.' : '만들면 01 디자인 시안 3장부터 받습니다.')}</p>
     </section>
   )
 }

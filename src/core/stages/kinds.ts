@@ -6,6 +6,8 @@
 
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
+import { framePng } from '../kinds/run'
+import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
@@ -150,13 +152,16 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 }
 
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
-export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null): Promise<KindPanelView | undefined> {
+export async function kindPanelView(asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null, document?: PixelDocument): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
   const tile = await readTileRequest(asset)
   return {
     panel: def.kindPanel, firstRun, finish,
     ...(tile && { tileSettings: tile.settings, found: saved?.found }),
+    ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
+      tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
+    }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))

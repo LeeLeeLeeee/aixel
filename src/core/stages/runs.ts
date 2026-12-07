@@ -250,7 +250,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (tileFinish && worker.type === 'cli' && task.kind === 'redo') {
       if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
       runScope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
-      if (ctx.id === '05-tileset') {
+      if (ctx.id === '05-tileset' || task.tileCut) {
         if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
         editableCuts = [task.tileCut]
       }
@@ -520,7 +520,7 @@ async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise
   await writeCharacterSpec(ctx.asset, { ...spec, defaults })
 }
 
-export async function tileMaterialPictures(prepared: PreparedStageRun): Promise<Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>>> {
+export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>): Promise<Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>>> {
   const materials: Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>> = {}
   for (const pin of await pinnedAssetInputs(prepared.asset, prepared)) {
     if (pin.slot !== 'upper' && pin.slot !== 'lower') continue

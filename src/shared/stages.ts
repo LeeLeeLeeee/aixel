@@ -348,6 +348,7 @@ export interface AixelStagesApi {
    */
   addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
+  previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
@@ -356,6 +357,8 @@ export interface AixelStagesApi {
   /** Gives the asset a direction set, which adds 07 to its stages. */
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
 }
+
+export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
 
 export const STAGE_IPC = {
   list: 'stages:list',
@@ -366,6 +369,7 @@ export const STAGE_IPC = {
   setFinish: 'stages:set-finish',
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
+  previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   changed: 'stages:changed'
 } as const
