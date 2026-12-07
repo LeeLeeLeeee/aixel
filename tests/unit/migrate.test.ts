@@ -272,7 +272,7 @@ describe('game profile read (plan 5-5)', () => {
     expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 v1')
 
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
-      ...profile, version: 2, items: [{ name: '검', file: 'game-1/v2/items/sword.png', grip: { x: 1, y: 2 } }]
+      ...profile, version: 2, camera: 'side', items: [{ name: '검', file: 'game-1/v2/items/sword.png', grip: { x: 1, y: 2 } }]
     })
     expect((await summarizeAssets(lib))[0].profileText).toBe('게임 프로필 game-1 v1')
     expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
@@ -285,5 +285,16 @@ describe('game profile read (plan 5-5)', () => {
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
     expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')
     expect(await profileState(lib, null)).toEqual({ state: 'none' })
+  })
+
+  it('warns when the camera changes within the same broad view', async () => {
+    const lib = await tempLibrary()
+    const path = join(lib.root, 'profiles', 'game-1.json')
+    const quarter = { ...profile, view: 'top', camera: 'quarter', items: [] }
+    await writeJsonAtomic(path, quarter)
+    const { asset } = await createCharacter(lib.root, { name: '검사', request: '검을 든 검사', gameId: 'game-1' })
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
+    await writeJsonAtomic(path, { ...quarter, version: 2, camera: 'top-down' })
+    expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: true })
   })
 })
