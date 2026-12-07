@@ -13,9 +13,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.asset-export {
+/* `.asset-line > .hint` and the shared `.hint { margin: 0 }` must not pull it back next to the warning. */
+.asset-line > .asset-export {
   margin-left: auto;
   flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .asset-name {
   font-size: 16px;

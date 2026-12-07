@@ -16,6 +16,7 @@ import {
   stageRun, stageSub, takesInputVersion, workerFor, workerLabel, type RedoForm
 } from './words'
 import './stage.css'
+import { useFocusCount } from '../useFocus'
 
 export interface StageScreenProps {
   root: string
@@ -47,17 +48,28 @@ function useNow(on: boolean): number {
   return now
 }
 
-/** The profile line and the last bundle sent; read again whenever a version is sent (`key` changes). */
-function useGameInfo(root: string, assetId: string, key: string): AssetGameInfo | null {
+/**
+ * The profile line and the last bundle sent; read again whenever a version is sent (`key` changes), when the
+ * window comes back to the front (the game may have written a newer profile), and on 다시 읽기 after a failure.
+ */
+function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
   const [info, setInfo] = useState<AssetGameInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
+  const focus = useFocusCount()
   useEffect(() => {
     let live = true
-    void window.aixelExport.gameInfo({ root, assetId }).then((r) => live && r.ok && setInfo(r.info))
+    void window.aixelExport.gameInfo({ root, assetId }).then((r) => {
+      if (!live) return
+      if (!r.ok) return setError(r.error)
+      setError(null)
+      setInfo(r.info)
+    })
     return () => {
       live = false
     }
-  }, [root, assetId, key])
-  return info
+  }, [root, assetId, key, tries, focus])
+  return { info, error, reload: () => setTries((n) => n + 1) }
 }
 
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
@@ -362,7 +374,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
-  const game = useGameInfo(root, assetId, sentKey)
+  const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const sendable = latest && stage.def.editable && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
@@ -598,7 +610,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
-        <span className="hint asset-export">내보내기: {game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}</span>
+        <span className="hint asset-export">
+          내보내기: {gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
+          {gameError ? (
+            <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
+              다시 읽기
+            </button>
+          ) : null}
+        </span>
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -677,7 +696,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               why={sendable.exportVersion
                 ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다(게임에 보낸 판 v${sendable.exportVersion}). 내보내기 폴더에 썼고, game-workbench가 가져갈 수 있습니다.`
-                : game ? null : '내보내기 상태를 읽는 중입니다…'}
+                : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
+                  : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
               onConfirm={() => void sendToGame()}
               onEdit={p.onEditor}

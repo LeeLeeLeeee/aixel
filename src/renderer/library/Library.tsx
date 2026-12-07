@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { RUN_TOOL_LABELS, type RunTool, type RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
@@ -8,6 +8,7 @@ import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
+import { useFocusCount } from '../useFocus'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
@@ -298,12 +299,19 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
 
+  // Read again after a refused request: the game may have written a newer profile meanwhile.
+  const loadProfiles = useCallback(async (): Promise<void> => {
+    const r = await window.aixelStageSetup.listProfiles(root)
+    if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
+    setProfiles(r.profiles)
+    setGameId((id) => (r.profiles.some((p) => p.gameId === id) ? id : r.profiles[0]?.gameId ?? ''))
+  }, [root])
+
+  const focus = useFocusCount()
   useEffect(() => {
-    void window.aixelStageSetup.listProfiles(root).then((r) => {
-      if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
-      setProfiles(r.profiles)
-      setGameId(r.profiles[0]?.gameId ?? '')
-    })
+    void loadProfiles()
+  }, [loadProfiles, focus])
+  useEffect(() => {
     void window.aixelStageSetup.getSettings().then((s) => setAgy(s.agyDesign))
   }, [root])
 
@@ -318,8 +326,13 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelStageSetup.createCharacter({ root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed })
-      if (!made.ok) return setError(made.error)
+      const made = await window.aixelStageSetup.createCharacter({
+        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed, profileVersion: chosen?.profileVersion
+      })
+      if (!made.ok) {
+        setError(made.error)
+        return void loadProfiles()
+      }
       const started = await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: { kind: 'stage', design: { count: 3 } },

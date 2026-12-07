@@ -285,7 +285,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => {
-      const exportVersion = await exportedAs(stage.dir, version.version)
+      const exportVersion = await exportedAs(stage, version.version)
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,

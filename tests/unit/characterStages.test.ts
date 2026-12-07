@@ -129,6 +129,9 @@ describe('픽셀 캐릭터 단계', () => {
     const { asset, defaults } = await createCharacter(lib.root, { name: '나그네', request: '짧은 망토', gameId: 'game-1' })
     expect(defaults).toMatchObject({ source: 'profile', gameId: 'game-1', view: 'top', canvas: { width: 32, height: 32 }, characterHeight: 26, palette: ['#773300', '#ffffff'] })
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, referenceHeight: 24, version: 2 })
+    // The request screen still showed v1: nothing is made from v2 behind the person's back.
+    await expect(createCharacter(lib.root, { name: '나그네 2', request: '짧은 망토', gameId: 'game-1', profileVersion: 1 }))
+      .rejects.toThrow('게임 프로필 game-1이 화면에 보인 v1에서 v2로 바뀌어 만들지 않았습니다')
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
     const prepared = await prepareStageRun(setup(target, null, { kind: 'stage', design: { count: 2 } }, codex))
     const dir = await tempDir()

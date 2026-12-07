@@ -6,6 +6,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
+import { ro } from '../../shared/korean'
 import type { CharacterSize } from '../../shared/stageSetup'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -49,6 +50,8 @@ export interface CharacterRequest {
   request: string
   gameId: string | null
   size?: CharacterSize | null
+  /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
+  profileVersion?: number
 }
 
 export interface CharacterSpec {
@@ -93,6 +96,9 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
+  if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
+    throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+  }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []

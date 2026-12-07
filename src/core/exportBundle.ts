@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { motionIdFor, openAsset, saveAssetMeta, type AssetKind } from './asset'
+import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
-import { asInt, asRecord } from './json'
+import { asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { StageStore } from './stage'
+import { withStageLock } from './stageLock'
 
 export const EXPORT_BUNDLE_VERSION = 1
 
@@ -26,20 +27,59 @@ export interface ExportJson {
   rig: MethodExport['rig']
 }
 
-/** Test seam: runs after every file is written and checked, before the bundle is published. */
+/** Test seams: before the bundle is published, and right after (a crash there leaves only the pending note). */
 export interface ExportHooks {
   beforePublish?: (tmpDir: string) => void | Promise<void>
+  afterPublish?: () => void | Promise<void>
+}
+
+/** `stages/<export stage>/exported/pending.json`: the confirmed version a bundle is being written from. */
+interface PendingExport {
+  version: number
+  exportVersion: number
+  documentHash: string
+}
+
+const pendingPath = (stageDir: string): string => join(stageDir, 'exported', 'pending.json')
+
+async function readPending(stageDir: string): Promise<PendingExport | null> {
+  const path = pendingPath(stageDir)
+  if (!(await exists(path))) return null
+  const raw = asRecord(await readJson(path), 'pending.json')
+  return {
+    version: asInt(raw.version, 'pending.json version', 1),
+    exportVersion: asInt(raw.exportVersion, 'pending.json exportVersion', 1),
+    documentHash: asString(raw.documentHash, 'pending.json documentHash')
+  }
 }
 
 /**
- * Writes the asset's newest confirmed version as a bundle. Everything goes into a hidden temp folder first,
- * each file is read back and its hash checked, and only then is the folder renamed to `exports/<assetId>/`.
+ * The confirmed version a bundle went out from when the app stopped after publishing and before writing
+ * `exported/v<N>.json`: the pending note names it and the published bundle carries its export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks): Promise<{ dir: string; exportJson: ExportJson }> {
+export async function pendingExport(lib: Library, assetId: string, stageDir: string): Promise<PendingExport | null> {
+  const pending = await readPending(stageDir)
+  if (!pending) return null
+  return (await publishedVersion(libraryPaths.export(lib.root, assetId))) === pending.exportVersion ? pending : null
+}
+
+/**
+ * Writes a confirmed version of the export stage as a bundle: `version`, or the newest one. Everything goes into
+ * a hidden temp folder first, each file is read back and its hash checked, and only then is the folder renamed
+ * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
+ * take the same export version.
+ */
+export async function writeExportBundle(lib: Library, assetId: string, hooks?: ExportHooks, version?: number): Promise<{ dir: string; exportJson: ExportJson }> {
+  const asset = await openAsset(lib, assetId)
+  return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, hooks, version))
+}
+
+async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, method.exportStage)
-  const version = await stage.latestVersion()
+  await finishPending(lib, asset, stage.dir)
+  const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${method.exportStage} 단계). 먼저 확정해 주세요`)
   const out = await method.exportFiles(version.document, { blobs: asset.blobs }, asset.meta)
 
@@ -53,6 +93,7 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
   const files = [{ path: 'asset.json', bytes: Buffer.from(`${JSON.stringify(out.assetJson, null, 2)}\n`) }, ...out.files]
 
   const tmpDir = join(libraryPaths.exports(lib.root), `.tmp-${assetId}-${randomBytes(4).toString('hex')}`)
+  let published = false
   try {
     const hashes: Record<string, string> = {}
     for (const file of files) {
@@ -81,15 +122,34 @@ export async function writeExportBundle(lib: Library, assetId: string, hooks?: E
     }
     await writeFile(join(tmpDir, 'export.json'), `${JSON.stringify(exportJson, null, 2)}\n`)
     await hooks?.beforePublish?.(tmpDir)
+    const pending: PendingExport = { version: version.version, exportVersion, documentHash: version.documentHash }
+    await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
-    asset.meta.lastExportVersion = exportVersion
-    await saveAssetMeta(asset)
-    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
+    published = true
+    await hooks?.afterPublish?.()
+    await markExported(asset, stage.dir, pending)
     return { dir: finalDir, exportJson }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })
+    // Once published, the pending note is how the next run knows which version went out.
+    if (!published) await rm(pendingPath(stage.dir), { force: true })
     throw error
   }
+}
+
+async function markExported(asset: AssetHandle, stageDir: string, pending: PendingExport): Promise<void> {
+  asset.meta.lastExportVersion = Math.max(asset.meta.lastExportVersion, pending.exportVersion)
+  await saveAssetMeta(asset)
+  await writeJsonAtomic(join(stageDir, 'exported', `v${pending.version}.json`), { exportVersion: pending.exportVersion, documentHash: pending.documentHash })
+  await rm(pendingPath(stageDir), { force: true })
+}
+
+/** Writes the marks a stopped export left out, or drops a note whose bundle was never published. */
+async function finishPending(lib: Library, asset: AssetHandle, stageDir: string): Promise<void> {
+  if (!(await readPending(stageDir))) return
+  const pending = await pendingExport(lib, asset.meta.assetId, stageDir)
+  if (pending) return markExported(asset, stageDir, pending)
+  await rm(pendingPath(stageDir), { force: true })
 }
 
 async function publishedVersion(dir: string): Promise<number> {

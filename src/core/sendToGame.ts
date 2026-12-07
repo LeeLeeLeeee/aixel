@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
-import { writeExportBundle } from './exportBundle'
+import { pendingExport, writeExportBundle } from './exportBundle'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, profileState, profileText, type Library } from './library'
@@ -10,11 +10,15 @@ import { getMethod } from './method'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
-/** The export bundle version a confirmed version went out as (`stages/<id>/exported/v<N>.json`), or null. */
-export async function exportedAs(stageDir: string, version: number): Promise<number | null> {
-  const path = join(stageDir, 'exported', `v${version}.json`)
-  if (!(await exists(path))) return null
-  return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
+/**
+ * The export bundle version a confirmed version went out as (`stages/<id>/exported/v<N>.json`), or null.
+ * A bundle published just before the app stopped counts too; the next send writes its missing mark.
+ */
+export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
+  const path = join(stage.dir, 'exported', `v${version}.json`)
+  if (await exists(path)) return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
+  const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
+  return pending?.version === version ? pending.exportVersion : null
 }
 
 /**
@@ -31,9 +35,10 @@ export async function sendToGame(lib: Library, assetId: string, version: number)
     if (latest.version !== version) {
       throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
-    const sent = await exportedAs(stage.dir, version)
+    const sent = await exportedAs(stage, version)
     if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
-    const { exportJson } = await writeExportBundle(lib, assetId)
+    // The version checked above, not whatever is newest by then: the editor or the CLI may confirm meanwhile.
+    const { exportJson } = await writeExportBundle(lib, assetId, undefined, version)
     return { version, exportVersion: exportJson.exportVersion }
   })
 }

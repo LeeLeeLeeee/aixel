@@ -103,6 +103,25 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
     await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
     await shot(page, '2-0p-profile-changed')
+    // The export state sits at the right end of the line even with the warning before it.
+    const line = await page.locator('.asset-line').boundingBox()
+    const exportText = await page.locator('.asset-line .asset-export').boundingBox()
+    expect(line && exportText && Math.abs(line.x + line.width - 24 - (exportText.x + exportText.width))).toBeLessThan(2)
+
+    // The game writes v3 while the screen is open: coming back to the window reads the profile again.
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 3 })
+    await page.evaluate(() => (globalThis as unknown as EventTarget).dispatchEvent(new Event('focus')))
+    await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
+
+    // The request screen showed v3; the game writes v4 before 만들기. Nothing is made and the list shows v4.
+    await page.getByRole('button', { name: '라이브러리' }).click()
+    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v3 · 팔레트 2색 · 캐릭터 키 44칸')
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 4 })
+    await page.locator('#new-request').fill('방패를 든 고블린')
+    await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
+    await expect(page.locator('.lib-side')).toContainText('게임 프로필 game-1이 화면에 보인 v3에서 v4로 바뀌어 만들지 않았습니다')
+    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v4 · 팔레트 2색 · 캐릭터 키 44칸')
+    await expect(page.locator('tr.asset-row')).toHaveCount(3)
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })
