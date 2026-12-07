@@ -21,7 +21,7 @@ import type {
   RunView
 } from '../../shared/runs'
 import { josa } from '../../shared/korean'
-import { RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
 import type { KeyRing } from '../../core/ai/keys'
 import type { BlobStore } from '../../core/blobs'
@@ -34,7 +34,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
-import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, modelProblem, type LaunchSpec } from './launch'
+import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, type LaunchSpec } from './launch'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
@@ -225,7 +225,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.outputBytes >= OUTPUT_MAX) return
     const row = `${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)} …[잘림]` : line}\n`
     l.outputBytes += Buffer.byteLength(row)
-    appendFileSync(join(l.folder, 'output.log'), l.outputBytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
+    try {
+      appendFileSync(join(l.folder, 'output.log'), l.outputBytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
+    } catch {
+      /* the folder is gone (asset removed); called from the CLI's output stream, so it must not throw */
+    }
   }
 
   const makeLive = (record: RunRecord, folder: string): Live<P, S> => {

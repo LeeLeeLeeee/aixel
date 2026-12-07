@@ -836,3 +836,10 @@
   height: 22px;
   border-radius: 4px;
 }
+
+.ed-run-form .field-label {
+  margin-top: 0;
+}
+.ed-run-form .run-choice {
+  margin-top: 8px;
+}

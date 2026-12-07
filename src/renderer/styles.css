@@ -281,6 +281,9 @@ h1 {
   top: 52px;
   z-index: 10;
   width: 360px;
+  max-height: calc(100vh - 68px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   padding: 16px;
   border: 1px solid #404040;
   border-radius: 10px;
@@ -298,6 +301,17 @@ h1 {
 }
 .settings-foot {
   margin-top: 14px;
+  gap: 8px;
+}
+.settings-tool {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 8px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+}
+.settings-tool p {
+  margin: 6px 0 0;
 }
 
 /* ── 라이브러리 ─────────────────────────────────────────── */
@@ -374,10 +388,20 @@ h1 {
   align-items: center;
   gap: 8px;
 }
-.run-pick .field-label {
-  margin: 12px 0 0;
+.run-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
-.lib-side .run-pick select {
+.run-choice .run-pick > span {
+  min-width: 58px;
+}
+.run-choice .input {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.lib-side .run-choice {
   margin-top: 12px;
 }
 

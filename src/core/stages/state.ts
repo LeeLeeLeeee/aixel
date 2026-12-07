@@ -269,7 +269,10 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const blocked = artifacts.checks.filter((check) => check.level === 'block' && !check.ok).length
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
-  const sameDocument = !!ready && sameOrigin && documentHash(latest!.document) === hash
+  const matchesLatest = !!ready && latest?.documentHash === hash
+  const duplicateScript = matchesLatest && (ctx.id === PIXEL || ctx.id === CLEAN) &&
+    !!origin?.runId && origin.runId !== latest?.runId
+  const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
   const state = upstream.length ? 'upstream-changed' : sameDocument && !newCandidate && !restart ? 'confirmed' :
     ready || candidates?.length ? 'review' : latest && !draft ? 'confirmed' : 'empty'
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
@@ -305,8 +308,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     proposals: artifacts.proposals, activeRunId: null,
     confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
-      !ready ? (ctx.id === DESIGN && candidates?.length ? '확정할 시안을 골라 주세요.' : '확정할 작업본이 없습니다.') :
-        sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
+      !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
+        duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
+          sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null
   }

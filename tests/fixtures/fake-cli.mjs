@@ -3,14 +3,25 @@
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, exitCode?, noEnd? }
+import { strictEqual } from 'node:assert'
+import { copyFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
+if (plan.expectedModel) strictEqual(args[args.indexOf(codex ? '-m' : '--model') + 1], plan.expectedModel)
+if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+if (codex && plan.designFile) {
+  await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
 
 let url
 let token
