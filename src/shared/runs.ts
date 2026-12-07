@@ -1,0 +1,235 @@
+/**
+ * M2 약속: AI 실행 (plan 4-6). One run works on one copy of a stage draft (the AI draft); the person then takes it
+ * in or throws it away. Plain data only: the window (IPC) and the CLI use the same shapes. `src/main/runner/`
+ * (M2-run) makes these values; the screens (M2-screens) only read them and send the requests below.
+ * Explained in docs/contracts/m2-runs-stages.md.
+ */
+
+import type { CellPoint, DesignRedo, RedoRequest, StageId } from './stages'
+
+// ── 누가 도나 ──────────────────────────────────────────────
+
+export const RUN_TOOLS = ['claude', 'codex', 'agy'] as const
+export type RunTool = (typeof RUN_TOOLS)[number]
+export const RUN_TOOL_LABELS: Record<RunTool, string> = { claude: 'Claude', codex: 'Codex', agy: 'agy' }
+
+/** A CLI with its account and model. null = the program's own default; no argument is passed. */
+export interface RunChoice {
+  tool: RunTool
+  account: string | null
+  model: string | null
+  effort: string | null
+}
+
+/**
+ * Who does the work. CLI runs and in-app jobs (Python stage scripts now, 3D renders in M9) share one queue and the
+ * same cancel rules (plan 4-2, 3D note).
+ */
+export type RunWorker = { type: 'cli'; choice: RunChoice } | { type: 'app'; job: 'script' | 'render'; name: string }
+
+// ── 실행 시작 요청 ─────────────────────────────────────────
+
+export interface RunTarget {
+  root: string
+  assetId: string
+  stageId: StageId
+}
+
+/**
+ * What the run is asked to do.
+ * - `stage`: the stage's first run, as its stage guide says (01: candidates from the request text; 02/03: from the
+ *   confirmed input version).
+ * - `redo`: one of the four redo kinds. On 01 `design` says how many new candidates and from which one.
+ * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
+ */
+export type RunTask =
+  | { kind: 'stage'; design?: { count: number } }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo }
+  | { kind: 'check'; question: string }
+
+export interface RunStartRequest {
+  target: RunTarget
+  task: RunTask
+  worker: RunWorker
+  /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
+   * it shows up as an overlap or a plain human change when the result comes back). */
+  seenDraftHash: string | null
+}
+
+// ── 실행 상태 ──────────────────────────────────────────────
+
+/**
+ * - `queued`: waits in the queue (`RunView.ahead` runs before it).
+ * - `running`: the process or job is going.
+ * - `done`: ended with a result; see `RunView.decision`.
+ * - `failed`: ended without a usable result; the AI draft was thrown away, only the record stays.
+ * - `canceled`: the person canceled or redid; the key was cut, late results are refused.
+ */
+export type RunState = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+
+/** What happened to a done run's AI draft. `waiting`: the person has not chosen yet. */
+export type RunDecision = 'waiting' | 'accepted' | 'discarded'
+
+export interface RunProgress {
+  /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
+  done: number | null
+  total: number | null
+  /** The latest readable activity line (`명령 실행: …`, `시안 2장째 그리는 중`). */
+  lastLine: string
+  lastLineAt: string | null
+}
+
+export interface RunFailure {
+  /** One plain Korean sentence: why it stopped. */
+  reason: string
+  /** The CLI's own last error line, if any. */
+  detail: string | null
+}
+
+export interface RunView {
+  runId: string
+  /** 실행 7: per library, counts up, never reused. */
+  number: number
+  target: RunTarget
+  task: RunTask
+  worker: RunWorker
+  state: RunState
+  /** Cancel was pressed and the process has not exited yet. */
+  stopping: boolean
+  /** Runs ahead in the queue while `queued`; null otherwise. */
+  ahead: number | null
+  queuedAt: string
+  startedAt: string | null
+  endedAt: string | null
+  progress: RunProgress
+  /** The run's last report (남긴 말), or null. */
+  message: string | null
+  failure: RunFailure | null
+  /** Set for `canceled`: 사람이 취소함, 다시 요청으로 끊음. */
+  cancelReason: string | null
+  /** Set for `done`. */
+  decision: RunDecision | null
+  /** Draft hash the AI draft was copied from. */
+  baseHash: string | null
+  /** Tool calls refused by the key or the tool rules (`열쇠 밖 에셋`, `팔레트 밖 색`). */
+  refused: string[]
+  /** A result that came after cancel or after the key was cut; it was not taken (늦은 결과 거절). */
+  lateResultRefused: boolean
+}
+
+// ── 결과 ───────────────────────────────────────────────────
+
+/** One cell, per layer and frame, as the AI draft and the stage draft differ. */
+export interface RunCell {
+  layerId: string
+  frameId: string
+  x: number
+  y: number
+  /** Colour in the draft the AI draft was copied from (`#rrggbb` or null for clear). */
+  base: string | null
+  /** Colour in the AI draft. */
+  ai: string | null
+}
+
+/** A cell both the AI and the person changed since the copy, to different colours (겹친 칸). */
+export interface OverlapCell extends RunCell {
+  /** Colour the person put in the stage draft meanwhile. */
+  mine: string | null
+}
+
+export interface RunResult {
+  runId: string
+  /** Hash of the AI draft as the run left it. */
+  aiHash: string
+  /** Hash of the stage draft now; accepting checks it is still this. */
+  draftHash: string
+  /** Cells the AI changed that the person did not touch. Taken as they are. */
+  aiCells: RunCell[]
+  /** Cells the person changed meanwhile that the AI did not touch. Kept as they are. */
+  mineCount: number
+  /** Cells both changed to different colours. Each needs a choice before accepting. */
+  overlaps: OverlapCell[]
+  /** `painted` redo: changed cells outside the painted area (표시 밖에서 바뀐 칸). */
+  outsidePainted: CellPoint[]
+  /** 01: candidates the run added. */
+  candidateIds: string[]
+  /** The run's edit bundles in the AI draft: reasons per change (이유: …). */
+  edits: { id: string; reason: string; cells: number }[]
+  /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
+  beforePreview: string | null
+  afterPreview: string | null
+}
+
+// ── 받아들이기와 버리기 ────────────────────────────────────
+
+export interface OverlapPick {
+  layerId: string
+  frameId: string
+  x: number
+  y: number
+  keep: 'mine' | 'ai'
+}
+
+export interface RunAcceptRequest {
+  runId: string
+  /** `RunResult.aiHash` and `draftHash` the person looked at; anything changed since is refused. */
+  aiHash: string
+  draftHash: string
+  /** One pick per overlap cell; missing picks refuse the accept. */
+  picks: OverlapPick[]
+}
+
+export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }
+
+// ── 대기열 ─────────────────────────────────────────────────
+
+export interface RunQueueView {
+  /** How many runs go at once. */
+  limit: number
+  running: RunView[]
+  /** Queue order. */
+  waiting: RunView[]
+  /** Ended runs, newest first, capped. */
+  recent: RunView[]
+}
+
+export interface RunLogLine {
+  at: string
+  text: string
+}
+
+export interface RunLog {
+  runId: string
+  lines: RunLogLine[]
+  /** Raw CLI output file (capped), for 자세히. */
+  outputFile: string | null
+}
+
+// ── 창이 부르는 것 ─────────────────────────────────────────
+
+export interface AixelRunsApi {
+  startRun(request: RunStartRequest): Promise<RunActResult>
+  cancelRun(runId: string): Promise<RunActResult>
+  /** Null result while the run is not `done`. */
+  runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
+  acceptRun(request: RunAcceptRequest): Promise<RunActResult>
+  discardRun(runId: string): Promise<RunActResult>
+  /** Every run of the library (queue view). */
+  runQueue(root: string): Promise<RunQueueView>
+  /** Runs of one asset, newest first. */
+  assetRuns(root: string, assetId: string): Promise<RunView[]>
+  runLog(runId: string): Promise<RunLog | null>
+  onRunChanged(listener: (run: RunView) => void): () => void
+}
+
+export const RUN_IPC = {
+  start: 'runs:start',
+  cancel: 'runs:cancel',
+  result: 'runs:result',
+  accept: 'runs:accept',
+  discard: 'runs:discard',
+  queue: 'runs:queue',
+  assetRuns: 'runs:asset',
+  log: 'runs:log',
+  changed: 'runs:changed'
+} as const

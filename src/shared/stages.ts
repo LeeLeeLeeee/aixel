@@ -1,0 +1,316 @@
+/**
+ * M2 약속: 단계 그래프, 판, 다시 요청, 시안, 검사 (plan 4-5, 6-3). Plain data only: the window, the main process
+ * and the CLI use the same shapes. `src/core/stages/` (M2-stages) makes these values; the stage and library
+ * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
+ */
+
+/** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
+export interface CellPoint {
+  x: number
+  y: number
+}
+
+// ── 단계 그래프 ─────────────────────────────────────────────
+
+/** The pixel character's base line. Branches (joints, parts, directions, motions) get their own ids later. */
+export const PIXEL_CHARACTER_BASE = ['01-design', '02-pixel', '03-clean', '04-touch'] as const
+export type PixelCharacterBaseStage = (typeof PIXEL_CHARACTER_BASE)[number]
+
+/**
+ * Stage id as stored under `stages/<stageId>/`. The base line uses the ids above; later branches use their own
+ * (`05-joints`, `06-parts`, `07-directions`, `motion:<motionId>`), so this stays a string.
+ */
+export type StageId = string
+
+/** Which line of the graph a stage sits on (plan 4-5: the graph branches after 04). Only `base` exists in M2. */
+export type StageBranch = 'base' | 'rig' | 'directions' | 'motion'
+
+/** Who produces a stage's result. A person always confirms; this is who fills the draft first. */
+export type StageRunner = 'ai' | 'script' | 'human'
+
+export interface StageDef {
+  id: StageId
+  /** `01 디자인`, `02 픽셀`, `03 정리`, `04 손질`. */
+  label: string
+  branch: StageBranch
+  runner: StageRunner
+  /** Stages whose confirmed version this stage starts from. Empty for the first stage. */
+  inputs: StageId[]
+  /** Results are several candidates and the person picks one (01 디자인). */
+  candidates: boolean
+  /** Its draft opens in the editor for hand edits (04 손질). */
+  editable: boolean
+  /** After this stage is confirmed, the next stage starts by itself (02 → 03). It still keeps its own versions. */
+  autoNext: StageId | null
+}
+
+/** The stages of one asset, chosen by its kind and drawing method (plan 4-2: kind decides stages). */
+export interface StageGraph {
+  kind: string
+  method: string
+  stages: StageDef[]
+}
+
+// ── 판 ────────────────────────────────────────────────────
+
+/** A confirmed version another stage (or asset) was made from, pinned by hash. Same shape as core `InputRef`. */
+export interface InputVersionRef {
+  assetId: string
+  stageId: StageId
+  version: number
+  /** Document hash of that version. */
+  hash: string
+}
+
+/** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
+export interface StageVersionRow {
+  version: number
+  /** The versions it was made from: a 04 version names the 03 version its draft started at. */
+  inputs: InputVersionRef[]
+  /** The run whose result was taken into the draft last, or null when only a person or script filled it. */
+  runId: string | null
+  committedAt: string
+  documentHash: string
+  /** 01 디자인: which candidate became this version. */
+  candidateId: string | null
+  /** Sent to the game in an export bundle. */
+  exported: boolean
+  /** data: URL of the preview PNG, or null while it is not drawn yet. */
+  preview: string | null
+}
+
+// ── 단계 상태 ──────────────────────────────────────────────
+
+/**
+ * - `empty`: no draft, no version (실행 기다림 or 아직 결과 없음).
+ * - `working`: a draft exists and a run or a person is filling it (작업 중).
+ * - `review`: a result waits for the person (내 차례: 시안 고르기, 결과 확인, 확정). Failing blocking checks show
+ *   as 막힘 on top of this state (`StageView.blocked`).
+ * - `confirmed`: the latest version is locked and nothing newer is pending (확정).
+ * - `upstream-changed`: an input stage got a newer version than the one this stage used (앞이 바뀜).
+ */
+export type StageState = 'empty' | 'working' | 'review' | 'confirmed' | 'upstream-changed'
+
+/** 앞이 바뀜: which input moved, from which version to which. */
+export interface UpstreamChange {
+  stageId: StageId
+  /** The input version this stage's latest version and draft were made from. */
+  used: InputVersionRef
+  /** The newest confirmed version of that input. */
+  latest: InputVersionRef
+  /** Cells that differ between the two input versions (shown as orange squares). */
+  changedCells: CellPoint[]
+}
+
+/**
+ * The person's answer to 앞이 바뀜.
+ * - `keep`: keep using the old input; the mark goes away and `restart` stays possible later.
+ * - `restart`: a new draft from the new input, clean; the old draft or version is laid underneath as a reference layer.
+ */
+export type UpstreamChoice = 'keep' | 'restart'
+
+// ── 다시 요청 ──────────────────────────────────────────────
+
+/** Where a redo starts from: the current draft, or the stage's input version (clean). */
+export type RedoBase = 'draft' | 'input'
+
+/**
+ * 다시 요청 네 가지 (plan 4-5). Earlier tries stay: a redo never removes candidates, drafts or versions.
+ * - `reason`: the whole picture again with a reason added, from the current draft.
+ * - `painted`: only the painted cells, from the current draft. Zero cells cannot be sent.
+ * - `cuts`: only the chosen frames of a motion. M4; in M2 it is refused with a reason.
+ * - `restart`: from the input version, a clean draft. `reason` is optional.
+ */
+export type RedoRequest =
+  | { kind: 'reason'; reason: string }
+  | { kind: 'painted'; reason: string; cells: CellPoint[] }
+  | { kind: 'cuts'; reason: string; frameIds: string[] }
+  | { kind: 'restart'; reason: string | null }
+
+export const REDO_LABELS: Record<RedoRequest['kind'], string> = {
+  reason: '이유만 적고 다시',
+  painted: '칠한 곳만 다시',
+  cuts: '정한 컷만 다시',
+  restart: '처음부터 다시'
+}
+
+/** 01 디자인 asks for new candidates instead of rewriting one. */
+export interface DesignRedo {
+  /** How many new candidates to ask for. */
+  count: number
+  /** Redo one candidate (시안 2를 다시 요청), or null for fresh ones from the request text. */
+  fromCandidate: string | null
+}
+
+// ── 01 디자인 시안 ─────────────────────────────────────────
+
+export interface DesignCandidate {
+  id: string
+  /** 시안 1, 2, 3… in arrival order; never reused. */
+  number: number
+  /** The run that drew it, or null when the person added a picture by hand. */
+  runId: string | null
+  /** Tool that drew it: `claude`, `codex`, `agy`, or `human`. */
+  tool: string
+  /** The candidate it was redone from. */
+  fromCandidate: string | null
+  /** The run's note about it (실행 3 · Codex가 남긴 말: …), or null. */
+  note: string | null
+  /** Blob hash of the PNG in the asset's `blobs/`. */
+  blob: string
+  width: number
+  height: number
+  /** data: URL for the screen. */
+  preview: string | null
+  createdAt: string
+}
+
+export interface DesignCandidates {
+  /** Arrival order; new candidates are appended (이 줄 끝에 붙음). */
+  candidates: DesignCandidate[]
+  /** The candidate the person is looking at to confirm, or null. Picking does not confirm. */
+  pickedId: string | null
+  /** Candidate ids per confirmed 01 version. */
+  confirmed: { version: number; candidateId: string }[]
+}
+
+// ── 검사 ───────────────────────────────────────────────────
+
+/** 막음: the stage cannot be confirmed while it fails. 알림: shown only. */
+export type CheckLevel = 'block' | 'notice'
+
+export interface StageCheck {
+  id: string
+  /** Short name shown in the list (`관절 이름과 계층`). */
+  label: string
+  level: CheckLevel
+  ok: boolean
+  /** One plain sentence: what is wrong and where, or why it passed. */
+  text: string
+  /** Short amount at the row's end, unit included: `2칸`, `31개`, `2쌍`, `눈 3칸 · 앞니 3칸`, `칸 표시 없음`. */
+  amount: string
+  /** Where it found the problem (pressing the row moves to the first cell). Capped; see `cellCount`. */
+  cells: CellPoint[]
+  /** All places found, before the cap. */
+  cellCount: number
+  /** The frame the cells are on; null for single-frame stages. */
+  frameId: string | null
+  /** 01: the candidate it checked. */
+  candidateId: string | null
+  /** A proposal exists for these cells (정리 제안 있음); the editor shows it in the proposal row. */
+  proposalId: string | null
+}
+
+/** What was checked: the stage draft, a run's AI draft, or a confirmed version. */
+export type CheckSubject = { kind: 'draft' } | { kind: 'ai-draft'; runId: string } | { kind: 'version'; version: number }
+
+export interface CheckReport {
+  subject: CheckSubject
+  /** Hash of the document the checks read; a report for another hash is stale. */
+  documentHash: string
+  checkedAt: string
+  checks: StageCheck[]
+}
+
+/** A suggested change the person takes or drops cell by cell (plan 4-1 제안, e.g. outline cleanup). */
+export interface Proposal {
+  id: string
+  /** `둘레와 색이 다른 칸 · 정리 제안 있음`. */
+  label: string
+  reason: string
+  layerId: string
+  frameId: string
+  cells: { x: number; y: number; before: string | null; after: string | null }[]
+}
+
+// ── 게임 프로필이 없을 때 ──────────────────────────────────
+
+/** Size and palette a new pixel character uses, from a game profile or the defaults below. */
+export interface StageDefaults {
+  source: 'profile' | 'default'
+  /** The profile's game, or null for `default`. */
+  gameId: string | null
+  view: 'side' | 'top'
+  canvas: { width: number; height: number }
+  /** Character height in cells, from feet to the top of the head. */
+  characterHeight: number
+  /** Fixed palette, or null: 02 suggests one from the chosen design and the person edits it in the editor. */
+  palette: string[] | null
+  /** Upper bound for a suggested palette. */
+  maxColors: number
+}
+
+/** Used when the library has no game profile, or the asset was made with 프로필 없음. */
+export const NO_PROFILE_DEFAULTS: StageDefaults = {
+  source: 'default',
+  gameId: null,
+  view: 'side',
+  canvas: { width: 64, height: 64 },
+  characterHeight: 48,
+  palette: null,
+  maxColors: 32
+}
+
+// ── 단계 화면에 주는 값 ─────────────────────────────────────
+
+/** One stage as the stage screen and the library row read it. */
+export interface StageView {
+  assetId: string
+  def: StageDef
+  state: StageState
+  /** Failing blocking checks on what waits for confirmation (막힘 when > 0). */
+  blocked: number
+  versions: StageVersionRow[]
+  /** The draft, if any: where it started and whether it differs from the latest version. */
+  draft: {
+    documentHash: string
+    /** The version of this stage or the input version it started from (작업본 · 03 정리 v2에서 시작). */
+    startedFrom: InputVersionRef | null
+    /** Cells changed since it started (고친 칸 5개 · 확정 전). */
+    changedCells: number
+    preview: string | null
+  } | null
+  /** Set when `state` is `upstream-changed`. */
+  upstream: UpstreamChange[]
+  /** 01 디자인 only. */
+  design: DesignCandidates | null
+  checks: CheckReport | null
+  proposals: Proposal[]
+  /** The run on this stage that is queued, running, or whose result waits (from runs.ts), or null. */
+  activeRunId: string | null
+  /** Why 확정 is off, or null when the person may confirm (꺼진 버튼 옆의 까닭). */
+  confirmWhy: string | null
+  /** Why 다시 요청 is off, or null. */
+  redoWhy: string | null
+}
+
+export interface StageTarget {
+  root: string
+  assetId: string
+  stageId: StageId
+}
+
+export type StageResult = { ok: true; stage: StageView; message: string | null } | { ok: false; error: string; stage: StageView | null }
+
+export interface AixelStagesApi {
+  /** Every stage of an asset, graph order. */
+  listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
+  openStage(target: StageTarget): Promise<StageResult>
+  /** 01: look at a candidate before confirming. */
+  pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
+  /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
+  confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
+  /** The answer to 앞이 바뀜 for one input stage. */
+  chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
+  /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
+  onStageChanged(listener: (stage: StageView) => void): () => void
+}
+
+export const STAGE_IPC = {
+  list: 'stages:list',
+  open: 'stages:open',
+  pickCandidate: 'stages:pick-candidate',
+  confirm: 'stages:confirm',
+  chooseUpstream: 'stages:choose-upstream',
+  changed: 'stages:changed'
+} as const
