@@ -1,0 +1,83 @@
+import type { Grid } from '../../core/methods/pixel/tools'
+import type { EditorLayer, EditorView } from '../../shared/editor'
+
+/** Drawing the document's cells onto canvases at 1×. The window scales them up with smoothing off. */
+
+function rgb(hex: string): [number, number, number] {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+}
+
+const layerCanvases = new WeakMap<(string | null)[], HTMLCanvasElement>()
+
+/** A 1× canvas of one grid's cells. Cached per cells array, so unchanged layers are not redrawn. */
+export function cellsCanvas(width: number, height: number, cells: (string | null)[]): HTMLCanvasElement {
+  const cached = layerCanvases.get(cells)
+  if (cached) return cached
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  const image = ctx.createImageData(width, height)
+  cells.forEach((hex, i) => {
+    if (hex === null) return
+    const [r, g, b] = rgb(hex)
+    image.data.set([r, g, b, 255], i * 4)
+  })
+  ctx.putImageData(image, 0, 0)
+  layerCanvases.set(cells, canvas)
+  return canvas
+}
+
+export interface CompositeOptions {
+  /** Draw reference layers (half see-through, as in the design) — the canvas does, the 1× preview does not. */
+  references: boolean
+  /** "가려진 곳 보기": layers drawn after this one are faded so what they cover shows. */
+  fadeAbove: string | null
+}
+
+/** Draws the visible layers of the shown frame in drawing order. */
+export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, layers: Map<string, EditorLayer>, opts: CompositeOptions): void {
+  ctx.clearRect(0, 0, view.width, view.height)
+  let above = false
+  for (const id of view.drawOrder) {
+    const layer = layers.get(id)
+    if (!layer) continue
+    const faded = above
+    if (id === opts.fadeAbove) above = true
+    if (!layer.visible) continue
+    if (layer.kind === 'reference' && !opts.references) continue
+    ctx.globalAlpha = layer.kind === 'reference' ? 0.45 : faded ? 0.25 : 1
+    ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0)
+  }
+  ctx.globalAlpha = 1
+}
+
+/** The colour seen at a cell: the front-most visible layer that has one there (reference layers included). */
+export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number): string | null {
+  if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
+  for (const id of [...view.drawOrder].reverse()) {
+    const layer = layers.get(id)
+    if (!layer?.visible) continue
+    const hex = layer.cells[y * view.width + x]
+    if (hex) return hex
+  }
+  return null
+}
+
+/** The body picture (no reference layers), as the 1× preview and the before/after count see it. */
+export function compositeCells(view: EditorView, layers: Map<string, EditorLayer>): (string | null)[] {
+  const out = new Array<string | null>(view.width * view.height).fill(null)
+  for (const id of view.drawOrder) {
+    const layer = layers.get(id)
+    if (!layer?.visible || layer.kind === 'reference') continue
+    layer.cells.forEach((hex, i) => {
+      if (hex !== null) out[i] = hex
+    })
+  }
+  return out
+}
+
+export function gridOf(view: EditorView, layer: EditorLayer): Grid {
+  return { width: view.width, height: view.height, cells: layer.cells }
+}

@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react'
+import { normalizeHex } from '../../core/methods/pixel/tools'
+import type { EditorHistoryRow, EditorLayer, EditorView } from '../../shared/editor'
+import { cellsCanvas } from './paint'
+
+const EYE_ON = 'M2.5 10 C5 5.5 15 5.5 17.5 10 C15 14.5 5 14.5 2.5 10 Z M7.8 10 A2.2 2.2 0 1 0 12.2 10 A2.2 2.2 0 1 0 7.8 10'
+const EYE_OFF = 'M2.5 10 C5 5.5 15 5.5 17.5 10 C15 14.5 5 14.5 2.5 10 Z M4 16 L16 4'
+
+function Swatch({ hex }: { hex: string }): React.JSX.Element {
+  return (
+    <span className="nowrap">
+      <span aria-hidden="true" className="ed-inline-chip" style={{ background: hex }} />
+      {hex}
+    </span>
+  )
+}
+
+/** What the palette's message box shows. Kept in a fixed-height box so nothing below moves. */
+export type PaletteNote =
+  | { kind: 'none' }
+  | { kind: 'refused'; picked: string; nearest: string | null; from: string }
+  | { kind: 'nearest'; color: string }
+  | { kind: 'form'; mode: 'add' | 'edit' }
+
+interface PaletteProps {
+  view: EditorView
+  color: string | null
+  note: PaletteNote
+  onPick: (hex: string) => void
+  onNote: (note: PaletteNote) => void
+  onAdd: (hex: string) => void
+  onEdit: (from: string, to: string) => void
+}
+
+export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit }: PaletteProps): React.JSX.Element {
+  const [text, setText] = useState('')
+  const parsed = normalizeHex(text)
+  const formWhy = parsed === null ? '#rrggbb 꼴로 적어 주세요' : view.palette.includes(parsed) ? '이미 팔레트에 있는 색입니다' : null
+
+  useEffect(() => {
+    if (note.kind === 'form') setText(note.mode === 'edit' && color ? color : '')
+  }, [note, color])
+
+  const submit = (): void => {
+    if (!parsed || formWhy) return
+    if (note.kind === 'form' && note.mode === 'edit' && color) onEdit(color, parsed)
+    else onAdd(parsed)
+    onNote({ kind: 'none' })
+  }
+
+  return (
+    <section className="ed-side-sec">
+      <div className="ed-side-head">
+        <h2>팔레트</h2>
+        <span className="dim-text">{view.palette.length}색 · 밖의 색은 칠하지 않습니다</span>
+      </div>
+      <div className="ed-swatches">
+        {view.palette.map((hex) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={hex}
+            aria-pressed={hex === color}
+            className="ed-swatch"
+            style={{ background: hex, boxShadow: hex === color ? '0 0 0 1px #000000, 0 0 0 3px #ffffff' : 'none' }}
+            onClick={() => onPick(hex)}
+          />
+        ))}
+      </div>
+      <div className="ed-current">
+        <span aria-hidden="true" className="ed-current-chip" style={{ background: color ?? 'transparent' }} />
+        <span className="mono">{color ?? '색 없음'}</span>
+        <span className="dim-text">{color ? '칠할 색' : '팔레트에서 색을 골라 주세요'}</span>
+        <span className="ed-current-actions">
+          <button type="button" className="ed-btn-sm" onClick={() => onNote({ kind: 'form', mode: 'add' })}>
+            색 추가
+          </button>
+          <button type="button" className="ed-btn-sm" disabled={!color} onClick={() => onNote({ kind: 'form', mode: 'edit' })}>
+            이 색 고치기
+          </button>
+        </span>
+      </div>
+      <div className="ed-pal-note">
+        {note.kind === 'refused' ? (
+          <>
+            <p>
+              거절함 · 스포이트로 {note.from}에서 집은 <Swatch hex={note.picked} />는 팔레트에 없어 칠할 수 없습니다.
+              {note.nearest ? (
+                <>
+                  {' '}
+                  가장 가까운 팔레트 색은 <Swatch hex={note.nearest} />입니다.
+                </>
+              ) : null}
+            </p>
+            {note.nearest ? (
+              <button type="button" className="ed-btn-sm" onClick={() => note.nearest && onPick(note.nearest)}>
+                <span aria-hidden="true" className="ed-inline-chip" style={{ background: note.nearest }} />
+                가장 가까운 색 쓰기
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        {note.kind === 'nearest' ? (
+          <p>
+            가장 가까운 색 <Swatch hex={note.color} />를 골랐습니다. 이 색으로 칠합니다.
+          </p>
+        ) : null}
+        {note.kind === 'form' ? (
+          <>
+            <p>{note.mode === 'add' ? '팔레트에 넣을 색' : `${color ?? ''}을 바꿀 색 · 이 색으로 칠한 칸도 함께 바뀝니다`}</p>
+            <div className="ed-form-row">
+              <input type="color" aria-label="색 고르기" value={parsed ?? '#000000'} onChange={(e) => setText(e.target.value)} />
+              <input
+                className="ed-input mono"
+                aria-label="색 값"
+                value={text}
+                placeholder="#rrggbb"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submit()
+                  if (e.key === 'Escape') onNote({ kind: 'none' })
+                }}
+              />
+              <button type="button" className="ed-btn-sm" disabled={formWhy !== null} onClick={submit}>
+                {note.mode === 'add' ? '넣기' : '바꾸기'}
+              </button>
+              <button type="button" className="ed-btn-sm" onClick={() => onNote({ kind: 'none' })}>
+                그만두기
+              </button>
+            </div>
+            <p className="dim-text">{text && formWhy ? formWhy : ' '}</p>
+          </>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
+interface LayerProps {
+  view: EditorView
+  activeId: string | null
+  onActive: (id: string) => void
+  onVisible: (layer: EditorLayer) => void
+  onMove: (layer: EditorLayer, delta: 1 | -1) => void
+  onRename: (layer: EditorLayer, name: string) => void
+  onAdd: (kind: 'pixel' | 'fx') => void
+  onAddReference: () => void
+}
+
+function layerNote(layer: EditorLayer, active: boolean): string {
+  if (!layer.visible) return '숨김'
+  if (layer.lockedWhy) return '보임 · 편집 안 함'
+  return active ? '보임 · 고치는 중' : '보임'
+}
+
+export function LayersPanel(props: LayerProps): React.JSX.Element {
+  const { view, activeId } = props
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const top = [...view.layers].reverse()
+  const active = view.layers.find((l) => l.id === activeId) ?? null
+  const index = active ? view.layers.indexOf(active) : -1
+
+  useEffect(() => {
+    if (renaming) inputRef.current?.select()
+  }, [renaming])
+
+  const finish = (): void => {
+    const layer = view.layers.find((l) => l.id === renaming)
+    if (layer && name.trim() && name.trim() !== layer.name) props.onRename(layer, name)
+    setRenaming(null)
+  }
+
+  return (
+    <section className="ed-side-sec ed-side-grow">
+      <div className="ed-side-head">
+        <h2>레이어</h2>
+        <span className="dim-text">위가 앞 · 두 번 누르면 이름 바꾸기</span>
+      </div>
+      <ul className="ed-layers">
+        {top.map((layer) => {
+          const on = layer.id === activeId
+          return (
+            <li key={layer.id} className="ed-layer-row" style={{ background: on ? '#262626' : 'transparent' }}>
+              <button
+                type="button"
+                className="ed-eye"
+                aria-label={`${layer.name} ${layer.visible ? '숨기기' : '보이기'}`}
+                aria-pressed={layer.visible}
+                style={{ color: layer.visible ? '#ffffff' : '#8f8f8f' }}
+                onClick={() => props.onVisible(layer)}
+              >
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20">
+                  <path d={layer.visible ? EYE_ON : EYE_OFF} />
+                </svg>
+              </button>
+              <span className="ed-kind">{layer.kindLabel}</span>
+              {renaming === layer.id ? (
+                <input
+                  ref={inputRef}
+                  className="ed-input ed-rename"
+                  aria-label="레이어 이름"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onBlur={finish}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') finish()
+                    if (e.key === 'Escape') setRenaming(null)
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="ed-layer-name"
+                  style={{ fontWeight: on ? 600 : 400 }}
+                  onClick={() => props.onActive(layer.id)}
+                  onDoubleClick={() => {
+                    setName(layer.name)
+                    setRenaming(layer.id)
+                  }}
+                >
+                  {layer.name}
+                </button>
+              )}
+              <span className="ed-layer-note">{layerNote(layer, on)}</span>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="ed-layer-actions">
+        <button type="button" className="ed-btn-sm" disabled={!active || index === view.layers.length - 1} onClick={() => active && props.onMove(active, 1)}>
+          앞으로
+        </button>
+        <button type="button" className="ed-btn-sm" disabled={!active || index === 0} onClick={() => active && props.onMove(active, -1)}>
+          뒤로
+        </button>
+        <button type="button" className="ed-btn-sm" onClick={() => props.onAdd('pixel')}>
+          새 레이어
+        </button>
+        <button type="button" className="ed-btn-sm" onClick={() => props.onAdd('fx')}>
+          새 이펙트
+        </button>
+        <button type="button" className="ed-btn-sm" onClick={props.onAddReference}>
+          밑그림 깔기
+        </button>
+      </div>
+      <p className="dim-text ed-layer-why">{active?.lockedWhy ?? ' '}</p>
+    </section>
+  )
+}
+
+function when(iso: string, now: number): string {
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60000)
+  if (minutes < 1) return '방금'
+  if (minutes < 60) return `${minutes}분 전`
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}시간 전`
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`
+}
+
+interface HistoryProps {
+  rows: EditorHistoryRow[]
+  canUndo: boolean
+  canRedo: boolean
+  onUndo: () => void
+  onRedo: () => void
+}
+
+export function HistoryPanel({ rows, canUndo, canRedo, onUndo, onRedo }: HistoryProps): React.JSX.Element {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  useEffect(() => setNow(Date.now()), [rows])
+  return (
+    <section className="ed-history">
+      <div className="ed-history-head">
+        <h2>편집 기록</h2>
+        <span className="dim-text">수정 {rows.length}건 · 사람과 AI가 같은 기록에 남습니다</span>
+        <div className="ed-history-btns">
+          <button type="button" className="ed-btn-sm" disabled={!canUndo} onClick={onUndo}>
+            되돌리기
+          </button>
+          <button type="button" className="ed-btn-sm" disabled={!canRedo} onClick={onRedo}>
+            다시 하기
+          </button>
+        </div>
+      </div>
+      <div aria-hidden="true" className="ed-history-cols">
+        <span />
+        <span>누가</span>
+        <span>이유</span>
+        <span className="right">칸 수</span>
+        <span className="right">언제</span>
+      </div>
+      <ol className="ed-history-list">
+        {rows.length === 0 ? <li className="ed-history-empty">아직 고친 것이 없습니다</li> : null}
+        {rows.map((row, i) => (
+          <li key={row.id} className="ed-history-row">
+            <span className="dim-text">{rows.length - i}</span>
+            <span className="strong nowrap">{row.who}</span>
+            <span className="ed-why">
+              <span title={row.reason} className="ed-why-text">
+                {row.reason}
+              </span>
+              {i === 0 ? <span className="ed-why-note">← 되돌리면 이 줄이 빠집니다</span> : null}
+            </span>
+            <span className="dim-text right">{row.amount}</span>
+            <span className="dim-text right nowrap">{when(row.at, now)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+/** 1× pictures on a dark and a light background, so the real size is always in view. */
+export function OneXPreview({ view, cells }: { view: EditorView; cells: (string | null)[] }): React.JSX.Element {
+  const dark = useRef<HTMLCanvasElement>(null)
+  const light = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    for (const ref of [dark, light]) {
+      const ctx = ref.current?.getContext('2d')
+      if (!ctx) continue
+      ctx.clearRect(0, 0, view.width, view.height)
+      ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0)
+    }
+  }, [view, cells])
+  return (
+    <div className="ed-preview">
+      <span className="ed-preview-label">1배 미리보기</span>
+      <figure>
+        <span className="ed-preview-box" style={{ background: '#0b0f15' }}>
+          <canvas ref={dark} width={view.width} height={view.height} />
+        </span>
+        <figcaption>어두운 배경</figcaption>
+      </figure>
+      <figure>
+        <span className="ed-preview-box" style={{ background: '#e5e5e5' }}>
+          <canvas ref={light} width={view.width} height={view.height} />
+        </span>
+        <figcaption>밝은 배경</figcaption>
+      </figure>
+      {view.frameNote ? <span className="dim-text ed-preview-note">{view.frameNote}</span> : null}
+    </div>
+  )
+}

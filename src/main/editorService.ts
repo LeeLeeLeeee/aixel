@@ -1,0 +1,218 @@
+import { watch, type FSWatcher } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { basename, extname } from 'node:path'
+import { openAsset, type AssetHandle } from '../core/asset'
+import type { EditChange, Author } from '../core/edits'
+import { openLibrary } from '../core/library'
+import type { MethodContext } from '../core/method'
+import type { CellsChange } from '../core/methods/pixel/cells'
+import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
+import type { Layer, PixelDocument } from '../core/methods/pixel/document'
+import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
+import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
+import { decodePng } from '../core/png'
+import { documentHash, StageStore } from '../core/stage'
+import type { EditorAction, EditorHistoryRow, EditorLayer, EditorView } from '../shared/editor'
+
+const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
+const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑그림', 'rig-part': '부위' }
+const HISTORY_ROWS = 200
+const STALE = '그사이 작업본이 바뀌었습니다'
+const BEFORE_MISMATCH = '칸의 지금 색이 before와 달라'
+
+/** Edits refused because someone else changed the same cells first. */
+export class ConflictError extends Error {}
+
+function whoLabel(author: Author): string {
+  if (author === 'human') return '사람'
+  if (author.startsWith('run:')) return `실행 ${author.slice(4, 12)}`
+  return `도구 · ${author.slice(5)}`
+}
+
+function lockedWhy(layer: Layer): string | null {
+  if (layer.kind === 'reference') return '밑그림 레이어는 밑에 깔아 보기만 하고 고치지 않습니다'
+  if (layer.kind === 'rig-part') return '부위 레이어는 부위 화면에서 고칩니다'
+  return null
+}
+
+/**
+ * One open editor: an asset's 04 손질 draft. People's edits are applied on top of whatever the draft is now, so
+ * an AI edit elsewhere on the picture does not block them; only edits to the same cells are refused (their
+ * `before` no longer matches).
+ */
+export class EditorSession {
+  private watcher: FSWatcher | null = null
+  private timer: NodeJS.Timeout | null = null
+  private lastHash = ''
+
+  private constructor(
+    readonly root: string,
+    readonly asset: AssetHandle,
+    readonly stage: StageStore<PixelDocument>
+  ) {}
+
+  static async open(root: string, assetId: string): Promise<EditorSession> {
+    const lib = await openLibrary(root)
+    const asset = await openAsset(lib, assetId)
+    if (asset.meta.method !== 'pixel') throw new Error(`픽셀 편집기는 픽셀 에셋만 엽니다(이 에셋: ${asset.meta.method})`)
+    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    if (!(await stage.hasDraft())) {
+      const latest = await stage.latestVersion()
+      if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
+      await stage.createDraft(latest.document, 'human')
+    }
+    return new EditorSession(lib.root, asset, stage)
+  }
+
+  private get ctx(): MethodContext {
+    return { blobs: this.asset.blobs }
+  }
+
+  async document(): Promise<PixelDocument> {
+    return (await this.stage.readDraft()).document
+  }
+
+  async view(): Promise<EditorView> {
+    const draft = await this.stage.readDraft()
+    const doc = draft.document
+    const frameId = doc.frames[0].id
+    const layers: EditorLayer[] = []
+    for (const layer of doc.layers) {
+      const grid = await layerGrid(doc, this.ctx, layer, frameId)
+      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer), cells: grid.cells })
+    }
+    const history: EditorHistoryRow[] = []
+    for (const id of draft.history.done.slice(-HISTORY_ROWS).reverse()) {
+      const bundle = await this.stage.readEdit(id)
+      const cells = bundle.changes.reduce((sum, c) => sum + (c.type === 'cells' ? (c as CellsChange).cells.length : 0), 0)
+      history.push({ id, who: whoLabel(bundle.author), reason: bundle.reason, amount: cells > 0 ? `${cells}칸` : '-', at: bundle.at })
+    }
+    const hash = documentHash(doc)
+    const latest = await this.stage.latestVersion()
+    const same = latest !== null && latest.documentHash === hash
+    this.lastHash = hash
+    return {
+      root: this.root,
+      assetId: this.asset.meta.assetId,
+      assetName: this.asset.meta.name,
+      stageLabel: STAGE_LABELS[this.stage.stageId] ?? this.stage.stageId,
+      width: doc.width,
+      height: doc.height,
+      palette: doc.palette,
+      frameId,
+      frameNote: doc.frames.length > 1 ? `프레임 ${doc.frames.length}개 중 첫 프레임 · 다른 프레임은 동작 화면에서 고칩니다` : null,
+      layers,
+      drawOrder: drawOrder(doc, frameId),
+      docHash: hash,
+      history,
+      canUndo: draft.history.done.length > 0,
+      canRedo: draft.history.undone.length > 0,
+      stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `v${latest.version} 확정 · 작업본과 같음` : `작업본에 저장됨 · v${latest.version} 뒤로 고친 것 있음`,
+      commitWhy: same ? `작업본이 v${latest?.version} 확정 판과 같아 확정할 것이 없습니다` : null,
+      compare: latest
+        ? { label: `확정한 판 v${latest.version}`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, latest.document.frames[0].id, PREVIEW_KINDS)).cells }
+        : null
+    }
+  }
+
+  /** Applies one action as one edit bundle by a person. Nothing is recorded when it changes nothing. */
+  async act(action: EditorAction): Promise<void> {
+    const doc = await this.document()
+    const { changes, reason } = await this.changesFor(doc, action)
+    if (changes.length === 0) return
+    await this.applyHuman(changes, reason)
+  }
+
+  async addReference(pngPath: string): Promise<void> {
+    const bytes = await readFile(pngPath)
+    decodePng(bytes)
+    const ref = await this.asset.blobs.put(bytes, 'png')
+    const name = basename(pngPath, extname(pngPath)).normalize('NFC')
+    const { changes } = addReferenceLayer(await this.document(), ref, name)
+    await this.applyHuman(changes, `밑그림 깔기: ${name}`)
+  }
+
+  private async changesFor(doc: PixelDocument, action: EditorAction): Promise<{ changes: EditChange[]; reason?: string }> {
+    switch (action.type) {
+      case 'cells': {
+        const change: CellsChange = { type: 'cells', layerId: action.layerId, frameId: doc.frames[0].id, cells: action.cells }
+        return { changes: action.cells.length === 0 ? [] : [change], reason: action.reason }
+      }
+      case 'addColor':
+        return { changes: addPaletteColor(doc, action.color), reason: `팔레트에 색 추가 ${action.color}` }
+      case 'editColor':
+        return { changes: await editPaletteColor(doc, this.ctx, action.from, action.to), reason: `팔레트 색 고침 ${action.from} → ${action.to}` }
+      case 'renameLayer':
+        return { changes: renameLayer(doc, action.layerId, action.name), reason: `레이어 이름 바꿈: ${action.name.trim()}` }
+      case 'setLayerVisible':
+        return { changes: setLayerVisible(doc, action.layerId, action.visible), reason: action.visible ? '레이어 보이기' : '레이어 숨기기' }
+      case 'moveLayer':
+        return { changes: moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
+      case 'addLayer': {
+        const { changes } = addLayer(doc, action.kind, action.name)
+        return { changes, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
+      }
+    }
+  }
+
+  /**
+   * People's edits go on the draft as it is now (fresh hash). If another writer saves in between, try once more;
+   * cells someone else changed first fail their `before` check and are refused as a conflict.
+   */
+  private async applyHuman(changes: EditChange[], reason?: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      const baseHash = documentHash(await this.document())
+      try {
+        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash, changes })
+        if (bundle) this.lastHash = bundle.afterHash
+        return
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message.includes(STALE) && attempt === 0) continue
+        if (message.includes(BEFORE_MISMATCH)) throw new ConflictError(`다른 쪽(AI나 다른 창)이 같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다. ${message.slice(message.indexOf(':') + 1).trim()}`)
+        throw error
+      }
+    }
+  }
+
+  async undo(): Promise<string | null> {
+    const bundle = await this.stage.undo()
+    if (bundle) this.lastHash = bundle.beforeHash
+    return bundle ? `되돌림: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
+  }
+
+  async redo(): Promise<string | null> {
+    const bundle = await this.stage.redo()
+    if (bundle) this.lastHash = bundle.afterHash
+    return bundle ? `다시 함: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
+  }
+
+  /** Only a person confirms; the caller asks first. */
+  async commit(): Promise<number> {
+    return (await this.stage.commitVersion('human')).version
+  }
+
+  /** Calls `onOutside` when draft.json changes and the change did not come from this session's last view. */
+  watch(onOutside: () => void): void {
+    this.watcher?.close()
+    this.watcher = watch(this.stage.dir, (_event, name) => {
+      if (name !== 'draft.json') return
+      if (this.timer) clearTimeout(this.timer)
+      this.timer = setTimeout(() => void this.checkOutside(onOutside), 150)
+    })
+  }
+
+  private async checkOutside(onOutside: () => void): Promise<void> {
+    try {
+      if (documentHash(await this.document()) !== this.lastHash) onOutside()
+    } catch {
+      // draft.json is replaced by rename; a read in between can fail. The next event reads it again.
+    }
+  }
+
+  close(): void {
+    this.watcher?.close()
+    this.watcher = null
+    if (this.timer) clearTimeout(this.timer)
+  }
+}
