@@ -60,6 +60,8 @@ async function build(temp: string): Promise<{ root: string; stage: StageStore<Pi
 }
 
 const ids = async (stage: StageStore<PixelDocument>): Promise<string[]> => (await stage.readDraft()).document.frames.map((f) => f.id)
+/** Edits saved in the draft; the history list on screen shows only the latest rows. */
+const edits = async (stage: StageStore<PixelDocument>): Promise<number> => (await stage.readDraft()).history.done.length
 
 async function drawAt(page: Page, x: number, y: number): Promise<void> {
   const box = await page.locator('.ed-hit').boundingBox()
@@ -87,7 +89,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await expect(page.locator('.ed-tl-cutbox')).toHaveCount(8)
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 반복')
     await expect(page.getByRole('button', { name: '이 컷 되돌리기' })).toBeDisabled()
-    await expect(page.getByText('되돌리기 꺼짐: 확정한 판 v1과 같습니다', { exact: false })).toBeVisible()
+    await expect(page.getByText('이 컷의 칸과 시간이 확정한 판 v1과 같습니다', { exact: true })).toBeVisible()
     // The view (timeline and history) comes in one answer, so the history is read in full by now.
     const count = await rows.count()
     expect(count).toBeGreaterThanOrEqual(9)
@@ -117,6 +119,13 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await ms.fill('0')
     await ms.press('Enter')
     await expect(page.locator('.ed-msg-refused')).toContainText('1–60000ms')
+    // Escape leaves the box without saving what was typed.
+    const timed = await edits(stage)
+    await ms.fill('300')
+    await ms.press('Escape')
+    await expect(ms).toHaveValue('200')
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 200ms')
+    expect(await edits(stage)).toBe(timed)
 
     // Duplicate: a 9th cut right after it, inside the walk; then move it to the front and delete it.
     await page.getByRole('button', { name: '복제' }).click()
@@ -135,7 +144,23 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     // 앞 컷 겹쳐 보기: off on the first cut, with its reason; on for cut 2.
     await page.getByRole('button', { name: '컷 1', exact: true }).click()
     await expect(page.getByRole('button', { name: /앞 컷 겹쳐 보기/ })).toBeDisabled()
+    await expect(page.getByText('첫 컷이라 앞으로 옮길 수 없습니다', { exact: true })).toBeVisible()
     await page.keyboard.press('.')
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 2 · 60ms')
+
+    // A stroke begun on cut 2 is saved on cut 2 even when . shows cut 3 before the pointer lifts.
+    const box = await page.locator('.ed-hit').boundingBox()
+    if (!box) throw new Error('no canvas')
+    const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+    const drawn = await edits(stage)
+    await page.mouse.move(box.x + zoom * 1.5, box.y + zoom * 1.5)
+    await page.mouse.down()
+    await page.keyboard.press('.')
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 3 · 90ms')
+    await page.mouse.up()
+    await expect(rows.first()).toContainText('컷 2 · 손으로 고침')
+    expect(await edits(stage)).toBe(drawn + 1)
+    await page.keyboard.press(',')
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 2 · 60ms')
     await page.getByRole('button', { name: /앞 컷 겹쳐 보기/ }).click()
     await expect(page.getByRole('button', { name: /앞 컷 겹쳐 보기/ })).toContainText('켬')
@@ -164,20 +189,51 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     if (shots) await page.screenshot({ path: join(shots, '3-2c-motion-edit.png') })
     await dialog.getByRole('button', { name: '저장' }).click()
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 한 번')
+    // Played once, the preview stops after the last cut (60+90+200+80+70+110+140 = 750ms).
+    await page.getByRole('button', { name: '재생' }).click()
+    await expect(page.getByRole('button', { name: '멈춤' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '재생' })).toBeVisible({ timeout: 3000 })
     await page.getByRole('button', { name: '컷 1', exact: true }).click()
     await page.getByRole('button', { name: '동작 만들기' }).click()
     await expect(dialog.getByRole('button', { name: '만들기' })).toBeDisabled()
     await dialog.getByRole('textbox', { name: '이름' }).fill('서 있기')
     await dialog.getByRole('button', { name: '만들기' }).click()
-    await expect(page.locator('.ed-tl-tag')).toHaveText(['걷기 · 한 번', '서 있기 · 반복'])
+    await expect(page.locator('.ed-tl-tag')).toHaveText(['서 있기 · 반복', '걷기 · 한 번'])
     await expect(page.locator('.ed-tl-title')).toHaveText('서 있기 · 1컷 · 1배')
     const doc = (await stage.readDraft()).document
     expect(doc.tags.map((t) => [t.name, t.from, t.to, t.repeat])).toEqual([['걷기', start[1], start[7], 1], ['서 있기', start[0], start[0], 0]])
     if (shots) await page.screenshot({ path: join(shots, '3-2d-two-motions.png') })
 
+    // A second motion over the same cuts: both names stay on the bar, and the play list picks either.
+    await page.getByRole('button', { name: '컷 2', exact: true }).click()
+    await page.getByRole('button', { name: '동작 만들기' }).click()
+    await dialog.getByRole('textbox', { name: '이름' }).fill('뛰기')
+    await dialog.getByRole('combobox', { name: '끝 컷' }).selectOption({ label: '컷 8' })
+    await dialog.getByRole('button', { name: '만들기' }).click()
+    await expect(page.locator('.ed-tl-tag')).toHaveText(['서 있기 · 반복', '걷기 2–8 · 한 번', '뛰기 2–8 · 반복'])
+    const pickPlay = page.getByRole('combobox', { name: '재생할 동작' })
+    await expect(pickPlay).toHaveValue('걷기')
+    await pickPlay.selectOption('뛰기')
+    await expect(pickPlay).toHaveValue('뛰기')
+    if (shots) await page.screenshot({ path: join(shots, '3-2e-overlapping-motions.png') })
+
+    // Arrows in the motion range list stay in the list; no cell moves.
+    const kept = await edits(stage)
+    await page.getByRole('button', { name: '걷기 2–8 · 한 번' }).click()
+    await dialog.getByRole('combobox', { name: '첫 컷' }).focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowLeft')
+    await dialog.getByRole('button', { name: '닫기' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(await edits(stage)).toBe(kept)
+
     // Undo goes back through motion, cut and time edits in turn.
-    await page.getByRole('button', { name: '되돌리기', exact: true }).click()
-    await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+    const undo = page.getByRole('button', { name: '되돌리기', exact: true })
+    await undo.click()
+    await expect(page.locator('.ed-tl-tag')).toHaveText(['서 있기 · 반복', '걷기 · 한 번'])
+    await undo.click()
+    await expect(page.locator('.ed-tl-tag')).toHaveText(['걷기 · 한 번'])
+    await undo.click()
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 반복')
     await app.close()
   } finally {

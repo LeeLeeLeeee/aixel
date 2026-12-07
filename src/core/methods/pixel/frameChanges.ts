@@ -70,11 +70,11 @@ function listChanges(doc: PixelDocument, next: { frames?: Frame[]; tags?: FrameT
 }
 
 /** Inserting at `at` joins the tags of the cut before it (a tag ending right before `at` grows). */
+/** A cut put inside a tag (after its first cut, up to its last) joins it; one put before the tag or right after its end does not. */
 function rangesAfterInsert(ranges: TagRange[], at: number): TagRange[] {
   return ranges.map((r) => {
-    if (at === 0 && r.start === 0) return { ...r, end: r.end + 1 }
     if (at <= r.start) return { ...r, start: r.start + 1, end: r.end + 1 }
-    if (at <= r.end + 1) return { ...r, end: r.end + 1 }
+    if (at <= r.end) return { ...r, end: r.end + 1 }
     return r
   })
 }

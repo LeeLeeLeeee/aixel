@@ -62,7 +62,7 @@ describe('frame changes', () => {
     expect(ids((await stage.readDraft()).document)).toEqual([copy, made, 'f1'])
   })
 
-  it('moves tags with their cuts: insert grows, delete shrinks, an emptied tag goes', async () => {
+  it('moves tags with their cuts: insert inside grows, after the end does not, delete shrinks, an emptied tag goes', async () => {
     const stage = await setup()
     let second = ''
     let doc = await edit(stage, (d) => {
@@ -72,16 +72,30 @@ describe('frame changes', () => {
     })
     doc = await edit(stage, (d) => addTag(d, { name: '걷기', from: 'f1', to: second }))
     expect(doc.tags[0]).toMatchObject({ name: '걷기', from: 'f1', to: second, direction: 'forward', repeat: 0 })
+    let after = ''
+    doc = await edit(stage, (d) => {
+      const r = duplicateFrame(d, second)
+      after = r.frameId
+      return r.changes
+    })
+    expect(doc.tags[0].to).toBe(second)
+    expect(tagsOf(doc, after)).toEqual([])
     let third = ''
     doc = await edit(stage, (d) => {
-      const r = addFrame(d)
+      const r = addFrame(d, { at: 1 })
       third = r.frameId
       return r.changes
     })
-    expect(doc.tags[0].to).toBe(third)
+    expect(ids(doc)).toEqual(['f1', third, second, after])
     expect(tagsOf(doc, third)).toEqual(['걷기'])
+    // Moving keeps the tag's places: the cut moved out leaves it, the cut pushed in joins it.
+    doc = await edit(stage, (d) => moveFrame(d, second, 3))
+    expect(ids(doc)).toEqual(['f1', third, after, second])
+    expect(doc.tags[0]).toMatchObject({ from: 'f1', to: after })
     doc = await edit(stage, (d) => deleteFrame(d, third))
-    expect(doc.tags[0].to).toBe(second)
+    doc = await edit(stage, (d) => deleteFrame(d, after))
+    expect(ids(doc)).toEqual(['f1', second])
+    expect(doc.tags[0]).toMatchObject({ from: 'f1', to: 'f1' })
     expect(() => addTag(doc, { name: '걷기', from: 'f1', to: 'f1' })).toThrow('같은 이름')
     expect(() => addTag(doc, { name: '뛰기', from: second, to: 'f1' })).toThrow('뒤에')
     doc = await edit(stage, (d) => renameTag(d, '걷기', '서 있기'))
