@@ -10,6 +10,7 @@ import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
+import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 import { runExportPng } from './commands/export-png'
 import { runImportAseprite } from './commands/import-aseprite'
 
@@ -26,7 +27,7 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
-`
+${AI_USAGE}`
 
 interface Parsed {
   positional: string[]
@@ -114,6 +115,7 @@ async function run(argv: string[]): Promise<void> {
       return
     }
     default:
+      if (command && AI_COMMANDS[command]) return AI_COMMANDS[command]({ positional, options })
       console.log(USAGE)
       if (command && command !== 'help' && command !== '--help') process.exitCode = 1
   }

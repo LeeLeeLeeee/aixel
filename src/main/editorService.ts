@@ -11,7 +11,7 @@ import type { Layer, PixelDocument } from '../core/methods/pixel/document'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
-import { documentHash, StageStore } from '../core/stage'
+import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorHistoryRow, EditorLayer, EditorView } from '../shared/editor'
 
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질' }
@@ -194,7 +194,7 @@ export class EditorSession {
       return (await this.stage.commitVersion('human', [], seenHash)).version
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (message.includes(CHANGED_BEFORE_COMMIT)) throw new ConflictError(message)
+      if (message.includes(CHANGED_BEFORE_COMMIT) || message.includes(COMMIT_BLOCKED)) throw new ConflictError(message)
       throw error
     }
   }

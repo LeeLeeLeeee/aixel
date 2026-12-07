@@ -154,6 +154,18 @@ describe('editor session', () => {
     expect(view.compare?.label).toBe('확정한 판 v1')
   })
 
+  it('refuses to confirm while a blocking check fails and says why in words', async () => {
+    const { session, ai } = await setup()
+    await aiPaint(ai, 0, 0, null, RED)
+    const draft = await ai.readDraft()
+    const palette = draft.document.palette
+    await ai.applyEdit({ author: 'tool:test', reason: '빨강을 팔레트에서 뺌', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['palette'], before: palette, after: palette.filter((c) => c !== RED) }] })
+    const refused = session.commit((await session.view()).docHash)
+    await expect(refused).rejects.toBeInstanceOf(ConflictError)
+    await expect(refused).rejects.toThrow(`팔레트 밖 색 ${RED} (0,0) f1`)
+    expect(await ai.latestVersion()).toBeNull()
+  })
+
   it('notices a change written by another process', async () => {
     const { session, ai } = await setup()
     await session.view()

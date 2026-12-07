@@ -1,0 +1,51 @@
+import { writeFile } from 'node:fs/promises'
+import { KeyRing, type KeyGrant } from '../../core/ai/keys'
+import { serveStdio, startAiHttpServer } from '../../core/ai/mcp'
+import { openAsset } from '../../core/asset'
+import { openLibrary } from '../../core/library'
+import { getMethod } from '../../core/method'
+import { need, type CommandArgs, type Command } from './aiCommon'
+
+async function grant(args: CommandArgs): Promise<KeyGrant> {
+  const lib = await openLibrary(need(args.positional, 0, '라이브러리 폴더'))
+  const assets = need([args.options.asset], 0, '--asset').split(',').map((s) => s.trim()).filter(Boolean)
+  const first = await openAsset(lib, assets[0])
+  for (const id of assets.slice(1)) await openAsset(lib, id)
+  const permission = args.options.permission ?? 'read'
+  if (permission !== 'read' && permission !== 'edit') throw new Error('--permission은 read나 edit입니다')
+  return {
+    runId: need([args.options.run], 0, '--run(실행 ID)'),
+    libraryRoot: lib.root,
+    assets,
+    stageId: args.options.stage ?? getMethod(first.meta.method).exportStage,
+    permission
+  }
+}
+
+/** `aixel mcp`: MCP over stdio without the app, limited to the given assets, stage and permission. */
+export const mcpCommand: Command = async (args) => {
+  const key = new KeyRing().issue(await grant(args))
+  await serveStdio(key)
+}
+
+/**
+ * `aixel mcp-http`: the app's HTTP MCP server run headless. `--run a,b` makes one key per run (same assets,
+ * stage and permission). Prints the URL and keys (and writes them to `--key-file` as JSON). Stops on Ctrl-C.
+ */
+export const mcpHttpCommand: Command = async (args) => {
+  const keys = new KeyRing()
+  const base = await grant(args)
+  const runs = base.runId.split(',').map((s) => s.trim()).filter(Boolean)
+  const issued = runs.map((runId) => keys.issue({ ...base, runId }))
+  const server = await startAiHttpServer(keys, { port: args.options.port === undefined ? undefined : Number(args.options.port) })
+  const info = { url: server.url, assets: base.assets, stageId: base.stageId, permission: base.permission, keys: Object.fromEntries(issued.map((k) => [k.runId, k.token])) }
+  if (args.options['key-file']) await writeFile(args.options['key-file'], `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 })
+  console.log(`MCP 서버: ${server.url}\n에셋 ${base.assets.join(', ')} · 단계 ${base.stageId} · ${base.permission}`)
+  for (const key of issued) console.log(`실행 ${key.runId} 열쇠: ${key.token}`)
+  console.log('끝내려면 Ctrl-C')
+  await new Promise<void>((resolve) => {
+    process.once('SIGINT', resolve)
+    process.once('SIGTERM', resolve)
+  })
+  await server.close()
+}

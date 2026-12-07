@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { registerBuiltinMethods } from '../core/methods'
 import { IPC } from '../shared/api'
 import { currentLibrary, pickLibrary } from './library'
+import { startAiServer, stopAiServer } from './aiServer'
 
 // App icon for the dev run (no packaging yet): window icon and macOS Dock.
 const appIcon = join(app.getAppPath(), 'resources', 'icon.png')
@@ -38,6 +39,7 @@ void app.whenReady().then(() => {
     if (!win) throw new Error('창이 없습니다')
     return pickLibrary(win)
   })
+  void startAiServer().catch((error: unknown) => console.error('AI 도구 서버를 열지 못했습니다:', error))
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -46,6 +48,10 @@ void app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('will-quit', () => {
+  void stopAiServer()
 })
 
 // Pixel editor (M1).
