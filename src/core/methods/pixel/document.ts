@@ -1,9 +1,9 @@
 import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
-import type { RigPose } from '../../../shared/rig'
+import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 
-export type { RigPose }
+export type { DirectionSet, RigCellMove, RigPose }
 
 export const PIXEL_SCHEMA_VERSION = 3
 
@@ -104,14 +104,22 @@ export interface RigShape {
   hidden?: HiddenFill
 }
 
-/** Where a part's shape sits in one frame, its front/back order and colour swaps. */
+/**
+ * Where a part's shape sits in one frame, its front/back order and colour swaps. Inside the rig layer parts are
+ * drawn by (index in `parts` + z, z), smaller first, the same key partrig uses for layer number and cel z, so
+ * moving a part in `parts` reorders every cut and `z` stays the per-cut change.
+ */
 export interface RigPlacement {
   partId: string
   shapeId: string
+  /** Top-left of the shape on the canvas. Always stored, so drawing never needs the parent. */
   x: number
   y: number
   z: number
   swap: Record<string, string>
+  /** M5. Set when the place follows the parent: x, y = parent's x, y + parent shape's anchors[part] − this shape's
+   * pivot + offset (partrig `anchor`/`offset`). Anchor and pivot edits recompute x, y of these placements. */
+  offset?: Point
 }
 
 /** A bone of the skeleton (05 관절). Ids keep the skeleton names (`arm_far_lo`, `hl_near_shin`). */
@@ -133,6 +141,21 @@ export interface RigIkChain {
   bend: 1 | -1
 }
 
+/**
+ * One slot of the skeleton (05): the parts 06 will cut, back to front (game-workbench `slots`). Bones and slots are
+ * not one to one: a slot holds every bone cut into it, and joining two slots keeps the joints and merges the slots.
+ * In 06 each slot becomes the part with the same id (`RigPart.id`, `joint`, `bones`, `role`).
+ */
+export interface RigSlot {
+  id: string
+  /** The bone the slot turns with. */
+  bone: string
+  bones: string[]
+  /** False when the slot starts hidden (rig.json `part: null`). */
+  shown: boolean
+  fx?: boolean
+}
+
 /** 05 관절: the skeleton fitted to the picture (game-workbench `05-joints/fit.json` applied to `skeleton.json`). */
 export interface RigSkeleton {
   body: 'biped' | 'quadruped' | 'custom' | null
@@ -146,6 +169,8 @@ export interface RigSkeleton {
   tips: Record<string, Point>
   /** The template's rest pose (기본 자세 변환 점검); not a motion. */
   rest: { pivots: Record<string, Point>; ends: Record<string, Point> } | null
+  /** Back to front. Edited in 05 together with the bones (joints added, removed, slots joined); 06 cuts by it. */
+  slots?: RigSlot[]
 }
 
 /** Part tree, anchors and pivots, shape list, and per-frame placements (plan 4-3). */
@@ -157,8 +182,11 @@ export interface RigPartLayer extends LayerBase {
   frames: Record<string, RigPlacement[]>
   /** M5. 05 관절. Missing on rigs that came without a skeleton (partrig data). */
   skeleton?: RigSkeleton
-  /** M5. The pose each cut was built from, by cut id. A cut without one was placed by hand. */
+  /** M5. The pose each cut was built from, by cut id. A cut without one was placed by hand. Copying a cut copies
+   * its pose, deleting a cut deletes it. */
   poses?: Record<string, RigPose>
+  /** M5. 06 only: the person's cell moves, re-applied after every recut (game-workbench `edits.json`). */
+  moves?: RigCellMove[]
 }
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
@@ -193,6 +221,8 @@ export interface PixelDocument {
   layers: Layer[]
   /** M5 (schema 3). Colour ramps (램프: 한 재질의 밝기 단계), dark to light. Every colour is in `palette`. */
   ramps?: Ramp[]
+  /** M5. 07 only: which cut is which direction, and the mirrored ones. */
+  directions?: DirectionSet
 }
 
 /** One material's light steps (partrig `colors.json` `ramps`). Editing a step's colour recolours the document. */
@@ -229,15 +259,52 @@ export function parsePixelDocument(value: unknown): PixelDocument {
     layers
   }
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
+  if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
   return doc
+}
+
+function direction(value: unknown, what: string): (typeof DIRECTIONS)[number] {
+  const found = DIRECTIONS.find((d) => d === value)
+  if (!found) throw new Error(`${what}: 모르는 방향 ${String(value)}`)
+  return found
+}
+
+function parseDirections(value: unknown, frameIds: Set<string>): DirectionSet {
+  const raw = asRecord(value, 'directions')
+  const set = raw.set === 'top-down' || raw.set === 'quarter' ? raw.set : null
+  if (!set) throw new Error(`directions.set: 모르는 방향 묶음 ${String(raw.set)}`)
+  const rule: { bases: readonly string[]; allowed: readonly string[] } = DIRECTION_SETS[set]
+  const base = direction(raw.base, 'directions.base')
+  if (!rule.bases.includes(base)) throw new Error(`directions.base: ${set}의 기준 방향은 ${rule.bases.join(', ')}입니다`)
+  const drawn: DirectionSet['drawn'] = {}
+  for (const [key, cut] of Object.entries(asRecord(raw.drawn, 'directions.drawn'))) {
+    // An undone direction leaves null at its key.
+    if (cut === null) continue
+    const d = direction(key, 'directions.drawn')
+    if (d === base || !rule.allowed.includes(d)) throw new Error(`directions.drawn: ${set}에 따로 그릴 수 없는 방향 ${d}`)
+    const cutId = asString(cut, `directions.drawn.${d}`)
+    if (!frameIds.has(cutId)) throw new Error(`directions.drawn.${d}: 없는 컷 ${cutId}`)
+    drawn[d] = cutId
+  }
+  const flip: DirectionSet['flip'] = {}
+  for (const [key, target] of Object.entries(asRecord(raw.flip, 'directions.flip'))) {
+    if (target === null) continue
+    const d = direction(key, 'directions.flip')
+    const to = direction(target, `directions.flip.${d}`)
+    if (!rule.allowed.includes(d) || d === base || drawn[d] !== undefined) throw new Error(`directions.flip: ${d}는 뒤집어 얻는 방향이 될 수 없습니다`)
+    if (to !== base && drawn[to] === undefined) throw new Error(`directions.flip.${d}: 그리지 않은 방향 ${to}를 뒤집을 수 없습니다`)
+    flip[d] = to
+  }
+  return { set, base, drawn, flip }
 }
 
 /** True when the document uses a field schema 2 did not have (so it cannot have been saved as schema 2). */
 export function hasSchema3Fields(doc: PixelDocument): boolean {
-  if (doc.ramps !== undefined) return true
+  if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
     if (layer.kind !== 'rig-part') return false
-    if (layer.skeleton !== undefined || layer.poses !== undefined) return true
+    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined) return true
+    if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
     const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
     const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
     return partKeys || shapeKeys
@@ -328,7 +395,9 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
         if (!isHexColor(from) || !isHexColor(to)) throw new Error(`${at}.swap: 색이 #rrggbb 꼴이 아닙니다`)
         swap[from] = to
       }
-      return { partId, shapeId, x: asInt(placement.x, `${at}.x`), y: asInt(placement.y, `${at}.y`), z: asInt(placement.z, `${at}.z`), swap }
+      const parsed: RigPlacement = { partId, shapeId, x: asInt(placement.x, `${at}.x`), y: asInt(placement.y, `${at}.y`), z: asInt(placement.z, `${at}.z`), swap }
+      if (placement.offset !== undefined) parsed.offset = point(placement.offset, `${at}.offset`)
+      return parsed
     })
   }
   const layer: RigPartLayer = { ...base, kind: 'rig-part', parts, shapes, frames }
@@ -343,7 +412,35 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     }
     layer.poses = poses
   }
+  if (raw.moves !== undefined && raw.moves !== null) layer.moves = parseMoves(raw.moves, `${what}.moves`)
   return layer
+}
+
+function cellList(value: unknown, what: string): [number, number][] {
+  return asArray(value, what).map((c, i) => {
+    const cell = asArray(c, `${what}[${i}]`)
+    if (cell.length !== 2) throw new Error(`${what}[${i}]: [x, y] 꼴이 아닙니다`)
+    return [asInt(cell[0], `${what}[${i}][0]`), asInt(cell[1], `${what}[${i}][1]`)]
+  })
+}
+
+function parseMoves(value: unknown, what: string): RigCellMove[] {
+  return asArray(value, what).map((m, i) => {
+    const at = `${what}[${i}]`
+    const raw = asRecord(m, at)
+    const part = asString(raw.part, `${at}.part`)
+    const clear = raw.clearHidden === undefined ? undefined : asArray(raw.clearHidden, `${at}.clearHidden`).map((c, j) => {
+      const entry = asRecord(c, `${at}.clearHidden[${j}]`)
+      return { part: asString(entry.part, `${at}.clearHidden[${j}].part`), cells: cellList(entry.cells, `${at}.clearHidden[${j}].cells`) }
+    })
+    const extra = clear ? { clearHidden: clear } : {}
+    if (raw.box !== undefined) {
+      const box = asArray(raw.box, `${at}.box`).map((v, j) => asInt(v, `${at}.box[${j}]`))
+      if (box.length !== 4) throw new Error(`${at}.box: [x0, y0, x1, y1] 꼴이 아닙니다`)
+      return { part, box: [box[0], box[1], box[2], box[3]], from: asString(raw.from, `${at}.from`), ...extra }
+    }
+    return { part, cells: cellList(raw.cells, `${at}.cells`), ...extra }
+  })
 }
 
 function parseRigPart(value: unknown, at: string): RigPart {
@@ -412,7 +509,7 @@ function parseSkeleton(value: unknown, at: string): RigSkeleton {
     const r = asRecord(raw.rest, `${at}.rest`)
     rest = { pivots: pointRecord(r.pivots, `${at}.rest.pivots`), ends: pointRecord(r.ends, `${at}.rest.ends`) }
   }
-  return {
+  const skeleton: RigSkeleton = {
     body,
     groundY: asInt(raw.groundY, `${at}.groundY`),
     height: asInt(raw.height, `${at}.height`, 0),
@@ -421,6 +518,22 @@ function parseSkeleton(value: unknown, at: string): RigSkeleton {
     tips: pointRecord(raw.tips, `${at}.tips`),
     rest
   }
+  if (raw.slots !== undefined && raw.slots !== null) {
+    skeleton.slots = asArray(raw.slots, `${at}.slots`).map((s, i) => {
+      const w = `${at}.slots[${i}]`
+      const slot = asRecord(s, w)
+      const parsed: RigSlot = {
+        id: asString(slot.id, `${w}.id`),
+        bone: asString(slot.bone, `${w}.bone`),
+        bones: asArray(slot.bones, `${w}.bones`).map((b, j) => asString(b, `${w}.bones[${j}]`)),
+        shown: asBool(slot.shown, `${w}.shown`)
+      }
+      if (![parsed.bone, ...parsed.bones].every((b) => ids.has(b))) throw new Error(`${w}: 없는 뼈를 가리킵니다`)
+      if (slot.fx !== undefined) parsed.fx = asBool(slot.fx, `${w}.fx`)
+      return parsed
+    })
+  }
+  return skeleton
 }
 
 function parsePose(value: unknown, at: string): RigPose {
