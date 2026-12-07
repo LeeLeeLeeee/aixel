@@ -1,6 +1,7 @@
 import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
+import type { KindFinish } from '../../../shared/kinds'
 
 export const PIXEL_SCHEMA_VERSION = 2
 
@@ -106,6 +107,12 @@ export interface PixelDocument {
   tags: FrameTag[]
   /** Bottom first. */
   layers: Layer[]
+  /**
+   * M6a: the finishing values of an item, prop or effect (docs/contracts/m6a-kinds.md 1-3). Missing or null: none yet.
+   * Changed only by value edits on `['finish']` (`src/core/kinds/finishChanges.ts`), so confirm, the document hash
+   * and undo treat it like cells. Reading it in `parsePixelDocument` comes once M5 is merged.
+   */
+  finish?: KindFinish | null
 }
 
 export function parsePixelDocument(value: unknown): PixelDocument {
