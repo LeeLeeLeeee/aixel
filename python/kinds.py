@@ -42,7 +42,7 @@ def main(folder):
         result.update(fields)
         if proposals:
             write_json(out / "proposals.json", proposals[0])
-    except (OSError, ValueError, KeyError) as error:
+    except Exception as error:
         reason = str(error)
         result["failure"] = {"cause": "tool", "result": "마무리 도구가 실행을 끝내지 못했습니다.", "reason": reason,
                              "judgment": "현재 작업본을 검사하지 못했습니다.", "next": "입력 그림이나 점을 확인하고 다시 실행해 주세요."}

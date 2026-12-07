@@ -86,15 +86,19 @@ def run(folder, spec, args, review):
     if held:
         review("grip.png", "잡는 점 · 칸 좌표", grip_sheet(img, grip if valid_grip else None))
     character = folder / "character.png"
-    if valid_grip and character.is_file():
+    if valid_grip and args.get("madeFor"):
         length = icon_length(img, grip)
         limit = (size - 1) / max(max(abs(math.cos(math.radians(a))), abs(math.sin(math.radians(a)))) for a in ANGLES.values())
         checks.append(check("poseLength", "자세 칸에 들어가는 길이", 0 < length <= limit,
                             "아이콘의 잡는 점부터 끝까지가 자세 칸 안에 들어가야 합니다.",
                             f"{length:.1f}px · 한도 {limit:.1f}px", level="block"))
-        height = args.get("characterHeight")
-        ratio = f" · 캐릭터 키의 {length / height:.2f}배" if height else ""
-        checks.append(check("weaponScale", "무기와 캐릭터 크기", True, f"무기 길이 {length:.1f}px{ratio}",
-                            f"자루 두께 약 {shaft_width(img, grip)}px"))
-        review("character-scale.png", "캐릭터와 아이콘 · 같은 배율", adjacent([load_rgba(character), img], 4))
+        if character.is_file():
+            height = args.get("characterHeight")
+            ratio = f" · 캐릭터 키의 {length / height:.2f}배" if height else ""
+            checks.append(check("weaponScale", "무기와 캐릭터 크기", True, f"무기 길이 {length:.1f}px{ratio}",
+                                f"자루 두께 약 {shaft_width(img, grip)}px"))
+            review("character-scale.png", "캐릭터와 아이콘 · 같은 배율", adjacent([load_rgba(character), img], 4))
+        else:
+            checks.append(check("weaponScale", "무기와 캐릭터 크기", False,
+                                "들 캐릭터에 확정한 그림이 없어 키를 견주지 못했습니다.", f"무기 길이 {length:.1f}px"))
     return checks, {"item": {"size": size, "grip": grip if valid_grip else None}}

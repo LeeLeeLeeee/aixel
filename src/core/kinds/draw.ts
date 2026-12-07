@@ -101,7 +101,14 @@ function effectInput(prepared: PreparedStageRun, document: PixelDocument, settin
 }
 
 async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'guide' | 'import', fit: boolean): Promise<void> {
-  await exec(prepared.pythonPath ?? 'python3', ['-B', join(prepared.resourceRoot, 'python/motion.py'), mode, folder, ...(fit ? ['--fit'] : [])], { cwd: folder })
+  try {
+    await exec(prepared.pythonPath ?? 'python3', ['-B', join(prepared.resourceRoot, 'python/motion.py'), mode, folder, ...(fit ? ['--fit'] : [])], { cwd: folder })
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr
+    const reason = /^ValueError: (.+)$/m.exec(stderr ?? '')?.[1]
+    if (reason) throw new Error(reason, { cause: error })
+    throw error
+  }
 }
 
 export async function prepareKindStageCli(prepared: PreparedStageRun, folder: string) {
@@ -176,7 +183,9 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     : { write: true, images: ['reference-01.png', 'reference-02-guide.png'].map((name) => join(folder, name)), prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
 }
 
-export async function completeKindStageCli(prepared: PreparedStageRun, folder: string, guard: () => void, runId?: string): Promise<PixelDocument | null> {
+export async function completeKindStageCli(
+  prepared: PreparedStageRun, folder: string, guard: () => void, runId?: string, note?: (text: string) => void
+): Promise<PixelDocument | null> {
   const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft')
   if (runId && pointRun && prepared.task.kind !== 'check') {
     const { document } = await openAiDraft(prepared.asset, prepared.ctx.id, runId).readDraft()
@@ -226,8 +235,14 @@ export async function completeKindStageCli(prepared: PreparedStageRun, folder: s
     guard()
     const bytes = source[i]
     const image = decodePng(bytes)
-    if (image.width !== document.width || image.height !== document.height || !image.data.some((value, j) => j % 4 === 3 && value)) {
-      throw new Error(`${i + 1}번 컷이 비었거나 캔버스 크기와 다릅니다.`)
+    const number = document.frames.findIndex(({ id }) => id === frame.id) + 1
+    if (image.width !== document.width || image.height !== document.height) {
+      throw new Error(`${number}번 컷의 캔버스 크기가 다릅니다.`)
+    }
+    if (!image.data.some((value, j) => j % 4 === 3 && value)) {
+      const text = `${number}번 컷이 비었습니다.`
+      if (prepared.ctx.id === '06-poses') throw new Error(text)
+      note?.(text)
     }
     for (const entry of document.layers) if (entry.visible && (entry.kind === 'pixel' || entry.kind === 'fx')) delete entry.cels[frame.id]
     layer.cels[frame.id] = { image: await prepared.asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 }

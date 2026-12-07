@@ -84,6 +84,14 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const { task } = request
   let { worker } = request
   const ctx = await stageContext(request.target)
+  if (task.kind === 'redo') {
+    if (ctx.id === '06-poses' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')) {
+      throw new Error('06 자세를 다시 그리려면 「정한 컷만 다시」나 「처음부터 다시」를 고르세요.')
+    }
+    if (ctx.id === '05-item' && task.redo.kind === 'painted') {
+      throw new Error('05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요.')
+    }
+  }
   const kindRequest = await readKindRequest(ctx.asset)
   const kindDraw = ctx.id === '06-poses' || ctx.id === '04-frames'
   if (task.kind === 'redo' && task.redo.kind === 'cuts' && !kindDraw) throw new Error('이 단계에는 정한 컷만 다시 요청할 수 없습니다')

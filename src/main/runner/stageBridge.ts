@@ -63,7 +63,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   prepareStageCli?(prepared: P, runDir: string): Promise<{
     prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; withMcp?: boolean
   } | null>
-  completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string): Promise<PixelDocument | null>
+  completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void): Promise<PixelDocument | null>
   motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>

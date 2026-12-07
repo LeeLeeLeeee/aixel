@@ -335,8 +335,9 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     const bridge: StageBridge = {
       ...defaultBridge,
       prepareStageCli: async () => ({ prompt: '시트를 그려 주세요', write: true }),
-      completeStageCli: async (_p, _dir, _message, guard) => {
+      completeStageCli: async (_p, _dir, _message, guard, _first, _id, note) => {
         guard()
+        note?.('3번 컷이 비었습니다.')
         return document
       }
     }
@@ -345,6 +346,7 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     if (!started.ok) throw new Error(started.error)
     const ended = await runner.settled(started.run.runId)
     expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'waiting' })
+    expect(ended?.message).toContain('3번 컷이 비었습니다.')
     const result = await runner.result(started.run.runId)
     if (!result) throw new Error('no result')
     const done = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })

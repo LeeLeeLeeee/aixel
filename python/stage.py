@@ -68,19 +68,22 @@ def pixelize(image, spec, run_dir):
         )
     fit = spec.get("fit", "stand")
     if fit in ("object", "floor"):
-        from kinds_picture import bounds, place
+        from kinds_picture import area_sample, place_design, trim
 
-        left, top, right, bottom = bounds(image)
-        figure, grid = image, {"gridContrast": 0}
-        if right - left > width - 2 or bottom - top > height - (1 if fit == "floor" else 2):
-            restored, grid = pixel.detect_grid(image)
-            if grid["gridContrast"] >= 0.06:
-                figure = restored
-        colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
-        figure = pixel.to_palette(figure, colors)
-        recovered = pixel.figure_height(figure)
+        figure = trim(image)
+        if figure is None:
+            raise empty_design("흩어진 작은 점을 지우고 나니 본체가 없습니다.")
+        grid = {"gridContrast": 0}
+        limit_w, limit_h = width - 2, height - (1 if fit == "floor" else 2)
         try:
-            return place(figure, width, height, fit), colors, grid, recovered, fit, width
+            if figure.shape[1] > limit_w or figure.shape[0] > limit_h:
+                # Keep the silhouette's edge against transparency in the grid search.
+                restored, grid = pixel.detect_grid(np.pad(figure, ((1, 1), (1, 1), (0, 0))))
+                restored = trim(restored) if grid["gridContrast"] >= 0.06 else None
+                figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
+            colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+            figure = pixel.to_palette(figure, colors)
+            return place_design(figure, width, height, fit, pixel.darkest(colors)), colors, grid, None, fit, width
         except ValueError as error:
             raise StageFailure("size", "02에서 그림을 넣지 못했습니다.", str(error),
                                "캔버스에 맞는 그림이 없습니다.", "01에서 다른 시안을 골라 주세요.") from error

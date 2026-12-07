@@ -486,6 +486,9 @@ const durationsTool = defineTool({
     if (ids.length === 0) throw new Error('바꿀 컷 시간이 없습니다')
     for (const id of ids) assertCut(ctx, doc, frameOf(doc, id))
     assertBase(doc, args.baseHash)
+    if (ctx.key.stageId === '04-frames' && t.asset.meta.kind === 'effect' && Object.values(args.durations).some((ms) => ms < 20)) {
+      throw new Error('이펙트의 컷 시간은 20–60000ms로 맞춰 주세요.')
+    }
     const changes = setFrameDurations(doc, args.durations)
     if (changes.length === 0) return { text: `모든 컷이 이미 그 시간이라 바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
     const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes, guard: () => assertLive(ctx) }))

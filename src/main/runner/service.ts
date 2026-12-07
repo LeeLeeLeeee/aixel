@@ -50,8 +50,8 @@ export function stagesBridge(
       ? restoreMotionRun(raw as Parameters<typeof restoreMotionRun>[0])
       : stages.restorePreparedRun(raw),
     prepareStageCli: async (prepared, runDir) => 'motion' in prepared ? prepareMotionCli(prepared, runDir) : prepareKindStageCli(prepared, runDir),
-    completeStageCli: async (prepared, runDir, message, guard, first, runId) =>
-      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard, first) : completeKindStageCli(prepared, runDir, guard, runId),
+    completeStageCli: async (prepared, runDir, message, guard, first, runId, note) =>
+      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard, first) : completeKindStageCli(prepared, runDir, guard, runId, note),
     motionPreview,
     async prepareDesignRun(prepared, runDir) {
       if ('motion' in prepared) throw new Error('동작 단계에는 디자인 시안이 없습니다')

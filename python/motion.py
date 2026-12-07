@@ -110,11 +110,15 @@ def fit_effect(frames, source, palette):
     if not width or not height or any(not frame.width or not frame.height for frame in frames):
         raise ValueError("생성 시트에 비어 있는 칸이 있습니다.")
     scale = min(source.width / width, source.height / height)
+    if scale > 1:
+        raise ValueError("시트 한 칸이 프레임보다 작습니다. 컷 수를 나눠 다시 그려 주세요.")
     output = []
     for frame in frames:
         w = max(1, round(frame.width * scale))
         h = max(1, round(frame.height * scale))
-        array = np.array(frame.resize((w, h), Image.Resampling.NEAREST))
+        array = np.array(frame)
+        if (w, h) != frame.size:
+            array, _ = block_mode(array, frame.width / w, 0, frame.height / h, 0)
         array[array[..., 3] < 128] = 0
         array[..., 3] = np.where(array[..., 3], 255, 0)
         if palette:

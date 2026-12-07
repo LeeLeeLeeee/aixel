@@ -83,8 +83,10 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   } else {
     const { size, held, madeFor } = settings.item
     spec = { kind: 'item', char: 'item', item: { size, held }, criteria }
-    if (mode === 'item') args.grip = finish?.kind === 'item' && finish.grip ? xy(finish.grip) : null
-    else {
+    if (mode === 'item') {
+      args.grip = finish?.kind === 'item' && finish.grip ? xy(finish.grip) : null
+      if (madeFor) args.madeFor = true
+    } else {
       const input = prepared.inputs.find(({ stageId }) => stageId === '05-item')
       if (!input) throw new Error('05 마무리를 먼저 확정해 주세요.')
       const icon: PixelDocument = (await readPinned(asset, input)).document

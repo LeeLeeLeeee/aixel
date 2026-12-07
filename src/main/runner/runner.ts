@@ -414,7 +414,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
-    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작 단계에서 쓸 수 있습니다'
+    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 06 자세, 04 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (worker.type === 'app') {
       if (worker.job === 'render') return '3D 렌더 작업은 M9에서 붙습니다'
@@ -739,7 +739,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const guard = (): void => {
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
-      const document = l.prepared && await opts.bridge.completeStageCli?.(l.prepared, l.workDir, l.end.message, guard, first, view.runId)
+      const notes: string[] = []
+      const document = l.prepared && await opts.bridge.completeStageCli?.(
+        l.prepared, l.workDir, l.end.message, guard, first, view.runId, (note) => notes.push(note)
+      )
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
@@ -754,7 +757,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const summary = first === undefined ? l.end.message : view.target.stageId === '06-poses'
         ? [first && `첫 번째 검토\n${first}`, l.end.message && `두 번째 검토\n${l.end.message}`].filter(Boolean).join('\n\n')
         : '그림을 따로 두 번 검토했습니다.'
-      await finishDone(l, summary, l.record.aiDraft ? 'waiting' : 'accepted')
+      await finishDone(l, notes.length ? [summary, ...notes].filter(Boolean).join('\n') : summary, l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
