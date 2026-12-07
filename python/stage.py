@@ -1,5 +1,6 @@
 """Run one character stage with PNG and JSON files in the supplied working directory."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -9,6 +10,20 @@ from PIL import Image
 import clean
 import pixel
 import quality
+
+
+class StageFailure(Exception):
+    def __init__(self, cause, result, reason, judgment, next_step):
+        super().__init__(reason)
+        self.report = dict(cause=cause, result=result, reason=reason, judgment=judgment, next=next_step)
+
+
+def empty_design(reason):
+    return StageFailure(
+        "design", "02 변환에서 본체를 얻지 못했습니다.", reason,
+        "현재 시안에서 본체의 불투명한 칸을 읽을 수 없습니다.",
+        "01 시안의 배경과 본체를 확인하고, 본체가 없으면 시안을 다시 요청해 주세요.",
+    )
 
 
 def check(check_id, label, ok, text, amount, *, level="notice", mask=None):
@@ -24,7 +39,7 @@ def check(check_id, label, ok, text, amount, *, level="notice", mask=None):
 def suggested_palette(image, limit):
     pixels = image[image[..., 3] >= pixel.ALPHA, :3]
     if not len(pixels):
-        raise ValueError("픽셀로 변환할 불투명한 그림이 없습니다.")
+        raise empty_design("픽셀로 변환할 불투명한 그림이 없습니다.")
     if len(np.unique(pixels, axis=0)) <= limit:
         colors = np.unique(pixels, axis=0)
     else:
@@ -33,9 +48,17 @@ def suggested_palette(image, limit):
     return ["#{:02x}{:02x}{:02x}".format(*color) for color in colors]
 
 
-def pixelize(image, spec):
+def pixelize(image, spec, run_dir):
     width, height = spec["width"], spec["height"]
     want = spec["characterHeight"]
+    opaque = image[..., 3] >= pixel.ALPHA
+    if not opaque.any():
+        raise empty_design("원본에 불투명한 본체가 없습니다.")
+    if opaque.all():
+        raise StageFailure(
+            "design", "02 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
+            "본체와 배경을 분리할 수 없습니다.", "01에서 투명한 시안을 골라 주세요.",
+        )
     figure, grid = pixel.detect_grid(image, want)
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
@@ -44,14 +67,26 @@ def pixelize(image, spec):
     figure = pixel.to_palette(figure, colors)
     recovered = pixel.figure_height(figure)
     if not recovered:
-        raise ValueError("격자 변환 뒤 그림이 비었습니다. 디자인 시안의 투명 배경과 윤곽을 확인해 주세요.")
+        raise empty_design("격자 복원 뒤 불투명한 본체가 비었습니다.")
     line = pixel.darkest(colors)
+    actual = None
     for target in range(min(want, height - 2), 0, -1):
         resized, method = pixel.resize_character(figure, target, line, exact=True)
         image = pixel.place(pixel.to_palette(resized, colors), (width, height), height - 2, width / 2, center_bounds=True)
-        if image is not None:
+        if image is None:
+            continue
+        actual = pixel.figure_height(image)
+        if actual >= math.ceil(want * (1 - pixel.SHORT_MAX)):
             return image, colors, grid, recovered, method
-    raise ValueError("그림을 투명 여백 안에 놓지 못했습니다. 그림이나 프로필 캔버스 크기를 확인해 주세요.")
+        Image.fromarray(image).save(run_dir / "size-preview.png")
+        break
+    fit = f"들어가는 안의 키는 {actual}칸입니다." if actual is not None else "여백에 들어가는 안이 없습니다."
+    raise StageFailure(
+        "size", f"02 크기 기준에 맞추지 못했습니다. {fit}",
+        f"복원한 본체의 키는 {recovered}칸이며, 기준은 키 {want}칸과 {width}×{height} 캔버스입니다.",
+        "본체의 비율을 유지하면 투명 여백과 키 기준을 함께 맞출 수 없습니다.",
+        "프로필 크기와 키를 확인하고 02를 다시 실행해 주세요.",
+    )
 
 
 def inspect(image, spec, colors, recovered=None, grid=None):
@@ -121,7 +156,7 @@ def main(run_dir):
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid, counts = spec["palette"], None, None, None
     if spec["stageId"] == "02-pixel" and spec["fromDesign"]:
-        image, colors, grid, recovered, method = pixelize(source, spec)
+        image, colors, grid, recovered, method = pixelize(source, spec, run_dir)
         print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
     else:
         if not colors:
@@ -147,7 +182,18 @@ def main(run_dir):
 
 
 if __name__ == "__main__":
+    run_dir = Path(sys.argv[1])
     try:
-        main(Path(sys.argv[1]))
-    except (OSError, ValueError, KeyError) as error:
+        try:
+            main(run_dir)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+            raise StageFailure(
+                "tool", "픽셀 스크립트가 결과를 만들지 못했습니다.", str(error),
+                "이 실행에서 검사할 그림을 얻지 못했습니다.",
+                "Python 설정과 실행 기록을 확인하고 같은 단계에서 다시 실행해 주세요.",
+            ) from error
+    except StageFailure as error:
+        (run_dir / "failure.json").write_text(
+            json.dumps(error.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
         sys.exit(str(error))

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -49,6 +49,17 @@ export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
 export async function readDraft(ctx: StageContext): Promise<PixelDraft | null> {
   const stage = store(ctx)
   return await stage.hasDraft() ? stage.readDraft() : null
+}
+
+function nextInputPath(ctx: StageContext): string {
+  return join(store(ctx).dir, 'next-input.json')
+}
+
+export async function selectedRestartInput(ctx: StageContext, origin: DraftOrigin | undefined, latest: InputRef[]): Promise<InputRef | undefined> {
+  const path = nextInputPath(ctx)
+  if (!(await exists(path))) return
+  const choice = await readJson(path) as { originHash: string; input: InputRef }
+  if (choice.originHash === hashJson(origin ?? null)) return latest.find((input) => hashJson(input) === hashJson(choice.input))
 }
 
 async function comparePicture(asset: AssetHandle, doc: PixelDocument) {
@@ -232,8 +243,13 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const candidates = ctx.id === DESIGN ? await readCandidates(ctx.asset) : null
   const pickedId = origin?.candidateId ?? null
   const picked = candidates?.find(({ id }) => id === pickedId)
-  const newCandidate = candidates?.at(-1)?.number !== candidates?.find(({ id }) => id === latest?.candidateId)?.number
-  const upstream = await upstreamChanges(ctx, origin ?? { inputs: latest?.inputs ?? [] })
+  const newestCandidate = candidates?.at(-1)
+  const newCandidate = !!latest && !!newestCandidate && (latest.candidateCount === undefined
+    ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount)
+  const newest = await newestInputs(ctx)
+  const restart = await selectedRestartInput(ctx, origin, newest)
+  const inputOrigin = origin ?? { inputs: latest?.inputs ?? [] }
+  const upstream = await upstreamChanges(ctx, restart ? { ...inputOrigin, kept: [...(origin?.kept ?? []), restart] } : inputOrigin)
   const subject = ready?.document ?? latest?.document
   const artifacts = subject ? await stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []) : { checks: [], proposals: [] }
   if (picked) artifacts.checks.push({
@@ -244,7 +260,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const sameDocument = !!ready && sameOrigin && documentHash(latest!.document) === hash
-  const state = upstream.length ? 'upstream-changed' : sameDocument && !newCandidate ? 'confirmed' :
+  const state = upstream.length ? 'upstream-changed' : sameDocument && !newCandidate && !restart ? 'confirmed' :
     ready || candidates?.length ? 'review' : latest && !draft ? 'confirmed' : 'empty'
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
@@ -255,7 +271,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
       ? await body(ctx.asset, (await readPinned(ctx.asset, startedFrom)).document) : blankImage(image.width, image.height)
     changed = changedCells(start, image).length
   }
-  const missingInput = ctx.def.inputs.length > (await newestInputs(ctx)).length
+  const missingInput = ctx.def.inputs.length > newest.length
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     versions: await Promise.all(versions.map(async (version) => ({
@@ -275,6 +291,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
     } : null,
     proposals: artifacts.proposals, activeRunId: null,
     confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+      restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
       !ready ? (ctx.id === DESIGN && candidates?.length ? '확정할 시안을 골라 주세요.' : '확정할 작업본이 없습니다.') :
         sameDocument ? '이미 확정한 판입니다.' : blocked ? '확정을 막는 검사 문제를 고쳐 주세요.' : null,
     redoWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
@@ -306,7 +323,7 @@ export async function confirmStage(target: StageTarget, seenHash: string): Promi
     if (view.confirmWhy) throw new Error(view.confirmWhy)
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    })
+    }, view.design?.candidates.at(-1)?.number)
   })
   return viewStage(ctx)
 }
@@ -323,7 +340,8 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
     const origin: DraftOrigin = draft?.origin ?? { inputs: version?.inputs ?? [], startedFrom: null }
-    const compared = choice === 'restart' ? { ...origin, kept: [] } : origin
+    const selected = await selectedRestartInput(ctx, draft?.origin, await newestInputs(ctx))
+    const compared = choice === 'restart' || selected ? { ...origin, kept: [] } : origin
     const change = (await upstreamChanges(ctx, compared)).find(({ stageId }) => stageId === inputStageId)
     if (!change) throw new Error('고를 수 있는 새 앞 판이 없습니다')
     if (choice === 'keep') {
@@ -332,12 +350,17 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       else if (version) await store(ctx).createDraft(version.document, 'human', {
         ...origin, kept, startedFrom: versionRef(ctx.asset, version), candidateId: version.candidateId, runId: version.runId
       })
+      if (selected) await rm(nextInputPath(ctx), { force: true })
       return
     }
     if (choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
+    if (ctx.id === PIXEL || ctx.id === CLEAN) {
+      await writeJsonAtomic(nextInputPath(ctx), { originHash: hashJson(draft?.origin ?? null), input: change.latest })
+      return
+    }
     const inputs = origin.inputs.map((input) => input.stageId === inputStageId ? change.latest : input)
     const doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), draft?.document ?? version?.document)
-    await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest, pending: ctx.id !== TOUCH }, draft)
+    await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
   })
   return viewStage(ctx)
 }

@@ -6,13 +6,13 @@ DUP_WARN = 4.5
 
 
 def outline_blocks(outline):
-    """B6: the top-left cell of every 2x2 block of outline (a boolean mask). Also tools/make/quality.py."""
+    """B6: a boolean mask marking the top-left cell of each 2x2 outline block."""
     return outline[:-1, :-1] & outline[1:, :-1] & outline[:-1, 1:] & outline[1:, 1:]
 
 
 def isolated_pixels(arr, op, outline):
     """B7: opaque cells (op) whose 8 neighbours all have another value of arr (outside counts as other), outline cells
-    aside. arr is one int per colour (palette index here, packed RGB in tools/make/quality.py)."""
+    aside. arr uses one palette index per colour."""
     k = np.pad(np.where(op, arr, -1), 1, constant_values=-2)
     h, w = arr.shape
     same = np.zeros(arr.shape, dtype=bool)

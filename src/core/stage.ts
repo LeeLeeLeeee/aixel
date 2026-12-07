@@ -55,12 +55,14 @@ export interface VersionFile<D> {
   inputs: InputRef[]
   document: D
   candidateId?: string
+  candidateCount?: number
   runId?: string
 }
 
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
 export const COMMIT_BLOCKED = '확정을 막는 검사 문제가 있어'
 const STALE_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요'
+export class StaleStageDraftError extends Error {}
 
 /** An edit bundle and the document exactly as it was saved with it (later writers do not show here). */
 export interface SavedEdit<D> {
@@ -161,7 +163,7 @@ export class StageStore<D = unknown> {
     return this.withLock(async () => {
       guard?.()
       const current = await this.hasDraft() ? await this.readDraft() : null
-      if (hashJson(current) !== hashJson(expected)) throw new Error(STALE_DRAFT)
+      if (hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
       const replacement: DraftFile<D> = {
         schemaVersion: 1,
         method: this.method.id,
@@ -318,6 +320,7 @@ export class StageStore<D = unknown> {
       inputs: asArray(raw.inputs, `v${n}.json inputs`) as InputRef[],
       document,
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
+      ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {})
     }
   }
@@ -332,7 +335,8 @@ export class StageStore<D = unknown> {
    * document hash the person looked at; if the draft changed since, nothing is confirmed. A blocking check of
    * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
-  async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void): Promise<VersionFile<D>> {
+  async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void,
+    candidateCount?: number): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
@@ -359,6 +363,7 @@ export class StageStore<D = unknown> {
         inputs: inputs ?? draft.origin?.inputs ?? [],
         document: draft.document,
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
+        ...(candidateCount === undefined ? {} : { candidateCount }),
         ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
       }
       await writeJsonAtomic(this.versionPath(n), version)
