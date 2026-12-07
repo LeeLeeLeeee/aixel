@@ -45,7 +45,7 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          const hint = tool.readOnly ? '' : '\n아무것도 바뀌지 않았습니다. 다음: pixel_read로 다시 읽고 새 baseHash와 before로 고쳐 주세요. 그사이 사람이 고친 칸은 덮지 않습니다.'
+          const hint = tool.readOnly ? '' : tool.name === 'pixel_undo' ? '\n아무것도 바뀌지 않았습니다.' : '\n아무것도 바뀌지 않았습니다. 다음: pixel_read로 다시 읽고 새 baseHash와 before로 고쳐 주세요. 그사이 사람이 고친 칸은 덮지 않습니다.'
           return { isError: true, content: [{ type: 'text', text: `${message}${hint}` }] }
         }
       }

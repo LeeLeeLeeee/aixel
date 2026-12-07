@@ -11,7 +11,7 @@ import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import type { RunKey } from './keys'
 import { copyRegionCells, fillCells, replaceColorCells } from './ops'
-import { autoScale, clampRect, enlarge, layerFrameImage, sideBySide, textGrid, type Backdrop } from './view'
+import { autoScale, boundsAround, clampRect, crop, enlarge, layerFrameImage, sideBySide, textGrid, type Backdrop } from './view'
 
 /** Who is calling: the run key, and whether it is still live (a cut key stops the call before it writes). */
 export interface ToolContext {
@@ -164,10 +164,19 @@ async function applyCells(
       `편집 ID ${bundle.id} · 이유 「${bundle.reason}」`,
       `새 문서 해시(다음 편집의 baseHash): ${bundle.afterHash}`,
       `바꾼 칸: ${shown}${cells.length > 20 ? ` 외 ${cells.length - 20}칸` : ''}`,
-      '그림: 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤(합친 그림). 되돌리려면 pixel_undo.'
+      '그림: 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤(합친 그림, 작은 변경은 확대 그림도). 되돌리려면 pixel_undo.'
     ].join('\n'),
-    images: [{ label: '전후', png: png(sideBySide([enlarge(before, s), enlarge(after, s)], s * 2)) }]
+    images: [{ label: '전후', png: png(sideBySide([enlarge(before, s), enlarge(after, s)], s * 2)) }, ...closeUp(before, after, cells)]
   }
+}
+
+/** When the change is small next to the canvas, a close-up of the changed place before and after too. */
+function closeUp(before: Rgba, after: Rgba, cells: CellEdit[]): ToolImage[] {
+  const area = boundsAround(cells, 4, before.width, before.height)
+  if (area.width * area.height * 2 > before.width * before.height) return []
+  const s = autoScale(area.width * 2, area.height, 512)
+  const label = `바뀐 곳 확대 x ${area.x}–${area.x + area.width - 1}, y ${area.y}–${area.y + area.height - 1}`
+  return [{ label, png: png(sideBySide([enlarge(crop(before, area), s), enlarge(crop(after, area), s)], s)) }]
 }
 
 const editShape = {

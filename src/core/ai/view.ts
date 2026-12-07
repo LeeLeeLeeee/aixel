@@ -136,3 +136,24 @@ export function sideBySide(images: Rgba[], gap: number): Rgba {
   }
   return out
 }
+
+/** The part of `image` inside `rect` (already clamped to the image). */
+export function crop(image: Rgba, rect: Rect): Rgba {
+  const out = blankImage(rect.width, rect.height)
+  for (let y = 0; y < rect.height; y++) {
+    const start = ((rect.y + y) * image.width + rect.x) * 4
+    out.data.set(image.data.subarray(start, start + rect.width * 4), y * rect.width * 4)
+  }
+  return out
+}
+
+/** The cells' bounding box grown by `pad` on each side, kept inside the canvas. */
+export function boundsAround(cells: { x: number; y: number }[], pad: number, width: number, height: number): Rect {
+  const xs = cells.map((c) => c.x)
+  const ys = cells.map((c) => c.y)
+  return clampRect(
+    { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, width: Math.max(...xs) - Math.min(...xs) + 1 + pad * 2, height: Math.max(...ys) - Math.min(...ys) + 1 + pad * 2 },
+    width,
+    height
+  )
+}

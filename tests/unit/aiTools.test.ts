@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -12,7 +12,7 @@ import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { decodePng, pixelAt } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -114,6 +114,25 @@ describe('AI tool promises (plan 6-4)', () => {
     // Left (before) top-left cell is backdrop grey; right (after) top-left cell is red.
     expect(pixelAt(image, 0, 0)).not.toBe(RED)
     expect(pixelAt(image, 6 * scale + scale * 2, 0)).toBe(RED)
+  })
+
+  it('5. adds a close-up when the change is small next to the canvas', async () => {
+    const lib = await tempLibrary()
+    const big = blankImage(40, 30)
+    setPixel(big, 20, 15, DARK)
+    const path = join(await tempDir(), 'big.png')
+    await writeFile(path, encodePng(big))
+    const { assetId } = await importPicture(lib, path, { name: '큰 것', palette: [DARK, RED] })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const key = new KeyRing().issue({ runId: 'r', libraryRoot: lib.root, assets: [assetId], stageId: '04-touch', permission: 'edit' })
+    const out = await callTool({ key, isLive: () => true }, 'pixel_set_cells', { layer: 'body', baseHash: await hash(stage), reason: '한 칸', cells: [{ x: 21, y: 15, before: null, after: RED }] })
+    expect(out.images.map((i) => i.label)).toEqual(['전후', '바뀐 곳 확대 x 17–25, y 11–19'])
+    const close = decodePng(out.images[1].png)
+    const s = close.height / 9
+    // Right half (after) shows the new red cell at (21,15) → local (4,4).
+    expect(pixelAt(close, 9 * s + s + 4 * s, 4 * s)).toBe(RED)
+    expect(pixelAt(close, 4 * s, 4 * s)).not.toBe(RED)
+    if (process.env.AIXEL_SHOT_DIR) await writeFile(join(process.env.AIXEL_SHOT_DIR, 'closeup.png'), out.images[1].png)
   })
 
   it('6. reads both an enlarged picture and a cell-colour text grid', async () => {
