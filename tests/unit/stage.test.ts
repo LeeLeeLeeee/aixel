@@ -33,6 +33,24 @@ async function cellColor(stage: StageStore<PixelDocument>, x: number, y: number)
 const paintRed = (x: number, y: number, before: string | null) => ({ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y, before, after: RED }] })
 
 describe('stage store', () => {
+  it('serializes concurrent creation of the same draft', async () => {
+    const { stage } = await setup()
+    const { document } = await stage.readDraft()
+    const hooks = {
+      beforeRename: async (path: string) => {
+        expect(await readdir(join(path, '..'))).toContain('.lock')
+      }
+    }
+    const first = new StageStore<PixelDocument>(stage.asset, '05-parts', hooks)
+    const second = new StageStore<PixelDocument>(stage.asset, '05-parts', hooks)
+    const results = await Promise.allSettled([first.createDraft(document, 'human'), second.createDraft(document, 'tool:import-picture')])
+    expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+    for (const result of results) {
+      if (result.status === 'fulfilled') expect(await first.readDraft()).toEqual(result.value)
+      if (result.status === 'rejected') expect(result.reason).toEqual(new Error('이미 작업본이 있습니다: 05-parts'))
+    }
+  })
+
   it('keeps the old draft when the app stops before draft.json is renamed', async () => {
     let stopNext = false
     const { stage } = await setup({

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
@@ -103,18 +103,21 @@ export class StageStore<D = unknown> {
   }
 
   async createDraft(document: D, createdBy: Author): Promise<DraftFile<D>> {
-    if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
-    const draft: DraftFile<D> = {
-      schemaVersion: 1,
-      method: this.method.id,
-      stageId: this.stageId,
-      createdAt: new Date().toISOString(),
-      createdBy,
-      document: this.method.parseDocument(document),
-      history: { done: [], undone: [] }
-    }
-    await writeJsonAtomic(this.draftPath, draft, this.hooks)
-    return draft
+    await mkdir(this.dir, { recursive: true })
+    return this.withLock(async () => {
+      if (await this.hasDraft()) throw new Error(`이미 작업본이 있습니다: ${this.stageId}`)
+      const draft: DraftFile<D> = {
+        schemaVersion: 1,
+        method: this.method.id,
+        stageId: this.stageId,
+        createdAt: new Date().toISOString(),
+        createdBy,
+        document: this.method.parseDocument(document),
+        history: { done: [], undone: [] }
+      }
+      await writeJsonAtomic(this.draftPath, draft, this.hooks)
+      return draft
+    })
   }
 
   /**

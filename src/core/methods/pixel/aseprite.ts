@@ -5,6 +5,8 @@ import { blankImage, encodePng } from '../../png'
 import { PIXEL_SCHEMA_VERSION, TAG_DIRECTIONS, parsePixelDocument, type Cel, type FrameTag, type Layer, type PixelDocument } from './document'
 
 const MAX_PALETTE_SIZE = 65_536
+const MAX_TOTAL_CEL_PIXELS = 64 * 1024 * 1024
+const TILEMAP_CEL_ERROR = '타일맵 셀이 있는 Aseprite 파일은 가져올 수 없습니다'
 
 type Color = [number, number, number, number]
 type PaletteChange = { size?: number; colors: Map<number, Color> }
@@ -12,7 +14,7 @@ type SourceLayer = { name: string; visible: boolean; type: number; depth: number
 type SourceImage = { width: number; height: number; data: Buffer }
 type SourceCel = {
   x: number; y: number; z: number; opacity: number
-  source: SourceImage | number | null
+  source: SourceImage | number
   bounds?: [number, number, number, number]
 }
 type SourceFrame = { durationMs: number; cels: Map<number, SourceCel>; palette: Color[] }
@@ -50,6 +52,7 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
   const width = header.u16()
   const height = header.u16()
   checkImageSize(width, height)
+  const canvas = { width, height }
   const depth = header.u16()
   if (depth !== 8 && depth !== 16 && depth !== 32) throw new Error(`지원하지 않는 Aseprite 색 깊이: ${depth}`)
   const flags = header.u32()
@@ -63,6 +66,7 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
   const frames: SourceFrame[] = []
   const tags: FrameTag[] = []
   const declared = new Set<string>()
+  const countSourcePixels = celPixelBudget()
   let palette: Color[] = Array.from({ length: paletteSize }, () => [0, 0, 0, 255])
   for (let index = 0; index < frameCount; index++) {
     const frame = new Reader(input.take(input.u32() - 4))
@@ -84,7 +88,8 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
         case 0x2005: {
           const layer = chunk.u16()
           if (cels.has(layer)) throw new Error(`Aseprite 프레임 ${index + 1}에 같은 레이어의 셀이 두 개 있습니다`)
-          previousCel = readCel(chunk, depth / 8)
+          if (layers[layer]?.type === 2) throw new Error(TILEMAP_CEL_ERROR)
+          previousCel = readCel(chunk, depth / 8, canvas, countSourcePixels)
           cels.set(layer, previousCel)
           break
         }
@@ -110,9 +115,12 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
     const changes = newPalettes.length ? newPalettes : oldPalettes
     if (changes.length) {
       palette = updatePalette(palette, changes)
-      palette.forEach((color, i) => {
-        if (color[3] === 255 && (depth !== 8 || i !== transparent)) declared.add(hex(color))
-      })
+      for (const change of changes) {
+        for (const i of change.colors.keys()) {
+          const color = palette[i]
+          if (color?.[3] === 255 && (depth !== 8 || i !== transparent)) declared.add(hex(color))
+        }
+      }
     }
     frames.push({ durationMs, cels, palette })
   }
@@ -120,6 +128,7 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
   for (const frame of frames) {
     for (const layer of frame.cels.keys()) {
       if (!layers[layer]) throw new Error(`Aseprite 셀이 없는 레이어 ${layer}을(를) 가리킵니다`)
+      if (layers[layer].type === 2) throw new Error(TILEMAP_CEL_ERROR)
     }
   }
 
@@ -135,6 +144,14 @@ export function parseAseprite(bytes: Buffer): { document: PixelDocument; images:
 function checkImageSize(width: number, height: number): void {
   // The file can claim a multi-gigabyte image in only a few header bytes.
   if (!width || !height || width * height > 64 * 1024 * 1024) throw new Error(`Aseprite 이미지 크기를 읽을 수 없습니다: ${width}×${height}`)
+}
+
+function celPixelBudget(): (pixels: number) => void {
+  let total = 0
+  return (pixels) => {
+    total += pixels
+    if (total > MAX_TOTAL_CEL_PIXELS) throw new Error(`Aseprite 파일의 셀 이미지 픽셀이 ${MAX_TOTAL_CEL_PIXELS}개를 넘습니다`)
+  }
 }
 
 function readLayer(chunk: Reader, flags: number, layers: SourceLayer[]): SourceLayer {
@@ -161,7 +178,9 @@ function readLayer(chunk: Reader, flags: number, layers: SourceLayer[]): SourceL
   }
 }
 
-function readCel(chunk: Reader, stride: number): SourceCel {
+function readCel(
+  chunk: Reader, stride: number, canvas: { width: number; height: number }, countPixels: (pixels: number) => void
+): SourceCel {
   const x = chunk.i16()
   const y = chunk.i16()
   const opacity = chunk.u8()
@@ -169,14 +188,24 @@ function readCel(chunk: Reader, stride: number): SourceCel {
   const z = chunk.i16()
   chunk.take(5)
   if (type === 1) return { x, y, z, opacity, source: chunk.u16() }
-  if (type === 3) return { x, y, z, opacity, source: null }
+  if (type === 3) throw new Error(TILEMAP_CEL_ERROR)
   if (type !== 0 && type !== 2) throw new Error(`지원하지 않는 Aseprite 셀 종류: ${type}`)
   const width = chunk.u16()
   const height = chunk.u16()
-  checkImageSize(width, height)
+  if (!width || !height || width > canvas.width || height > canvas.height) {
+    throw new Error(`Aseprite 셀 이미지 크기가 캔버스 범위를 벗어났습니다: ${width}×${height} (캔버스 ${canvas.width}×${canvas.height})`)
+  }
+  countPixels(width * height)
   const expected = width * height * stride
   const raw = chunk.take(chunk.remaining)
-  const data = type === 2 ? inflateSync(raw, { maxOutputLength: expected }) : raw
+  let data = raw
+  if (type === 2) {
+    try {
+      data = inflateSync(raw, { maxOutputLength: expected })
+    } catch (cause) {
+      throw new Error('Aseprite 셀의 압축 이미지 데이터를 풀 수 없습니다', { cause })
+    }
+  }
   if (data.length !== expected) throw new Error('Aseprite 셀의 크기와 이미지 데이터가 다릅니다')
   return { x, y, z, opacity, source: { width, height, data } }
 }
@@ -243,6 +272,7 @@ function convertLayers(
   colors: Set<string>, images: Map<string, Buffer>
 ): Layer[] {
   const finalLayers: Layer[] = []
+  const countRenderedPixels = celPixelBudget()
   const layerPositions = new Map<number, number>()
   layers.forEach((layer, i) => {
     if (layer.type === 0) layerPositions.set(i, layerPositions.size)
@@ -279,6 +309,8 @@ function convertLayers(
       cache.set(source, byPalette)
       let image = byPalette.get(palette)
       if (!image) {
+        // A linked indexed image can produce a new PNG when its frame uses a different palette.
+        countRenderedPixels(source.width * source.height)
         image = storeImage(source, depth, palette, mask, colors, images)
         byPalette.set(palette, image)
       }
@@ -287,8 +319,11 @@ function convertLayers(
     if (reference) {
       const refs = Object.values(cels)
       const first = refs[0]
-      if (!first || refs.length !== frames.length || refs.some((cel) => cel.image.hash !== first.image.hash || cel.x !== first.x || cel.y !== first.y)) {
-        throw new Error(`프레임마다 다른 Aseprite 참고 그림을 가져올 수 없습니다: ${layer.name}`)
+      if (!first || refs.length !== frames.length) {
+        throw new Error(`Aseprite 참고 레이어의 일부 또는 모든 프레임에 그림이 없습니다: ${layer.name}`)
+      }
+      if (refs.some((cel) => cel.image.hash !== first.image.hash || cel.x !== first.x || cel.y !== first.y)) {
+        throw new Error(`Aseprite 참고 레이어의 그림이나 위치가 프레임마다 다릅니다: ${layer.name}`)
       }
       finalLayers.push({ ...base, kind: 'reference', image: first.image, x: first.x, y: first.y })
       continue
