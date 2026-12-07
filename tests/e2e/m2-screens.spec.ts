@@ -194,6 +194,15 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '3-1b-proposal-taken2')
     await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    // 다시 검사: the notices judged on 03 get values for the edited draft; no version is made.
+    const checksCard = page.locator('.card', { hasText: '알리기만 하는 검사' })
+    await expect(checksCard).toContainText('다시 검사 필요')
+    await shot(page, '2-1i-recheck-needed')
+    await checksCard.getByRole('button', { name: '다시 검사', exact: true }).click()
+    await expect(checksCard).not.toContainText('다시 검사 필요', { timeout: 60_000 })
+    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled()
+    await expect(box(page, '04 손질')).not.toContainText('v1 확정')
+    await shot(page, '2-1j-rechecked')
     await page.getByRole('button', { name: 'v1로 확정' }).click()
     await expect(box(page, '04 손질')).toContainText('v1 확정')
 

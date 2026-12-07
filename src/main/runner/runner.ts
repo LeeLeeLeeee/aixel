@@ -616,7 +616,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (l.cancelRequested) return finishCanceled(l, true)
       l.scriptResult = result
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
-      await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
+      // A check (다시 검사) makes no picture: nothing waits to be accepted.
+      if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
+      else await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
       await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error))

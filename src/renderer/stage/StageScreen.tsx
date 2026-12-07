@@ -307,6 +307,31 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // ── 다시 검사 (04): the app's Python checks on the draft now, queued like any run, no version made ──
+  const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
+  const checking = checkRun !== null && !isEnded(checkRun)
+  // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
+  const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+  const recheck = stage.def.editable && stage.checks ? {
+    why: checking ? '검사하는 중입니다…' : p.busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
+    note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
+    onRun: () => void runCheck()
+  } : null
+  const runCheck = async (): Promise<void> => {
+    if (!stage.draft || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'check', question: '알림 검사를 지금 작업본으로 다시 합니다' },
+        worker: { type: 'app', job: 'script', name: `${stage.def.label} 검사` }, seenDraftHash: stage.draft.documentHash
+      })
+      if (!started.ok) p.setMessage(started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const cancel = async (): Promise<void> => {
     if (!run) return
     const r = await window.aixelRuns.cancelRun(run.runId)
@@ -608,7 +633,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} />
+          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => setSelectedCheck(selectedCheck === id ? null : id)} recheck={recheck} />
           <ZoomCard src={waiting && merged && !chosen ? merged : shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
           {action}
           <ConfirmCard

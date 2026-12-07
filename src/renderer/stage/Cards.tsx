@@ -36,7 +36,19 @@ function subjectText(stage: StageView): string {
   return picked ? `고른 시안 ${picked.number}을 검사한 결과` : '작업본을 검사한 결과'
 }
 
-export function ChecksCard({ stage, selected, onSelect }: { stage: StageView; selected: string | null; onSelect: (id: string) => void }): React.JSX.Element {
+/** 다시 검사 on an editable stage: why the button is off (or null), and how the last check run went. */
+export interface Recheck {
+  why: string | null
+  note: string | null
+  onRun: () => void
+}
+
+export function ChecksCard({ stage, selected, onSelect, recheck }: {
+  stage: StageView
+  selected: string | null
+  onSelect: (id: string) => void
+  recheck: Recheck | null
+}): React.JSX.Element {
   const { failing, passing, notices } = numberChecks(stage.checks)
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
     <li key={check.id}>
@@ -67,6 +79,14 @@ export function ChecksCard({ stage, selected, onSelect }: { stage: StageView; se
           <p className="hint">알리기만 하는 검사 {notices.length}개 · 누르면 그 칸을 봅니다</p>
           <ul className="check-list">{notices.map(row)}</ul>
         </>
+      ) : null}
+      {recheck ? (
+        <div className="act-row">
+          <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
+            다시 검사
+          </button>
+          <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '지금 작업본으로 검사만 다시 합니다. 판은 만들지 않습니다.'}</span>
+        </div>
       ) : null}
     </section>
   )

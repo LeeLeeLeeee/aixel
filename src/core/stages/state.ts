@@ -185,9 +185,11 @@ export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, 
 async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
   const file = artifactPath(ctx, documentHash(doc))
-  let saved = await exists(file) ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
+  const own = await exists(file)
+  let saved = own ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
-  if (ctx.id === TOUCH && input) {
+  // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
+  if (ctx.id === TOUCH && input && !own) {
     const source = artifactPath({ ...ctx, id: CLEAN }, input.hash)
     if (await exists(source)) {
       const original = await readJson(source) as StageArtifacts

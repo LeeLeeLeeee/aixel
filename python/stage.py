@@ -242,6 +242,15 @@ def main(run_dir):
     print("입력 그림을 읽습니다", flush=True)
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid, counts = spec["palette"], None, None, None
+    if spec.get("check"):
+        # 다시 검사 on an edited 04 draft: the 03 checks and proposals on the picture as it is, nothing changed.
+        print("지금 작업본을 검사합니다", flush=True)
+        judged = {**spec, "stageId": "03-clean"}
+        checks = inspect(source, judged, colors)
+        proposals = inspect_proposals(source, colors, checks) if source[..., 3].any() else []
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
+                                                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return
     if spec["stageId"] == "02-pixel" and spec["fromDesign"]:
         image, colors, grid, recovered, method, width = pixelize(source, spec, run_dir)
         if width != spec["width"]:

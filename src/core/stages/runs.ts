@@ -77,7 +77,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const { task, worker } = request
   if (task.kind === 'redo' && task.redo.kind === 'cuts') throw new Error('정한 컷만 다시 요청하기는 동작 단계에서 할 수 있습니다')
   const ctx = await stageContext(request.target)
-  if (worker.type === 'app' && (worker.job !== 'script' || task.kind === 'check' || (ctx.id !== PIXEL && ctx.id !== CLEAN))) {
+  // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
+  const scriptStage = task.kind === 'check' ? ctx.id === TOUCH : ctx.id === PIXEL || ctx.id === CLEAN
+  if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
   if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN)) {
@@ -259,7 +261,8 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
-  if ((ctx.id !== PIXEL && ctx.id !== CLEAN) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
+  const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
@@ -284,7 +287,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const widen = fromDesign && canWiden(prepared.spec)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
-    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen,
+    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs
@@ -307,6 +310,11 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
       !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
+  }
+  if (check) {
+    // 다시 검사: the checks of the draft as it was sent, kept under its hash; the draft itself is not touched.
+    await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals }))
+    return { document: baseDocument, checks: report.checks, proposals: report.proposals }
   }
   const bytes = await readFile(join(runDir, 'result.png')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
