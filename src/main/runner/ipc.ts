@@ -26,7 +26,9 @@ export function registerRunIpc(): void {
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))
   ipcMain.handle(RUN_IPC.log, (_e, runId: string) => runs.log(runId))
   runs.onChanged((run) => {
-    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(RUN_IPC.changed, run)
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
+    }
   })
 }
 

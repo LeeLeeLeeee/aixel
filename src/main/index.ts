@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../core/methods'
 import { IPC } from '../shared/api'
@@ -9,6 +10,19 @@ import { startAiServer, stopAiServer } from './aiServer'
 const appIcon = join(app.getAppPath(), 'resources', 'icon.png')
 
 app.setName('aixel')
+
+// Electron's default answer to an uncaught main-process error is a modal error box. The box blocks the main
+// thread's event loop where the error happened, so a later quit (and SIGTERM) never finishes. Write it down instead.
+process.on('uncaughtException', (error) => {
+  console.error('주 프로세스에서 처리하지 못한 오류:', error)
+  try {
+    const dir = join(app.getPath('userData'), 'logs')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(join(dir, 'main-errors.log'), `${new Date().toISOString()} ${error.stack ?? String(error)}\n`)
+  } catch {
+    /* the console line is enough */
+  }
+})
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
