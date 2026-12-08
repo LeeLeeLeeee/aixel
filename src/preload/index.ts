@@ -113,7 +113,9 @@ const motionsApi: AixelMotionsApi = {
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
-  confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash)
+  confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash),
+  fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
+  takeModel: (target, choices) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices)
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

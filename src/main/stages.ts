@@ -62,7 +62,7 @@ function settingsView(settings: StageSettings): StageSettingsView {
   }
 }
 
-async function getSettings(): Promise<StageSettings> {
+export async function getSettings(): Promise<StageSettings> {
   const file = settingsPath()
   if (!(await exists(file))) return { ...defaultSettings }
   const saved = await readJson(file) as Partial<StageSettings>

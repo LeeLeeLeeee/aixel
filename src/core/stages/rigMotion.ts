@@ -27,7 +27,12 @@ export interface RigMotionBuild {
   document: PixelDocument
   plan: MotionPlan & { rig: RigMotionPlan }
   cuts: string[]
+  /** Plan check rules that only inform (a model motion's contact and weight, 3판 M10d). */
+  notices?: readonly string[]
 }
+
+/** A model motion is built from a pose the model already stands in: its 디딤 and 무게 are judged by the pictures review. */
+export const MODEL_MOTION_NOTICES = ['contact', 'weight'] as const
 
 type PythonOptions = Parameters<typeof runRigPython>[3]
 
@@ -94,7 +99,7 @@ const outlineAdvice: Record<string, string> = {
   thin: '가는 부위가 선으로 뭉쳤습니다. 안쪽에 부위 색이 보이게 채워 주세요.'
 }
 
-async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, document: PixelDocument): Promise<RigMotionIssue[]> {
+async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, document: PixelDocument, notices: readonly string[] = []): Promise<RigMotionIssue[]> {
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
   if (asBool(report.pass, '리그 자세 검사 결과')) return []
   const parts = findRigLayer(document)?.parts ?? []
@@ -102,6 +107,7 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
+    if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ text, notice: true }]
     if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [{ text }]
     const advice = outlineAdvice[issue.kind]
     return issue.cells.map((entry): RigMotionIssue => {
@@ -123,9 +129,31 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
   const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
-  const failures = await readFailures(result, input.document)
+  const failures = (await readFailures(result, input.document, input.notices)).filter(({ notice }) => !notice)
   if (failures.length) throw new Error(failures.map(({ text }) => text).join('\n'))
   return [await result.path('sheet.png'), join(folder, 'base.png')]
+}
+
+/**
+ * The plan check without stopping on failures (M10d ground fit): what fails and each cut's top and lowest painted row
+ * , the parts on the floor row, each part's lowest row and the body's centre over the floor span, as drawn.
+ */
+export async function probeRigPlan(input: RigMotionBuild, folder: string, options: PythonOptions) {
+  await writeMotionInputs(input, folder)
+  const keep = characterKeepColors(await readCharacterSpec(input.asset))
+  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
+  const report = asRecord(await result.json('check.json'), '리그 자세 검사')
+  const rows = asArray(report.rows, '리그 자세 검사의 행').map((row) => {
+    const { top, bottom, touch, lows, centre, span } = asRecord(row, '리그 자세 검사의 행')
+    return {
+      top: typeof top === 'number' ? top : null, bottom: typeof bottom === 'number' ? bottom : null,
+      touch: Array.isArray(touch) ? touch.filter((id): id is string => typeof id === 'string') : [],
+      centre: typeof centre === 'number' ? centre : null,
+      span: Array.isArray(span) && span.length === 2 && span.every((x) => typeof x === 'number') ? span as [number, number] : null,
+      lows: Object.fromEntries(Object.entries(lows && typeof lows === 'object' ? lows : {}).filter((e): e is [string, number] => typeof e[1] === 'number'))
+    }
+  })
+  return { failures: await readFailures(result, input.document, input.notices), rows }
 }
 
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */
@@ -140,7 +168,7 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
     keep, cuts: input.cuts, firstBuild, ...before, ...placements
   })
-  const failures = await readFailures(result, input.document)
+  const failures = await readFailures(result, input.document, input.notices)
   if (!result.files.includes('motions/motion.json')) throw new Error(failures.map(({ text }) => text).join('\n') || '리그 컷을 짓지 못했습니다.')
   const built: BuildOutput = {
     parts: await result.json('parts/parts.json') as BuildOutput['parts'],
@@ -267,7 +295,7 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   })
   const pending = new Set(layer.needsRebuild)
   const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])
-  return [...dirty, ...await readFailures(report, document)]
+  return [...dirty, ...await readFailures(report, document, input.notices)]
 }
 
 export async function renderRigTurns(

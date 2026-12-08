@@ -117,6 +117,14 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         "fails": [issue["text"] for issue in failures], "failures": failures,
         "warnings": [issue["text"] for issue in warnings], "warningDetails": warnings,
         "contact": contact, "sheet": "sheet.png", "check": "check.json", **diagnostics,
+        # Per frame of the plan: top and lowest painted row, the parts on the floor row, each part's lowest row (the
+        # stage moves a model motion's body onto the floor, lifts a swinging foot off it and sets a standing one on it).
+        "rows": [{"top": None if f["top"] is None else int(f["top"]), "bottom": None if f["bottom"] is None else int(f["bottom"]),
+                  "touch": sorted(f["touch"]),
+                  "lows": {n: int(np.nonzero(m.any(1))[0].max()) for n, m in f["layers"].items() if m.any()},
+                  "centre": float(f["centre"][0]),
+                  "span": [int(min(xs.min() for xs in f["touch"].values())), int(max(xs.max() for xs in f["touch"].values()))] if f["touch"] else None}
+                 for f in plan.frames],
     }
     write_json(out / result["check"], result)
     write_feedback(plan, failures, warnings, out)

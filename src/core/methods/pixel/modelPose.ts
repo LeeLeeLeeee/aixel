@@ -1,0 +1,497 @@
+/**
+ * M10d: a 모형 동작 turned into a rig motion's plan (design 5-4). Each cut's 3D pose is projected from the fit's camera
+ * and given to the 2D rig as what changed since the rest pose: bone angles turn by how much their screen angle moved,
+ * the whole body moves by how far its root moved, planted feet and the hit chain reach by IK for where the model's end
+ * went, parts are ordered by camera depth, and a limb crossing the body is marked `turn`. Pure math, no Python: the
+ * ground fit (one build, then the body moved onto the floor row) is done by the stage, which can run Python.
+ */
+import { Vector3 } from 'three'
+import { MANNEQUIN_TEMPLATES, type MannequinFit, type MannequinPose, type MannequinTemplate } from '../../../shared/mannequin'
+import { cameraFor, partLowest, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
+import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
+import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
+import type { Point, RigPart, RigSkeleton } from './document'
+import { partLabel } from './rigNames'
+import { rotate, solveSkeleton } from './rigSolve'
+
+/** Depth differences below this (키 단위) keep the rig's own order (design 6-4). */
+const SAME_DEPTH = 0.02
+/** A bone seen at under this share of its length points at the camera: its screen angle is not used (5-5). */
+const END_ON = 0.2
+/** A part whose screen length changes by this many cells is a 「새로 그릴 모양」 (5-5, drawn in M10e). */
+const NEW_SHAPE_CELLS = 2
+/** A part moved off its joint by more than this many cells is said (관절 벌어짐). */
+const GAP_CELLS = 2
+/** IK targets stay this far inside the two bones' reach, so the Python reach check (0.5 cell) passes. */
+const REACH_MARGIN = 0.6
+/** Under this share of +Z on screen across, the direction does not travel sideways (`s`, `n`). */
+const TRAVEL_ACROSS = 0.3
+/** A foot this close to the floor (cells) stands on it: the plan check reads the floor row, not 2 % of the height. */
+const DOWN_CELLS = 1.2
+/** How far a swinging foot found on the floor row is lifted off it (cells). */
+const LIFT_CELLS = 1.5
+/** A standing foot that moved this much more than `travel` since the cut before has stepped anew (not held). */
+const STEP_CELLS = 2
+
+export interface ModelCut {
+  pose: RigPose
+  cut: RigPlanCut
+  /** Plain Korean, one line each (관절 벌어짐, 못 미침, 새로 그릴 모양, 몸 앞뒤가 바뀜). */
+  notes: string[]
+  /** The rig IK chains standing on the floor in this cut: only these may touch the floor row. */
+  standing: string[]
+}
+
+export interface ModelPlan {
+  cuts: ModelCut[]
+  loop: boolean
+  /** Cells per cut on screen. */
+  travel: number
+  hit: RigMotionPlan['hit']
+  /** Notes for the whole motion (뼈 대응, 제자리 이동). */
+  notes: string[]
+}
+
+/** The rig side of a model motion: its skeleton and its parts back to front (06's layer order). */
+export interface ModelRig {
+  skeleton: RigSkeleton
+  parts: Pick<RigPart, 'id' | 'parent' | 'joint'>[]
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10
+const wrap = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180
+
+function jointAt(model: PosedModel, id: string): Vector3 {
+  const m = model.world.get(id)
+  if (!m) throw new Error(`모형에 부위 ${id}가 없습니다`)
+  return new Vector3().applyMatrix4(m)
+}
+
+function tipAt(model: PosedModel, id: string): Vector3 {
+  const part = model.parts.find((p) => p.id === id)
+  const m = model.world.get(id)
+  if (!part || !m) throw new Error(`모형에 부위 ${id}가 없습니다`)
+  return part.tip.clone().applyMatrix4(m)
+}
+
+/** Which twin of a `_l_`/`_r_` pair is nearer the camera in the rest pose, by joint depth (null when level). */
+function nearSide(fit: MannequinFit, model: PosedModel, camera: Camera, left: string, right: string): 'l' | 'r' | null {
+  const dl = toScreen(fit, camera, jointAt(model, left)).depth
+  const dr = toScreen(fit, camera, jointAt(model, right)).depth
+  if (Math.abs(dl - dr) < SAME_DEPTH) return null
+  return dl > dr ? 'l' : 'r'
+}
+
+/**
+ * Rig bone id → model part id (design 6-5). Model-filled rigs use the model's ids. An old rig's `*_near`/`*_far`
+ * goes to the twin nearer or farther from the camera; its root goes to the model's top part when that name is not
+ * a bone of its own. Bones the model has no part for (어깨, 엉덩이, 뒷발목 마디) are left out: they keep their rest
+ * angle and follow their parent.
+ */
+export function modelBoneMap(skeleton: RigSkeleton, fit: MannequinFit): Map<string, string> {
+  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const ids = new Set(template.parts.map((p) => p.id))
+  const model = posedModel(fit)
+  const camera = cameraFor(fit.view)
+  const top = template.parts.find((p) => p.parent === null)!.id
+  const boneIds = new Set(skeleton.bones.map((b) => b.id))
+  const out = new Map<string, string>()
+  for (const bone of skeleton.bones) {
+    if (ids.has(bone.id)) {
+      out.set(bone.id, bone.id)
+      continue
+    }
+    if (bone.parent === null) {
+      if (!boneIds.has(top)) out.set(bone.id, top)
+      continue
+    }
+    const words = bone.id.split('_')
+    const at = words.findIndex((w) => w === 'near' || w === 'far')
+    if (at < 0) continue
+    const twin = (side: 'l' | 'r'): string => words.map((w, i) => (i === at ? side : w)).join('_')
+    const [left, right] = [twin('l'), twin('r')]
+    if (!ids.has(left) || !ids.has(right)) continue
+    const near = nearSide(fit, model, camera, left, right) ?? 'r'
+    const wanted = words[at] === 'near' ? near : near === 'l' ? 'r' : 'l'
+    out.set(bone.id, wanted === 'l' ? left : right)
+  }
+  return out
+}
+
+interface Seen {
+  /** Screen angle of joint → tip, degrees, + counter-clockwise as `rig2d`. */
+  angle: number
+  /** Screen length ÷ (3D length × scale): 1 side-on, 0 end-on. */
+  ratio: number
+  /** Screen length in cells. */
+  cells: number
+  face: 'front' | 'back' | 'side'
+  depth: number
+  joint: Point
+}
+
+function seen(fit: MannequinFit, camera: Camera, model: PosedModel, id: string): Seen {
+  const joint = jointAt(model, id)
+  const tip = tipAt(model, id)
+  const a = toScreen(fit, camera, joint)
+  const b = toScreen(fit, camera, tip)
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const cells = Math.hypot(dx, dy)
+  const full = joint.distanceTo(tip) * fit.scale
+  const forward = new Vector3(0, 0, 1).transformDirection(model.world.get(id)!)
+  const facing = forward.dot(camera.d)
+  return {
+    angle: (Math.atan2(-dy, dx) * 180) / Math.PI,
+    ratio: full > 0 ? cells / full : 1,
+    cells,
+    face: facing > 0.5 ? 'front' : facing < -0.5 ? 'back' : 'side',
+    depth: toScreen(fit, camera, joint.clone().add(tip).multiplyScalar(0.5)).depth,
+    joint: { x: a.x, y: a.y }
+  }
+}
+
+function seenAll(fit: MannequinFit, camera: Camera, model: PosedModel): Map<string, Seen> {
+  return new Map(model.template.parts.map((p) => [p.id, seen(fit, camera, model, p.id)]))
+}
+
+/** The model chain name → the rig's IK chain name with the same two bones (after mapping), if any. */
+function rigChains(template: MannequinTemplate, skeleton: RigSkeleton, map: Map<string, string>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [name, [upper, lower]] of Object.entries(template.chains)) {
+    const found = Object.entries(skeleton.ik).find(([, chain]) => map.get(chain.bones[0]) === upper && map.get(chain.bones[1]) === lower)
+    if (found) out.set(name, found[0])
+  }
+  return out
+}
+
+/** The model part a chain's end joint belongs to (손, 발): the part hanging from the chain's lower bone. */
+function chainEnd(template: MannequinTemplate, lower: string): string | null {
+  return template.parts.find((p) => p.parent === lower)?.id ?? null
+}
+
+const hasMove = (pose: MannequinPose, id: string): boolean => ['x', 'y', 'z'].some((axis) => (pose[`${id}.${axis}`] ?? 0) !== 0)
+
+function withoutMove(pose: MannequinPose, id: string): MannequinPose {
+  const out = { ...pose }
+  for (const axis of ['x', 'y', 'z']) delete out[`${id}.${axis}`]
+  return out
+}
+
+/** Where `id`'s parts sit back to front in one pose (rank per part id), see `modelPlan`. */
+function depthOrder(rig: ModelRig, map: Map<string, string>, rest: Map<string, Seen>, now: Map<string, Seen>): Record<string, number> {
+  const bones = new Map(rig.skeleton.bones.map((b) => [b.id, b]))
+  const modelOf = (part: ModelRig['parts'][number]): string | null => {
+    let bone = bones.get(part.joint ?? part.id)
+    while (bone) {
+      const m = map.get(bone.id)
+      if (m) return m
+      bone = bone.parent ? bones.get(bone.parent) : undefined
+    }
+    return null
+  }
+  const models = rig.parts.map(modelOf)
+  const restDepth = models.map((m) => (m ? rest.get(m)!.depth : 0))
+  // The rig's own order stands for the rest pose: the i-th part back to front takes the i-th smallest rest depth, and
+  // moves by as much as its model part moved toward or away from the camera.
+  const sorted = [...restDepth].sort((a, b) => a - b)
+  const depth = models.map((m, i) => sorted[i] + (m ? now.get(m)!.depth - rest.get(m)!.depth : 0))
+  const order = rig.parts.map((_, i) => i).sort((a, b) => (Math.abs(depth[a] - depth[b]) < SAME_DEPTH ? a - b : depth[a] - depth[b]))
+  return Object.fromEntries(order.map((i, rank) => [rig.parts[i].id, rank]))
+}
+
+/**
+ * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
+ * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
+ */
+export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): ModelPlan {
+  if (motion.template !== fit.template) throw new Error(`이 동작은 ${MANNEQUIN_TEMPLATES[motion.template].label} 틀이고 캐릭터 모형은 ${MANNEQUIN_TEMPLATES[fit.template].label} 틀입니다`)
+  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const { skeleton } = rig
+  const camera = cameraFor(fit.view)
+  const map = modelBoneMap(skeleton, fit)
+  const chains = rigChains(template, skeleton, map)
+  const restModel = posedModel(fit)
+  const rest = seenAll(fit, camera, restModel)
+  const top = template.parts.find((p) => p.parent === null)!.id
+  const rootBone = skeleton.bones.find((b) => b.parent === null)
+  if (!rootBone) throw new Error('뼈대에 부모 없는 뼈가 없습니다')
+  const notes: string[] = []
+  const unmapped = skeleton.bones.filter((b) => !map.has(b.id)).map((b) => partLabel(b.id))
+  if (unmapped.length) notes.push(`모형에 없는 뼈 ${unmapped.length}개(${unmapped.join(', ')})는 기준 각도로 두고 부모를 따릅니다`)
+  const across = camera.r.z
+  const sideways = Math.abs(across) >= TRAVEL_ACROSS
+  if (motion.travel !== 0 && !sideways) notes.push('이 방향은 제자리 이동 검사를 하지 않습니다')
+  const hitChain = motion.hit ? chains.get(motion.hit.chain) ?? null : null
+  if (motion.hit && !hitChain) notes.push(`타격 사슬 ${motion.hit.chain}에 맞는 리그 사슬이 없어 타격을 비웁니다`)
+  const rootParts = new Set(rig.parts.filter((p) => p.parent === null).map((p) => p.id))
+  const lastAngle = new Map<string, number>()
+  const cuts: ModelCut[] = []
+  const planted: Set<string>[] = []
+  /** `cut:chain` → the standing foot's screen x in the model. */
+  const feetAt = new Map<string, number>()
+  // Each chain's 2D length over the model's: an IK end is placed by the model limb's direction at the rig's length, so
+  // a rig whose limbs came out a cell shorter than the model's still reaches (design 5-4, 손으로 고친 05).
+  // A rig bone the model lacks between the chain's end and the foot (a mouse's hock, 6-5) keeps its rest angle on the
+  // shin: the chain's end goes where the model's ankle puts the foot, less that bone.
+  const reachScale = new Map<string, number>()
+  const feetOf = new Map<string, { bone: string; off: Point }>()
+  const pivots = new Map(skeleton.bones.map((b) => [b.id, b.pivot]))
+  for (const [name, [upper, lower]] of Object.entries(template.chains)) {
+    const rigName = chains.get(name)
+    const end = chainEnd(template, lower)
+    if (!rigName || !end) continue
+    const chain = skeleton.ik[rigName]
+    const [a, m] = [pivots.get(chain.bones[0])!, pivots.get(chain.bones[1])!]
+    const foot = [...map].find(([, part]) => part === end)?.[0]
+    const off = foot ? { x: pivots.get(foot)!.x - chain.end.x, y: pivots.get(foot)!.y - chain.end.y } : { x: 0, y: 0 }
+    if (foot) feetOf.set(rigName, { bone: foot, off })
+    const flat = Math.hypot(m.x - a.x, m.y - a.y) + Math.hypot(chain.end.x - m.x, chain.end.y - m.y) + Math.hypot(off.x, off.y)
+    const deep = (jointAt(restModel, lower).distanceTo(jointAt(restModel, upper)) + jointAt(restModel, end).distanceTo(jointAt(restModel, lower))) * fit.scale
+    if (deep > 0) reachScale.set(name, flat / deep)
+  }
+  // A foot stands in a cut when it is on the model's floor.
+  const models = motion.cuts.map((_, index) => posedModel(fit, cutPose(motion, index)))
+  const standing = models.map((model) => new Set(template.contacts.filter((id) => (partLowest(model, id) ?? Infinity) * fit.scale <= DOWN_CELLS)))
+  motion.cuts.forEach((cut, index) => {
+    const pose = cutPose(motion, index)
+    const model = models[index]
+    const now = seenAll(fit, camera, model)
+    const cutNotes: string[] = []
+    // Screen angle change per mapped bone; an end-on bone keeps the previous cut's.
+    const turned = new Map<string, number>()
+    const endOn: string[] = []
+    const newShapes: string[] = []
+    for (const [bone, part] of map) {
+      const a = rest.get(part)!
+      const b = now.get(part)!
+      const fore = a.ratio < END_ON || b.ratio < END_ON
+      const delta = fore ? lastAngle.get(bone) ?? 0 : wrap(b.angle - a.angle)
+      if (fore) endOn.push(bone)
+      else if (Math.abs(b.cells - a.cells) >= NEW_SHAPE_CELLS || a.face !== b.face) newShapes.push(bone)
+      lastAngle.set(bone, delta)
+      turned.set(bone, delta)
+    }
+    const world = new Map<string, number>()
+    const rot: Record<string, number> = {}
+    for (const bone of skeleton.bones) {
+      const up = bone.parent === null ? 0 : world.get(bone.parent) ?? 0
+      const mine = map.has(bone.id) ? Math.round(turned.get(bone.id)!) : up
+      world.set(bone.id, mine)
+      if (mine - up !== 0) rot[bone.id] = mine - up
+    }
+    const move: Record<string, Point> = {}
+    const rootNow = now.get(top)!.joint
+    const rootRest = rest.get(top)!.joint
+    const rootMove = { x: Math.round(rootNow.x - rootRest.x), y: Math.round(rootNow.y - rootRest.y) }
+    if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
+    for (const [bone, part] of map) {
+      if (bone === rootBone.id || !hasMove(pose, part)) continue
+      const still = toScreen(fit, camera, jointAt(posedModel(fit, withoutMove(pose, part)), part))
+      const d = { x: Math.round(now.get(part)!.joint.x - still.x), y: Math.round(now.get(part)!.joint.y - still.y) }
+      if (!d.x && !d.y) continue
+      move[bone] = d
+      const gap = Math.round(Math.hypot(d.x, d.y))
+      if (gap > GAP_CELLS) cutNotes.push(`관절 벌어짐: ${partLabel(bone)} ${gap}칸`)
+    }
+    // Where each limb's end goes on the rig: from the rig's own upper joint (posed by rot and move), along the model
+    // limb's screen direction, at the rig's length.
+    const solved = solveSkeleton(skeleton, { rot, world: {}, move, ik: {}, attach: {}, order: {} })
+    const reachTo = (name: string): Point | null => {
+      const rigName = chains.get(name)
+      const [upper, lower] = template.chains[name]
+      const end = chainEnd(template, lower)
+      const from = rigName && solved.get(skeleton.ik[rigName].bones[0])?.pivot
+      const k = reachScale.get(name)
+      if (!rigName || !end || !from || k === undefined) return null
+      const a = now.get(upper)!.joint
+      const b = now.get(end)!.joint
+      const off = rotate(feetOf.get(rigName)?.off ?? { x: 0, y: 0 }, world.get(skeleton.ik[rigName].bones[1]) ?? 0)
+      return { x: from.x + (b.x - a.x) * k - off.x, y: from.y + (b.y - a.y) * k - off.y }
+    }
+    const feet = standing[index]
+    const down = new Set(Object.keys(template.chains).filter((name) => feet.has(chainEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
+    planted.push(down)
+    const ikChains = new Set(down)
+    if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
+    const ik: Record<string, Point> = {}
+    for (const name of ikChains) {
+      const [, lower] = template.chains[name]
+      const to = reachTo(name)
+      if (!to || hasMove(pose, lower)) continue
+      ik[chains.get(name)!] = to
+      if (down.has(name)) feetAt.set(`${index}:${name}`, to.x)
+    }
+    // A standing foot keeps the model's screen angle, not one inherited from the IK shin, so its sole stays down.
+    const flat: Record<string, number> = {}
+    for (const name of down) {
+      const foot = feetOf.get(chains.get(name)!)?.bone
+      if (foot && ik[chains.get(name)!]) flat[foot] = world.get(foot)!
+    }
+    const air = cutInAir(cut, pose)
+    const order = depthOrder(rig, map, rest, now)
+    const changedOrder = rig.parts.some((p, i) => order[p.id] !== i)
+    const crossed = changedOrder ? rig.parts.filter((p, i) => {
+      if (rootParts.has(p.id)) return false
+      return [...rootParts].some((r) => {
+        const ri = rig.parts.findIndex((q) => q.id === r)
+        return (order[p.id] > order[r]) !== (i > ri)
+      })
+    }) : []
+    if (crossed.length) cutNotes.push(`몸 앞뒤가 바뀜(모형 기준): ${crossed.map((p) => partLabel(p.id)).join(', ')}`)
+    if (endOn.length) cutNotes.push(`새로 그릴 모양(카메라 쪽) ${endOn.length}개: ${endOn.map(partLabel).join(', ')}. 앞 컷의 각도를 씁니다`)
+    if (newShapes.length) cutNotes.push(`새로 그릴 모양 ${newShapes.length}개: ${newShapes.map(partLabel).join(', ')}. 지금은 기준 모양을 돌려서 짓습니다`)
+    cuts.push({
+      pose: { rot, world: flat, move, ik, attach: {}, order: changedOrder ? order : {} },
+      cut: { ...(air ? { air: true } : {}), ...(crossed.length ? { turn: true } : {}) },
+      notes: cutNotes,
+      standing: [...down].map((name) => chains.get(name)!)
+    })
+  })
+  const n = motion.cuts.length
+  const slides: number[] = []
+  for (let i = 0; i < n; i++) {
+    const next = i + 1 < n ? i + 1 : motion.loop ? 0 : -1
+    if (next < 0) continue
+    for (const name of planted[i]) {
+      const a = feetAt.get(`${i}:${name}`)
+      const b = feetAt.get(`${next}:${name}`)
+      if (a !== undefined && b !== undefined) slides.push(b - a)
+    }
+  }
+  // Travel is the motion's own number, at the rig's leg length: a standing foot goes back by it every cut, whatever the
+  // model's keys do with it (the default walks are drawn in place).
+  const legs = [...reachScale].filter(([name]) => template.contacts.includes(chainEnd(template, template.chains[name][1]) ?? ''))
+  const k = legs.length ? legs.reduce((sum, [, v]) => sum + v, 0) / legs.length : 1
+  const travel = sideways ? round1(motion.travel * fit.scale * across * k) : 0
+  const measured = slides.length ? -slides.reduce((a, b) => a + b, 0) / slides.length : null
+  if (sideways && measured !== null && Math.abs(measured - travel) > 1) {
+    notes.push(`모형의 디딘 발은 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 디딘 발을 잡습니다`)
+  }
+  lockPlantedFeet(cuts, planted, feetAt, chains, new Map([...feetOf].map(([rigName, { bone }]) => [rigName, bone])), motion.loop, travel)
+  cuts.forEach((c, i) => dropToFeet(skeleton, rootBone.id, c, [...planted[i]].map((name) => chains.get(name)!)))
+  for (const c of cuts) reachIk(skeleton, c)
+  return {
+    cuts, loop: motion.loop, travel,
+    hit: motion.hit && hitChain ? { cutId: motion.hit.cutId, chain: hitChain } : null,
+    notes
+  }
+}
+
+/**
+ * A foot planted in two cuts in a row stays where it stood, moved back by `travel` (the plan's contact rule): the
+ * first cut of each planted run keeps the model's target, the next ones follow it.
+ */
+function lockPlantedFeet(cuts: ModelCut[], planted: Set<string>[], feetAt: Map<string, number>, chains: Map<string, string>, feet: Map<string, string>, loop: boolean, travel: number): void {
+  const n = cuts.length
+  for (const [name, rigName] of chains) {
+    const on = planted.map((set) => set.has(name))
+    if (!on.some(Boolean)) continue
+    // A run starts where the foot lands: down after a cut it was up, or down again somewhere else (a new step).
+    const starts = on.map((v, i) => {
+      if (!v) return false
+      const prev = i > 0 ? i - 1 : loop ? n - 1 : -1
+      if (prev < 0 || !on[prev]) return true
+      const moved = feetAt.get(`${i}:${name}`)! - feetAt.get(`${prev}:${name}`)!
+      return Math.abs(moved + travel) > STEP_CELLS
+    })
+    const first = starts.indexOf(true)
+    const begin = first < 0 ? 0 : first
+    for (let step = 1; step < n; step++) {
+      const i = (begin + step) % n
+      const prev = (i - 1 + n) % n
+      if (!loop && i === 0) continue
+      if (!on[i] || !on[prev] || starts[i]) continue
+      const before = cuts[prev].pose.ik[rigName]
+      if (!before || !cuts[i].pose.ik[rigName]) continue
+      cuts[i].pose.ik[rigName] = { x: before.x - travel, y: before.y }
+      const foot = feet.get(rigName)
+      if (foot && foot in cuts[prev].pose.world) cuts[i].pose.world = { ...cuts[i].pose.world, [foot]: cuts[prev].pose.world[foot] }
+    }
+  }
+}
+
+/**
+ * A standing foot held in place can end up past the leg's reach as the body moves on (the rig's legs are not the
+ * model's): the body drops until every standing foot is in reach, as a walker's hips dip over the step.
+ */
+export function dropToFeet(skeleton: RigSkeleton, rootBone: string, c: Pick<ModelCut, 'pose'>, standing: string[]): void {
+  const solved = solveSkeleton(skeleton, { ...c.pose, ik: {} })
+  const bones = new Map(skeleton.bones.map((b) => [b.id, b.pivot]))
+  let drop = 0
+  for (const rigName of standing) {
+    const chain = skeleton.ik[rigName]
+    const target = c.pose.ik[rigName]
+    const from = solved.get(chain.bones[0])?.pivot
+    if (!target || !from) continue
+    const [a, m] = [bones.get(chain.bones[0])!, bones.get(chain.bones[1])!]
+    const far = Math.hypot(m.x - a.x, m.y - a.y) + Math.hypot(chain.end.x - m.x, chain.end.y - m.y) - REACH_MARGIN
+    const dx = target.x - from.x
+    if (Math.abs(dx) >= far) continue
+    drop = Math.max(drop, (target.y - from.y) - Math.sqrt(far * far - dx * dx))
+  }
+  if (drop <= 0) return
+  const root = c.pose.move[rootBone] ?? { x: 0, y: 0 }
+  c.pose.move = { ...c.pose.move, [rootBone]: { x: root.x, y: round1(root.y + drop) } }
+}
+
+/** Keeps every IK target inside its chain's reach (bones solved without IK), saying how far it fell short. */
+export function reachIk(skeleton: RigSkeleton, c: Pick<ModelCut, 'pose' | 'notes'>): void {
+  const solved = solveSkeleton(skeleton, { ...c.pose, ik: {} })
+  const bones = new Map(skeleton.bones.map((b) => [b.id, b]))
+  for (const [rigName, target] of Object.entries(c.pose.ik)) {
+    const chain = skeleton.ik[rigName]
+    const upper = bones.get(chain.bones[0])
+    const mid = bones.get(chain.bones[1])
+    const from = solved.get(chain.bones[0])?.pivot
+    if (!upper || !mid || !from) continue
+    const l1 = Math.hypot(mid.pivot.x - upper.pivot.x, mid.pivot.y - upper.pivot.y)
+    const l2 = Math.hypot(chain.end.x - mid.pivot.x, chain.end.y - mid.pivot.y)
+    const dx = target.x - from.x
+    const dy = target.y - from.y
+    const dist = Math.hypot(dx, dy)
+    const far = l1 + l2 - REACH_MARGIN
+    const near = Math.abs(l1 - l2) + REACH_MARGIN
+    let to = dist
+    if (dist > far) {
+      to = far
+      // A straight model leg only loses the margin kept off full stretch; that is not worth a note.
+      if (dist > l1 + l2) c.notes.push(`${partLabel(chain.bones[1])} 끝이 목표까지 ${round1(dist - far)}칸 못 미침`)
+    } else if (dist < near && dist > 0) to = near
+    const k = dist > 0 ? to / dist : 1
+    c.pose.ik[rigName] = { x: round1(from.x + dx * k), y: round1(from.y + dy * k) }
+  }
+}
+
+/**
+ * A swinging limb drawn on the floor row would read as a foot sliding along it: its end goes up off the floor, held
+ * by IK where it was drawn.
+ */
+export function liftChain(skeleton: RigSkeleton, pose: RigPose, rigName: string): RigPose {
+  const chain = skeleton.ik[rigName]
+  const target = pose.ik[rigName]
+  if (target) return { ...pose, ik: { ...pose.ik, [rigName]: { x: target.x, y: round1(target.y - LIFT_CELLS) } } }
+  const lower = skeleton.bones.find((b) => b.id === chain.bones[1])!
+  const solved = solveSkeleton(skeleton, pose).get(lower.id)!
+  const off = rotate({ x: chain.end.x - lower.pivot.x, y: chain.end.y - lower.pivot.y }, solved.angle)
+  return { ...pose, ik: { ...pose.ik, [rigName]: { x: round1(solved.pivot.x + off.x), y: round1(solved.pivot.y + off.y - LIFT_CELLS) } } }
+}
+
+/** A standing foot drawn above the floor row goes down onto it (its IK end lowered by the rows it floats). */
+export function lowerChain(pose: RigPose, rigName: string, rows: number): RigPose {
+  const target = pose.ik[rigName]
+  if (!target || rows <= 0) return pose
+  return { ...pose, ik: { ...pose.ik, [rigName]: { x: target.x, y: target.y + rows } } }
+}
+
+/** Moves the whole body of one cut down by `dy` cells (root move and every IK target), for the ground fit. */
+export function shiftCut(pose: RigPose, rootBone: string, dy: number): RigPose {
+  if (!dy) return pose
+  const root = pose.move[rootBone] ?? { x: 0, y: 0 }
+  const moved = { x: root.x, y: root.y + dy }
+  const move = { ...pose.move }
+  if (moved.x || moved.y) move[rootBone] = moved
+  else delete move[rootBone]
+  const ik = Object.fromEntries(Object.entries(pose.ik).map(([k, p]) => [k, { x: p.x, y: round1(p.y + dy) }]))
+  return { ...pose, move, ik }
+}

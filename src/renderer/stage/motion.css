@@ -47,3 +47,8 @@
   white-space: normal;
   word-break: keep-all;
 }
+/* M10d: notes from turning a 모형 동작 into rig poses, and the choice per hand-placed cut. */
+.motion-model-notes { margin: 0 0 12px; padding-left: 18px; color: var(--muted, #b8bcc4); font-size: 13px; }
+.motion-choices { border: 0; padding: 0; margin: 0; flex-basis: 100%; }
+.motion-choices legend { padding: 0; margin-bottom: 6px; }
+.motion-rig-json { max-height: 240px; overflow: auto; font-size: 12px; }

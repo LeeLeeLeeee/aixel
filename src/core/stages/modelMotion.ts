@@ -1,0 +1,373 @@
+/**
+ * M10d: rig motions made from a library 모형 동작 (design 5-4). The request fixes three inputs: the direction's rig
+ * version (06, `source`), the character's 모형 version and the motion's version (`MotionSettings.model`). The core
+ * projects every cut into a `RigPose` (`modelPlan`), moves each ground cut's body onto the floor row by one Python
+ * plan check, and from then on the rig motion goes the usual way (자세 검토 → build → 손질 → 확정). A new 판 of the
+ * motion is taken by cut id: only cuts whose pose changed or that are new are built again, the rest keep their
+ * placements and touched shapes.
+ */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { MannequinFit } from '../../shared/mannequin'
+import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
+import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
+import type { RigMotionPlan } from '../../shared/rig'
+import type { EditChange } from '../edits'
+import { applyValueChange, isValueChange } from '../edits'
+import { writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import type { JsonValue } from '../json'
+import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { BASE_PICTURE, motionFrames } from '../methods/pixel'
+import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, shiftCut } from '../methods/pixel/modelPose'
+import { findRigLayer } from '../methods/pixel/rigChanges'
+import { documentHash, StageStore, type InputRef } from '../stage'
+import { withStageLock } from '../stageLock'
+import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
+import { stageAsset } from './character'
+import { characterModel } from './modelOffer'
+import {
+  latestReference, motionContext, motionStageId, openMotion, readMotion, rebaseMotion, recordRigMotionChecks, settingsPath, validatePlan,
+  type MotionSettings
+} from './motions'
+import { pixelDocument } from './pictures'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan } from './rigMotion'
+import { graphLock, readPinned, versionRef } from './state'
+
+type PythonOptions = { resourceRoot: string; pythonPath?: string }
+
+const rigOf = (doc: PixelDocument): RigPartLayer => {
+  const layer = findRigLayer(doc)
+  if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  return layer
+}
+
+async function libraryMotion(asset: AssetHandle, motionId: string, version?: number): Promise<{ doc: MotionDoc; version: number }> {
+  const n = version ?? (await libraryVersions(asset.lib, 'motion', motionId)).at(-1)
+  if (n === undefined) throw new Error('모형 동작을 먼저 판으로 확정해 주세요')
+  const doc = await readLibraryVersion(asset.lib, 'motion', motionId, n)
+  if (doc.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
+  return { doc, version: n }
+}
+
+/** A motion document holding only the rig, for the plan probe (no cut is built). */
+function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[]): PixelDocument {
+  const doc = pixelDocument(setup.width, setup.height, setup.palette)
+  doc.frames = cuts.map(({ id, ms }) => ({ id, durationMs: ms }))
+  doc.layers = [{ ...structuredClone(rigOf(setup)), frames: {}, poses: {} }]
+  doc.ramps = setup.ramps
+  return doc
+}
+
+const FIT_PASSES = 4
+const GROUND_PASSES = 5
+
+const label = (text: string, i: number): string => text.trim().slice(0, 400) || `컷 ${i + 1}`
+
+/**
+ * The rig plan of a model motion on this 06: projected poses, then each ground cut moved so its lowest painted row is
+ * the floor row (Python plan checks read the rows, up to three times).
+ */
+export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions) {
+  const layer = rigOf(setup)
+  const skeleton = layer.skeleton!
+  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts })
+  const rows = motion.cuts.map((cut, i) => ({ pose: label(cut.label, i), durationMs: cut.ms, x: 0, y: 0 }))
+  const rig: RigMotionPlan = {
+    poses: projected.cuts.map((c) => c.pose), cuts: projected.cuts.map((c) => c.cut),
+    loop: projected.loop, ground: 'floor', travel: projected.travel, hit: projected.hit
+  }
+  const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
+  const blocks: string[] = []
+  try {
+    const document = probeDocument(setup, motion.cuts)
+    const root = skeleton.bones.find((b) => b.parent === null)!.id
+    const boneOf = new Map(layer.parts.map((p) => [p.id, p.joint ?? p.id]))
+    const parentOf = new Map(skeleton.bones.map((b) => [b.id, b.parent]))
+    const under = (bone: string, top: string): boolean => {
+      for (let at: string | null | undefined = bone; at; at = parentOf.get(at)) if (at === top) return true
+      return false
+    }
+    // The IK chain a part belongs to: the chain's own bones and everything hanging off its lower bone (foot, toes).
+    const chainOf = (part: string) => {
+      const bone = boneOf.get(part) ?? part
+      return Object.entries(skeleton.ik).find(([, chain]) => bone === chain.bones[0] || under(bone, chain.bones[1]))?.[0]
+    }
+    const probe = async () => (await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id) }, folder, options)).rows
+    // Read the drawn poses and fit them: a cut off the floor moves onto it whole; on the floor, a swinging limb on the
+    // floor row goes up and a standing foot drawn above the floor goes down onto it (kept within the leg's reach).
+    for (let pass = 0; pass < FIT_PASSES; pass++) {
+      const drawn = await probe()
+      let moved = false
+      rig.poses = rig.poses.map((pose, i) => {
+        const row = drawn[i]
+        if (rig.cuts[i].air || !row || row.bottom === null) return pose
+        if (row.bottom !== skeleton.groundY) {
+          moved = true
+          return shiftCut(pose, root, skeleton.groundY - row.bottom)
+        }
+        const standing = projected.cuts[i].standing
+        for (const name of new Set(row.touch.map(chainOf))) {
+          if (!name || standing.includes(name)) continue
+          pose = liftChain(skeleton, pose, name)
+          moved = true
+        }
+        for (const name of standing) {
+          const low = Math.max(-1, ...Object.entries(row.lows).filter(([part]) => chainOf(part) === name).map(([, y]) => y))
+          if (low < 0 || low >= skeleton.groundY) continue
+          pose = lowerChain(pose, name, skeleton.groundY - low)
+          moved = true
+        }
+        const fitted = { pose, notes: [] }
+        dropToFeet(skeleton, root, fitted, standing)
+        reachIk(skeleton, fitted)
+        return fitted.pose
+      })
+      if (!moved) break
+    }
+    // Last, only the floor row: each ground cut moves whole until its lowest row is the floor. Python rounds pivots
+    // half to even, so a whole-cell move can jump a row past the floor and back: after a sign flip it moves by halves.
+    const missed = new Map<number, number>()
+    for (let pass = 0; pass < GROUND_PASSES; pass++) {
+      const drawn = await probe()
+      let moved = false
+      rig.poses = rig.poses.map((pose, i) => {
+        const bottom = drawn[i]?.bottom
+        if (rig.cuts[i].air || bottom === null || bottom === undefined || bottom === skeleton.groundY) return pose
+        const miss = skeleton.groundY - bottom
+        const before = missed.get(i)
+        missed.set(i, miss)
+        moved = true
+        return shiftCut(pose, root, before !== undefined && Math.sign(before) !== Math.sign(miss) ? miss / 2 : miss)
+      })
+      if (!moved) break
+    }
+    // What still stops the cuts after fitting, said on the plan (reach and ground; 디딤 and 무게 are notices).
+    const last = await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id), notices: MODEL_MOTION_NOTICES }, folder, options)
+    blocks.push(...last.failures.filter(({ notice }) => !notice).map(({ text }) => text))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+  return {
+    plan,
+    notes: projected.notes,
+    cutNotes: Object.fromEntries(motion.cuts.map((cut, i) => [cut.id, projected.cuts[i].notes])),
+    blocks
+  }
+}
+
+/** 「모형 동작에서」: a new rig motion whose plan comes from a confirmed library motion. */
+export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions) {
+  const name = input.name.trim().normalize('NFC')
+  if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
+    throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
+  }
+  const first = await stageAsset(target)
+  const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await stageAsset(target)
+    if (!asset.meta.partRig) throw new Error('모형 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
+    const source = await latestReference(asset, 'rig')
+    if (!source) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
+    const base = await latestReference(asset)
+    if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
+      .some((other) => other.toLowerCase() === name.toLowerCase())) {
+      throw new Error('같은 이름의 동작이 있습니다')
+    }
+    const { ref, fit } = await characterModel(asset, source)
+    const { doc, version } = await libraryMotion(asset, input.motionId)
+    const made = await planFromModel(asset, source.document, fit, doc, options)
+    const id = motionStageId(motionIdFor(asset.meta, name))
+    const stage = new StageStore<PixelDocument>(asset, id)
+    const model: ModelSource = {
+      motionId: input.motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+      notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks
+    }
+    const settings: MotionSettings = {
+      request: { name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.`, frameCount: doc.cuts.length, loop: doc.loop },
+      source: versionRef(asset, source), plan: made.plan, model
+    }
+    await writeJsonAtomic(settingsPath(stage), settings)
+    await saveAssetMeta(asset)
+    return id
+  }))
+  return openMotion({ ...target, stageId })
+}
+
+export interface CutDiff {
+  /** New cut ids in new order. */
+  ids: string[]
+  added: string[]
+  removed: string[]
+  /** Kept cuts whose model pose or air changed (build again). */
+  posed: string[]
+  /** Kept cuts whose time alone changed. */
+  timed: string[]
+  reordered: boolean
+}
+
+const cutKey = (doc: MotionDoc, i: number) => hashJson({ pose: cutPose(doc, i), air: doc.cuts[i].air ?? null })
+
+/**
+ * Two 판 of a library motion compared by cut id (design 5-4): a cut changes pose when the model pose it shows changes
+ * (its key, or the keys it falls between), not when the projection around it moves.
+ */
+export function diffMotion(before: MotionDoc, after: MotionDoc): CutDiff {
+  const oldIds = before.cuts.map((c) => c.id)
+  const newIds = after.cuts.map((c) => c.id)
+  const added = newIds.filter((id) => !oldIds.includes(id))
+  const removed = oldIds.filter((id) => !newIds.includes(id))
+  const kept = newIds.filter((id) => oldIds.includes(id))
+  const posed = kept.filter((id) => cutKey(before, oldIds.indexOf(id)) !== cutKey(after, newIds.indexOf(id)))
+  const timed = kept.filter((id) => !posed.includes(id) && before.cuts[oldIds.indexOf(id)].ms !== after.cuts[newIds.indexOf(id)].ms)
+  const oldOrder = oldIds.filter((id) => newIds.includes(id))
+  return { ids: newIds, added, removed, posed, timed, reordered: oldOrder.some((id, i) => id !== kept[i]) }
+}
+
+/** The new 판's plan with every kept, unchanged cut on the pose it was built from, so it stays as it is. */
+export function keepUnchanged(oldIds: string[], oldPlan: MotionPlan & { rig: RigMotionPlan }, diff: CutDiff, newPlan: MotionPlan & { rig: RigMotionPlan }): MotionPlan & { rig: RigMotionPlan } {
+  const same = (id: string) => oldIds.includes(id) && !diff.posed.includes(id)
+  return {
+    ...newPlan,
+    rig: {
+      ...newPlan.rig,
+      poses: diff.ids.map((id, i) => same(id) ? oldPlan.rig.poses[oldIds.indexOf(id)] : newPlan.rig.poses[i]),
+      cuts: diff.ids.map((id, i) => same(id) ? oldPlan.rig.cuts[oldIds.indexOf(id)] : newPlan.rig.cuts[i])
+    }
+  }
+}
+
+/**
+ * Cuts a person placed by hand whose pose the new 판 changes: the person chooses. A cut is placed by hand when it has
+ * no pose (made in the editor) or when a part in it was moved there (a moved part stops following its parent).
+ */
+export function handConflicts(doc: PixelDocument, diff: Pick<CutDiff, 'posed'>): ModelMotionConflict[] {
+  const layer = rigOf(doc)
+  const parentOf = new Map(layer.parts.map((p) => [p.id, p.parent]))
+  return diff.posed.flatMap((id) => {
+    const list = layer.frames[id] ?? []
+    const placed = list.length > 0 && (!layer.poses?.[id] || list.some((p) => parentOf.get(p.partId) && !p.offset))
+    const number = doc.frames.findIndex((f) => f.id === id) + 1
+    return placed ? [{ cutId: id, number }] : []
+  })
+}
+
+const wordsOf = (diff: CutDiff): string[] => [
+  diff.posed.length ? `자세 바뀜 ${diff.posed.length}컷` : '', diff.timed.length ? `시간만 바뀜 ${diff.timed.length}컷` : '',
+  diff.added.length ? `새 컷 ${diff.added.length}개` : '', diff.removed.length ? `지운 컷 ${diff.removed.length}개` : '',
+  diff.reordered ? '순서 바뀜' : ''
+].filter(Boolean)
+
+/**
+ * 「새 판 받기」: the rig motion moves to the library motion's newest 판. Without a draft only the plan changes. With
+ * one, cuts are compared by id: removed cuts go, times and order follow the new 판, and only cuts whose pose changed
+ * or that are new are built again (touched shapes stay, `rebuildCuts`). A hand-placed cut whose pose changed is kept
+ * or rebuilt as `choices` says; without a choice for it nothing changes and the conflicts come back.
+ */
+export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
+  const { asset, stage } = await motionContext(target)
+  return graphLock(asset, async () => {
+    const settings = await readMotion(stage)
+    const model = settings.model
+    if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('모형 동작에서 만든 동작이 아닙니다')
+    const { doc, version } = await libraryMotion(asset, model.motionId)
+    if (version <= model.version) throw new Error('받을 새 판이 없습니다')
+    const setup = (await readPinned(asset, settings.source)).document
+    const fit = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
+    if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
+    const made = await planFromModel(asset, setup, fit, doc, options)
+    const oldPlan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
+    const newIds = doc.cuts.map((c) => c.id)
+    const diff = diffMotion((await libraryMotion(asset, model.motionId, model.version)).doc, doc)
+    made.plan = keepUnchanged(model.cutIds, oldPlan, diff, made.plan)
+    const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks }
+    if (oldPlan.rig.hit && diff.removed.includes(oldPlan.rig.hit.cutId)) nextModel.notes.push('타격 컷이 지워져 타격을 비웠습니다')
+    const next: MotionSettings = {
+      ...settings,
+      request: { ...settings.request, frameCount: newIds.length, loop: doc.loop },
+      plan: made.plan, model: nextModel
+    }
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    if (!draft) {
+      await writeJsonAtomic(settingsPath(stage), next)
+      return { conflicts: [], changes: wordsOf(diff) }
+    }
+    const conflicts = handConflicts(draft.document, diff)
+    const undecided = conflicts.filter((c) => !choices.some((choice) => choice.cutId === c.cutId))
+    if (undecided.length) return { conflicts: undecided, changes: wordsOf(diff) }
+    const keepHand = new Set(choices.filter((c) => c.keep).map((c) => c.cutId))
+    const before = draft.document
+    const layer = rigOf(before)
+    const index = before.layers.indexOf(layer)
+    const frames = newIds.map((id, i) => ({ id, durationMs: made.plan.rows[i].durationMs }))
+    const nextLayer: RigPartLayer = {
+      ...layer,
+      frames: Object.fromEntries(Object.entries(layer.frames).filter(([id]) => newIds.includes(id))),
+      poses: Object.fromEntries(Object.entries(layer.poses ?? {}).filter(([id]) => newIds.includes(id)))
+    }
+    if (layer.needsRebuild) nextLayer.needsRebuild = layer.needsRebuild.filter((id) => newIds.includes(id))
+    const tags = before.tags.map((tag) => tag.name === settings.request.name ? { ...tag, from: newIds[0], to: newIds.at(-1)!, repeat: doc.loop ? 0 : 1 } : tag)
+    const shaped: PixelDocument = { ...before, frames, tags, layers: before.layers.map((item, i) => (i === index ? nextLayer : item)) }
+    const rebuild = [...diff.added, ...diff.posed.filter((id) => !keepHand.has(id))]
+    const confirmed = (await stage.latestVersion())?.document
+    let built = shaped
+    if (rebuild.length) {
+      const folder = await mkdtemp(join(tmpdir(), 'aixel-model-take-'))
+      try {
+        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES }, folder, options, confirmed)).document
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
+    }
+    // One undo step: frames, tags and the rig layer, as a person's edit (the person asked for the new 판).
+    const changes: EditChange[] = [
+      { type: 'value', path: ['frames'], before: before.frames as unknown as JsonValue, after: built.frames as unknown as JsonValue },
+      { type: 'value', path: ['tags'], before: before.tags as unknown as JsonValue, after: built.tags as unknown as JsonValue },
+      { type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }
+    ].filter((change) => hashJson(change.before) !== hashJson(change.after)) as EditChange[]
+    let result = before
+    for (const change of changes) {
+      if (!isValueChange(change)) throw new Error('지원하지 않는 변경입니다')
+      result = applyValueChange(result, change, 'forward')
+    }
+    if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 판을 넣지 않았습니다')
+    await writeJsonAtomic(settingsPath(stage), next)
+    if (changes.length) await stage.saveEdit({ author: 'human', reason: `모형 동작 v${version} 받기`, baseHash: documentHash(before), changes })
+    const saved = (await stage.readDraft()).document
+    const folder = await mkdtemp(join(tmpdir(), 'aixel-model-inspect-'))
+    try {
+      const failures: RigMotionIssue[] = await inspectRigMotion({ asset, setup, document: saved, plan: made.plan, cuts: newIds, notices: MODEL_MOTION_NOTICES }, folder, options, confirmed)
+      await recordRigMotionChecks(stage, saved, settings.source, failures)
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+    return { conflicts: [], changes: wordsOf(diff) }
+  })
+}
+
+/**
+ * 「새 기준 고르기」 for any motion: a model motion is projected again onto the newest 06 (and the 모형 its 05 pinned),
+ * from the same motion 판; other motions only move their source.
+ */
+export async function rebaseAnyMotion(target: { root: string; assetId: string; stageId: string }, options: PythonOptions) {
+  const { asset, stage } = await motionContext(target)
+  if (!(await readMotion(stage)).model) return rebaseMotion(target)
+  await graphLock(asset, async () => {
+    const { keptThrough: _kept, ...settings } = await readMotion(stage)
+    const model = settings.model!
+    const latest = await latestReference(asset, 'rig')
+    if (!latest) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
+    const { ref, fit } = await characterModel(asset, latest)
+    const { doc } = await libraryMotion(asset, model.motionId, model.version)
+    const made = await planFromModel(asset, latest.document, fit, doc, options)
+    const next: MotionSettings = {
+      ...settings, source: versionRef(asset, latest), plan: made.plan,
+      model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks }
+    }
+    await writeJsonAtomic(settingsPath(stage), next)
+  })
+  return openMotion(target)
+}

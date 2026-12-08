@@ -1,4 +1,5 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
+import type { MannequinTemplateId } from './mannequin'
 import type { RigMotionPlan } from './rig'
 import type { StageTarget } from './stages'
 
@@ -13,6 +14,58 @@ export interface MotionRequest {
   frameCount: number
   loop: boolean
   pictureSetDirection?: PictureSetDirection
+}
+
+/** M10d 「모형 동작에서」: a library motion (its newest 판) made into a rig motion of this character. */
+export interface ModelMotionRequest {
+  motionId: string
+  name: string
+}
+
+/** A pinned stage version (`InputRef` in core), repeated here so the plain types need no core import. */
+export interface PinnedInput {
+  assetId: string
+  stageId: string
+  version: number
+  hash: string
+}
+
+/** What a model motion was made from, kept in `motion.json` beside the plan. */
+export interface ModelSource {
+  motionId: string
+  version: number
+  /** `hashJson` of the motion document of that 판. */
+  hash: string
+  /** The character's 모형 판 the poses were projected with (the rig motion's second input). */
+  mannequin: PinnedInput
+  /** The motion's cut ids, in plan order: the draft's cut ids. */
+  cutIds: string[]
+  notes: string[]
+  /** Cut id → its notes (관절 벌어짐, 못 미침, 새로 그릴 모양, 몸 앞뒤가 바뀜). */
+  cutNotes: Record<string, string[]>
+  /** What the plan check still stops on after fitting (reach, ground): the cuts cannot be built until it is fixed. */
+  blocks?: string[]
+}
+
+/** A hand-placed cut whose pose the new 판 changes: keep it as placed (`keep`) or build it from the model. */
+export interface ModelMotionChoice {
+  cutId: string
+  keep: boolean
+}
+
+export interface ModelMotionConflict {
+  cutId: string
+  /** 1-based cut number in the draft. */
+  number: number
+}
+
+/** A confirmed library motion the request screen offers (same template as the character's 모형). */
+export interface ModelMotionOption {
+  id: string
+  name: string
+  template: MannequinTemplateId
+  version: number
+  cuts: number
 }
 
 export interface MotionPose {
@@ -42,6 +95,8 @@ export interface MotionList {
   motions: MotionSummary[]
   sourceVersion: number | null
   designInput?: PictureSetPick
+  /** Rig characters: confirmed library motions of the character's 모형 template, or why there are none. */
+  models?: { options: ModelMotionOption[]; why: string | null }
 }
 
 export interface MotionMeasurement {
@@ -60,6 +115,8 @@ export interface RigMotionIssueCell {
 export interface RigMotionIssue {
   text: string
   cell?: RigMotionIssueCell
+  /** A model motion's 디딤·무게 rule: shown, but the pictures-only review judges it and it does not stop confirming. */
+  notice?: boolean
 }
 
 export interface MotionView extends MotionSummary {
@@ -78,12 +135,28 @@ export interface MotionView extends MotionSummary {
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
   canConfirm: boolean
+  /** Made from a library motion (M10d). */
+  model?: {
+    motionId: string
+    version: number
+    /** The library's newer 판 (「앞이 바뀜」), or null. */
+    latest: { name: string; version: number } | null
+    notes: string[]
+    /** Per plan cut, in plan order. */
+    cutNotes: string[][]
+    /** The plan check's failures that stop building (reach, ground). */
+    blocks: string[]
+  }
 }
 
 export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
-  plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm'
+  plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
+  fromModel: 'motions:from-model', takeModel: 'motions:take-model'
 } as const
+
+/** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
+export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: string[]; view: MotionView }
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -95,6 +168,8 @@ export interface AixelMotionsApi {
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
+  fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
+  takeModel(target: StageTarget, choices: ModelMotionChoice[]): Promise<TakeModelAnswer>
 }
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */

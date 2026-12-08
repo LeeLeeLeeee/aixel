@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { isMotionStage, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
@@ -13,6 +13,7 @@ import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
 import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
+import { modelOptions, modelUpdate } from './modelOffer'
 import { graphLock, readPinned, versionRef } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -23,6 +24,8 @@ export interface MotionSettings {
   plan: MotionPlan
   source: InputRef
   keptThrough?: InputRef
+  /** M10d: made from a library 모형 동작 (its 판, the character's 모형 판, the cut ids and the projection notes). */
+  model?: ModelSource
 }
 
 export const motionStageId = (id: string): string => `motion-${id}`
@@ -97,11 +100,13 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
     const upstream = await latestReference(asset, settings.plan.kind)
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
-      upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream))
+      upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream)) ||
+        (!!settings.model && !!await modelUpdate(asset, settings.model))
     }
   }))
   const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick
-  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }) }
+  const models = asset.meta.partRig ? await modelOptions(asset) : undefined
+  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }) }
 }
 
 export async function openMotion(target: StageTarget): Promise<MotionView> {
@@ -127,8 +132,17 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => ({
     id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
   }))) : []
+  const newer = settings.model ? await modelUpdate(asset, settings.model) : null
+  const model = settings.model && {
+    motionId: settings.model.motionId, version: settings.model.version,
+    latest: newer && { name: newer.name, version: newer.latest }, notes: settings.model.notes,
+    cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
+    blocks: settings.model.blocks ?? []
+  }
   return {
-    request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null, upstreamChanged,
+    ...(model && { model }),
+    request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
+    upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     reference: pngUrl(encodePng(await motionReferenceImage(asset, (await readPinned(asset, used)).document))),
     draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
@@ -136,7 +150,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
-    canConfirm: !!review && (!rig || rigFailures?.length === 0) &&
+    canConfirm: !!review && (!rig || !!rigFailures && rigFailures.every(({ notice }) => notice)) &&
       !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
       sameSource(used, settings.source) &&
       (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
@@ -280,7 +294,7 @@ export async function confirmMotion(target: StageTarget, seenHash: string): Prom
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const view = await openMotion(target)
-    if (view.draftHash === seenHash && view.rigFailures?.length) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
+    if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
     if (!view.canConfirm || view.draftHash !== seenHash) throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
     const doc = (await stage.readDraft()).document
     await stage.commitVersion('human', undefined, seenHash, (current) => {

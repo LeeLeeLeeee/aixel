@@ -1,0 +1,56 @@
+/**
+ * M10d: what the motion screen needs to know about library 모형 동작 without building anything: the character's
+ * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
+ */
+import { MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
+import type { ModelMotionOption, ModelSource } from '../../shared/motions'
+import type { AssetHandle } from '../asset'
+import { libraryVersions, listMannequinLibrary, readLibraryVersion } from '../mannequinLibrary'
+import type { PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { StageStore, type InputRef } from '../stage'
+import { JOINTS, PARTS } from './character'
+import { readPinned, versionRef } from './state'
+
+/**
+ * The 모형 판 the rig was jointed from: the one the 05 behind this 06 pinned, else (an old rig jointed by hand) the
+ * newest confirmed 모형.
+ */
+export async function characterModel(asset: AssetHandle, rig: { inputs: InputRef[] }): Promise<{ ref: InputRef; fit: MannequinFit }> {
+  const joints = rig.inputs.find((input) => input.stageId === JOINTS)
+  const pinned = joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined
+  const version = pinned ? await readPinned(asset, pinned) : await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+  const fit = version && mannequinLayer(version.document)?.layer.mannequin
+  if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 모형 동작은 캐릭터의 모형으로 옮깁니다')
+  return { ref: versionRef(asset, version), fit }
+}
+
+/** Confirmed library motions of the character's 모형 template, or why there are none to offer. */
+export async function modelOptions(asset: AssetHandle): Promise<{ options: ModelMotionOption[]; why: string | null }> {
+  const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
+  if (!rig) return { options: [], why: '06 부위를 확정하면 모형 동작에서 만들 수 있습니다' }
+  let fit: MannequinFit
+  try {
+    fit = (await characterModel(asset, rig)).fit
+  } catch (error) {
+    return { options: [], why: error instanceof Error ? error.message : String(error) }
+  }
+  const items = (await listMannequinLibrary(asset.lib)).filter((item) => item.kind === 'motion' && item.template === fit.template && item.version !== null)
+  const options = await Promise.all(items.map(async (item) => {
+    const doc = await readLibraryVersion(asset.lib, 'motion', item.id, item.version!)
+    return { id: item.id, name: doc.name, template: fit.template, version: item.version!, cuts: doc.kind === 'motion' ? doc.cuts.length : 0 }
+  }))
+  return { options, why: options.length ? null : `확정한 ${MANNEQUIN_TEMPLATES[fit.template].label} 모형 동작이 없습니다. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
+}
+
+/** The library motion's newest 판 when it is newer than the one the rig motion was made from. */
+export async function modelUpdate(asset: AssetHandle, model: ModelSource): Promise<{ name: string; latest: number } | null> {
+  try {
+    const latest = (await libraryVersions(asset.lib, 'motion', model.motionId)).at(-1)
+    if (latest === undefined || latest <= model.version) return null
+    const doc = await readLibraryVersion(asset.lib, 'motion', model.motionId, latest)
+    return { name: doc.name, latest }
+  } catch {
+    return null
+  }
+}

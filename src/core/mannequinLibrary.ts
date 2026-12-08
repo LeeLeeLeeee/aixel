@@ -110,7 +110,8 @@ async function readDraft(lib: Library, kind: MannequinDocKind, id: string): Prom
   return { schemaVersion: 1, document, done: steps(raw.done, `${path} done`), undone: steps(raw.undone, `${path} undone`) }
 }
 
-async function versions(lib: Library, kind: MannequinDocKind, id: string): Promise<number[]> {
+/** Confirmed 판 numbers of a document, oldest first. */
+export async function libraryVersions(lib: Library, kind: MannequinDocKind, id: string): Promise<number[]> {
   const dir = join(docDir(lib, kind, id), 'versions')
   if (!(await exists(dir))) return []
   return (await readdir(dir)).map((n) => /^v(\d+)\.json$/.exec(n)).filter((m): m is RegExpExecArray => m !== null).map((m) => Number(m[1])).sort((a, b) => a - b)
@@ -150,7 +151,7 @@ export async function listMannequinLibrary(lib: Library): Promise<MannequinLibra
     for (const id of await ids(lib, kind)) {
       try {
         const { document } = await readDraft(lib, kind, id)
-        const version = (await versions(lib, kind, id)).at(-1) ?? null
+        const version = (await libraryVersions(lib, kind, id)).at(-1) ?? null
         out.push({
           kind, id, name: document.name, template: document.template, version, problem: null,
           count: document.kind === 'poses' ? document.poses.length : document.cuts.length,
@@ -178,7 +179,7 @@ export async function startMotion(lib: Library, defaultId: string): Promise<stri
 
 export async function openLibraryDoc(lib: Library, kind: MannequinDocKind, id: string): Promise<MannequinDocView> {
   const draft = await readDraft(lib, kind, id)
-  const list = await versions(lib, kind, id)
+  const list = await libraryVersions(lib, kind, id)
   const version = list.at(-1) ?? null
   const hash = hashJson(draft.document)
   const latest = version === null ? null : hashJson(await readLibraryVersion(lib, kind, id, version))
@@ -247,7 +248,7 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
       break
     }
     case 'confirm': {
-      const list = await versions(lib, kind, id)
+      const list = await libraryVersions(lib, kind, id)
       const last = list.at(-1)
       if (last !== undefined && hashJson(await readLibraryVersion(lib, kind, id, last)) === action.hash) throw new Error('이미 확정한 판입니다.')
       const version = (last ?? 0) + 1

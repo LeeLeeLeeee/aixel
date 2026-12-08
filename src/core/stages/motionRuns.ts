@@ -25,7 +25,7 @@ import {
   type MotionSettings, type MotionTool
 } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
-import { buildRigMotion, inspectRigMotion, planRigMotion } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
 import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -93,7 +93,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
     const used = draft?.origin?.inputs[0] ?? settings.source
-    const inputs = [task.kind === 'stage' ? settings.source : used]
+    // A model motion also pins the character's 모형 판 it was projected with (design 5-4: inputs[1]).
+    const inputs = [task.kind === 'stage' ? settings.source : used, ...(settings.model ? [settings.model.mannequin] : [])]
     if (!sameSource(inputs[0], latestAtStart) && !sameSource(settings.keptThrough, latestAtStart)) {
       throw new Error('앞이 바뀌었습니다. 옛 기준을 계속 쓰거나 새 기준을 골라 주세요.')
     }
@@ -151,8 +152,9 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       draft.document.frames.length === plan.rows.length &&
       draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&
       plan.rows.every(({ pose }, i) => pose === generation.poses?.[i])
+    // A model motion's cuts keep the motion's cut ids, so a new 판 of the motion is matched by id (design 5-4).
     document.frames = plan.rows.map(({ durationMs }, i) => ({
-      id: (sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId()),
+      id: settings.model?.cutIds[i] ?? ((sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId())),
       durationMs
     }))
     if (plan.kind === 'rig') {
@@ -177,7 +179,8 @@ async function rigBuildInput(prepared: PreparedMotionRun) {
   const cuts = cutIds(prepared.task)
   return {
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document,
-    plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id)
+    plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id),
+    ...(settings.model ? { notices: MODEL_MOTION_NOTICES } : {})
   }
 }
 
@@ -185,19 +188,21 @@ async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocumen
   const { asset, settings, stage, draft } = prepared
   const generation = await motionGeneration(stage, draft)
   const { rows } = settings.plan
-  const rig = generation?.rig ?? settings.plan.rig
+  // A model motion's plan follows the motion's newest taken 판, so the plan itself is what the cuts were built from.
+  const rig = settings.model ? settings.plan.rig : generation?.rig ?? settings.plan.rig
   const layer = findRigLayer(document)
   if (!rig || !layer) throw new Error('검사할 리그 자세와 그림이 없습니다.')
-  const originalIds = generation?.frameIds ?? rows.map((_, i) => `cut-${i + 1}`)
+  const originalIds = settings.model?.cutIds ?? generation?.frameIds ?? rows.map((_, i) => `cut-${i + 1}`)
   const cuts = document.frames.map(({ id }) => id)
   const indices = cuts.map((id) => originalIds.indexOf(id))
   const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
   const hit = rig.hit && cuts.includes(rig.hit.cutId) ? rig.hit : null
   return inspectRigMotion({
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document, document, cuts,
+    ...(settings.model ? { notices: MODEL_MOTION_NOTICES } : {}),
     plan: {
       ...settings.plan,
-      rows: document.frames.map(({ durationMs }, i) => ({ pose: generation?.poses?.[indices[i]] ?? rows[indices[i]]?.pose ?? '', durationMs, x: 0, y: 0 })),
+      rows: document.frames.map(({ durationMs }, i) => ({ pose: (settings.model ? undefined : generation?.poses?.[indices[i]]) ?? rows[indices[i]]?.pose ?? '', durationMs, x: 0, y: 0 })),
       rig: {
         ...rig, hit,
         cuts: indices.map((index) => rig.cuts[index] ?? {}),
