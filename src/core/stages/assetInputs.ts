@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
+import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
@@ -67,7 +68,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
         (slot.kinds.length > 0 && !slot.kinds.includes(source.meta.kind))) throw new Error(`${slot.label}에 맞는 확정 판을 골라 주세요`)
     if (output.shape === 'picture-set') {
       if (!choice.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
-      saved.push({ ...choice, pick: pickPictureSet(output.set, choice.pick) })
+      saved.push({ ...choice, name: source.meta.name, pick: pickPictureSet(output.set, choice.pick) })
       continue
     }
     if (request?.settings.kind !== 'tileset' || (slot.id !== 'upper' && slot.id !== 'lower')) throw new Error('재질을 쓸 자리를 골라 주세요')
@@ -76,7 +77,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
     if (side.source !== 'asset' || side.assetId !== choice.assetId ||
         output.width !== settings.tileSize || output.height !== settings.tileSize) throw new Error(`${slot.label}의 에셋과 한 칸 크기를 확인해 주세요`)
     for (const color of output.palette) palette.add(color)
-    saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version })
+    saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
   }
   if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error('위아래 재질의 확정 판을 골라 주세요')
   if (palette.size > 64) throw new Error('프로필과 재질의 팔레트를 합하면 64색이 넘습니다')
@@ -102,7 +103,8 @@ export async function assetInputViews(asset: AssetHandle, used: InputRef[]): Pro
       const meta = latest?.source.meta ?? (await openAsset(asset.lib, choice.assetId)).meta
       return { ...base, source: { assetId: meta.assetId, name: meta.name, kind: meta.kind }, latest: latest?.ref ?? null, problem: null }
     } catch {
-      return { ...base, source: null, latest: null, problem: `입력 에셋 「${choice.assetId}」을 찾을 수 없습니다.` }
+      const name = choice.name ?? choice.assetId
+      return { ...base, source: null, latest: null, problem: `입력 에셋 「${name}」${wordJosa(name, '을', '를')} 찾을 수 없습니다.` }
     }
   }))
 }

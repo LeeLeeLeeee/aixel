@@ -447,7 +447,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
   const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
-    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = !!ready && latest?.documentHash === hash

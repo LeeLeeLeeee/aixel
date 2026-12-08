@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { isAssetKind, openAsset } from '../core/asset'
 import { writeExportBundle } from '../core/exportBundle'
 import { exists } from '../core/fsx'
@@ -29,8 +29,9 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
       그림 세트를 01 가져오기 작업본으로 들여옵니다. 확정은 하지 않습니다.
   aixel confirm <라이브러리> <assetId>
       사람이 작업본을 확인하고 다음 판으로 확정합니다.
-  aixel export <라이브러리> <assetId>
+  aixel export <라이브러리> <assetId> [--python 경로]
       확정한 마지막 판을 exports/<assetId>/ 내보내기 묶음으로 씁니다.
+      재질, 타일셋, 벽 세트는 Python(Pillow, numpy)으로 검사 값을 다시 셉니다. 기본은 python3입니다.
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
@@ -133,7 +134,9 @@ async function run(argv: string[]): Promise<void> {
     }
     case 'export': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
-      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'))
+      // Material, tileset and wall exports run python/kinds.py: found beside the built CLI (out/main/cli.js), not the shell's folder.
+      const resourceRoot = resolve(dirname(process.argv[1]), '..', '..')
+      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'), { resourceRoot, pythonPath: options.python })
       console.log(`내보냈습니다: ${dir}\n내보내기 판 ${exportJson.exportVersion} · 파일 ${Object.keys(exportJson.files).join(', ')}`)
       return
     }

@@ -12,10 +12,13 @@ import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { decodePng, pixelAt } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
+import { stagesBridge } from '../../src/main/runner/service'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -392,20 +395,39 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     expect(await cell(s.stage, 0, 0)).toBe(RED)
   })
 
-  it('codex gets the prompt after the pictures it is shown', async () => {
-    const s = await setup()
-    const picture = await writeSamplePng(await tempDir())
-    const bridge: StageBridge = {
-      ...defaultBridge,
-      prepare: async (request) => ({ ...(await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '-' } })), task: request.task, aiDraft: null }),
-      prepareStageCli: async () => ({ prompt: '그림만 보고 답해 주세요', imagesOnly: true, images: [picture] }),
-      completeStageCli: async () => null
-    }
-    const { runner } = await makeRunner({ bridge })
-    const started = await runner.start(request(s, 'codex', null, { kind: 'check', question: '자연스러운가' }))
+  it.each(['codex', 'claude'] as const)('%s receives the selected wall design in a 01 review', async (tool) => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, gameId: null, name: '돌담', request: '돌로 쌓은 담',
+      settings: { kind: 'wall', wall: { view: 'quarter', tileSize: 16, height: 2, layout: 6, actor: null } }
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const image = blankImage(128, 128)
+    setPixel(image, 20, 20, RED)
+    const selected = encodePng(image)
+    setPixel(image, 20, 20, BLUE)
+    const [candidate] = await appendDesignCandidates(target, [{ bytes: selected }, { bytes: encodePng(image) }])
+    const picked = await pickCandidate(target, candidate.id)
+    if (!picked.draft) throw new Error('시안 작업본이 없습니다')
+    await confirmStage(target, picked.draft.documentHash)
+
+    await chmod(FAKE, 0o755)
+    const runner = createRunner({
+      bridge: stagesBridge(async () => ({}), () => {}), keys: new KeyRing(),
+      mcpUrl: async () => { throw new Error('그림 검토는 MCP를 사용하지 않습니다') }, toolPaths: { claude: FAKE, codex: FAKE }
+    })
+    const imageFile = 'selected-design.png'
+    process.env.FAKE_PLAN = JSON.stringify({ expectedImage: imageFile, message: '벽 실루엣을 확인했습니다' })
+    const started = await runner.start({
+      target, task: { kind: 'check', question: '벽 조각이 자연스러운가' }, seenDraftHash: picked.draft.documentHash,
+      worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }
+    })
     if (!started.ok) throw new Error(started.error)
     const ended = await runner.settled(started.run.runId)
-    expect(ended).toMatchObject({ failure: null, state: 'done', decision: 'accepted' })
+    const runDir = join(asset.dir, 'runs', started.run.runId)
+    const output = await readFile(join(runDir, 'output.log'), 'utf8')
+    expect(ended, output).toMatchObject({ failure: null, state: 'done', decision: 'accepted' })
+    expect(await readFile(join(runDir, 'work', imageFile))).toEqual(selected)
   })
 })
 

@@ -255,9 +255,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (tileFinish && worker.type === 'cli' && task.kind === 'redo') {
       if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
       runScope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
-      if (ctx.id === '05-tileset' || task.tileCut) {
+      if (ctx.id === '05-tileset') {
         if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
         editableCuts = [task.tileCut]
+      } else if (task.tileCut) {
+        throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
       }
     }
     const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
