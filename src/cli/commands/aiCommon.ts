@@ -43,8 +43,8 @@ export async function openStage(args: CommandArgs): Promise<{ asset: AssetHandle
 }
 
 /** A key for one headless call: the same tools and the same limits as an AI run, made and used in this process. */
-export async function localKey(args: CommandArgs, permission: KeyPermission): Promise<RunKey> {
-  const { asset, stage } = await openStage(args)
+export async function localKey(args: CommandArgs, permission: KeyPermission, target?: Awaited<ReturnType<typeof openStage>>): Promise<RunKey> {
+  const { asset, stage } = target ?? await openStage(args)
   return new KeyRing().issue({ runId: args.options.run ?? 'cli', libraryRoot: asset.lib.root, assets: [asset.meta.assetId], stageId: stage.stageId, permission })
 }
 
