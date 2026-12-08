@@ -51,8 +51,13 @@ def remove_background(spec):
             region = Image.fromarray(np.pad(eligible.astype(np.uint8), 1, constant_values=1)).copy()
             ImageDraw.floodfill(region, (0, 0), 2)
             connected = np.asarray(region)[1:-1, 1:-1] == 2
-            coverage = (255 * (tolerance + 1 - delta) / (tolerance + 1)).round()
-            erase[connected & (opacity > 0)] = coverage[connected & (opacity > 0)]
+            background = connected & (opacity > 0)
+            erase[background] = 255
+            # Feather only the one-pixel boundary beside the removed background.
+            padded = np.pad(background, 1)
+            beside_background = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
+            edge = beside_background & ~connected & (delta < 2 * tolerance)
+            erase[edge] = (255 * (2 * tolerance - delta[edge]) / tolerance).round()
         if "erase" in spec:
             erase[seeded(image, rgba(spec["erase"])[:, :, 3] == 255) & (opacity > 0)] = 255
         if "keep" in spec:

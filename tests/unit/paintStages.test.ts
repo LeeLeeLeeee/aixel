@@ -39,10 +39,16 @@ async function prepare(settings: PaintSettings, opaqueBackdrop = false) {
   const target = (stageId: PaintStageId) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
   const store = (stageId: PaintStageId) => new StageStore<PaintDocument>(asset, stageId)
   const image = blankImage(8, 8)
-  if (opaqueBackdrop) image.data.fill(255)
+  if (opaqueBackdrop) {
+    image.data.fill(255)
+    image.data.set([244, 244, 244, 255], 0)
+    image.data.set([215, 215, 215, 255], (3 * 8 + 1) * 4)
+    image.data.set([244, 244, 244, 255], (6 * 8 + 1) * 4)
+  }
   for (let y = 2; y < 6; y++) {
     for (let x = 2; x < 6; x++) image.data.set([180, 40, 60, 128], (y * 8 + x) * 4)
   }
+  if (opaqueBackdrop) image.data.set([244, 244, 244, 255], (4 * 8 + 4) * 4)
   const doc = await paintDocumentFromPng(encodePng(image), asset.blobs)
   const light = blankImage(8, 8)
   light.data.set([250, 208, 87, 64], (3 * 8 + 3) * 4)
@@ -98,11 +104,18 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('2D 그림 단계와 묶음', ()
     const picture = await compositePaint(cleaned, asset.blobs)
     expect(rgba(picture, 0, 0)).toEqual([0, 0, 0, 0])
     expect(rgba(picture, 0, 1)).toEqual([0, 0, 0, 0])
+    expect(rgba(picture, 1, 6)).toEqual([0, 0, 0, 0])
+    const edgeAlpha = rgba(picture, 1, 3)[3]
+    expect(edgeAlpha).toBeGreaterThan(0)
+    expect(edgeAlpha).toBeLessThan(255)
     expect(rgba(picture, 3, 3)).toEqual([0, 0, 0, 0])
+    expect(rgba(picture, 4, 4)).toEqual([244, 244, 244, 255])
     expect(rgba(picture, 4, 2)).toEqual([180, 40, 60, 128])
     expect(rgba(picture, 5, 5)).toEqual([180, 40, 60, 128])
     expect(cleaned.layers.map(({ id }) => id)).toEqual(doc.layers.map(({ id }) => id))
-    await confirmStage(background, (await openStage(background)).draft!.documentHash)
+    const checked = await openStage(background)
+    expect(checked.checks?.checks.map(({ id }) => id)).not.toContain('paint-edge')
+    await confirmStage(background, checked.draft!.documentHash)
 
     const older = await run(restored, background, task)
     const refine = store('02-refine')
