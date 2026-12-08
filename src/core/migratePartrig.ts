@@ -1,10 +1,12 @@
 import { readdir, readFile, realpath } from 'node:fs/promises'
+import type { MigrationHold } from '../shared/migration'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import type { MotionPlan } from '../shared/motions'
 import type { RigMotionPlan } from '../shared/rig'
 import { createAsset, motionIdFor, saveAssetMeta, type AssetHandle } from './asset'
 import { writeExportBundle } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
+import { sha256 } from './hash'
 import type { Library } from './library'
 import { parseAsepriteForComparison } from './methods/pixel/aseprite'
 import { PIXEL_SCHEMA_VERSION, type Frame, type PixelDocument } from './methods/pixel/document'
@@ -107,6 +109,64 @@ async function compareMotion(
 export async function migratePartrig(lib: Library, dataDir: string, name: string, rigPath?: string, gameId?: string) {
   const root = await realpath(resolve(dataDir))
   const folder = await dataPath(root, rigFileName(name))
+  const { asset, against, motions } = await buildPartrig(lib, { root, folder, name, against: `${basename(folder)}.aseprite`, rigPath, gameId })
+  // The asset is moved and confirmed by now; a failed bundle must not read as a failed move (a second run would
+  // make a second asset), so it is reported and can be written again later.
+  const exported = await writeExportBundle(lib, asset.meta.assetId).then(
+    ({ exportJson }) => ({ exportVersion: exportJson.exportVersion, exportError: null }),
+    (error: unknown) => ({ exportVersion: null, exportError: error instanceof Error ? error.message : String(error) })
+  )
+  return { assetId: asset.meta.assetId, ...exported, against, motions }
+}
+
+export interface PartrigSource {
+  /** The data root the paths in parts.json are read against. */
+  root: string
+  /** The partrig folder (parts/, motions/, the hand-edited Aseprite file). */
+  folder: string
+  name: string
+  /** The hand-edited Aseprite file name in `folder`. */
+  against: string
+  rigPath?: string
+  gameId?: string
+}
+
+/** Every file of a partrig folder the migration reads, root-relative → SHA-256. */
+export async function partrigFiles(source: PartrigSource): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  const add = async (path: string) => { out[relative(source.root, path).split(sep).join('/')] = sha256(await readFile(path)) }
+  for (const sub of ['parts', 'motions', 'plans']) {
+    const dir = join(source.folder, sub)
+    if (!(await exists(dir))) continue
+    for (const file of await readdir(dir, { withFileTypes: true })) if (file.isFile() && file.name.endsWith('.json')) await add(join(dir, file.name))
+  }
+  for (const file of [source.against, 'rig.json']) if (await exists(join(source.folder, file))) await add(join(source.folder, file))
+  const parts = await json<PartrigFolder['parts']>(join(source.folder, 'parts', 'parts.json'))
+  if (parts.palette) await add(await dataPath(source.root, parts.palette))
+  if (parts.colors) await add(await dataPath(source.root, parts.colors))
+  return out
+}
+
+/** Each confirmed motion of the library asset against the hand-edited Aseprite file, pixels and times. Writes nothing. */
+export async function comparePartrig(asset: AssetHandle, source: PartrigSource): Promise<MigrationDifference[]> {
+  const expected = parseAsepriteForComparison(await readFile(join(source.folder, source.against)))
+  const motions = await records<PartrigMotionJson>(join(source.folder, 'motions'))
+  const out: MigrationDifference[] = []
+  for (const motion of motions) {
+    const motionId = asset.meta.motions[motion.tag]
+    const latest = motionId ? await new StageStore<PixelDocument>(asset, motionStageId(motionId)).latestVersion() : null
+    if (!latest) {
+      out.push({ motion: motion.tag, frame: null, against: source.against, text: '확정한 동작이 없습니다' })
+      continue
+    }
+    out.push(...await compareMotion(asset, source.against, expected.document, latest.document, motion.tag, motions.length === 1))
+  }
+  return out
+}
+
+/** Makes the library asset from a partrig folder. With `reserved` (M7a) it gets the plan's ID and hold. */
+export async function buildPartrig(lib: Library, source: PartrigSource, reserved?: { assetId: string; migration: MigrationHold }) {
+  const { root, folder, name, against, rigPath, gameId } = source
   const partsDir = join(folder, 'parts')
   const parts = await json<PartrigFolder['parts']>(join(partsDir, 'parts.json'))
   if (!parts.palette || !parts.palette.toLowerCase().endsWith('.gpl')) throw new Error('partrig parts.json에 .gpl 팔레트 경로가 없습니다')
@@ -121,7 +181,6 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
   if (!motions.length || motions.some((motion) => !motion.frames.length) || new Set(motions.map(({ tag }) => tag)).size !== motions.length) {
     throw new Error('partrig 동작 이름은 겹치지 않고 동작마다 컷이 있어야 합니다')
   }
-  const against = `${basename(folder)}.aseprite`
   const expected = parseAsepriteForComparison(await readFile(join(folder, against)))
   const created = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: setup?.rig.body ?? 'custom',
     profile: profile && { gameId: profile.gameId, version: profile.version } }, async (asset) => {
@@ -195,12 +254,6 @@ export async function migratePartrig(lib: Library, dataDir: string, name: string
       await confirmMigrationStage(asset, stageId, motionDoc, [source])
     }
     await saveAssetMeta(asset)
-  })
-  // The asset is moved and confirmed by now; a failed bundle must not read as a failed move (a second run would
-  // make a second asset), so it is reported and can be written again later.
-  const exported = await writeExportBundle(lib, created.meta.assetId).then(
-    ({ exportJson }) => ({ exportVersion: exportJson.exportVersion, exportError: null }),
-    (error: unknown) => ({ exportVersion: null, exportError: error instanceof Error ? error.message : String(error) })
-  )
-  return { assetId: created.meta.assetId, ...exported, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
+  }, reserved)
+  return { asset: created, against, motions: motions.map(({ tag, frames }) => ({ name: tag, frames: frames.length })) }
 }

@@ -5,7 +5,7 @@ import { writeExportBundle } from '../../src/core/exportBundle'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
 import { readHold, writeHold } from '../../src/core/migrationHold'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { openStage } from '../../src/core/stages'
 import type { MigrationHold } from '../../src/shared/migration'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -28,7 +28,7 @@ describe('M7a 이전 중 기록', () => {
     const { lib, assetId, asset } = await heldAsset('prepared')
     const touch = new StageStore(asset, '04-touch')
     const draft = await touch.readDraft()
-    await expect(touch.saveEdit({ author: 'human', baseHash: draft.documentHash, changes: [] })).rejects.toThrow('게임 사본 /copies/sprite-lab에서 이전 중입니다(계획 plan-1)')
+    await expect(touch.saveEdit({ author: 'human', baseHash: documentHash(draft.document), changes: [] })).rejects.toThrow('게임 사본 /copies/sprite-lab에서 이전 중입니다(계획 plan-1)')
     await expect(touch.commitVersion('human')).rejects.toThrow('고치거나 실행하거나 확정할 수 없습니다')
     await expect(writeExportBundle(lib, assetId)).rejects.toThrow('이전이 끝날 때까지 내보낼 수 없습니다')
     const view = await openStage({ root: lib.root, assetId, stageId: '04-touch' })
@@ -42,7 +42,7 @@ describe('M7a 이전 중 기록', () => {
     const touch = new StageStore(asset, '04-touch')
     const draft = await touch.readDraft()
     // Past the hold: the store's own check on an empty edit answers.
-    await expect(touch.saveEdit({ author: 'human', baseHash: draft.documentHash, changes: [] })).rejects.toThrow('바꿀 내용이 없습니다')
+    await expect(touch.saveEdit({ author: 'human', baseHash: documentHash(draft.document), changes: [] })).rejects.toThrow('바꿀 내용이 없습니다')
     await expect(writeExportBundle(lib, assetId)).rejects.toThrow('보류된 동안에는 내보낼 수 없습니다')
     expect((await openStage({ root: lib.root, assetId, stageId: '04-touch' })).heldWhy).toBeUndefined()
   })

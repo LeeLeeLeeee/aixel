@@ -183,7 +183,11 @@ export async function createAsset(
     await initialize({ ...asset, dir: staged, blobs: new BlobStore(assetPaths.blobs(staged)) })
     // The hold goes in last, so the migration's own stage writes above are not refused.
     if (reserved) {
-      await writeJsonAtomic(assetPaths.meta(staged), { ...(await readJson(assetPaths.meta(staged)) as Record<string, unknown>), migration: reserved.migration })
+      // The reserved export version is taken now, so no other export can use it before the comparison bundle is published.
+      const staging = await readJson(assetPaths.meta(staged)) as Record<string, unknown>
+      const lastExportVersion = Math.max(typeof staging.lastExportVersion === 'number' ? staging.lastExportVersion : 0, reserved.migration.exportVersion)
+      await writeJsonAtomic(assetPaths.meta(staged), { ...staging, lastExportVersion, migration: reserved.migration })
+      asset.meta.lastExportVersion = lastExportVersion
       asset.meta.migration = reserved.migration
     }
     await rename(staged, dir)
