@@ -116,8 +116,10 @@
 }
 .stage-message {
   height: 38px;
+  flex-shrink: 0;
   margin: 4px 0 8px;
-  overflow: hidden;
+  overflow: auto;
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 19px;
   color: #d4d4d4;
@@ -811,3 +813,6 @@
   image-rendering: pixelated;
   margin: 0 0 6px;
 }
+
+.stage-review-status { block-size: 3lh; overflow: auto; overflow-wrap: anywhere; }
+.stage-review-login { block-size: 5.75rem; overflow: auto; }

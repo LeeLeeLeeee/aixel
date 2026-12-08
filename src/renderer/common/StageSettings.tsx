@@ -4,11 +4,14 @@ import type { StageSettings, StageSettingsView } from '../../shared/stageSetup'
 const SettingsContext = createContext<{
   settings: StageSettingsView | null
   error: string | null
+  settingsOpen: boolean
+  setSettingsOpen: (open: boolean) => void
   saveSettings: (settings: StageSettings) => Promise<StageSettingsView>
 } | null>(null)
 
 export function StageSettingsProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [settings, setSettings] = useState<StageSettingsView | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -21,7 +24,7 @@ export function StageSettingsProvider({ children }: { children: ReactNode }): Re
     return saved
   }
 
-  return <SettingsContext.Provider value={{ settings, error, saveSettings }}>{children}</SettingsContext.Provider>
+  return <SettingsContext.Provider value={{ settings, error, saveSettings, settingsOpen, setSettingsOpen }}>{children}</SettingsContext.Provider>
 }
 
 export function useStageSettings() {

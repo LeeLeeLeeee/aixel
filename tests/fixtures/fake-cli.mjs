@@ -16,6 +16,10 @@ if (plan.expectedModel) strictEqual(args[args.indexOf(codex ? '-m' : '--model') 
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+if (plan.loginRequired) {
+  process.stderr.write('Not logged in · Please run /login\n')
+  process.exit(1)
+}
 
 // codex-cli 0.174.0: `-i` takes every following word up to the next flag, so a prompt right after the pictures
 // is read as one more picture unless `--` comes first.

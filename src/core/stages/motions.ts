@@ -132,9 +132,12 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const upstream = await latestReference(asset, settings.plan.kind, settings.dir)
+    const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
-      upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream)) ||
+      sourceVersion: source.version,
+      ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
+      upstreamChanged: !upstream || !sameSource(source, versionRef(asset, upstream)) ||
         (!!settings.model && !!await modelUpdate(asset, settings.model))
     }
   }))

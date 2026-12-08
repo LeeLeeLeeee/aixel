@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import type {
   RunAcceptRequest,
@@ -23,7 +24,7 @@ import type {
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { modelProblem, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
@@ -39,7 +40,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
-import { findTool, toolEnv, withAccount, type Located } from './executable'
+import { ACCOUNT_ENV, findTool, toolEnv, withAccount, type Located } from './executable'
 import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { acceptMethod, assertWaiting, methodContext, methodResult, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
@@ -66,6 +67,7 @@ export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
 
 export interface Runner {
   start(request: RunStartRequest): Promise<RunActResult>
+  retry(runId: string): Promise<RunActResult>
   cancel(runId: string, reason?: string): Promise<RunActResult>
   result(runId: string): Promise<RunResult | null>
   accept(request: RunAcceptRequest): Promise<RunActResult>
@@ -240,6 +242,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const grace = opts.stopGraceMs ?? 5000
   const termDelay = opts.termDelayMs ?? 0
   const runs = new Map<string, Live<P, S>>()
+  const retrying = new Set<string>()
   /** Per library: the read of its run records under way (one at a time). */
   const loading = new Map<string, Promise<void>>()
   const owner = newOwner((runId) => {
@@ -615,6 +618,22 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message }
   }
 
+  const retry = async (runId: string): Promise<RunActResult> => {
+    const previous = runs.get(runId)?.record
+    if (!previous || !runNeedsLogin(previous.view)) return refuse('다시 보낼 로그인 실패 실행을 찾지 못했습니다.')
+    if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
+    if (libraryRuns(previous.view.target.root).some(({ record }) =>
+      sameTarget(record.view.target, previous.view.target) && (!ended(record.view.state) ||
+        (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind))
+    )) return refuse('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
+    retrying.add(runId)
+    try {
+      return await start(previous.request)
+    } finally {
+      retrying.delete(runId)
+    }
+  }
+
   const sameTarget = (a: RunTarget, b: RunTarget): boolean => resolve(a.root) === resolve(b.root) && a.assetId === b.assetId && a.stageId === b.stageId
 
   const launch = async (l: Live<P, S>): Promise<void> => {
@@ -658,6 +677,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       env = withAccount(choice.tool, choice.account, env)
     } catch (error) {
       return finishFailed(l, errorText(error), null)
+    }
+    const accountVariable = ACCOUNT_ENV[choice.tool]
+    if (accountVariable) {
+      l.record.view = { ...l.record.view, accountHome: env[accountVariable] || join(homedir(), `.${choice.tool}`) }
     }
     const spec: LaunchSpec = {
       prompt: method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '',
@@ -1272,6 +1295,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   return {
     start,
+    retry,
     cancel,
     result,
     accept,

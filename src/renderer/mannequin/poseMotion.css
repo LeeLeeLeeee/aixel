@@ -39,3 +39,6 @@
 /* A motion has the cut strip below: the fields box gives room to the pose list. */
 .pm-motion .pm-props { height: 250px; }
 .pm-list { min-height: 100px; }
+
+.pm-key-jump, .pm-key-toggle { min-inline-size: 6.5em; flex: none; }
+.pm-key-jump[hidden] { display: inline-block; visibility: hidden; }

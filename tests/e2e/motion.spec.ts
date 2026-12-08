@@ -63,7 +63,7 @@ printf '%s\\n' '${reviewResult}'
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'claude'))
       await page.getByRole('button', { name: '인형', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
-      await page.getByLabel('동작 이름').fill('가볍게 뛰기')
+      await page.getByLabel('새 동작 이름').fill('가볍게 뛰기')
       await page.getByLabel('어떻게 움직이나요?').fill('한 칸씩 올라갔다 제자리로 내려옵니다.')
       await page.getByLabel('컷 수').fill('3')
       if (shots) await page.screenshot({ path: join(shots, '1-motion-request.png') })

@@ -152,7 +152,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     await confirmStage(target(DIRECTIONS_STAGE), (await openStage(target(DIRECTIONS_STAGE))).draft!.documentHash)
     expect((await openAsset(await openLibrary(root), assetId)).meta.directionParts).toEqual(['ne'])
     const listed = await listStages({ root, assetId })
-    expect(listed.graph.stages.at(-1)).toMatchObject({ id: '08-parts-ne', label: '08 부위(ne)', inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE] })
+    expect(listed.graph.stages.at(-1)).toMatchObject({ id: '08-parts-ne', label: '08 부위(오른쪽 위)', inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE] })
 
     const prepared = await prepareStageRun({ target: target('08-parts-ne'), worker: { type: 'app', job: 'script', name: '부위' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
     const dir = await mkdtemp(join(tmpdir(), 'aixel-m10f-08-'))

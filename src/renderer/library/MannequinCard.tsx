@@ -41,7 +41,7 @@ export function MannequinCard({ root, onOpen }: { root: string; onOpen: (kind: M
   return (
     <section className="card mannequin-card">
       <h2>자세와 동작</h2>
-      <p className="hint">3D 모형의 자세 모음과 동작입니다. 라이브러리에만 두고 게임으로 보내지 않습니다.</p>
+      <p className="hint">3D 모형의 자세 모음과 동작입니다. 캐릭터의 「동작」에서 「모형 동작에서」를 골라 적용합니다.</p>
       {items === null ? <p className="hint">읽는 중입니다…</p> : null}
       {(['poses', 'motion'] as const).map((kind) => {
         const rows = (items ?? []).filter((i) => i.kind === kind)

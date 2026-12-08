@@ -35,6 +35,7 @@ import { RUN_IPC, type AixelRunsApi, type RunAcceptResult, type RunActResult, ty
 
 const runsApi: AixelRunsApi = {
   startRun: (request) => ipcRenderer.invoke(RUN_IPC.start, request) as Promise<RunActResult>,
+  retryRun: (runId) => ipcRenderer.invoke(RUN_IPC.retry, runId) as Promise<RunActResult>,
   cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult>,
   runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
   acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunAcceptResult>,

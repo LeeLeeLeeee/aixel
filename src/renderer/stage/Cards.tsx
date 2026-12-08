@@ -2,6 +2,7 @@ import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
 import { wordJosa } from '../../shared/korean'
+import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
@@ -535,10 +536,11 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
         </span>
       </div>
       <p className="strong">범위: {scope}</p>
-      <p className="hint">
+      <p className="hint stage-review-status" tabIndex={0}>
         이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}
         {run.failure?.detail ? ` (${run.failure.detail})` : ''}
       </p>
+      <RunLoginHelp key={run.runId} run={run} />
       <p className="hint">작업본은 그대로입니다. 실패한 실행의 AI 작업본은 버리고 기록만 남겼습니다.</p>
     </section>
   )
@@ -565,7 +567,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
       <div className={onEdit ? 'two-btn' : 'one-btn'}>
         {onEdit ? (
           <button type="button" className="btn" disabled={editWhy !== null} aria-describedby="confirm-edit-why" onClick={onEdit}>
-            직접 고치기
+            {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
           </button>
         ) : null}
         <button type="button" className="btn-primary" disabled={why !== null || busy} onClick={onConfirm}>

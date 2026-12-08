@@ -1,7 +1,6 @@
 .motion-page { padding: 18px 24px 32px; }
 .motion-tabs, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .motion-tabs { margin-bottom: 16px; }
-.motion-tabs [aria-current], .motion-cuts [aria-pressed="true"] { border-color: currentColor; }
 .motion-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .motion-heading h1, .motion-card h1, .motion-card h2, .motion-card p, .motion-heading p { margin: 0; }
 .motion-heading h1, .motion-card h1 { font-size: 23px; }
@@ -25,7 +24,7 @@
 .motion-cuts img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
 .motion-description, .motion-review { white-space: pre-wrap; overflow-wrap: anywhere; }
 .motion-review { max-height: 22rem; overflow: auto; }
-.motion-banner, .motion-status { margin: 0 0 12px; padding: 10px 12px; background: var(--panel, #292b30); border: 1px solid var(--line, #45484e); border-radius: 8px; }
+.motion-banner { margin: 0 0 12px; padding: 10px 12px; background: var(--panel, #292b30); border: 1px solid var(--line, #45484e); border-radius: 8px; }
 .motion-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 @media (max-width: 760px) {
   .motion-layout { grid-template-columns: minmax(0, 1fr); }
@@ -59,3 +58,16 @@
 .motion-short-pictures figure { margin: 0; }
 .motion-short-pictures img { display: block; background: #f4f1ea; image-rendering: pixelated; }
 .motion-short-pictures figcaption { font-size: 12px; color: var(--muted, #666); }
+
+.motion-tabs .btn { display: grid; gap: 2px; text-align: left; }
+.motion-picked { font-size: 11px; color: var(--muted); }
+.motion-unpicked { visibility: hidden; }
+.motion-status-slot { block-size: 8.75rem; display: grid; grid-template-rows: 2.6rem minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
+.motion-status-copy, .motion-form-status { margin: 0; overflow: auto; overflow-wrap: anywhere; }
+.motion-form-status { block-size: 2lh; }
+.motion-rejection { display: flex; align-items: start; gap: 8px; }
+.motion-rejection button { flex: none; }
+.motion-rejection p { margin: 0; max-block-size: 3lh; overflow: auto; }
+.motion-confirm-help { block-size: 5.75rem; overflow: auto; }
+.motion-model-notes { max-block-size: 6lh; overflow: auto; overflow-wrap: anywhere; }
+.motion-cut-notes { block-size: 3lh; margin-bottom: 0; }

@@ -240,6 +240,29 @@ describe('runner: one run, one AI draft', () => {
     expect(await cell(s.stage, 0, 0)).toBeNull()
   })
 
+  it('retries a login failure with the original request and refuses duplicate retries', async () => {
+    const s = await setup()
+    const requests: RunStartRequest[] = []
+    const { runner } = await makeRunner({ bridge: { ...defaultBridge, prepare: (req) => {
+      requests.push(req)
+      return defaultBridge.prepare(req)
+    } } })
+    process.env.FAKE_PLAN = JSON.stringify({ loginRequired: true })
+    const original = request(s, 'claude', await hashOf(s.stage))
+    const started = await runner.start(original)
+    if (!started.ok) throw new Error(started.error)
+    const failed = await runner.settled(started.run.runId)
+    expect(failed).toMatchObject({ state: 'failed', accountHome: expect.stringMatching(/\.claude$/) })
+    expect(failed?.failure?.detail).toContain('Not logged in')
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
+    const [retry, duplicate] = await Promise.all([runner.retry(started.run.runId), runner.retry(started.run.runId)])
+    if (!retry.ok) throw new Error(retry.error)
+    await runner.settled(retry.run.runId)
+    expect(duplicate.ok).toBe(false)
+    expect(requests).toEqual([requests[0], requests[0]])
+    expect(await runner.retry(started.run.runId)).toMatchObject({ ok: false })
+  })
+
   it('numbers runs per library and closes runs an earlier app session left going', async () => {
     const s = await setup()
     const { runner } = await makeRunner()

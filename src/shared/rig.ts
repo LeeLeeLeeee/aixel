@@ -30,7 +30,7 @@ export function partsStageDirection(stageId: string): Direction | null {
   const name = stageId.slice(DIRECTION_PARTS_PREFIX.length)
   return (DIRECTIONS as readonly string[]).includes(name) ? name as Direction : null
 }
-export const directionPartsLabel = (direction: Direction): string => `08 부위(${direction})`
+export const directionPartsLabel = (direction: Direction): string => `08 부위(${DIRECTION_WORDS[direction]})`
 
 // ── 리그 자세 ───────────────────────────────────────────────
 

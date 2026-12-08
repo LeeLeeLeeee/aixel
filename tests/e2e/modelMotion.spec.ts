@@ -82,7 +82,12 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
     const pose = JSON.stringify({ message: JSON.stringify({ ok: false, note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }) })
     const look = JSON.stringify({ message: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] }) })
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${pose}' exec node "${fake}" "$@"\n`)
-    await writeFile(join(bin, 'claude'), `#!/bin/sh\nFAKE_PLAN='${look}' exec node "${fake}" "$@"\n`)
+    const login = join(temp, 'claude-login')
+    const loggedOut = JSON.stringify({ loginRequired: true })
+    await writeFile(join(bin, 'claude'), `#!/bin/sh
+if [ ! -f "${login}" ]; then FAKE_PLAN='${loggedOut}' exec node "${fake}" "$@"; fi
+FAKE_PLAN='${look}' exec node "${fake}" "$@"
+`)
     await chmod(join(bin, 'codex'), 0o755)
     await chmod(join(bin, 'claude'), 0o755)
 
@@ -152,7 +157,8 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
       await button('모형 두발').click()
       await button('동작').first().click()
       const form = page.getByRole('form', { name: '모형 동작에서' })
-      await form.getByLabel('동작 이름').fill(NAME)
+      await expect(form.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기')
+      await form.getByLabel('가져온 동작 이름', { exact: true }).fill(NAME)
       await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
       await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
@@ -161,7 +167,7 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
       // 짓기: the pose review (stand-in Codex) says no and nothing is built; the reason shows with 「그래도 짓기」.
       await button('계획 승인하고 컷 만들기').click()
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
-      await expect(rejected).toContainText('Codex 자세 검토가 짓기를 거절했습니다: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
+      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       expect(await (await stage()).hasDraft()).toBe(false)
       await shot(page, '02-pose-rejected')
       // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
@@ -173,7 +179,21 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
       await expect(rejected).toHaveCount(0)
       await shot(page, '02-built')
       await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
+      const heading = page.locator('.motion-pictures').first()
+      const beforeFailure = await heading.boundingBox()
       await button('Claude에게 검토 요청').click()
+      const status = page.getByRole('region', { name: '동작 상태' })
+      await expect(status).toContainText('Not logged in', { timeout: 120_000 })
+      await expect(status).toContainText('Claude · 계정')
+      await expect(status.getByRole('button', { name: '설정 열기' })).toBeVisible()
+      const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
+      await expect(confirm).toBeDisabled()
+      const confirmHelp = page.locator('.motion-confirm-help')
+      await expect(confirmHelp.getByRole('button', { name: '다시 하기' })).toBeVisible()
+      const afterFailure = await heading.boundingBox()
+      expect(afterFailure?.y).toBe(beforeFailure?.y)
+      await writeFile(login, '')
+      await confirmHelp.getByRole('button', { name: '다시 하기' }).click()
       await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
       // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
       await expect(page.getByText('알림: 디딤과 무게는 그림 검토로 판단합니다. 확정을 막지 않습니다.')).toBeVisible()

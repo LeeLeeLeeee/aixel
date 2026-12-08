@@ -13,6 +13,7 @@ export function registerRunIpc(): void {
   // The stage screen shows a stage's run, and confirming 02 queues 03 through the same runner.
   configureStageRuns({ start: (request) => runs.start(request), active: (target) => runs.active(target) })
   ipcMain.handle(RUN_IPC.start, (_e, request: RunStartRequest) => runs.start(request))
+  ipcMain.handle(RUN_IPC.retry, (_e, runId: string) => runs.retry(runId))
   ipcMain.handle(RUN_IPC.cancel, (_e, runId: string) => runs.cancel(runId))
   ipcMain.handle(RUN_IPC.result, async (_e, runId: string) => {
     try {

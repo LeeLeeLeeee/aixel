@@ -135,6 +135,8 @@ export interface RunView {
   /** The run's last report (남긴 말), or null. */
   message: string | null
   failure: RunFailure | null
+  /** The CLI configuration folder used at launch, including an inherited override. */
+  accountHome?: string
   /** Set for `canceled`: 사람이 취소함, 다시 요청으로 끊음. */
   cancelReason: string | null
   /** Set for `done`. */
@@ -254,8 +256,16 @@ export interface RunLog {
 
 // ── 창이 부르는 것 ─────────────────────────────────────────
 
+export function runNeedsLogin(run: RunView | null | undefined): boolean {
+  return run?.state === 'failed' && run.worker.type === 'cli' &&
+    /not logged in|please run \/login|login required|not authenticated|authentication required|run `?codex login/i.test(
+      [run.failure?.reason, run.failure?.detail].join(' ')
+    )
+}
+
 export interface AixelRunsApi {
   startRun(request: RunStartRequest): Promise<RunActResult>
+  retryRun(runId: string): Promise<RunActResult>
   cancelRun(runId: string): Promise<RunActResult>
   /** Null result while the run is not `done`. */
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
@@ -272,6 +282,7 @@ export interface AixelRunsApi {
 
 export const RUN_IPC = {
   start: 'runs:start',
+  retry: 'runs:retry',
   cancel: 'runs:cancel',
   result: 'runs:result',
   accept: 'runs:accept',
