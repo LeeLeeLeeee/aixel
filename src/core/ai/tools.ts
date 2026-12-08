@@ -1,3 +1,4 @@
+import { BODY_TOOLS } from './bodyTools'
 import { mannequinLibraryTools } from './mannequinLibraryTools'
 import { getMethod } from '../method'
 import { z } from 'zod'
@@ -441,6 +442,8 @@ const MANNEQUIN_STAGE_TOOLS = new Set<string>(['pixel_read', 'pixel_preview', 'p
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
+  // M12d: a 몸 틀 key sees the 몸 틀 tools only; nothing else of 06 or the character changes.
+  if (key.bodyPlan) return BODY_TOOLS.filter((t) => t.readOnly || key.permission === 'edit')
   if (key.mannequinDoc) return mannequinLibraryTools(key.mannequinDoc.kind).filter((t) => t.readOnly || key.permission === 'edit')
   if (key.methodId !== undefined) {
     return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')

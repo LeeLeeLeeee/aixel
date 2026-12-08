@@ -20,6 +20,8 @@ import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
+import { buildBodyPlan } from '../shared/partsToBody'
+import { readPartsSource } from './partsToBody'
 
 type Raw = Record<string, unknown>
 
@@ -34,6 +36,8 @@ interface DraftFile {
   document: Raw
   undo?: Step[]
   redo?: Step[]
+  /** M12d: started from this character's 06 (design-m12d 3-2); its fit is worked out again at 확정. */
+  forAsset?: { assetId: string }
 }
 
 /** Steps kept to take back. */
@@ -82,12 +86,48 @@ async function readDraft(lib: Library, id: string): Promise<DraftFile> {
     const step = s && typeof s === 'object' ? s as Raw : null
     return step && step.document && typeof step.document === 'object' && typeof step.reason === 'string' ? [{ document: step.document as Raw, reason: step.reason }] : []
   })
-  return { schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo) }
+  const owner = file.forAsset && typeof file.forAsset === 'object' ? (file.forAsset as Raw).assetId : undefined
+  return {
+    schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo),
+    ...(typeof owner === 'string' ? { forAsset: { assetId: owner } } : {})
+  }
+}
+
+/** The plan already started from this character's 06, or null. */
+async function planForAsset(lib: Library, assetId: string): Promise<string | null> {
+  for (const id of await planIds(lib)) {
+    const draft = await readDraft(lib, id).catch(() => null)
+    if (draft?.forAsset?.assetId === assetId) return id
+  }
+  return null
+}
+
+/**
+ * M12d 「부위로 몸 틀 초안 만들기」 (design-m12d 1-1, 3-2): the rule draft of a character's confirmed 06, every AI value
+ * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
+ */
+async function startFromParts(lib: Library, assetId: string, label: string): Promise<string> {
+  const asset = await openAsset(lib, assetId)
+  const source = await readPartsSource(asset)
+  const name = label.trim() || `${asset.meta.name} 몸`
+  const existing = await planForAsset(lib, assetId)
+  const id = existing ?? freeId(source.start?.template ?? 'body', new Set([...await planIds(lib), ...bodyPlanIds()]))
+  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name }
+  readBodyPlan(document, name)
+  if (existing) {
+    const view = await openBodyPlan(lib, existing)
+    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: { ...document, label: String(view.document.label) }, reason: '규칙 초안(06에서 다시)' })
+    return existing
+  }
+  await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, forAsset: { assetId } } satisfies DraftFile)
+  return id
 }
 
 /** 「새 몸 틀」: a user plan copied from an example or a plan version, named `label`; returns its id. */
 export async function startBodyPlan(lib: Library, source: BodyPlanSource, label: string): Promise<string> {
   await loadLibraryBodyPlans(lib)
+  if ('parts' in source) return startFromParts(lib, source.parts, label)
   let raw: Raw
   let from: { id: string; version: number } | null
   let base: string
@@ -150,7 +190,7 @@ async function users(lib: Library, id: string): Promise<BodyPlanView['users']> {
 
 export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanView> {
   await loadLibraryBodyPlans(lib)
-  const { document, undo, redo } = await readDraft(lib, id)
+  const { document, undo, redo, forAsset } = await readDraft(lib, id)
   const list = await versions(lib, id)
   const version = list.at(-1) ?? null
   const hash = hashJson(document)
@@ -159,7 +199,7 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
   return {
     id, draft, document, hash, undoReason: undo?.at(-1)?.reason ?? null, redoReason: redo?.at(-1)?.reason ?? null,
     version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
-    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id)
+    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null
   }
 }
 
@@ -190,6 +230,7 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
   }
   const undo = draft.undo ?? []
   const redo = draft.redo ?? []
+  const owner = draft.forAsset ? { forAsset: draft.forAsset } : {}
   if (action.type === 'undo' || action.type === 'redo') {
     const [from, to] = action.type === 'undo' ? [undo, redo] : [redo, undo]
     const step = from.at(-1)
@@ -198,14 +239,20 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
     const document = { ...step.document, version: draft.document.version }
     const back = [...to, { document: draft.document, reason: step.reason }].slice(-HISTORY)
     await writeJsonAtomic(draftPath(lib, id), {
-      schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) })
+      schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) }), ...owner
     } satisfies DraftFile)
     return openBodyPlan(lib, id)
   }
-  const { document, reason } = edited(draft.document, action.edit)
+  const { document, reason } = action.type === 'replace' ? replaced(draft.document, action) : edited(draft.document, action.edit)
   readBodyPlan(document, '고친 몸 틀')
-  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: [...undo, { document: draft.document, reason }].slice(-HISTORY), redo: [] } satisfies DraftFile)
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: [...undo, { document: draft.document, reason }].slice(-HISTORY), redo: [], ...owner } satisfies DraftFile)
   return openBodyPlan(lib, id)
+}
+
+/** M12d: a whole new document (an AI draft); the plan keeps its id and version, the checks run after. */
+function replaced(document: Raw, action: Extract<BodyPlanAction, { type: 'replace' }>): { document: Raw; reason: string } {
+  if (!action.reason.trim()) throw new Error('바꾸는 이유를 적어 주세요')
+  return { document: { ...structuredClone(action.document), id: document.id, version: document.version }, reason: action.reason.trim() }
 }
 
 function finite(n: unknown, what: string): number {
