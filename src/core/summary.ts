@@ -2,6 +2,8 @@ import { openAsset, type AssetHandle, type AssetKind } from './asset'
 import { listAssetIds, assetProfileState, profileText, type Library } from './library'
 import { getMethod } from './method'
 import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './methods/pictureSet'
+import { SCENE_METHOD } from '../shared/scene'
+import { SCENE_SEND_WHY } from '../shared/sceneEditor'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, stageGraph } from './stages/kinds'
@@ -62,7 +64,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       methodLabel,
       stageLabel: STAGE_LABELS[exportStage] ?? KIND_STAGE_LABELS[exportStage] ?? exportStage,
       stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
-      exportText: method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
+      exportText: method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
       exportDate: exported?.at ?? null,
       exportVersion: exported?.exportVersion ?? null,
       previewPng: preview,

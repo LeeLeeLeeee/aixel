@@ -127,3 +127,27 @@ const paintEditorApi: AixelPaintEditorApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPaintEditor', paintEditorApi)
+
+// 3D 편집기와 가져오기 (M9).
+import { SCENE_IPC, type AixelSceneApi } from '../shared/sceneEditor'
+
+const sceneApi: AixelSceneApi = {
+  open: (target) => ipcRenderer.invoke(SCENE_IPC.open, target),
+  model: (target, hash) => ipcRenderer.invoke(SCENE_IPC.model, target, hash),
+  act: (target, action) => ipcRenderer.invoke(SCENE_IPC.act, target, action),
+  chooseGlb: () => ipcRenderer.invoke(SCENE_IPC.chooseGlb),
+  replaceModel: (target, file, hash) => ipcRenderer.invoke(SCENE_IPC.replaceModel, target, file, hash),
+  importGlb: (input) => ipcRenderer.invoke(SCENE_IPC.importGlb, input),
+  previewState: (target) => ipcRenderer.invoke(SCENE_IPC.previewState, target),
+  // M9-tools registers this channel; until it does, the screen shows the refusal as the preview's failure.
+  preview: async (target, hash) => {
+    try {
+      return await ipcRenderer.invoke(SCENE_IPC.preview, target, hash)
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }
+    }
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelScene', sceneApi)

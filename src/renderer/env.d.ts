@@ -7,6 +7,7 @@ import type { AixelStageSetupApi } from '../shared/stageSetup'
 import type { AixelMotionsApi } from '../shared/motions'
 
 import type { AixelPaintEditorApi } from '../shared/paintEditor'
+import type { AixelSceneApi } from '../shared/sceneEditor'
 
 declare global {
   interface Window {
@@ -18,5 +19,6 @@ declare global {
     aixelStageSetup: AixelStageSetupApi
     aixelExport: AixelExportApi
     aixelMotions: AixelMotionsApi
+    aixelScene: AixelSceneApi
   }
 }

@@ -5,6 +5,7 @@ import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { PaintEditor } from './editor/PaintEditor'
+import { SceneEditor } from './scene/SceneEditor'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type OpenTarget } from './library/Library'
 import { MotionScreen } from './stage/MotionScreen'
@@ -15,7 +16,7 @@ import { useFocusCount } from './useFocus'
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
 
-const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor]])
+const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor], ['3d', SceneEditor]])
 
 type Screen =
   | { kind: 'library' }

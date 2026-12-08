@@ -315,7 +315,8 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
 
 function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
-  const [method, setMethod] = useState<Exclude<(typeof METHODS)[number], '3D'>>('픽셀')
+  const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
+  const [glb, setGlb] = useState<string | null>(null)
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
@@ -358,11 +359,14 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen) : null
   const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
   const importing = method === '가져온 그림 세트'
+  const modeling = method === '3D'
+  const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
+  const glbName = glb ? glb.split(/[\/\\]/).at(-1)!.replace(/\.glb$/i, '') : ''
   const paintWhy = paintSettingsProblem(kind, other?.settings)
   // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
   useEffect(() => {
-    if (painting && paintWhy) setMethod('픽셀')
-  }, [painting, paintWhy])
+    if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
+  }, [painting, paintWhy, modeling, sceneWhy])
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
@@ -371,7 +375,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
     const reason = setWhy(set)
     return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
-  const why = importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
 
   const make = async (): Promise<void> => {
@@ -379,6 +383,14 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
     setBusy(true)
     setError(null)
     try {
+      if (modeling && glb) {
+        const result = await window.aixelScene.importGlb({ root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null })
+        if (!result.ok) return setError(result.error)
+        setGlb(null)
+        setName('')
+        onMade({ assetId: result.value.assetId, stageId: '01-model' })
+        return
+      }
       if (importing && file) {
         const result = await window.aixelStageSetup.importPictureSet({ root, path: file, name, kind })
         if (!result.ok) return setError(result.error)
@@ -430,17 +442,31 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
         {METHODS.map((m) => {
-          const blocked = m === '3D' || (m === '2D 그림' && paintWhy !== null)
+          const blocked = (m === '3D' && sceneWhy !== null) || (m === '2D 그림' && paintWhy !== null)
           return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={blocked}
             aria-describedby={m === '2D 그림' ? 'new-paint-hint' : m === '3D' ? 'new-3d-hint' : undefined}
-            onClick={() => { if (m !== '3D' && !blocked) setMethod(m) }}>
-            {m === '3D' ? '3D · 준비 중' : m}
+            onClick={() => { if (!blocked) { setMethod(m); setError(null) } }}>
+            {m}
           </button>
         })}
       </div>
       <p className="hint"><span id="new-paint-hint">{paintWhy ?? '2D 그림은 색과 투명도를 자유롭게 씁니다.'}</span>{' '}
-        <span id="new-3d-hint">3D는 아직 고를 수 없습니다.</span></p>
-      {importing ? <div className="kind-fields">
+        <span id="new-3d-hint">{sceneWhy ?? '3D는 GLB 모델을 방향마다 렌더해 픽셀이나 2D 에셋의 디자인 입력으로 넘깁니다.'}</span></p>
+      {modeling ? <div className="kind-fields">
+        <label>이름 (비우면 파일 이름)
+          <input className="input" value={name} placeholder={glbName || '예: 여우'} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <div className="pill-row">
+          <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
+        </div>
+        <p className="hint">{glb ? glb.split(/[\/\\]/).at(-1) : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
+        <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
+        <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
+          {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
+          <option value="">고르지 않음</option>
+        </select>
+        <p className="hint">{chosen ? `${chosen.gameId}의 시점으로 렌더 카메라와 방향을 엽니다.` : '프로필 없이 만들면 탑다운 4방향으로 엽니다.'}</p>
+      </div> : importing ? <div className="kind-fields">
         <label>이름 (비우면 파일이나 폴더 이름)
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
         </label>
@@ -536,10 +562,10 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       </>}
       <div className="run-actions">
         <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-          {importing ? '그림 세트 가져오기' : '에셋 만들기'}
+          {modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
         </button>
       </div>
-      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (importing ? '가져온 뒤 01에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 01 시안으로 넣습니다.' : '만들면 01 디자인 시안 3장부터 받습니다.')}</p>
+      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (modeling ? '가져온 뒤 01 모델에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 01에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 01 시안으로 넣습니다.' : '만들면 01 디자인 시안 3장부터 받습니다.')}</p>
     </section>
   )
 }

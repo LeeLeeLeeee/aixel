@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react'
+
+/**
+ * A number typed in place. Each valid keystroke previews the value (the live view follows it); Enter or leaving the field
+ * saves it as one edit; Escape goes back to the saved value. A value out of range says why under the fields, not with a border.
+ */
+export function NumberField(o: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  unit?: string
+  disabledWhy?: string | null
+  integer?: boolean
+  onPreview: (value: number | null) => void
+  onCommit: (value: number) => void
+  onProblem: (text: string | null) => void
+}): React.JSX.Element {
+  const [text, setText] = useState(String(o.value))
+  useEffect(() => setText(String(o.value)), [o.value])
+  const parse = (raw: string): number | null => {
+    const n = Number(raw)
+    if (raw.trim() === '' || !Number.isFinite(n) || n < o.min || n > o.max || (o.integer && !Number.isInteger(n))) return null
+    return n
+  }
+  const problem = `${o.label}은 ${o.min}–${o.max}${o.unit ?? ''}${o.integer ? ' 정수' : ''}로 적어 주세요.`
+  const commit = (): void => {
+    const n = parse(text)
+    o.onPreview(null)
+    if (n === null) {
+      setText(String(o.value))
+      o.onProblem(text === String(o.value) ? null : problem)
+      return
+    }
+    o.onProblem(null)
+    if (n !== o.value) o.onCommit(n)
+  }
+  return (
+    <label className="sc-field">
+      <span>{o.label}</span>
+      <input type="number" value={text} min={o.min} max={o.max} step={o.step ?? 'any'} disabled={!!o.disabledWhy} title={o.disabledWhy ?? undefined}
+        onChange={(event) => {
+          setText(event.target.value)
+          const n = parse(event.target.value)
+          o.onProblem(n === null ? problem : null)
+          o.onPreview(n)
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit()
+          if (event.key !== 'Escape') return
+          setText(String(o.value))
+          o.onPreview(null)
+          o.onProblem(null)
+        }} />
+      {o.unit ? <span className="dim-text">{o.unit}</span> : null}
+    </label>
+  )
+}
+
+/** A 켬/끔 switch whose state is in its words (the pixel editor's look), with the reason beside it when it cannot be used. */
+export function OnOff(o: { label: string; on: boolean; set: (on: boolean) => void; disabledWhy?: string | null }): React.JSX.Element {
+  return (
+    <button type="button" className="ed-btn-sm sc-onoff" aria-pressed={o.on} disabled={!!o.disabledWhy} title={o.disabledWhy ?? undefined}
+      style={{ background: o.on ? '#404040' : 'transparent', color: o.on ? '#ffffff' : '#a3a3a3' }} onClick={() => o.set(!o.on)}>
+      {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{o.on ? '켬' : '끔'}</span>
+    </button>
+  )
+}

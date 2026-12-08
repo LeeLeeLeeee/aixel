@@ -73,6 +73,8 @@ import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
 import { registerPaintEditorIpc } from './paintEditor'
 void app.whenReady().then(registerPaintEditorIpc)
+import { registerSceneEditorIpc } from './sceneEditor'
+void app.whenReady().then(registerSceneEditorIpc)
 
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'

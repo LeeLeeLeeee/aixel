@@ -13,6 +13,9 @@ import {
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
+import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
+import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY } from '../../shared/sceneEditor'
+import { useScenePreview } from '../scene/useScenePreview'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
@@ -202,6 +205,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const scriptWaiting = waiting && run.worker.type === 'app'
   const paintRefine = p.graph.method === 'paint' && stage.def.id === PAINT_EDITOR_STAGE
   const paintDesign = p.graph.method === 'paint' && stage.def.candidates
+  // 3D (M9): 01–03 show the off-screen preview stored per settings; 04 and 05 show the rendered set.
+  const scene = p.graph.method === SCENE_METHOD
+  const scenePreviewWords = useScenePreview(target, scene && SCENE_EDITOR_STAGES.includes(stage.def.id),
+    stage.draft?.documentHash ?? (stage.versions.at(-1) ? String(stage.versions.at(-1)!.version) : null),
+    () => void window.aixelStages.openStage(target).then((r) => p.applyStage(r, stage.def.id)))
   const designRedos = new Map<string, string | null>()
   if (stage.def.candidates) {
     for (const item of runs) {
@@ -312,7 +320,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
-  const diff = useDiffCells(graph.method === 'paint' ? null : comparePreview, stage.draft?.preview ?? null)
+  const diff = useDiffCells(graph.method === 'paint' || scene ? null : comparePreview, stage.draft?.preview ?? null)
 
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)
@@ -553,7 +561,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const exportStage = graph.exportStage ?? '04-touch'
   const pictureSet = graph.method === 'picture-set'
-  const sendable = !pictureSet && latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const sendable = !pictureSet && !scene && latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
@@ -743,7 +751,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           leftMarks={[]}
           rightMarks={marks}
           backdrop={backdrop}
-          caption={p.graph.method === 'paint' ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
+          caption={p.graph.method === 'paint' || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
         />
       )
     }
@@ -788,7 +796,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     return (
       <Single
         src={shownPreview}
-        label={stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `v${latest.version}` : '작업본 없음'}
+        label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `v${latest.version}` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
         marks={checkMarks}
         backdrop={backdrop}
         paint={null}
@@ -800,7 +808,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return p.graph.method === 'paint'
+      return p.graph.method === 'paint' || scene
         ? `${name} v${c.used.version}과 새 판 v${c.latest.version} 비교`
         : `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
     }
@@ -927,6 +935,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
         ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${graph.method === 'paint' ? '02 다듬기를' : '02 픽셀을'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
         : '시안을 하나 고르면 확정할 수 있습니다.'
     }
+    if (scene) {
+      const after = stage.def.id === SCENE_STAGES.render ? '다른 에셋의 디자인 입력으로 고를 수 있습니다.'
+        : stage.def.id === SCENE_STAGES.motion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
+      return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.`
+    }
     if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${p.labels.get(stage.def.autoNext) ?? stage.def.autoNext}이 대기열에 들어갑니다.`
     return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.`
   })()
@@ -953,13 +966,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · {graph.method === 'paint' ? '2D 그림' : '픽셀'}{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}${graph.method === 'paint' ? 'px' : '칸'}` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · {graph.method === 'paint' ? '2D 그림' : scene ? '3D' : '픽셀'}{size && !(scene && size.width === 1 && size.height === 1) ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}${graph.method === 'paint' || scene ? 'px' : '칸'}` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
         <span className="hint asset-export">
-          내보내기: {gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
+          내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
           {gameError ? (
             <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
               다시 읽기
@@ -967,8 +980,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
-        {!pictureSet && graph.kind === 'character' && (stage.def.id === exportStage || directionStage) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {!pictureSet && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
@@ -1099,6 +1112,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
             <section className="card">
               <button type="button" className="btn" disabled>게임에 보내기</button>
               <p className="hint">그림 세트는 다른 에셋의 입력으로만 씁니다.</p>
+            </section>
+          ) : null}
+          {scene && (stage.def.id === exportStage || stage.def.id === SCENE_STAGES.motion) ? (
+            <section className="card">
+              <button type="button" className="btn" disabled>게임에 보내기</button>
+              <p className="hint">{stage.def.id === SCENE_STAGES.motion ? '05 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
           {stage.confirmReason ? (
