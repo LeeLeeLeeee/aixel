@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
@@ -16,10 +16,10 @@ import { versionRef } from '../../src/core/stages/state'
 import type { BodyPlanRef } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
+import { DIRECTIONS_STAGE, DIRECTION_WORDS, directionPartsLabel, withFlips } from '../../src/shared/rig'
 
-// M11b 여섯 몸을 앱에서: 몸 틀 카드와 몸 틀 화면, 새 캐릭터의 「몸 구조」, 몸마다 모형(손질 화면에서 판 확정) → 05 → 06을
-// 실행·받아들이기·확정하고, 자동차는 07(ne) → 08 부위(ne)까지. 04는 그 몸 모형의 가이드 그림입니다(품질은 보지 않음).
+// 여섯 몸을 앱에서 모형, 05, 06까지 확정하고 기본 동작을 짓습니다. 차, 물고기, 용에는 07과 08도 시도합니다.
+// 04와 07에는 그 몸 모형의 가이드 그림을 씁니다.
 // 라이브러리는 임시 폴더에 새로 만듭니다. AIXEL_E2E_SHOTS: 화면과 몸마다 1배 가이드를 남깁니다.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -42,20 +42,37 @@ function colorsOf(...pictures: Rgba[]): string[] {
   return [...colors]
 }
 
-test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 → 08', async () => {
+test('여섯 몸의 모형과 리그, 기본 동작 확정', async () => {
   test.setTimeout(1_200_000)
   registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m11b-'))
+  const keep = process.env.AIXEL_E2E_M11C_ROOT
+  const temp = keep ?? await mkdtemp(join(tmpdir(), 'aixel-e2e-m11b-'))
+  const gameId = keep ? 'ink-archive' : 'q'
+  const evidence: Record<string, string> = {}
+  const bin = join(temp, 'bin')
+  await mkdir(bin, { recursive: true })
+  const fake = resolve('tests/fixtures/fake-cli.mjs')
+  for (const [tool, result] of [
+    ['codex', { ok: true, note: '시험 그림의 컷 순서를 확인했습니다.' }],
+    ['claude', { requested: true, natural: true, summary: '시험 그림의 컷을 확인했습니다.', issues: [] }]
+  ] as const) {
+    const file = join(bin, tool)
+    const reply = JSON.stringify({ message: JSON.stringify(result) })
+    await writeFile(file, `#!/bin/sh
+FAKE_PLAN='${reply}' exec node "${fake}" "$@"
+`)
+    await chmod(file, 0o755)
+  }
   const shots = process.env.AIXEL_E2E_SHOTS
   if (shots) await mkdir(shots, { recursive: true })
   const shot = async (page: Page, name: string): Promise<void> => {
-    if (shots) await page.screenshot({ path: join(shots, `m11b-${name}.png`) })
+    if (shots) await page.screenshot({ path: join(shots, `m11c-${name}.png`) })
   }
   try {
     const root = join(temp, 'lib')
-    await createLibrary(root, 'M11b 시험')
-    await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', 'q.json'), {
-      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+    await createLibrary(root, 'M11c 시험')
+    await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', `${gameId}.json`), {
+      schemaVersion: 1, gameId, version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
       palette: null, style: null, characters: [], items: []
     }))
     // Four plans from their examples, confirmed as v1; 물고기 and 자동차 are the app's own.
@@ -69,13 +86,13 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
         ref = { template: id, templateVersion: 1 }
       } else ref = { template: body.plan, templateVersion: 1 }
       const { asset } = await createCharacter(root, {
-        name: `${body.name} 시험`, request: body.name, gameId: 'q', partRig: 'custom', bodyPlan: { id: ref.template, version: 1 }, mannequin: true, directionSet: 'quarter'
+        name: `${body.name} 시험`, request: body.name, gameId, partRig: 'custom', bodyPlan: { id: ref.template, version: 1 }, mannequin: true, directionSet: 'quarter'
       })
       const base = { ...initialFit(ref, QUARTER, blankImage(body.size, body.size)), rest: body.rest }
       const fit = { ...base, ...fitWithin(base, { left: 10, top: 14, right: body.size - 11, bottom: body.size - 9 }) }
       const picture = guideImage(fit, fit.rest, body.size, body.size, { joints: false })
       const ne = guideImage(fitFacing(fit, 'se', 'ne'), fit.rest, body.size, body.size, { joints: false })
-      if (shots) await writeFile(join(shots, `m11b-${body.key}-guide-1x.png`), guidePng(fit, fit.rest, body.size, body.size, { joints: true, zoom: 1 }))
+      if (shots) await writeFile(join(shots, `m11c-${body.key}-guide-1x.png`), guidePng(fit, fit.rest, body.size, body.size, { joints: true, zoom: 1 }))
       const touch = new StageStore<PixelDocument>(asset, '04-touch')
       await touch.createDraft(pixelDocument(body.size, body.size, colorsOf(picture, ne), await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
       await touch.commitVersion('human')
@@ -92,10 +109,13 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[0] !== 'CLAUDE_CONFIG_DIR' && entry[1] !== undefined)
+    const env = { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       const button = (name: string) => page.getByRole('button', { name, exact: true })
 
       // 몸 틀 카드: the app's plans and the four library plans, each in words.
@@ -140,7 +160,7 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
         await button(body.name).click()
         await page.locator('.strip-box[title="모형"]').click()
         await expect(page.locator('.stage-title h1')).toHaveText('모형')
-        await button('직접 고치기').click()
+        await button('모형 맞추기').click()
         await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
         // The editor reads the character's own plan (registered from the library in this window).
         await expect(page.locator('.mq-parts')).toContainText(body.part)
@@ -163,33 +183,132 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
         await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
       }
 
-      // 자동차: a 07 with ne drawn (the model turned to ne), confirmed in the app, then 08 부위(ne).
-      const car = made.find((b) => b.key === 'vehicle')!
-      const asset = await openAsset(await openLibrary(root), car.assetId)
-      const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
-      const ne = guideImage(fitFacing(car.fit, 'se', 'ne'), car.fit.rest, car.size, car.size, { joints: false })
-      const doc = pixelDocument(car.size, car.size, parts.document.palette)
-      doc.frames = [{ id: 'dir-ne', durationMs: 100 }]
-      doc.layers = [{ id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림', cels: { 'dir-ne': { image: await asset.blobs.put(encodePng(ne), 'png'), x: 0, y: 0, z: 0 } } }]
-      doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} })
-      await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).createDraft(doc, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
-      await button(car.name).click()
-      await page.locator('.strip-box[title="07 방향"]').click()
-      await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
-      await button('v1로 확정').click()
-      await page.locator('.strip-box[title="08 부위(ne)"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('08 부위(ne)')
-      await button('실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
-      await button('받아들이기').click()
-      await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
-      await shot(page, 'vehicle-08-parts-ne')
-      await button('v1로 확정').click()
-      await expect(page.locator('.strip-box[title="08 부위(ne)"]')).toContainText('v1 확정')
+      for (const body of made.filter(({ key }) => ['vehicle', 'fish', 'dragon'].includes(key))) {
+        const neLabel = directionPartsLabel('ne')
+        try {
+          const asset = await openAsset(await openLibrary(root), body.assetId)
+          const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+          const ne = guideImage(fitFacing(body.fit, 'se', 'ne'), body.fit.rest, body.size, body.size, { joints: false })
+          const doc = pixelDocument(body.size, body.size, parts.document.palette)
+          doc.frames = [{ id: 'dir-ne', durationMs: 100 }]
+          doc.layers = [{ id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림', cels: { 'dir-ne': { image: await asset.blobs.put(encodePng(ne), 'png'), x: 0, y: 0, z: 0 } } }]
+          doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} })
+          await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).createDraft(doc, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
+          await button(body.name).click()
+          await page.locator('.strip-box[title="07 방향"]').click()
+          await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+          await button('v1로 확정').click()
+          await page.locator(`.strip-box[title="${neLabel}"]`).click()
+          await expect(page.locator('.stage-title h1')).toHaveText(neLabel)
+          await button('실행').click()
+          await expect(button('받아들이기')).toBeEnabled({ timeout: 30_000 })
+          await button('받아들이기').click()
+          await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+          await shot(page, `${body.key}-08-parts-ne`)
+          await button('v1로 확정').click()
+          await expect(page.locator(`.strip-box[title="${neLabel}"]`)).toContainText('v1 확정')
+          evidence[`${body.key}-08`] = 'v1 확정'
+        } catch (error) {
+          evidence[`${body.key}-08`] = await page.locator('body').innerText()
+          await shot(page, `${body.key}-08-blocked`)
+          if (!keep || body.key === 'vehicle') throw error
+        } finally {
+          await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+        }
+      }
+
+      const defaults: Record<string, string[]> = {
+        dragon: ['걷기', '날갯짓'], gorilla: ['주먹 짚고 걷기'], fish: ['헤엄'],
+        whale: ['헤엄'], seal: ['헤엄', '기어가기'], vehicle: ['굴러가기']
+      }
+      const modelMotions = page.getByLabel('기본 동작', { exact: true })
+      const names = new Set<string>()
+      for (const body of made) for (const clip of defaults[body.key]) {
+        const prefix = body.key === 'vehicle' ? '탈것' : body.name.replace(' 시험', '')
+        try {
+          await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
+          await button('기본 동작에서 시작').click()
+          await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
+          await shot(page, `${body.key}-model-motion-${clip}`)
+          await button('판 확정').click()
+          await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+          await page.locator('.ed-crumb-link').click()
+          names.add(`${body.key}/${clip}`)
+          evidence[`${body.key}/${clip}`] = '모형 동작 v1 확정'
+        } catch (error) {
+          evidence[`${body.key}/${clip}`] = await page.locator('body').innerText()
+          await shot(page, `${body.key}-default-blocked-${clip}`)
+          if (await page.locator('.ed-crumb-link').count()) await page.locator('.ed-crumb-link').click()
+          if (!keep) throw error
+        }
+      }
+
+      if (!keep) return
+      for (const body of made) {
+        await button(body.name).click()
+        await button('동작').first().click()
+        for (const clip of defaults[body.key]) {
+          const key = `${body.key}/${clip}`
+          if (!names.has(key)) continue
+          for (const dir of [null, ...(evidence[`${body.key}-08`] === 'v1 확정' ? ['ne'] : [])]) {
+            const name = dir ? `${clip}-${dir}` : clip
+            const title = `${body.key}/${name}`
+            try {
+              if (!dir) {
+                const tabs = page.getByRole('navigation', { name: '동작 목록' })
+                if (await tabs.getByRole('button', { name: '새 동작', exact: true }).count()) {
+                  await tabs.getByRole('button', { name: '새 동작', exact: true }).click()
+                }
+                const form = page.getByRole('form', { name: '모형 동작에서' })
+                const select = form.getByLabel('모형 동작')
+                const options = select.getByRole('option', { name: new RegExp(`^${clip} · v1 ·`) })
+                await expect(options.first()).toBeAttached()
+                await select.selectOption((await options.first().getAttribute('value'))!)
+                await form.getByLabel('가져온 동작 이름').fill(name)
+                await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
+              } else {
+                await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${clip} · ${DIRECTION_WORDS.ne}`) }).click({ timeout: 60_000 })
+              }
+              await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 60_000 })
+              await shot(page, `${body.key}-plan-${name}`)
+              const blocks = await page.getByRole('list', { name: '계획 검사에서 막힌 곳' }).locator('li').allTextContents()
+              if (blocks.length) {
+                evidence[title] = `확정판 없음 · ${blocks.join(' | ')}`
+                continue
+              }
+              await button('계획 승인하고 컷 만들기').click()
+              await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
+              await button('받아들이기').click()
+              await expect(button('편집기에서 손질')).toBeVisible()
+              const attach = button('모양 붙여 다시 짓기')
+              if (await attach.count() && await attach.isEnabled()) {
+                await attach.click()
+                await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
+              }
+              await button('Claude에게 검토 요청').click()
+              await expect(button('동작 확정')).toBeEnabled({ timeout: 20000 })
+              await shot(page, `${body.key}-built-${name}`)
+              await button('동작 확정').click()
+              await expect(page.locator('.motion-status')).toContainText('v1을 확정했습니다.')
+              await button('게임에 보내기').click()
+              await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')
+              evidence[title] = '동작 v1 확정 · 묶음 보냄'
+            } catch (error) {
+              evidence[title] = `확정·보내기 흐름 중단 · ${String(error)}
+${await page.locator('body').innerText()}`
+              await shot(page, `${body.key}-blocked-${name}`)
+            } finally {
+              if (keep) await writeFile(join(temp, 'motion-evidence.json'), JSON.stringify(evidence, null, 2))
+            }
+          }
+        }
+        await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      }
     } finally {
       await app.close()
     }
   } finally {
-    await rm(temp, { recursive: true, force: true })
+    if (keep) await writeFile(join(temp, 'motion-evidence.json'), JSON.stringify(evidence, null, 2))
+    else await rm(temp, { recursive: true, force: true })
   }
 })

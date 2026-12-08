@@ -189,6 +189,8 @@ export interface RigPosesJson {
   tag: string
   loop: boolean
   ground?: 'none'
+  slide?: string[]
+  support?: string[]
   travel?: number
   hit?: { frame: number; chain: string }
   poses: {

@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { bodyPlanName } from '../../shared/bodyPlan'
-import { DEFAULT_POSE_PLANS, defaultMotions } from '../../shared/mannequinMotion'
+import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
 import { useFocusCount } from '../useFocus'
-
-const DEFAULTS = DEFAULT_POSE_PLANS.flatMap(defaultMotions)
 
 function itemWords(item: MannequinLibraryItem): string {
   if (item.problem) return `읽지 못함 · ${item.problem}`
@@ -30,7 +28,9 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
 }): React.JSX.Element {
   const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
-  const [start, setStart] = useState(DEFAULTS[0]?.id ?? '')
+  const defaults = bodyMotionDefaults(bodies?.items ?? [])
+  const [selected, setStart] = useState('')
+  const start = defaults.find((motion) => motion.id === selected)?.id ?? defaults[0]?.id ?? ''
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState('example:dragon')
   const focus = useFocusCount()
@@ -113,7 +113,7 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
       })}
       <div className="mannequin-start">
         <select className="input" value={start} aria-label="기본 동작" onChange={(e) => setStart(e.target.value)}>
-          {DEFAULTS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          {defaults.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <button type="button" className="btn" disabled={busy || !start} onClick={begin}>기본 동작에서 시작</button>
       </div>

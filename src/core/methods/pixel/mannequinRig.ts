@@ -9,6 +9,7 @@ import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from '..
 import { opaqueBox } from '../../../shared/mannequinHandles'
 import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedModel } from '../../../shared/mannequinModel'
 import type { Rgba } from '../../png'
+import { limbEnd } from '../../../shared/bodyMotion'
 import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
 import { partLabel } from './rigNames'
 
@@ -65,7 +66,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
   const angle = lower?.angles.find((a) => a.name === 'bend')
   const sideOf = (pose: MannequinPose): number => {
     const model = posedModel(fit, pose)
-    const [a, m, b] = [jointOf(model, chain[0]), jointOf(model, chain[1]), jointOf(model, end)].map((p) => toScreen(fit, cameraFor(fit.view), p))
+    const [a, m, b] = [jointOf(model, chain[0]), jointOf(model, chain[1]), end === chain[1] ? tipOf(model, end) : jointOf(model, end)].map((p) => toScreen(fit, cameraFor(fit.view), p))
     // Screen y points down: turning (vx, vy) a quarter counter-clockwise as seen gives (vy, −vx).
     const vx = b.x - a.x, vy = b.y - a.y
     return (m.x - a.x) * vy + (m.y - a.y) * -vx
@@ -108,16 +109,16 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
   const ik: RigSkeleton['ik'] = {}
   const ends = new Set<string>()
   for (const [name, chain] of Object.entries(template.chains)) {
-    const end = defs.find((p) => p.parent === chain[1])
+    const end = limbEnd(template, chain[1])
     if (!end) continue
     ends.add(chain[1])
-    const { x, y } = cell(fit, jointOf(model, end.id))
-    ik[name] = { bones: [chain[0], chain[1]], end: { x, y }, bend: bendSide(fit, chain, end.id) }
+    const { x, y } = cell(fit, end === chain[1] ? tipOf(model, end) : jointOf(model, end))
+    ik[name] = { bones: [chain[0], chain[1]], end: { x, y }, bend: bendSide(fit, chain, end) }
   }
   const tips: Record<string, Point> = {}
   for (const def of defs) {
     // M11b (design v4 4-1): a wheel turns by swapping pictures, not by its bone; it has no tip to reach.
-    if (defs.some((p) => p.parent === def.id) || def.kind === 'wheel') continue
+    if (ends.has(def.id) || defs.some((p) => p.parent === def.id) || def.kind === 'wheel') continue
     const { x, y } = cell(fit, tipOf(model, def.id))
     tips[def.id] = { x, y }
   }

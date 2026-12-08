@@ -7,8 +7,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { MannequinFit } from '../../shared/mannequin'
-import type { MotionDoc } from '../../shared/mannequinMotion'
+import { motionForBody, motionGround } from '../../shared/bodyMotion'
+import { fitFacing } from '../../shared/mannequin'
+import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import type { MotionPlan, ShortGroup, ShortShapeView } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -25,7 +26,7 @@ import { turnedFrom, variantOf } from '../methods/pixel/rigFolderIo'
 import { partLabel } from '../methods/pixel/rigNames'
 import { rotate, solveSkeleton } from '../methods/pixel/rigSolve'
 import { guideInShape, pullShape, shortGuide, shortPictures, widenShape } from '../methods/pixel/shortShape'
-import { decodePng, encodePng, type Rgba } from '../png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
@@ -35,7 +36,8 @@ import { graphLock, readPinned } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 
-export const shortShapeId = (group: Pick<ShortGroup, 'part' | 'step' | 'face'>): string => `${group.part}.short${group.step}_${group.face}`
+export const shortShapeId = (group: Pick<ShortGroup, 'part' | 'step' | 'face' | 'wheel' | 'reveal'>): string =>
+  group.wheel ? `${group.part}.wheel${group.wheel.phase}` : group.reveal ? `${group.part}.reveal` : `${group.part}.short${group.step}_${group.face}`
 
 const rigOf = (doc: PixelDocument): RigPartLayer => {
   const layer = findRigLayer(doc)
@@ -47,12 +49,17 @@ const rigOf = (doc: PixelDocument): RigPartLayer => {
 async function shortContext(asset: AssetHandle, settings: MotionSettings) {
   const model = settings.model
   if (!model?.shapes?.length) throw new Error('이 동작에는 새로 그릴 모양이 없습니다')
-  const fit: MannequinFit | undefined = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
-  if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
+  const original = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
+  if (!original) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
   const motion = await readLibraryVersion(asset.lib, 'motion', model.motionId, model.version)
   if (motion.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
-  const setup = (await readPinned(asset, settings.source)).document
-  return { model, fit, motion: motion as MotionDoc, skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
+  const source = await readPinned(asset, settings.source)
+  const direction = partsStageDirection(settings.source.stageId)
+  const pictures = source.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
+  const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
+  const fit = direction && base ? fitFacing(original, base, direction) : original
+  const setup = source.document
+  return { model, fit, motion: motionForBody({ ...motion, ground: motionGround(motion) }, fit), skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
 }
 
 type Context = Awaited<ReturnType<typeof shortContext>>
@@ -84,12 +91,43 @@ function restShape(layer: RigPartLayer, part: string): RigShape {
 
 /** A group's first drawing (not stored): the rest shape pulled to the group's length, grown to hold its guide. */
 async function seedShape(asset: AssetHandle, ctx: Context, layer: RigPartLayer, group: ShortGroup) {
-  const rest = restShape(layer, group.part)
+  const rest = restShape(layer, group.reveal?.parent ?? group.part)
+  const image = decodePng(await asset.blobs.get(rest.image))
   const pivot = rest.pivot ?? { x: 0, y: 0 }
+  if (group.wheel) {
+    const spun = blankImage(image.width, image.height)
+    spun.data.set(image.data)
+    for (let y = 1; y < image.height - 1; y++) for (let x = 1; x < image.width - 1; x++) {
+      if (!pixelAt(image, x, y) || !pixelAt(image, x - 1, y) || !pixelAt(image, x + 1, y) ||
+        !pixelAt(image, x, y - 1) || !pixelAt(image, x, y + 1)) continue
+      const from = rotate({ x: x - pivot.x, y: y - pivot.y }, -group.wheel.degrees)
+      const sx = Math.round(from.x + pivot.x)
+      const sy = Math.round(from.y + pivot.y)
+      if (sx < 0 || sy < 0 || sx >= image.width || sy >= image.height) continue
+      const shade = pixelAt(image, sx, sy)
+      if (shade) setPixel(spun, x, y, shade)
+    }
+    return { image: spun, pivot, anchors: rest.anchors ?? {} }
+  }
+  if (group.reveal) {
+    const at = ctx.skeleton.bones.find((bone) => bone.id === group.bone)!.pivot
+    const cells = guideCells(ctx, group, at)
+    const color = pixelAt(image, pivot.x, pivot.y) ?? layerColor(image)
+    const left = Math.min(at.x, ...cells.map(({ x }) => x))
+    const top = Math.min(at.y, ...cells.map(({ y }) => y))
+    const cropped = blankImage(Math.max(at.x, ...cells.map(({ x }) => x)) - left + 1, Math.max(at.y, ...cells.map(({ y }) => y)) - top + 1)
+    for (const { x, y } of cells) setPixel(cropped, x - left, y - top, color)
+    return { image: cropped, pivot: { x: at.x - left, y: at.y - top }, anchors: {} }
+  }
   const axis = boneAxis(ctx.skeleton, group.bone)
-  const pulled = pullShape(decodePng(await asset.blobs.get(rest.image)), pivot, rest.anchors ?? {}, axis, group.scale, boneLength(ctx.skeleton, group.bone))
+  const pulled = pullShape(image, pivot, rest.anchors ?? {}, axis, group.scale, boneLength(ctx.skeleton, group.bone))
   const cells = guideCells(ctx, group, pulled.pivot)
   return widenShape(pulled.image, pulled.pivot, pulled.anchors, cells)
+}
+
+function layerColor(image: Rgba): string | null {
+  const index = image.data.findIndex((alpha, i) => i % 4 === 3 && alpha > 0)
+  return index < 0 ? null : pixelAt(image, Math.floor(index / 4) % image.width, Math.floor(index / 4 / image.width))
 }
 
 function guideCells(ctx: Context, group: ShortGroup, shapePivot: Point): Point[] {
@@ -109,6 +147,7 @@ export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], b
   const list = [...attached].sort((a, b) => order.get(a.group.bone)! - order.get(b.group.bone)!)
   for (const { group, shape } of list) {
     pose.attach = { ...pose.attach, [group.part]: shape.id }
+    if (group.wheel || group.reveal) continue
     for (const [name, chain] of Object.entries(skeleton.ik)) {
       if (!chain.bones.includes(group.bone) || !pose.ik[name]) continue
       const { [name]: _dropped, ...rest } = pose.ik
@@ -118,6 +157,7 @@ export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], b
   }
   const drawnOn = new Map(parts.map((p) => [p.joint ?? p.id, p.id]))
   for (const { group, shape } of list) {
+    if (group.wheel || group.reveal) continue
     const bone = skeleton.bones.find((b) => b.id === group.bone)!
     const angle = solveSkeleton(skeleton, pose).get(bone.id)!.angle
     const axis = boneAxis(skeleton, bone.id)
@@ -163,12 +203,18 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   const index = before.layers.indexOf(layer)
   const unbuilt = groups.flatMap((g) => g.cutIds).filter((id) => !layer.frames[id]?.length)
   if (unbuilt.length) throw new Error('새 모양을 붙일 컷이 아직 지어지지 않았습니다. 먼저 컷을 지어 주세요')
+  const parts = [...layer.parts]
+  for (const group of groups) {
+    if (!group.reveal || parts.some((part) => part.id === group.part)) continue
+    const pivot = ctx.skeleton.bones.find(({ id }) => id === group.bone)!.pivot
+    parts.push({ id: group.part, name: partLabel(group.part), parent: group.reveal.parent, anchor: pivot, pivot, joint: group.bone, bones: [group.part], role: 'body' })
+  }
   let shapes = layer.shapes.map((s) => by.drawn?.find((d) => d.id === s.id) ?? s)
   for (const group of groups) {
     if (shapes.some((s) => s.id === shortShapeId(group))) continue
     const seed = await seedShape(asset, ctx, layer, group)
     shapes.push({
-      id: shortShapeId(group), partId: group.part, name: `줄어든 ${group.step}% ${group.face}`,
+      id: shortShapeId(group), partId: group.part, name: shortLabel(group),
       image: await asset.blobs.put(encodePng(seed.image), 'png'), pivot: seed.pivot, anchors: seed.anchors, angle: null,
       short: { bone: group.bone, step: group.step, face: group.face }
     })
@@ -199,7 +245,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
     const i = ids.indexOf(id)
     base[id] ??= poses[i]
     const attached = groups.filter((g) => g.cutIds.includes(id)).map((group) => ({ group, shape: shapes.find((s) => s.id === shortShapeId(group))! }))
-    const made = shortPose(ctx.skeleton, layer.parts, base[id], attached)
+    const made = shortPose(ctx.skeleton, parts, base[id], attached)
     poses[i] = made.pose
     cutNotes[id] = [...new Set([...(cutNotes[id] ?? []).filter((n) => !n.includes('IK 없이 돌립니다') && n !== HAND_NOTE), ...made.notes])]
   }
@@ -208,7 +254,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   const shortDrawn = { ...(ctx.model.shortDrawn ?? {}) }
   for (const g of groups) if (g.cutIds.every((id) => !hand.has(id))) shortDrawn[g.key] = drawnNow[g.key]
   const next: MotionSettings = { ...settings, plan: nextPlan, model: { ...ctx.model, shortBase: base, shortDrawn, cutNotes } }
-  const shaped: PixelDocument = { ...before, layers: before.layers.map((item, i) => i === index ? { ...layer, shapes } : item) }
+  const shaped: PixelDocument = { ...before, layers: before.layers.map((item, i) => i === index ? { ...layer, parts, shapes } : item) }
   const setup = (await readPinned(asset, settings.source)).document
   const confirmed = (await stage.latestVersion())?.document
   const folder = await mkdtemp(join(tmpdir(), 'aixel-short-'))
@@ -293,7 +339,7 @@ export async function prepareShortDraw(asset: AssetHandle, settings: MotionSetti
     const shape = { image: decodePng(await asset.blobs.get(stored.image)), pivot: stored.pivot ?? { x: 0, y: 0 } }
     const cells = guideCells(ctx, group, shape.pivot)
     const four = shortPictures(cells, shape, 4)
-    const rest = restShape(layer, group.part)
+    const rest = restShape(layer, group.reveal?.parent ?? group.part)
     const restFour = shortPictures([], { image: decodePng(await asset.blobs.get(rest.image)), pivot: rest.pivot ?? { x: 0, y: 0 } }, 4)
     const names = [`short-${i + 1}-guide.png`, `short-${i + 1}-shape.png`, `short-${i + 1}-rest.png`]
     await writeFile(join(folder, names[0]), encodePng(four.guide))
@@ -305,6 +351,7 @@ export async function prepareShortDraw(asset: AssetHandle, settings: MotionSetti
     blocks.push([
       `## ${i + 1}. ${shortLabel(group)} · 모양 ${stored.id} · 컷 ${cuts}`,
       `${names[0]}: 가이드(모형에서 이 부위만 찍어 기준 자세 방향으로 돌린 실루엣, 4배, 짙은 칸이 관절). ${names[1]}: 지금 모양을 가이드 위에 놓은 그림(4배). ${names[2]}: 이 부위의 기준 모양(4배, 색과 무늬의 기준).`,
+      ...(group.wheel ? [`바퀴의 외곽과 관절 칸은 기준 모양에 맞추고 바퀴 무늬만 ${Math.round(group.wheel.degrees)}° 돌립니다.`] : []),
       `모양 그림은 ${shape.image.width}×${shape.image.height}칸이고 관절 칸은 (${shape.pivot.x}, ${shape.pivot.y})입니다. 가이드 칸(#)을 모양 칸 좌표 그대로 적습니다.`,
       '```', ...rows, '```'
     ].join('\n'))

@@ -343,13 +343,20 @@ export interface PosedModel {
 }
 
 /** The model in `pose` (the fit's rest pose when omitted), lifted so its lowest point is `root.y` above the floor. */
-export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest): PosedModel {
+export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest, ground: 'floor' | 'none' = 'floor'): PosedModel {
   const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
   const world = worldMatrices(template, parts, pose, fit.joints)
-  const lift = -yRange(parts, world).min + (pose['root.y'] ?? 0)
+  const supports = parts.filter(({ id }) => template.contactWays?.[id])
+  const base = ground === 'none' && pose !== fit.rest ? worldMatrices(template, parts, fit.rest, fit.joints) : world
+  // An airborne cut keeps the registration pose's origin. Its own low point is free to move.
+  const lift = -yRange(supports.length ? supports : parts, base).min + (pose['root.y'] ?? 0)
   const up = new Matrix4().makeTranslation(0, lift, 0)
-  for (const [id, m] of world) world.set(id, up.clone().multiply(m))
+  for (const [id, m] of world) {
+    const matrix = up.clone().multiply(m)
+    if (ground === 'floor' && template.contactWays?.[id] === 'roll') matrix.elements[13] -= pose['root.y'] ?? 0
+    world.set(id, matrix)
+  }
   return { template, parts, world }
 }
 

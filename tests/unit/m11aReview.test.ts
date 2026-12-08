@@ -6,7 +6,7 @@ import fishV1 from '../../src/shared/bodies/fish.v1.json'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { listMannequinLibrary, startMotion } from '../../src/core/mannequinLibrary'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
-import { modelPlan, type ModelRig } from '../../src/core/methods/pixel/modelPose'
+import { motionForBody } from '../../src/shared/bodyMotion'
 import { blankImage } from '../../src/core/png'
 import { bodyPlanIds, bodyPlanName, otherPlanProblem, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { defaultMotions, defaultPoseSet, DEFAULT_POSE_PLANS, type MotionDoc } from '../../src/shared/mannequinMotion'
@@ -40,7 +40,7 @@ describe('M11a 리뷰 고침', () => {
     await expect(startMotion(await openLibrary(root), 'fish-swim')).rejects.toThrow('기본 동작이 없습니다')
   })
 
-  it('3 같은 몸이라도 판이 다르면 동작을 옮기지 않고 그렇다고 말한다', () => {
+  it('3 자세는 판을 고정하고 동작은 다른 판의 같은 각도로 옮긴다', () => {
     const v1 = readBodyPlan({ ...structuredClone(fishRaw()), id: 'review-fish', version: 1, label: '시험 물고기' }, 'v1')
     const v2 = readBodyPlan({ ...structuredClone(fishRaw()), id: 'review-fish', version: 2, label: '시험 물고기' }, 'v2')
     registerBodyPlans([v1, v2])
@@ -48,10 +48,9 @@ describe('M11a 리뷰 고침', () => {
     const b = { template: 'review-fish', templateVersion: 2 }
     expect(otherPlanProblem(a, a)).toBeNull()
     expect(otherPlanProblem(a, b)).toBe('이 동작은 시험 물고기 v1 몸 틀이고 캐릭터 모형은 시험 물고기 v2입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다')
-    // A motion of v1 on a v2 model is refused before any pose is read.
     const fit = { ...initialFit(b, { azimuth: 270, elevation: 0 }, blankImage(64, 64)), rest: {} }
     const motion: MotionDoc = { kind: 'motion', name: '헤엄', template: 'review-fish', templateVersion: 1, loop: true, travel: 0, hit: null, cuts: [{ id: 'c1', label: '', ms: 100 }], keys: { c1: { pose: {}, ease: 'step' } } }
-    expect(() => modelPlan(fit, motion, {} as ModelRig)).toThrow('시험 물고기 v1')
+    expect(motionForBody(motion, fit)).toMatchObject({ ...b, keys: motion.keys })
   })
 
   it('4 옛 판 문서는 제 판의 이름을 보인다', () => {

@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
+import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
   DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
@@ -15,7 +16,7 @@ import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewM
 import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import {
   EASES, EASE_WORDS, MS_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
-  type MotionDoc, type PoseEntry, type PoseSetDoc
+  type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { EditorHeader } from '../editor/Editor'
@@ -98,7 +99,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const template = bodyPlanFor(ref)
   const part: PartDef | null = selected === ROOT ? null : partDef(template, selected) ?? null
   const partLabel = part?.label ?? ROOT_LABEL
-  const partAngles = part ? part.angles : rootAngles()
+  const partAngles = part ? part.angles.filter((angle) => !motion || angle.name !== 'spin') : rootAngles()
   const ringAngle = partAngles.find((a) => a.name === ring) ?? partAngles[0] ?? null
 
   // ── 읽기와 편집 ──
@@ -209,15 +210,18 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const previewModel = previews.find((p) => p.assetId === previewId && samePlan(p.fit, ref)) ?? null
   const view3d = useMemo(() => ({ azimuth: DIRECTION_AZIMUTH[sheetView.direction] ?? 270, elevation: sheetView.elevation }), [sheetView])
   const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(ref, view3d), [previewModel, ref, view3d])
-  const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: shown }), [baseFit, shown])
-  const model = useMemo(() => posedModel(fit), [fit])
+  const ground = motion ? motionGround(motion) : 'floor'
+  const sampled = useMemo(() => motion ? motionPose(baseFit, motion, cutIndex, shown) : shown, [baseFit, motion, cutIndex, shown])
+  const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: sampled }), [baseFit, sampled])
+  const model = useMemo(() => posedModel(baseFit, sampled, ground), [baseFit, sampled, ground])
   const latest = useRef(fit)
   latest.current = fit
   // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
-  const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => cutPose(motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [motion, poseSet])
+  const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => motionPose(baseFit, motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [baseFit, motion, poseSet])
   // A character's 모형 keeps its 04 canvas in every view. The frame depends on the poses only, not on the cut shown,
   // so playback does not work it out again for every cut.
-  const frame = useMemo(() => sheetFrame(baseFit, preview ? [...allPoses, preview] : allPoses, previewModel?.canvas ?? null), [baseFit, allPoses, preview, previewModel])
+  const sampledPreview = preview ? sampled : null
+  const frame = useMemo(() => sheetFrame(baseFit, sampledPreview ? [...allPoses, sampledPreview] : allPoses, previewModel?.canvas ?? null, ground), [baseFit, allPoses, sampledPreview, previewModel, ground])
   const outsideCuts = motion ? frame.outside.filter((i) => i < motion.cuts.length).map((i) => i + 1) : []
 
   const selectedRef = useRef(selected)
@@ -319,7 +323,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   const guideZoom = Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(frame.width, frame.height))))
   useEffect(() => {
-    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, shown, frame.width, frame.height, joints)), frame.width, frame.height)
+    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, sampled, frame.width, frame.height, joints, ground)), frame.width, frame.height)
     for (const [canvas, k] of [[small.current, 1], [zoomed.current, guideZoom]] as const) {
       if (!canvas) continue
       canvas.width = frame.width * k
@@ -334,7 +338,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
       context.clearRect(0, 0, canvas.width, canvas.height)
       context.drawImage(one, 0, 0, frame.width * k, frame.height * k)
     }
-  }, [frame, shown, joints, guideZoom])
+  }, [frame, sampled, joints, guideZoom, ground])
 
   // ── 재생 ──
 
@@ -392,13 +396,14 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
               ))}
             </div>
           ) : null}
-          {group.list.map((k) => (
-            <div key={k.key} className="mq-row">
-              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={k.unit === '°' ? '°' : '키'}
+          {group.list.filter((k) => !motion || !k.key.endsWith('.spin')).map((k) => {
+            const unit = k.key === 'root.y' && motion?.rootYCells ? '칸' : k.unit
+            return <div key={k.key} className="mq-row">
+              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={unit}
                 disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
-              <span className="dim-text mq-range">{rangeText(k)}</span>
+              <span className="dim-text mq-range">{rangeText(k).replace(k.unit, unit)}</span>
             </div>
-          ))}
+          })}
         </div>
       ) : <p key={group.title} className="dim-text">{partLabel}는 돌리지 않습니다. 옮기기나 아래 부위를 씁니다.</p>)}
       <div className="mq-group">
@@ -605,6 +610,56 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
       <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
       <span className="sc-footer-why">{cutWhy ?? ([[isKey ? '키 풀기' : '키로 만들기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
         .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
+    </footer>
+  ) : null
+
+  const automatic = motion ? (
+    <footer className="sc-footer pm-row" aria-label="자동 값">
+      <span className="sc-footer-label">자동 값</span>
+      <label className="pm-inline">바닥
+        <select value={motion.ground ?? ''} disabled={!!cutWhy} onChange={(event) => {
+          const value = event.target.value
+          edit({ ...motion, ground: value === 'floor' || value === 'none' ? value : undefined }, '바닥 방식 바꾸기')
+        }}>
+          <option value="">몸 틀의 값</option><option value="floor">맞춤</option><option value="none">없음</option>
+        </select>
+      </label>
+      {template.chainKinds?.filter((chain) => chain.kind === 'segments').map((chain) => {
+        const axes = (['side', 'bend'] as const).filter((axis) => chain.parts.every((id) => partDef(template, id)?.angles.some((a) => a.name === axis)))
+        if (!axes.length) return null
+        const wave = motion.waves?.find(({ chain: name }) => name === chain.name)
+        const label = partDef(template, chain.parts[0])?.label ?? chain.name
+        const update = (next: MotionWave | null) => {
+          const others = (motion.waves ?? []).filter(({ chain: name }) => name !== chain.name)
+          edit({ ...motion, waves: next ? [...others, next] : others }, `${label} 물결 바꾸기`)
+        }
+        return (
+          <div className="pm-row" key={chain.name}>
+            <OnOff label={`${label} 물결`} on={!!wave} disabledWhy={cutWhy}
+              set={(on) => update(on ? { chain: chain.name, axis: axes[0], amplitude: 15, cycles: 1, grow: 0 } : null)} />
+            {wave ? <>
+              <select aria-label={`${label} 물결 축`} value={wave.axis} disabled={!!cutWhy}
+                onChange={(e) => update({ ...wave, axis: e.target.value === 'side' ? 'side' : 'bend' })}>
+                {axes.map((axis) => <option key={axis} value={axis}>{axis === 'side' ? '옆 휨' : '위아래 휨'}</option>)}
+              </select>
+              {([{ key: 'amplitude', label: '크기', min: -180, max: 180, unit: '°' }, { key: 'cycles', label: '횟수', min: 1, max: 24, unit: '회' },
+                { key: 'grow', label: '증가율', min: 0, max: 8, unit: '' }] as const).map(({ key, label: field, min, max, unit }) => (
+                <div className="pm-ms" key={key}>
+                  <NumberField label={`${label} ${field}`} value={wave[key]} min={min} max={max} unit={unit} integer={key === 'cycles'}
+                    disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} />
+                </div>
+              ))}
+            </> : null}
+          </div>
+        )
+      })}
+      {template.chainKinds?.some((chain) => chain.kind === 'wheel') ? <>
+        <div className="pm-ms">
+          <NumberField label="컷마다 이동" value={motion.travel} min={-2} max={2} unit="키" disabledWhy={cutWhy}
+            onProblem={setProblem} onPreview={() => undefined} onCommit={(travel) => edit({ ...motion, travel }, '바퀴 이동 거리 바꾸기')} />
+        </div>
+        <span className="dim-text">바퀴는 이동 거리에 따라 돕니다 · 무늬 {template.chainKinds.filter((chain) => chain.kind === 'wheel').map((chain) => chain.phases).join(', ')}장</span>
+      </> : null}
     </footer>
   ) : null
 
@@ -816,6 +871,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
         <div className="pm-bottom">
           {strip}
           {keyPanel}
+          {automatic}
           {playRow}
           {sheetRow}
         </div>

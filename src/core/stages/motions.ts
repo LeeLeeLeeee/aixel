@@ -276,7 +276,8 @@ export function validatePlan(settings: MotionSettings, plan: MotionPlan): Motion
     !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(valid)
   const point = (value: unknown) => !!value && typeof value === 'object' && 'x' in value && 'y' in value &&
     Number.isFinite(value.x) && Number.isFinite(value.y)
-  if (rig.poses.some((pose) => !pose || !fields(pose.rot, Number.isFinite) || !fields(pose.world, Number.isFinite) ||
+  const ids = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every((id) => typeof id === 'string'))
+  if (!ids(rig.slide) || !ids(rig.support) || rig.poses.some((pose) => !pose || !fields(pose.rot, Number.isFinite) || !fields(pose.world, Number.isFinite) ||
       !fields(pose.move, point) || !fields(pose.ik, point) || !fields(pose.order, Number.isInteger) ||
       !fields(pose.attach, (id) => id === null || typeof id === 'string')) ||
       rig.cuts.some((cut) => !cut || typeof cut !== 'object' || Array.isArray(cut) ||

@@ -616,6 +616,8 @@ export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string;
     loop: plan.loop,
     ...(plan.reconstructed ? { reconstructed: true } : {}),
     ...(plan.ground === 'none' ? { ground: 'none' as const } : {}),
+    ...(plan.slide?.length ? { slide: plan.slide } : {}),
+    ...(plan.support ? { support: plan.support } : {}),
     ...(plan.travel !== 0 ? { travel: plan.travel } : {}),
     ...(plan.hit ? { hit: { frame: hitFrame, chain: plan.hit.chain } } : {}),
     poses: cuts.map((cut, i) => {

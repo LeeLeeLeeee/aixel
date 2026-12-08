@@ -1,0 +1,129 @@
+import { bodyPlanFor, bodyPlanName, samePlan } from './bodyPlan'
+import { clampPoseValue, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
+import { posedModel } from './mannequinModel'
+import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
+
+export const motionGround = (motion: MotionDoc): 'floor' | 'none' => motion.ground ?? bodyPlanFor(motion).ground ?? 'floor'
+
+export function limbEnd(template: MannequinTemplate, lower: string): string | null {
+  if (template.contacts.includes(lower)) return lower
+  const parts = template.parts.filter((p) => p.parent === lower)
+  return (parts.find((p) => template.contacts.includes(p.id)) ?? parts[0])?.id ?? null
+}
+
+const chainOf = (body: MannequinTemplate, name: string): ChainSpec | undefined => {
+  return body.chainKinds?.find((chain) => chain.name === name) ??
+    (body.chains[name] && { kind: 'limb', name, parts: body.chains[name] })
+}
+
+const chainWord: Record<ChainSpec['kind'], string> = {
+  limb: '두 마디', segments: '여러 마디', wing: '날개', fin: '지느러미', wheel: '바퀴', rigid: '단단한 부품'
+}
+
+/** Inspect the confirmed motion against the model's pinned body version. */
+export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
+  const from = bodyPlanFor(motion)
+  const to = bodyPlanFor(fit)
+  const same = samePlan(motion, fit)
+  const source = new Map(poseKeys(from).map((key) => [key.key, key]))
+  const target = new Set(poseKeys(to).map((key) => key.key))
+  const compatible = (key: string): boolean => {
+    if (same) return true
+    if (!source.has(key) || !target.has(key)) return false
+    const [id, property] = key.split('.')
+    if (id === 'root') return true
+    const a = from.parts.find((p) => p.id === id)!
+    const b = to.parts.find((p) => p.id === id)!
+    const aa = a.angles.find((angle) => angle.name === property)
+    const bb = b.angles.find((angle) => angle.name === property)
+    return a.side === b.side && aa?.axis === bb?.axis && aa?.sign === bb?.sign
+  }
+  // Old built-in walks predate requires. Their travel and planted limbs still identify them.
+  const plants = (name: string, body: MannequinTemplate): boolean => {
+    const lower = body.chains[name]?.[1]
+    return !!lower && body.contacts.includes(limbEnd(body, lower) ?? '')
+  }
+  const walk = !motion.requires && motion.travel !== 0 && ['humanoid', 'quadruped'].includes(from.id)
+  const required = new Set([
+    ...(motion.requires ?? []), ...(walk ? Object.keys(from.chains).filter((name) => plants(name, from)) : []),
+    ...(motion.hit ? [motion.hit.chain] : []), ...(motion.waves ?? []).map(({ chain }) => chain)
+  ])
+  let problem: string | null = null
+  for (const name of required) {
+    if (same) break
+    const a = chainOf(from, name)
+    const b = chainOf(to, name)
+    if (!a || !b || a.kind !== b.kind || (plants(name, from) && !plants(name, to))) {
+      problem = `이 동작은 ${bodyPlanName(motion)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(fit)}입니다. 이 몸에는 ${plants(name, from) ? '디딤' : a ? chainWord[a.kind] : '필수'} 사슬 ${name}이 없습니다`
+      break
+    }
+    const waves = motion.waves?.filter((wave) => wave.chain === name) ?? []
+    if (b?.kind === 'segments' && waves.some(({ axis }) => !b.parts.every((id) => to.parts.find((p) => p.id === id)?.angles.some((a) => a.name === axis)))) {
+      problem = `이 몸의 사슬 ${name}에는 물결에 필요한 휨 각도가 없습니다`
+      break
+    }
+  }
+  const used = [...new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))]
+  const usedParts = new Set(used.map((key) => key.split('.')[0]).filter((id) => id !== 'root'))
+  const matchedParts = new Set(used.filter(compatible).map((key) => key.split('.')[0]).filter((id) => id !== 'root'))
+  const omitted = [...new Set(used.filter((key) => !compatible(key)).map((key) => source.get(key)?.partLabel ?? key))]
+  return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
+}
+
+export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {
+  if (match.problem) throw new Error(match.problem)
+  if (match.same) return motion
+  const template = bodyPlanFor(fit)
+  const keys = Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => {
+    const pose = { ...fit.rest }
+    for (const [name, value] of Object.entries(key.pose)) {
+      if (match.compatible(name)) pose[name] = clampPoseValue(template, name, value)
+    }
+    return [id, { ...key, pose }]
+  }))
+  return { ...motion, template: fit.template, templateVersion: fit.templateVersion, keys }
+}
+
+type Wheel = Extract<ChainSpec, { kind: 'wheel' }>
+
+export function wheelRadius(fit: MannequinFit, model = posedModel(fit)): Map<string, number> {
+  return new Map(model.parts.flatMap(({ id, prims }) => {
+    const cylinder = prims.find((p) => p.kind === 'cylinder')
+    return cylinder ? [[id, cylinder.r] as const] : []
+  }))
+}
+
+export function wheelSpin(wheel: Wheel, radii: Map<string, number>, distance: number): number {
+  const radius = radii.get(wheel.part)
+  return radius ? distance / radius * 180 / Math.PI : 0
+}
+
+/** Add automatic values after interpolation. Rig geometry uses an unspun wheel and attaches its pattern separately. */
+export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, raw = cutPose(motion, index), spin = true): MannequinPose {
+  const body = bodyPlanFor(fit)
+  const wheels = body.chainKinds?.filter((chain): chain is Wheel => chain.kind === 'wheel') ?? []
+  if (!motion.waves?.length && !wheels.length && !motion.rootYCells) return raw
+  const pose = { ...raw }
+  if (motion.rootYCells && pose['root.y']) {
+    const pixelsPerUnit = fit.scale * Math.cos(fit.view.elevation * Math.PI / 180)
+    pose['root.y'] = pixelsPerUnit > 1e-8 ? pose['root.y'] / pixelsPerUnit : 0
+  }
+  if (motion.waves?.length) {
+    const t = cutStarts(motion.cuts)[index] / motionLength(motion.cuts)
+    for (const wave of motion.waves) {
+      const chain = chainOf(body, wave.chain)
+      if (chain?.kind !== 'segments') continue
+      chain.parts.forEach((part, i) => {
+        const key = `${part}.${wave.axis}`
+        const u = i / chain.parts.length
+        const angle = wave.amplitude * (1 + wave.grow * u) * Math.sin(2 * Math.PI * (wave.cycles * t - u))
+        pose[key] = clampPoseValue(body, key, (pose[key] ?? 0) + angle)
+      })
+    }
+  }
+  if (wheels.length) {
+    const radii = spin ? wheelRadius(fit) : new Map<string, number>()
+    for (const wheel of wheels) pose[`${wheel.part}.spin`] = wheelSpin(wheel, radii, motion.travel * index) % 360
+  }
+  return pose
+}

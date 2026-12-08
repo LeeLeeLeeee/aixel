@@ -170,7 +170,9 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
       return { kind: 'limb', name, parts: [text(two[0], `chains.${name}[0]`), text(two[1], `chains.${name}[1]`)] }
     })
     contacts = list(plan.contacts, 'contacts').map((c, i) => text(c, `contacts[${i}]`))
-    contactWays = undefined
+    contactWays = contacts.some((part) => part === 'hand_l' || part === 'hand_r')
+      ? Object.fromEntries(contacts.map((part) => [part, 'plant']))
+      : undefined
     slots = Object.fromEntries(Object.entries(record(plan.slots, 'slots')).map(([k, s]) => [k, text(s, `slots.${k}`)]))
     sidePairs = sidePairList(plan.sidePairs)
   }

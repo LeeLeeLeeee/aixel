@@ -5,7 +5,8 @@
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MannequinFit } from '../shared/mannequin'
-import { cutPose, type MotionDoc } from '../shared/mannequinMotion'
+import { motionGround, motionPose } from '../shared/bodyMotion'
+import type { MotionDoc } from '../shared/mannequinMotion'
 import type { SheetJson } from '../shared/mannequinLibrary'
 import { cutRgba, sheetFrame } from '../shared/mannequinSheet'
 import { blankImage, encodePng, type Rgba } from './png'
@@ -31,14 +32,15 @@ export interface MotionSheet {
 
 /** `fit.view` is the direction drawn; `canvas` is the character's 04 canvas when `fit` is its own 모형 in its view. */
 export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: string, canvas: { width: number; height: number } | null, options: { zoom: number; joints: boolean }): MotionSheet {
-  const poses = motion.cuts.map((_, i) => cutPose(motion, i))
-  const frame = sheetFrame(fit, poses, canvas)
+  const poses = motion.cuts.map((_, i) => motionPose(fit, motion, i))
+  const ground = motionGround(motion)
+  const frame = sheetFrame(fit, poses, canvas, ground)
   const { zoom } = options
   const fw = frame.width * zoom
   const fh = frame.height * zoom
   const sheet = blankImage(fw * poses.length, fh)
   const cuts = poses.map((pose, i) => {
-    const one = zoomed(cutRgba(frame.fit, pose, frame.width, frame.height, options.joints), frame.width, frame.height, zoom)
+    const one = zoomed(cutRgba(frame.fit, pose, frame.width, frame.height, options.joints, ground), frame.width, frame.height, zoom)
     for (let y = 0; y < fh; y++) sheet.data.set(one.data.subarray(y * fw * 4, (y + 1) * fw * 4), (y * sheet.width + i * fw) * 4)
     return encodePng(one)
   })

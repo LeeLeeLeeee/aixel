@@ -8,9 +8,11 @@
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlanName, latestBodyPlan } from '../shared/bodyPlan'
+import { bodyMotionDefaults } from '../shared/bodyMotionDefaults'
+import { listBodyPlans } from './bodyPlanLibrary'
 import type { MannequinTemplateId } from '../shared/mannequin'
 import {
-  DEFAULT_POSE_PLANS, defaultMotions, defaultPoseSet, libraryDocProblem, motionLength,
+  DEFAULT_POSE_PLANS, defaultPoseSet, libraryDocProblem, motionLength,
   type MannequinLibraryDoc, type MotionCut, type MotionDoc, type MotionKey, type PoseEntry, type PoseSetDoc
 } from '../shared/mannequinMotion'
 import type { MannequinDocAction, MannequinDocKind, MannequinDocView, MannequinLibraryItem } from '../shared/mannequinLibrary'
@@ -84,9 +86,21 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
       const ease = k.ease === 'linear' || k.ease === 'smooth' ? k.ease : 'step'
       return [id, { pose: pose(k.pose, `${what}.keys.${id}.pose`), ease, ...(typeof k.note === 'string' ? { note: k.note } : {}) }]
     }))
+    const ground = raw.ground
+    if (ground !== undefined && ground !== 'floor' && ground !== 'none') throw new Error(`${what}.ground: 바닥 또는 없음입니다`)
+    if (raw.rootYCells !== undefined && raw.rootYCells !== true) throw new Error(`${what}.rootYCells: true만 쓸 수 있습니다`)
+    const waves = raw.waves === undefined ? undefined : asArray(raw.waves, `${what}.waves`).map((value) => {
+      const wave = asRecord(value, `${what}.waves`)
+      if (wave.axis !== 'side' && wave.axis !== 'bend') throw new Error(`${what}.waves: 옆 휨 또는 휨입니다`)
+      return {
+        chain: asString(wave.chain, `${what}.waves.chain`), axis: wave.axis,
+        amplitude: finite(wave.amplitude, `${what}.waves.amplitude`), cycles: finite(wave.cycles, `${what}.waves.cycles`), grow: finite(wave.grow, `${what}.waves.grow`)
+      } satisfies NonNullable<MotionDoc['waves']>[number]
+    })
+    const requires = raw.requires === undefined ? undefined : asArray(raw.requires, `${what}.requires`).map((value) => asString(value, `${what}.requires`))
     const hit = raw.hit === null || raw.hit === undefined ? null : asRecord(raw.hit, `${what}.hit`)
     doc = {
-      kind: 'motion', ...base, cuts, keys, loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
+      kind: 'motion', ...base, cuts, keys, ...(ground && { ground }), ...(raw.rootYCells === true && { rootYCells: true }), ...(waves && { waves }), ...(requires && { requires }), loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
       hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null
     } satisfies MotionDoc
   } else throw new Error(`${what}: 모르는 종류 ${String(raw.kind)}`)
@@ -171,7 +185,7 @@ export async function listMannequinLibrary(lib: Library): Promise<MannequinLibra
 
 /** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
 export async function startMotion(lib: Library, defaultId: string): Promise<string> {
-  const source = DEFAULT_POSE_PLANS.flatMap(defaultMotions).find((m) => m.id === defaultId)
+  const source = bodyMotionDefaults((await listBodyPlans(lib)).items).find((m) => m.id === defaultId)
   if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
   const used = new Set(await ids(lib, 'motion'))
   let n = 1

@@ -6,10 +6,11 @@
  * ground fit (one build, then the body moved onto the floor row) is done by the stage, which can run Python.
  */
 import { Vector3 } from 'three'
-import { bodyPlanFor, otherPlanProblem } from '../../../shared/bodyPlan'
+import { bodyPlanFor } from '../../../shared/bodyPlan'
+import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, wheelRadius, wheelSpin } from '../../../shared/bodyMotion'
 import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
-import { cameraFor, partLowest, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
-import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
+import { cameraFor, partLowest, partMask, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
+import { cutInAir, type MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
 import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
 import type { Point, RigPart, RigSkeleton } from './document'
@@ -64,6 +65,9 @@ export interface ModelPlan {
   hit: RigMotionPlan['hit']
   /** Notes for the whole motion (뼈 대응, 제자리 이동). */
   notes: string[]
+  ground?: 'floor' | 'none'
+  slide?: string[]
+  support?: string[]
   /** M10e: the foreshortened parts, grouped by bone, step and face (design 5-5). */
   shapes: ShortGroup[]
 }
@@ -71,6 +75,7 @@ export interface ModelPlan {
 /** The rig side of a model motion: its skeleton and its parts back to front (06's layer order). */
 export interface ModelRig {
   skeleton: RigSkeleton
+  canvas?: { width: number; height: number }
   parts: Pick<RigPart, 'id' | 'parent' | 'joint' | 'role'>[]
 }
 
@@ -87,7 +92,9 @@ export function needsShape(rest: { cells: number; face: string }, now: { cells: 
   return Math.abs(now.cells - rest.cells) >= NEW_SHAPE_CELLS || rest.face !== now.face || (rest.cells < END_ON_CELLS) !== (now.cells < END_ON_CELLS)
 }
 
-export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn'>): string {
+export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>): string {
+  if (group.reveal) return `${partLabel(group.part)} · 드러남`
+  if (group.wheel) return `${partLabel(group.bone)} 무늬 ${group.wheel.phase + 1} · ${Math.round(group.wheel.degrees)}°`
   return `${partLabel(group.bone)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
 }
 const wrap = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180
@@ -158,6 +165,7 @@ interface Seen {
   cells: number
   face: 'front' | 'back' | 'side'
   depth: number
+  flat?: number
   joint: Point
 }
 
@@ -172,10 +180,12 @@ function seen(fit: MannequinFit, camera: Camera, model: PosedModel, id: string):
   const full = joint.distanceTo(tip) * fit.scale
   const forward = new Vector3(0, 0, 1).transformDirection(model.world.get(id)!)
   const facing = forward.dot(camera.d)
+  const flat = model.parts.find((part) => part.id === id)?.prims.find((prim) => prim.kind === 'flat')
   return {
     angle: (Math.atan2(-dy, dx) * 180) / Math.PI,
     ratio: full > 0 ? cells / full : 1,
     cells,
+    ...(flat ? { flat: flat.normal.clone().transformDirection(model.world.get(id)!).dot(camera.d) } : {}),
     face: facing > 0.5 ? 'front' : facing < -0.5 ? 'back' : 'side',
     depth: toScreen(fit, camera, joint.clone().add(tip).multiplyScalar(0.5)).depth,
     joint: { x: a.x, y: a.y }
@@ -194,11 +204,6 @@ function rigChains(template: MannequinTemplate, skeleton: RigSkeleton, map: Map<
     if (found) out.set(name, found[0])
   }
   return out
-}
-
-/** The model part a chain's end joint belongs to (손, 발): the part hanging from the chain's lower bone. */
-function chainEnd(template: MannequinTemplate, lower: string): string | null {
-  return template.parts.find((p) => p.parent === lower)?.id ?? null
 }
 
 const hasMove = (pose: MannequinPose, id: string): boolean => ['x', 'y', 'z'].some((axis) => (pose[`${id}.${axis}`] ?? 0) !== 0)
@@ -237,21 +242,32 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): ModelPlan {
-  // M11a 리뷰 3: the same plan id and version only, until M11c maps angles across plans (design v4 3-1).
-  const other = otherPlanProblem(motion, fit)
-  if (other) throw new Error(other)
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): ModelPlan {
+  const match = motionMatch(source, fit)
+  const motion = motionForBody(source, fit, match)
+  const ground = motionGround(source)
   const template = bodyPlanFor(fit)
   const { skeleton } = rig
   const camera = cameraFor(fit.view)
   const map = modelBoneMap(skeleton, fit)
   const chains = rigChains(template, skeleton, map)
-  const restModel = posedModel(fit)
+  const restModel = posedModel(fit, fit.rest, ground)
   const rest = seenAll(fit, camera, restModel)
   const top = template.parts.find((p) => p.parent === null)!.id
   const rootBone = skeleton.bones.find((b) => b.parent === null)
   if (!rootBone) throw new Error('뼈대에 부모 없는 뼈가 없습니다')
   const notes: string[] = []
+  if (match.omitted.length) notes.push(`이 몸의 같은 각도로 옮길 수 없는 값은 쓰지 않습니다 (${match.omitted.join(', ')})`)
+  const wheels = new Map((template.chainKinds ?? []).flatMap((chain) => chain.kind === 'wheel' ? [[chain.part, chain] as const] : []))
+  const radii = wheels.size ? wheelRadius(fit, restModel) : new Map<string, number>()
+  const sideView = Math.abs(camera.d.x) > 0.999
+  if (sideView) for (const wheel of wheels.values()) {
+    if (!wheel.phases) continue
+    const step = Math.abs(wheelSpin(wheel, radii, motion.travel)) / (360 / wheel.spokes / wheel.phases)
+    const advance = Math.round(step) % wheel.phases
+    if (step >= 1 && advance === 0) notes.push(`${partLabel(wheel.part)} 무늬가 멈춘 것처럼 보일 수 있습니다. 컷마다 같은 무늬를 고릅니다`)
+    else if (advance > wheel.phases / 2) notes.push(`${partLabel(wheel.part)} 무늬 ${wheel.phases}장 중 컷마다 ${advance}장씩 넘어가 거꾸로 도는 것처럼 보일 수 있습니다`)
+  }
   const unmapped = skeleton.bones.filter((b) => !map.has(b.id)).map((b) => partLabel(b.id))
   if (unmapped.length) notes.push(`모형에 없는 뼈 ${unmapped.length}개(${unmapped.join(', ')})는 기준 각도로 두고 부모를 따릅니다. ${UNMAPPED_BONES_GUIDE}`)
   const across = camera.r.z
@@ -264,8 +280,22 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
   /** Rig bone → the drawn (non-effect) part on it: only a drawn part gets a new shape. */
   const drawnPart = new Map<string, string>()
   for (const p of rig.parts) if (p.role !== 'fx' && !drawnPart.has(p.joint ?? p.id)) drawnPart.set(p.joint ?? p.id, p.id)
+  const partFor = (id: string): string | undefined => {
+    const bone = [...map].find(([, part]) => part === id)?.[0]
+    if (!bone) return undefined
+    const slot = skeleton.slots?.find(({ bones }) => bones.includes(bone))
+    return drawnPart.get(bone) ?? rig.parts.find((p) => p.id === slot?.id && p.role !== 'fx')?.id
+  }
+  const contacts = template.contactWays
+  const support = contacts && [...new Set(Object.keys(contacts).flatMap((id) => partFor(id) ?? []))]
+  const slide = contacts && [...new Set(Object.keys(contacts).flatMap((id) => contacts[id] === 'plant' ? [] : partFor(id) ?? []))]
   const groups = new Map<string, ShortGroup>()
   const guideAt = new Map<string, number>()
+  const reveals = template.parts.flatMap((part) => {
+    if (!rig.canvas || rest.get(part.id)?.flat === undefined || rig.parts.some((p) => p.id === part.id || map.get(p.joint ?? p.id) === part.id)) return []
+    const bone = [...map].find(([id, model]) => model === part.parent && drawnPart.has(id))?.[0]
+    return bone ? [{ modelPart: part.id, parent: drawnPart.get(bone)!, bone }] : []
+  })
   const cuts: ModelCut[] = []
   const planted: Set<string>[] = []
   /** `cut:chain` → the standing foot's screen x in the model. */
@@ -276,18 +306,22 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
   const pivots = new Map(skeleton.bones.map((b) => [b.id, b.pivot]))
   for (const [name, [, lower]] of Object.entries(template.chains)) {
     const rigName = chains.get(name)
-    const end = chainEnd(template, lower)
-    if (!rigName || !end) continue
+    const end = limbEnd(template, lower)
+    if (!rigName || !end || end === lower) continue
     const chain = skeleton.ik[rigName]
     const foot = [...map].find(([, part]) => part === end)?.[0]
     if (foot) feetOf.set(rigName, { bone: foot, off: { x: pivots.get(foot)!.x - chain.end.x, y: pivots.get(foot)!.y - chain.end.y } })
   }
-  const legs = Object.keys(template.chains).filter((name) => chains.has(name) && template.contacts.includes(chainEnd(template, template.chains[name][1]) ?? ''))
-  // A foot stands in a cut when it is on the model's floor.
-  const models = motion.cuts.map((_, index) => posedModel(fit, cutPose(motion, index)))
-  const standing = models.map((model) => new Set(template.contacts.filter((id) => (partLowest(model, id) ?? Infinity) * fit.scale <= DOWN_CELLS)))
+  const plant = ground === 'none' ? [] : template.contacts
+  const legs = Object.keys(template.chains).filter((name) => chains.has(name) && plant.includes(limbEnd(template, template.chains[name][1]) ?? ''))
+  const poses = motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
+  const models = poses.map((pose) => posedModel(fit, pose, ground))
+  const standing = models.map((model) => new Set(plant.filter((id) => {
+    const lowest = partLowest(model, id) ?? Infinity
+    return contacts ? lowest <= 0.02 : lowest * fit.scale <= DOWN_CELLS
+  })))
   motion.cuts.forEach((cut, index) => {
-    const pose = cutPose(motion, index)
+    const pose = poses[index]
     const model = models[index]
     const now = seenAll(fit, camera, model)
     const cutNotes: string[] = []
@@ -303,10 +337,22 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
       turned.set(bone, delta)
       // 5-5: the step and the side only group the cuts that need a new shape (`needsShape`).
       const drawn = drawnPart.get(bone)
-      const endOn = b.cells < END_ON_CELLS
-      if (!drawn || !needsShape(a, b)) continue
-      const step = endOn ? STEPS.at(-1)! : nearestStep(b.ratio)
-      const key = `${bone}:${step}:${b.face}`
+      if (!drawn) continue
+      const wheel = wheels.get(part)
+      const flat = a.flat !== undefined && b.flat !== undefined ? { rest: a.flat, now: b.flat } : null
+      const flatSide = flat && Math.abs(flat.now) < Math.max(0.08, Math.abs(flat.rest) / 2)
+      const restEdge = flat && Math.abs(flat.rest) < 0.08
+      const face = flat ? flatSide ? 'side' : flat.now < 0 ? 'back' : 'front' : b.face
+      const endOn = flat ? Math.abs(flat.now) < 0.08 : b.cells < END_ON_CELLS
+      const shortened = flat ? (!!flatSide !== !!restEdge || (!flatSide && Math.sign(flat.now) !== Math.sign(flat.rest))) : needsShape(a, b)
+      const ratio = flat ? Math.abs(flat.now) : b.ratio
+      const restRatio = flat ? Math.abs(flat.rest) : a.ratio
+      const increment = wheel?.phases ? 360 / wheel.spokes / wheel.phases : 0
+      const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * index) : 0
+      const phase = wheel?.phases && increment ? ((Math.round(spin / increment) % wheel.phases) + wheel.phases) % wheel.phases : 0
+      if (!shortened && !phase) continue
+      const step = phase ? 100 : endOn ? STEPS.at(-1)! : nearestStep(ratio)
+      const key = phase ? `${bone}:wheel:${phase}` : `${bone}:${step}:${face}`
       short[bone] = key
       const group = groups.get(key)
       if (group) {
@@ -314,16 +360,30 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
         // 「카메라 쪽」 names the group when any of its cuts is end-on, whatever the cut order.
         group.endOn ||= endOn
       } else {
-        const scale = Math.min(SCALE_MAX, Math.max(SCALE_MIN, a.ratio > 0 ? step / 100 / a.ratio : SCALE_MAX))
-        groups.set(key, { key, bone, part: drawn, step, face: b.face, endOn, scale: round1(scale * 10) / 10, cutIds: [cut.id], guideCut: cut.id, turn: 0 })
+        const scale = phase ? 1 : Math.min(SCALE_MAX, Math.max(SCALE_MIN, restRatio > 0 ? step / 100 / restRatio : SCALE_MAX))
+        groups.set(key, { key, bone, part: drawn, step, face, endOn, scale: round1(scale * 10) / 10, cutIds: [cut.id], guideCut: cut.id, turn: 0, ...(phase ? { wheel: { phase, degrees: phase * increment } } : {}) })
         guideAt.set(key, index)
+      }
+    }
+    if (rig.canvas && reveals.length) {
+      const mask = partMask(fit, model, rig.canvas.width, rig.canvas.height)
+      for (const { bone, ...reveal } of reveals) {
+        if (!mask.cells.includes(mask.parts.indexOf(reveal.modelPart) + 1)) continue
+        const key = `reveal:${reveal.modelPart}`
+        short[key] = key
+        const group = groups.get(key)
+        if (group) group.cutIds.push(cut.id)
+        else {
+          groups.set(key, { key, bone, part: reveal.modelPart, step: 100, face: 'front', endOn: false, scale: 1, cutIds: [cut.id], guideCut: cut.id, turn: 0, reveal })
+          guideAt.set(key, index)
+        }
       }
     }
     const world = new Map<string, number>()
     const rot: Record<string, number> = {}
     for (const bone of skeleton.bones) {
       const up = bone.parent === null ? 0 : world.get(bone.parent) ?? 0
-      const mine = map.has(bone.id) ? Math.round(turned.get(bone.id)!) : up
+      const mine = map.has(bone.id) && !wheels.has(map.get(bone.id)!) ? Math.round(turned.get(bone.id)!) : up
       world.set(bone.id, mine)
       if (mine - up !== 0) rot[bone.id] = mine - up
     }
@@ -333,8 +393,12 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
     const rootMove = { x: Math.round(rootNow.x - rootRest.x), y: Math.round(rootNow.y - rootRest.y) }
     if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
     for (const [bone, part] of map) {
-      if (bone === rootBone.id || !hasMove(pose, part)) continue
-      const still = toScreen(fit, camera, jointAt(posedModel(fit, withoutMove(pose, part)), part))
+      if (bone === rootBone.id) continue
+      const rolling = wheels.has(part) && ground === 'floor'
+      if (!rolling && !hasMove(pose, part)) continue
+      const still = rolling
+        ? { x: rest.get(part)!.joint.x + rootMove.x, y: rest.get(part)!.joint.y + rootMove.y }
+        : toScreen(fit, camera, jointAt(posedModel(fit, withoutMove(pose, part), ground), part))
       const d = { x: Math.round(now.get(part)!.joint.x - still.x), y: Math.round(now.get(part)!.joint.y - still.y) }
       if (!d.x && !d.y) continue
       move[bone] = d
@@ -345,17 +409,18 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
     // moved from its rest pose. `reachIk` then pulls it inside the two bones' reach.
     const reachTo = (name: string): Point | null => {
       const rigName = chains.get(name)
-      const end = chainEnd(template, template.chains[name][1])
+      const lower = template.chains[name][1]
+      const end = limbEnd(template, lower)
       if (!rigName || !end) return null
       const chain = skeleton.ik[rigName]
-      const a = rest.get(end)!.joint
-      const b = now.get(end)!.joint
+      const a = end === lower ? toScreen(fit, camera, tipAt(restModel, end)) : rest.get(end)!.joint
+      const b = end === lower ? toScreen(fit, camera, tipAt(model, end)) : now.get(end)!.joint
       const restOff = feetOf.get(rigName)?.off ?? { x: 0, y: 0 }
       const off = rotate(restOff, world.get(chain.bones[1]) ?? 0)
       return { x: chain.end.x + restOff.x + b.x - a.x - off.x, y: chain.end.y + restOff.y + b.y - a.y - off.y }
     }
     const feet = standing[index]
-    const down = new Set(Object.keys(template.chains).filter((name) => feet.has(chainEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
+    const down = new Set(Object.keys(template.chains).filter((name) => feet.has(limbEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
     planted.push(down)
     const ikChains = new Set(down)
     if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
@@ -381,7 +446,7 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
       const foot = feetOf.get(chains.get(name)!)?.bone
       if (foot && ik[chains.get(name)!]) flat[foot] = world.get(foot)!
     }
-    const air = cutInAir(cut, pose)
+    const air = ground === 'floor' && cutInAir(cut, pose) && wheels.size === 0
     const order = depthOrder(rig, map, rest, now)
     const changedOrder = rig.parts.some((p, i) => order[p.id] !== i)
     const crossed = changedOrder ? rig.parts.filter((p, i) => {
@@ -429,6 +494,8 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
     cuts, loop: motion.loop, travel,
     hit: motion.hit && hitChain ? { cutId: motion.hit.cutId, chain: hitChain } : null,
     notes,
+    ...(source.ground || ground === 'none' ? { ground } : {}),
+    ...(ground === 'floor' && contacts ? { slide, support } : {}),
     shapes: [...groups.values()]
   }
 }
