@@ -16,6 +16,7 @@ import {
   fitFromSkeleton,
   readPartrig,
   readRigFolder,
+  resolveCopies,
   variantForAngle,
   writePartrig,
   writeRigFolder
@@ -211,6 +212,37 @@ describe('rig folder converters', () => {
     // The turned variant is the arm's turn, so its bone stands where the cut draws it and a further turn starts there.
     expect(plan.poses[1]).toMatchObject({ rot: { arm: 90 }, move: { arm: { x: 1, y: 0 } }, order: { arm: -1 } })
     expect(plan.poses[1].attach).toEqual({})
+  })
+
+  it('resolves partrig copies whose remap names a symbol, a meaning or a colour, and says what is missing in words', () => {
+    const symbols = { '.': 'transparent', '1': 'outline', '2': 'clay.0', '3': 'clay.1' }
+    const variants = [
+      { part: 'arm', variant: 'p090_0', tile_size: [1, 2] as [number, number], from: 'base', remap: [{ from: '3', to: 'clay.0' }] },
+      { part: 'arm', variant: 'base', tile_size: [1, 2] as [number, number], ref: [0, 0] as [number, number], rows: ['3', '1'] },
+      { part: 'arm', variant: 'p180_0', tile_size: [1, 2] as [number, number], from: 'p090_0', remap: [{ from: RED, to: '1' }] }
+    ]
+    const resolved = resolveCopies(variants, symbols, { '1': DARK, '2': RED, '3': LIGHT })
+    expect(resolved.map((v) => [v.variant, v.rows])).toEqual([['p090_0', ['2', '1']], ['base', ['3', '1']], ['p180_0', ['1', '1']]])
+    expect(() => resolveCopies([variants[1], { part: 'arm', variant: 'bad', tile_size: [1, 2] as [number, number], from: 'base', remap: [{ from: '9', to: '1' }] }], symbols))
+      .toThrow('의 모양 bad: 색 바꾸기 9 → 1의 9가 parts.json 기호 표에 없습니다')
+  })
+
+  it('reads an old partrig motion without direction and repeat as forward and looping', async () => {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    const read = await readPartrig(
+      {
+        parts: {
+          char: 'blob', canvas: [2, 2], ground_y: 1, facing: 'right', symbols: { '.': 'transparent', '1': '#101010' },
+          layers: [{ layer: 1, part: 'torso', tile_size: [1, 1], parent: null, attach: null, kind: 'body', base_variant: 'base', variants: ['base'] }]
+        },
+        variants: [{ part: 'torso', variant: 'base', tile_size: [1, 1], ref: [0, 0], anchors: {}, rows: ['1'] }],
+        motions: [{ tag: 'idle', frames: [{ label: 'idle:1', ms: 100, parts: [{ part: 'torso', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [0, 1] }] }] }],
+        colors: null
+      },
+      ctx,
+      { layerId: 'rig', newFrameId: () => 'c1' }
+    )
+    expect(read.tags).toEqual([{ name: 'idle', from: 'c1', to: 'c1', direction: 'forward', repeat: 0 }])
   })
 
   it('replays turned partrig parents so every bone stands on the drawn pivot', () => {

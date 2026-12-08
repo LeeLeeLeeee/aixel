@@ -17,6 +17,7 @@ import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
 import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
+import { refuseHeld } from './migrationHold'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
 
@@ -57,6 +58,11 @@ export interface ExportOptions {
   /** Test hooks around bundle publication. */
   beforePublish?: (tmpDir: string) => void | Promise<void>
   afterPublish?: () => void | Promise<void>
+  /**
+   * M7a comparison bundle: written to `dir` (absolute) at the reserved `exportVersion`, not published and not recorded
+   * as exported. Publication later copies the bytes and calls `recordExported` (docs/contracts/m7a-migrate.md 3절).
+   */
+  migration?: { dir: string; exportVersion: number }
 }
 
 /** `stages/<export stage>/exported/pending.json`: the confirmed version a bundle is being written from. */
@@ -65,7 +71,7 @@ interface ExportedVersion {
   documentHash: string
 }
 
-interface PendingExport extends ExportedVersion {
+export interface PendingExport extends ExportedVersion {
   exportVersion: number
   motions?: Record<string, ExportedVersion>
 }
@@ -104,8 +110,9 @@ export async function pendingExport(lib: Library, assetId: string, stageDir: str
  * to `exports/<assetId>/`. The app and the CLI both run this under the asset's export lock, so two writers never
  * take the same export version.
  */
-export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+export async function writeExportBundle(lib: Library, assetId: string, options?: ExportOptions, version?: number): Promise<ExportWritten> {
   const asset = await openAsset(lib, assetId)
+  if (!options?.migration) await refuseHeld(asset.dir, 'export')
   return withStageLock(join(asset.dir, '.export-lock'), () => writeLocked(lib, assetId, options, version))
 }
 
@@ -139,7 +146,15 @@ async function writeDirections(asset: AssetHandle, out: MethodExport, doc: Pixel
   }
 }
 
-async function writeLocked(lib: Library, assetId: string, options: ExportOptions | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
+export interface ExportWritten {
+  dir: string
+  exportJson: ExportJson
+  olderSourceMotions: string[]
+  /** A comparison bundle only: what `recordExported` writes once it is published. */
+  unrecorded?: { stageDir: string; pending: PendingExport }
+}
+
+async function writeLocked(lib: Library, assetId: string, options: ExportOptions | undefined, only: number | undefined): Promise<ExportWritten> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, await exportStageOf(asset))
@@ -209,8 +224,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   }
   await saveAssetMeta(asset)
 
-  const finalDir = libraryPaths.export(lib.root, assetId)
-  const exportVersion = Math.max(asset.meta.lastExportVersion, await publishedVersion(finalDir)) + 1
+  const migration = options?.migration
+  const finalDir = migration?.dir ?? libraryPaths.export(lib.root, assetId)
+  const exportVersion = migration?.exportVersion ?? Math.max(asset.meta.lastExportVersion, await publishedVersion(finalDir)) + 1
   const files = [{ path: 'asset.json', bytes: Buffer.from(`${JSON.stringify(out.assetJson, null, 2)}\n`) }, ...out.files]
 
   const tmpDir = join(libraryPaths.exports(lib.root), `.tmp-${assetId}-${randomBytes(4).toString('hex')}`)
@@ -249,6 +265,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       version: version.version, exportVersion, documentHash: version.documentHash,
       ...(Object.keys(motionVersions).length > 0 && { motions: motionVersions })
     }
+    if (migration) {
+      await mkdir(dirname(finalDir), { recursive: true })
+      await publish(tmpDir, finalDir)
+      return { dir: finalDir, exportJson, olderSourceMotions, unrecorded: { stageDir: stage.dir, pending } }
+    }
     await writeJsonAtomic(pendingPath(stage.dir), pending)
     await publish(tmpDir, finalDir)
     published = true
@@ -261,6 +282,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     if (!published) await rm(pendingPath(stage.dir), { force: true })
     throw error
   }
+}
+
+/** After a comparison bundle is published byte for byte: the same records a normal export leaves. */
+export async function recordExported(asset: AssetHandle, stageDir: string, pending: PendingExport): Promise<void> {
+  await markExported(asset, stageDir, pending)
 }
 
 async function markExported(asset: AssetHandle, stageDir: string, pending: PendingExport): Promise<void> {

@@ -346,6 +346,8 @@ export interface StageView {
   redoWhy: string | null
   /** M6a. Set on stages whose `def.kindPanel` is set. */
   kindPanel?: KindPanelView
+  /** M7a. Why the asset cannot be edited, run or confirmed now (a game copy is migrating it), or null. */
+  heldWhy?: string | null
   /** 흠 12: set when the previews are sheets of every cut (the draft's, else the latest version's layout). */
   frameSheet?: FrameSheet | null
 }

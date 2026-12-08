@@ -27,6 +27,7 @@ import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
+import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -174,6 +175,7 @@ export interface CandidateInput {
 }
 
 async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
+  await refuseHeld(ctx.asset.dir, 'edit')
   guard?.()
   const candidates = await readCandidates(ctx.asset)
   const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
@@ -189,7 +191,8 @@ async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], gua
     if (input.fromCandidate && !candidates.some(({ id }) => id === input.fromCandidate)) throw new Error('다시 그릴 시안이 없습니다')
     const blob = await ctx.asset.blobs.put(bytes, 'png')
     added.push({
-      id: randomUUID(), number: candidates.length + added.length + 1, runId: input.runId ?? null,
+      // Cleanup can remove old designs, so the next number follows the highest one left, not the count.
+      id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, note: input.note ?? null,
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
@@ -218,6 +221,7 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
 export async function ensureDesign(ctx: StageContext): Promise<void> {
   if (ctx.id !== DESIGN) return
   await graphLock(ctx.asset, async () => {
+    if (holdWhy(await readHold(ctx.asset.dir), 'edit')) return
     const inputs = await initialDesignInputs(ctx)
     const design = inputs.find(({ slot }) => slot === 'design')
     if (!design || (await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
@@ -416,6 +420,13 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 }
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
+  const view = await viewUnheld(ctx)
+  // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
+  const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
+  return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
+}
+
+async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const stage = store(ctx)
   const versions = await Promise.all((await stage.listVersions()).map((n) => stage.readVersion(n)))
   const latest = versions.at(-1)
@@ -614,6 +625,7 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
   }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
+    await refuseHeld(ctx.asset.dir, 'edit')
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
     if (choice !== 'keep' && choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')

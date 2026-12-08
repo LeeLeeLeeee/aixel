@@ -147,7 +147,7 @@ export interface PartrigPartsJson {
 /**
  * `parts/<part>.<variant>.json` (partrig): one shape. `ref` sits on the parent's anchor; `anchors` hold children.
  * A copy (`from: "<part>.<variant>"`, the far limb copying the near one) takes the source's pixels, and its `ref`
- * and `anchors` when it has none, then `remap` (colour meaning → meaning); `rows`, if present, must equal the result.
+ * and `anchors` when it has none, then `remap` (a symbol, meaning or colour → another); `rows`, if present, must equal the result.
  */
 export interface PartrigVariantJson {
   part: string
@@ -166,8 +166,9 @@ export interface PartrigVariantJson {
 /** `motions/<tag>.json` (partrig): cuts with placed shapes. `pos` is the shape's top-left on the canvas. */
 export interface PartrigMotionJson {
   tag: string
-  direction: 'forward' | 'reverse' | 'ping-pong' | 'ping-pong-reverse'
-  repeat: number
+  /** Old partrig files leave out direction and repeat (forward, looping). */
+  direction?: 'forward' | 'reverse' | 'ping-pong' | 'ping-pong-reverse'
+  repeat?: number
   frames: {
     label: string
     ms: number

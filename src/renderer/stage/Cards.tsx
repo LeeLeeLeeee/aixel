@@ -281,19 +281,19 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   return (
     <section className="card">
       <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
-      <button type="button" className="choice" disabled={busy} onClick={() => onChoose('keep')}>
+      <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
           {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {inputLabel} v{change.latest.version}에서 바뀐 {change.changedCells.length}칸은 들어오지 않습니다.{times ? ` ${times}도 들어오지 않습니다.` : ''}
         </span>
       </button>
-      <button type="button" className="choice" disabled={busy} onClick={() => onChoose('restart')}>
+      <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('restart')}>
         <span className="strong">
           {inputLabel} v{change.latest.version}에서 다시 시작
         </span>
         <span className="hint">새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다. {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.</span>
       </button>
-      <p className="hint">둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.</p>
+      <p className="hint">{stage.heldWhy ?? '둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.'}</p>
     </section>
   )
 }

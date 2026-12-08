@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { MigrationHold } from '../shared/migration'
 import type { DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
+import { parseMigrationHold, readHold } from './migrationHold'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'effect'] as const
 export type AssetKind = (typeof ASSET_KINDS)[number]
@@ -48,6 +50,11 @@ export interface AssetMeta {
    * FPS and repeat. Motion name → values.
    */
   omittedLayout?: Record<string, { durations?: number[]; loop?: boolean }>
+  /**
+   * M7a: the asset is being migrated from a game copy (docs/contracts/m7a-migrate.md). Only the migration entry points
+   * write it (`writeHold`); `saveAssetMeta` keeps whatever is on disk.
+   */
+  migration?: MigrationHold
 }
 
 export function isAssetKind(value: unknown): value is AssetKind {
@@ -89,7 +96,8 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
     ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) }),
-    ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) })
+    ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) }),
+    ...(raw.migration === undefined ? {} : { migration: parseMigrationHold(raw.migration) })
   }
 }
 
@@ -135,12 +143,20 @@ function parseMotionFields(value: unknown): Record<string, Record<string, unknow
   return Object.fromEntries(Object.entries(raw).map(([name, fields]) => [name, asRecord(fields, `motionFields.${name}`)]))
 }
 
+/** M7a: the plan's reserved ID, hold and files staged before the asset appears. */
+export interface ReservedAsset {
+  assetId: string
+  migration: MigrationHold
+  beforePublish?: (assetDir: string) => Promise<void>
+}
+
 export async function createAsset(
   lib: Library,
   input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName },
-  initialize?: (asset: AssetHandle) => Promise<void>
+  initialize?: (asset: AssetHandle) => Promise<void>,
+  reserved?: ReservedAsset
 ): Promise<AssetHandle> {
-  const assetId = randomUUID()
+  const assetId = reserved?.assetId ?? randomUUID()
   const dir = libraryPaths.asset(lib.root, assetId)
   const meta: AssetMeta = {
     schemaVersion: 1,
@@ -171,6 +187,16 @@ export async function createAsset(
     await mkdir(assetPaths.blobs(staged))
     await writeJsonAtomic(assetPaths.meta(staged), meta)
     await initialize({ ...asset, dir: staged, blobs: new BlobStore(assetPaths.blobs(staged)) })
+    // The hold goes in last, so the migration's own stage writes above are not refused.
+    if (reserved) {
+      // The reserved export version is taken now, so no other export can use it before the comparison bundle is published.
+      const staging = await readJson(assetPaths.meta(staged)) as Record<string, unknown>
+      const lastExportVersion = Math.max(typeof staging.lastExportVersion === 'number' ? staging.lastExportVersion : 0, reserved.migration.exportVersion)
+      await writeJsonAtomic(assetPaths.meta(staged), { ...staging, lastExportVersion, migration: reserved.migration })
+      await reserved.beforePublish?.(staged)
+      asset.meta.lastExportVersion = lastExportVersion
+      asset.meta.migration = reserved.migration
+    }
     await rename(staged, dir)
     return asset
   } catch (error) {
@@ -186,8 +212,13 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
 }
 
+/** Writes the handle's meta. The migration hold is the one on disk: a handle opened earlier never adds or drops it. */
 export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
-  await writeJsonAtomic(assetPaths.meta(asset.dir), asset.meta)
+  const { migration: _remembered, ...meta } = asset.meta
+  const onDisk = await readHold(asset.dir)
+  if (onDisk) asset.meta.migration = onDisk
+  else delete asset.meta.migration
+  await writeJsonAtomic(assetPaths.meta(asset.dir), onDisk ? { ...meta, migration: onDisk } : meta)
 }
 
 /** Returns the fixed motionId for a motion name, giving the motion a new id the first time. Caller saves meta. */
