@@ -138,13 +138,26 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
 
       // 시험 자세: 서기, every chain bent all the way, each control at 1; 1× and 4× in the same place.
       const tests = page.getByLabel('시험 자세')
-      await expect(tests.locator('option')).toHaveText(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', '직접 잡은 자세'])
-      for (const label of ['서기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', '왼 날개 접기 1']) {
+      await expect(tests.locator('option')).toHaveText(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', 'tail 휨 1', '직접 잡은 자세'])
+      // 리뷰 2: the tail chain's 휨 is listed with the controls, made from its 나누기.
+      await expect(controls).toContainText('tail 휨 −1–1 · 사슬 tail의 나누기로 만듦')
+      for (const label of ['서기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', '왼 날개 접기 1', 'tail 휨 1']) {
         await tests.selectOption({ label })
         await still()
         await shot(page, `02-test-${label.replace(/ /g, '-')}`)
       }
       await expect(page.locator('.bp-tree')).toContainText('부위 19개 · 좌우 합쳐 28개')
+      // 리뷰 9: a long status line scrolls in its own place.
+      const rename = async (label: string): Promise<void> => {
+        await page.locator('#bp-label').fill(label)
+        await page.locator('#bp-label').press('Enter')
+        await expect(status).toContainText(`고침: 이름: ${label.slice(0, 20)}`)
+        await still()
+      }
+      const long = '아주 긴 몸 틀 이름 '.repeat(18).trim()
+      await rename(long)
+      await shot(page, '02-long-name-1440')
+      await rename('용')
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await expect(status).toHaveText('v1로 확정했습니다.')
@@ -157,6 +170,10 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       }
       await tests.selectOption({ label: 'wing_l 끝까지 굽히기' })
       await still()
+      await rename(long)
+      await shot(page, '04-long-name-900')
+      await rename('용')
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await shot(page, '04-editor-900')
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.locator('.ed-crumb-link').click()
@@ -225,9 +242,17 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await planGroup.getByRole('button', { name: '새 판 받기' }).click()
       await expect(planGroup).toContainText('용 v1에서 용 v2로 바꿨습니다.')
       await expect(planGroup).toContainText('용 v2 · 이 틀의 최신 판')
+      // 리뷰 1: 새 판 받기 is one undo step of the 모형 draft; the character moves when the 모형 is confirmed.
+      await button('되돌리기').click()
+      await expect(planGroup).toContainText('용 v1 · 몸 틀 v2가 있음')
+      await button('다시 하기').click()
+      await expect(planGroup).toContainText('용 v2 · 이 틀의 최신 판')
       await planGroup.getByRole('button', { name: '이 캐릭터용 몸 틀 만들기' }).click()
       await expect(planGroup).toContainText('이 캐릭터용 몸 틀 용 시험 몸 v1을 만들고 모형을 옮겼습니다.')
       await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
+      await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await shot(page, '07-model-own-plan')
       await planGroup.getByRole('button', { name: '몸 틀 열기' }).click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')

@@ -128,13 +128,13 @@ export interface ControlSpec {
   max: number
   at: Record<string, number>
   mirror?: string
+  /** M11f (design 2-6): the 여러 마디 사슬 this 휨 was made from when the plan was read; not written in the plan. */
+  chain?: string
 }
 
 /** The pose key of a control: `@wing_l_fold`. */
 export const controlKey = (id: string): string => `@${id}`
 
-/** Turns and moves across the body: their sign changes when a middle part or the root is mirrored. */
-export const ACROSS = new Set(['twist', 'side', 'turn', 'tilt', 'swing', 'yaw', 'roll', 'x'])
 
 /** 닿는 곳 (design 2-5): 디딤, 미끄러짐, 구름; 없음 is a plan with no contacts (and `ground: 'none'`). */
 export type ContactWay = 'plant' | 'slide' | 'roll'
@@ -217,6 +217,12 @@ export interface PoseKeyInfo {
   max: number
   /** `값`: a 조절값 (M11f). */
   unit: '°' | '키' | '값'
+  /**
+   * M11f (리뷰 5, 10): the key and sign this value takes in the pose mirrored left to right. A paired part's value goes
+   * to the other side unchanged (both read 「몸 바깥이 +」); a middle part's or the root's turn about y or z and move
+   * along x change sign (x → −x), as `angleMatrix` draws the right side; a control goes to its 짝.
+   */
+  mirror: { key: string; sign: 1 | -1 }
 }
 
 /** M11f: the pseudo part a 조절값 key belongs to. */
@@ -231,20 +237,39 @@ export function partDef(template: MannequinTemplate, id: string): PartDef | unde
 export function poseKeys(template: MannequinTemplate): PoseKeyInfo[] {
   const out: PoseKeyInfo[] = []
   for (const part of template.parts) {
-    for (const angle of part.angles) out.push({ key: `${part.id}.${angle.name}`, part: part.id, partLabel: part.label, label: angle.label, min: angle.min, max: angle.max, unit: '°' })
+    const other = otherSidePart(template.parts, part)
+    const mirror = (name: string, across: boolean): PoseKeyInfo['mirror'] =>
+      other ? { key: `${other}.${name}`, sign: 1 } : { key: `${part.id}.${name}`, sign: across ? -1 : 1 }
+    for (const angle of part.angles) {
+      out.push({ key: `${part.id}.${angle.name}`, part: part.id, partLabel: part.label, label: angle.label, min: angle.min, max: angle.max, unit: '°', mirror: mirror(angle.name, angle.axis !== 'x') })
+    }
     for (const axis of ['x', 'y', 'z'] as const) {
       // Paired parts: + x is outward on both sides, so a mirrored pose keeps its numbers.
       const label = axis === 'x' && part.side ? '바깥으로' : POSITION_LABEL[axis]
-      out.push({ key: `${part.id}.${axis}`, part: part.id, partLabel: part.label, label: `${label} 옮기기`, min: -part.move, max: part.move, unit: '키' })
+      out.push({ key: `${part.id}.${axis}`, part: part.id, partLabel: part.label, label: `${label} 옮기기`, min: -part.move, max: part.move, unit: '키', mirror: mirror(axis, axis === 'x') })
     }
   }
-  for (const angle of ROOT_ANGLES) out.push({ key: `root.${angle.name}`, part: 'root', partLabel: ROOT_LABEL, label: angle.label, min: angle.min, max: angle.max, unit: '°' })
-  for (const axis of ['x', 'y', 'z'] as const) {
-    out.push({ key: `root.${axis}`, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '바닥에서 띄우기' : `${POSITION_LABEL[axis]} 옮기기`, min: ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키' })
+  for (const angle of ROOT_ANGLES) {
+    const key = `root.${angle.name}`
+    out.push({ key, part: 'root', partLabel: ROOT_LABEL, label: angle.label, min: angle.min, max: angle.max, unit: '°', mirror: { key, sign: angle.axis === 'x' ? 1 : -1 } })
   }
-  // 리뷰 3: the editors, the MCP tools and the save checks read a control's key, range and side from here.
-  for (const c of template.controls ?? []) out.push({ key: controlKey(c.id), part: CONTROL_PART, partLabel: CONTROL_LABEL, label: c.label, min: c.min, max: c.max, unit: '값' })
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const key = `root.${axis}`
+    out.push({ key, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '바닥에서 띄우기' : `${POSITION_LABEL[axis]} 옮기기`, min: ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키', mirror: { key, sign: axis === 'x' ? -1 : 1 } })
+  }
+  // 리뷰 3: the editors, the MCP tools, flipping and the save checks read a control's key, range and 짝 from here.
+  for (const c of template.controls ?? []) {
+    const key = controlKey(c.id)
+    out.push({ key, part: CONTROL_PART, partLabel: CONTROL_LABEL, label: c.label, min: c.min, max: c.max, unit: '값', mirror: { key: c.mirror ? controlKey(c.mirror) : key, sign: 1 } })
+  }
   return out
+}
+
+/** The same part on the other side (`arm_l` ↔ `arm_r`), or null for a middle part or one without its pair. */
+export function otherSidePart(parts: readonly PartDef[], part: PartDef): string | null {
+  if (!part.side) return null
+  const other = part.id.replace(/_(l|r)(?=_|$)/, (m) => (m === '_l' ? '_r' : '_l'))
+  return parts.some((p) => p.id === other) ? other : null
 }
 
 /**

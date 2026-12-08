@@ -77,7 +77,8 @@ function cases(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const template of ['humanoid', 'quadruped'] as const) {
     out[`${template}/templateForBody`] = hash(templateForBody(template === 'humanoid' ? 'biped' : 'quadruped'))
-    out[`${template}/poseKeys`] = hash(poseKeys(bodyPlanFor({ template, templateVersion: 1 })))
+    // M11f added `mirror` to each key (its flip, the same signs as before); the fields M11a fixed are compared.
+    out[`${template}/poseKeys`] = hash(poseKeys(bodyPlanFor({ template, templateVersion: 1 })).map(({ mirror: _mirror, ...key }) => key))
     out[`${template}/defaultPoseSet`] = hash(defaultPoseSet(template))
     out[`${template}/defaultMotions`] = hash(defaultMotions(template))
     const bodies: [string, Record<string, number>][] = [['default', {}], ['min', bodyEnd(template, 'min')], ['max', bodyEnd(template, 'max')]]

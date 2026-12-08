@@ -17,7 +17,7 @@ import gorillaExample from './bodies/examples/gorilla.json'
 import whaleExample from './bodies/examples/whale.json'
 import sealExample from './bodies/examples/seal.json'
 import {
-  ACROSS, BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
+  BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
   type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type ControlSpec, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
@@ -195,6 +195,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   if (new Set(chainKinds.map((c) => c.name)).size !== chainKinds.length) fail('사슬 이름이 겹칩니다')
   const chains = Object.fromEntries(chainKinds.flatMap((c) => (c.kind === 'limb' ? [[c.name, c.parts]] : []))) as Record<string, [string, string]>
   const controls = plan.controls === undefined ? [] : readControls(list(plan.controls, 'controls'), parts, record, text, num, fail)
+  const bends = chainBends(chainKinds, parts, controls)
   const from = plan.from === undefined || plan.from === null ? null : (() => {
     const f = record(plan.from, 'from')
     return { id: text(f.id, 'from.id'), version: num(f.version, 'from.version') }
@@ -206,8 +207,33 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     ...(contactWays ? { contactWays } : {}),
     ...(ground ? { ground } : {}),
     ...(plan.from !== undefined ? { from } : {}),
-    ...(controls.length ? { controls } : {})
+    ...(controls.length || bends.length ? { controls: [...controls, ...bends] } : {})
   }
+}
+
+/**
+ * M11f (design 2-6, 리뷰 2): each 여러 마디 사슬's 휨, made when the plan is read so it follows the chain as it is edited
+ * or removed. Value 1 bends each part's first angle by the chain's 나누기 (고르게 1:1:1, 끝으로 갈수록 크게 1:2:3) as far
+ * as the first part to reach its range end allows; −1 bends the other way, held in each range. A control the plan
+ * writes with the same id wins.
+ */
+function chainBends(chains: readonly ChainSpec[], parts: readonly PartDef[], own: readonly ControlSpec[]): ControlSpec[] {
+  const id = (name: string): string => `${name}_bend`
+  const segments = chains.filter((c): c is Extract<ChainSpec, { kind: 'segments' }> => c.kind === 'segments')
+  const out: ControlSpec[] = []
+  for (const c of segments) {
+    const cid = id(c.name)
+    if (!CONTROL_ID.test(cid) || own.some((o) => o.id === cid)) continue
+    const angles = c.parts.map((pid) => parts.find((p) => p.id === pid)?.angles.find((a) => a.name !== 'spin'))
+    if (angles.some((a) => !a || a.max <= 0)) continue
+    const weight = c.parts.map((_, i) => (c.spread === 'tip' ? i + 1 : 1))
+    const k = Math.min(...angles.map((a, i) => (a as AngleDef).max / weight[i]))
+    const at = Object.fromEntries(c.parts.map((pid, i) => [`${pid}.${(angles[i] as AngleDef).name}`, Math.round(weight[i] * k * 10) / 10]))
+    const other = /_l(?=_|$)/.test(c.name) ? rightName(c.name) : /_r(?=_|$)/.test(c.name) ? c.name.replace(/_r(?=_|$)/, '_l') : null
+    const mirror = other && segments.some((o) => o.name === other) ? id(other) : null
+    out.push({ id: cid, label: `${c.name} 휨`, min: -1, max: 1, at, chain: c.name, ...(mirror ? { mirror } : {}) })
+  }
+  return out
 }
 
 /** A control or part id: small letters, digits and `_`. */
@@ -270,7 +296,9 @@ export function mirrorAngleKey(parts: readonly PartDef[], key: string, deg: numb
   const def = parts.find((p) => p.id === part)
   if (def?.side === 'l' && parts.some((p) => p.id === rightName(part))) return [`${rightName(part)}.${name}`, deg]
   if (def?.side === 'r') return [`${part.replace(/_r(?=_|$)/, '_l')}.${name}`, deg]
-  return [key, ACROSS.has(name) && deg !== 0 ? -deg : deg]
+  // A middle part's turn about y or z changes sign in the mirror (x → −x); one about x keeps it (as `poseKeys`).
+  const axis = def?.angles.find((a) => a.name === name)?.axis
+  return [key, axis && axis !== 'x' && deg !== 0 ? -deg : deg]
 }
 
 /** `wing_l_1` → `wing_r_1`, `fin_l` → `fin_r`. */

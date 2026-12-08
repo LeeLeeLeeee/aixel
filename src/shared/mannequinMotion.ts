@@ -5,7 +5,7 @@
  */
 import { bodyPlanFor, bodyPlanProblem, type BodyPlanRef } from './bodyPlan'
 import {
-  ACROSS, ROOT_LABEL, partDef, poseValueProblem,
+  ROOT_LABEL, otherSidePart, partDef, poseKeys, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { partLowest, posedModel } from './mannequinModel'
@@ -76,33 +76,23 @@ export const FLOOR_TOLERANCE = 0.02
 
 function otherSide(template: MannequinTemplate, id: string): string | null {
   const def = partDef(template, id)
-  if (!def?.side) return null
-  const other = id.replace(/_(l|r)(?=_|$)/, (m) => (m === '_l' ? '_r' : '_l'))
-  return partDef(template, other) ? other : null
+  return def ? otherSidePart(template.parts, def) : null
 }
 
 const clean = (n: number): number => (Object.is(n, -0) ? 0 : n)
 
 /**
- * The pose mirrored left to right. Paired parts swap sides and keep their numbers (both sides read 「몸 바깥이 +」);
- * middle parts and the root change the sign of the turns and moves across the body. Twice is the same pose.
+ * The pose mirrored left to right, each value moved as `poseKeys` says (`PoseKeyInfo.mirror`): paired parts swap sides
+ * and keep their numbers, middle parts and the root change the sign of turns about y and z and moves along x, controls
+ * go to their 짝. Twice is the same pose.
  */
 export function flipPose(ref: BodyPlanRef, pose: MannequinPose): MannequinPose {
-  const template = bodyPlanFor(ref)
+  const mirror = new Map(poseKeys(bodyPlanFor(ref)).map((k) => [k.key, k.mirror]))
   const out: MannequinPose = {}
   for (const [key, value] of Object.entries(pose)) {
-    if (key.startsWith('@')) {
-      // M11f: a control goes to its 짝 (`ControlSpec.mirror`); one without a 짝 keeps its value.
-      const mirror = template.controls?.find((c) => `@${c.id}` === key)?.mirror
-      out[mirror ? `@${mirror}` : key] = value
-      continue
-    }
-    const dot = key.lastIndexOf('.')
-    const part = key.slice(0, dot)
-    const name = key.slice(dot + 1)
-    const other = part === 'root' ? null : otherSide(template, part)
-    if (other) out[`${other}.${name}`] = value
-    else out[key] = clean(ACROSS.has(name) ? -value : value)
+    const to = mirror.get(key)
+    if (to) out[to.key] = clean(value * to.sign)
+    else out[key] = value
   }
   return out
 }

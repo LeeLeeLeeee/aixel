@@ -6,7 +6,7 @@ import { KeyRing, MANNEQUIN_LIBRARY_KEY } from '../../src/core/ai/keys'
 import { callTool, type ToolContext } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { copyPlanForCharacter, planView, takeNewerPlan } from '../../src/core/bodyPlanCharacter'
-import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -73,7 +73,7 @@ describe('M11f 몸 틀 편집', () => {
     expect(plan.parts.map((p) => p.id)).toEqual(expect.arrayContaining(['tail_5', 'wing_l_1', 'wing_r_1', 'wing_l_2', 'wing_r_2', 'wing_l_web', 'wing_r_web']))
     expect(plan.parts.find((p) => p.id === 'wing_r_2')!.parent).toBe('wing_r_1')
     expect(plan.chainKinds!.map((c) => c.name)).toEqual(['fl_l', 'fl_r', 'hl_l', 'hl_r', 'tail', 'wing_l', 'wing_r'])
-    expect(testPoses(plan).map((t) => t.label)).toEqual(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기'])
+    expect(testPoses(plan).map((t) => t.label)).toEqual(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', 'tail 휨 1'])
     // The wing starts at the chest's side, the right one mirrored.
     registerBodyPlans([{ ...plan, id: '~t-dragon' }])
     const geo = templateGeometry({ ...plan, id: '~t-dragon' }, {})
@@ -122,10 +122,13 @@ describe('M11f 몸 틀 편집', () => {
     const plan = { ...readBodyPlan(doc, '용'), id: '~t-fold' }
     registerBodyPlans([plan])
     const ref = { template: plan.id, templateVersion: plan.version }
-    expect(plan.controls!.map((c) => [c.id, c.label, c.mirror])).toEqual([['wing_fold_l', '왼 날개 접기', 'wing_fold_r'], ['wing_fold_r', '오른 날개 접기', 'wing_fold_l']])
+    expect(plan.controls!.map((c) => [c.id, c.label, c.mirror])).toEqual([['wing_fold_l', '왼 날개 접기', 'wing_fold_r'], ['wing_fold_r', '오른 날개 접기', 'wing_fold_l'], ['tail_bend', 'tail 휨', undefined]])
     // The right twin: the right parts' angles, the middle part's turn across the body the other way; the right pose value is left out.
     expect(plan.controls![1].at).toEqual({ 'wing_r_1.sweep': -40, 'wing_r_2.bend': 120, 'chest.twist': -10 })
-    expect(poseKeys(plan).filter((k) => k.key.startsWith('@')).map((k) => [k.key, k.label, k.min, k.max])).toEqual([['@wing_fold_l', '왼 날개 접기', 0, 1], ['@wing_fold_r', '오른 날개 접기', 0, 1]])
+    // 리뷰 10: the key, range and 짝 of each control in one place.
+    expect(poseKeys(plan).filter((k) => k.key.startsWith('@')).map((k) => [k.key, k.label, k.min, k.max, k.mirror.key])).toEqual([
+      ['@wing_fold_l', '왼 날개 접기', 0, 1, '@wing_fold_r'], ['@wing_fold_r', '오른 날개 접기', 0, 1, '@wing_fold_l'], ['@tail_bend', 'tail 휨', -1, 1, '@tail_bend']
+    ])
     expect(poseValueProblem(plan, '@wing_fold_l', 0.5)).toBeNull()
     expect(poseValueProblem(plan, '@wing_fold_l', 2)).toBe('조절값 왼 날개 접기는 0–1입니다')
     expect(poseValueProblem(plan, '@nothing', 1)).toContain('값이 없습니다')
@@ -140,6 +143,76 @@ describe('M11f 몸 틀 편집', () => {
     expect(cutPose(motion, 1)).toEqual({ '@wing_fold_l': 0.5 })
     expect(flipPose(ref, { '@wing_fold_l': 0.7, 'chest.twist': 4 })).toEqual({ '@wing_fold_r': 0.7, 'chest.twist': -4 })
     expect(flipPose(ref, flipPose(ref, { '@wing_fold_l': 0.7 }))).toEqual({ '@wing_fold_l': 0.7 })
+  })
+
+  it('리뷰 2: 여러 마디 사슬의 휨은 나누기대로 각도를 나누고, 사슬을 고치거나 빼면 따라간다', () => {
+    const doc = builtInBodyPlanSource('quadruped', 1)!
+    const make = (spread: 'even' | 'tip') => readBodyPlan(editStructure(doc, { type: 'chain', chain: { kind: 'segments', name: 'tail', parts: ['tail_1', 'tail_2', 'tail_3'], web: [], spread, pair: false } }).document, '꼬리')
+    const even = make('even')
+    const tip = make('tip')
+    const bend = (plan: typeof even) => plan.controls!.find((c) => c.id === 'tail_bend')!
+    const max = (id: string) => even.parts.find((p) => p.id === id)!.angles[0].max
+    // 고르게: the same angle on each, as far as the smallest range end; 끝으로 갈수록 크게: 1:2:3, the last at its end.
+    const m = Math.min(max('tail_1'), max('tail_2'), max('tail_3'))
+    expect(bend(even)).toMatchObject({ label: 'tail 휨', min: -1, max: 1, chain: 'tail' })
+    expect(Object.values(bend(even).at)).toEqual([m, m, m])
+    const k = Math.min(max('tail_1'), max('tail_2') / 2, max('tail_3') / 3)
+    expect(Object.values(bend(tip).at)).toEqual([1, 2, 3].map((w) => Math.round(w * k * 10) / 10))
+    // −1 bends the other way, held in each range; 0 is the rest pose.
+    const name = even.parts.find((p) => p.id === 'tail_1')!.angles[0]
+    const at = (v: number) => resolvePose(tip, { '@tail_bend': v })
+    expect(at(1)[`tail_3.${name.name}`]).toBe(max('tail_3'))
+    expect(at(-1)[`tail_1.${name.name}`]).toBe(Math.max(name.min, -k))
+    expect(at(0)).toEqual({ '@tail_bend': 0 })
+    // Removing a segment shortens the bend; removing the chain removes it.
+    const chained = editStructure(doc, { type: 'chain', chain: { kind: 'segments', name: 'tail', parts: ['tail_1', 'tail_2', 'tail_3'], web: [], spread: 'even', pair: false } }).document
+    const cut = readBodyPlan(editStructure(chained, { type: 'removePart', part: 'tail_3', children: true }).document, '꼬리')
+    expect(Object.keys(bend(cut).at)).toEqual([`tail_1.${name.name}`, `tail_2.${name.name}`])
+    const gone = editStructure(chained, { type: 'removeChain', name: 'tail' })
+    expect(readBodyPlan(gone.document, '꼬리').controls).toBeUndefined()
+  })
+
+  it('리뷰 3: 치수를 바꾼 부위를 자식만 남기고 빼도 자식은 제자리에 있다', () => {
+    let doc = toParts(builtInBodyPlanSource('quadruped', 1)!)
+    const size = (part: string, length: number, thick: number) => { doc = { ...doc, parts: (doc.parts as Raw[]).map((p) => (p.id === part ? { ...p, size: { length, thick } } : p)) } }
+    size('tail_2', 2, 1.5)
+    size('tail_1', 0.6, 1.3)
+    const before = readBodyPlan(doc, '꼬리')
+    const after = readBodyPlan(editStructure(doc, { type: 'removePart', part: 'tail_2', children: false }).document, '꼬리')
+    // Where tail_3's joint sits from tail_1's joint, in units of a front leg's joint offset (the body is scaled to height 1).
+    const place = (plan: typeof before) => {
+      const geo = templateGeometry(plan, {})
+      const p = (id: string) => geo.find((g) => g.id === id)!.joint
+      const at = plan.parts.find((d) => d.id === 'tail_3')!.parent === 'tail_2' ? p('tail_2').clone().add(p('tail_3')) : p('tail_3').clone()
+      return at.divideScalar(p('fl_l_up').length())
+    }
+    const [a, b] = [place(before).toArray(), place(after).toArray()]
+    b.forEach((n, i) => expect(n).toBeCloseTo(a[i], 6))
+  })
+
+  it('리뷰 4: 조절값이 든 자세를 새 조절값으로 담으면 화면에 보이는 각도가 들어간다', () => {
+    let doc = builtInBodyPlanSource('quadruped', 1)!
+    doc = editStructure(doc, { type: 'control', id: 'lift', label: '꼬리 들기', pair: false, pose: { 'tail_1.raise': 30 } }).document
+    const plan = readBodyPlan(doc, '꼬리')
+    const next = editStructure(doc, { type: 'control', id: 'more', label: '더', pair: false, pose: { '@lift': 1, 'tail_2.raise': 15 } })
+    expect(readBodyPlan(next.document, '꼬리').controls!.find((c) => c.id === 'more')!.at).toEqual({ 'tail_1.raise': 30, 'tail_2.raise': 15 })
+    expect(resolvePose(plan, { '@lift': 1 })).toEqual({ 'tail_1.raise': 30 })
+  })
+
+  it('리뷰 5: 가운데 부위의 뒤집기는 관절 축으로 부호를 정한다', () => {
+    let doc = builtInBodyPlanSource('quadruped', 1)!
+    // A middle part reaching back (spread about y) and one reaching out (twist about x).
+    doc = editStructure(doc, { type: 'addPart', part: { parent: 'tail_3', id: 'tail_x', label: '꼬리 끝', shape: 'capsule', kind: 'ball', length: 0.1, thick: 0.04, way: 'back', attach: 1, pair: false, bind: null } }).document
+    doc = editStructure(doc, { type: 'addPart', part: { parent: 'chest', id: 'horn', label: '뿔', shape: 'capsule', kind: 'ball', length: 0.1, thick: 0.04, way: 'out', attach: 0.5, pair: false, bind: null } }).document
+    const plan = { ...readBodyPlan(doc, '축'), id: '~t-axis' }
+    registerBodyPlans([plan])
+    const ref = { template: plan.id, templateVersion: plan.version }
+    const axis = (part: string, name: string) => plan.parts.find((p) => p.id === part)!.angles.find((a) => a.name === name)!.axis
+    expect([axis('tail_x', 'spread'), axis('horn', 'twist')]).toEqual(['y', 'x'])
+    expect(flipPose(ref, { 'tail_x.spread': 30, 'horn.twist': 20, 'root.yaw': 10, 'root.x': 0.5, 'root.pitch': 5 })).toEqual({ 'tail_x.spread': -30, 'horn.twist': 20, 'root.yaw': -10, 'root.x': -0.5, 'root.pitch': 5 })
+    // A paired control's right twin follows the same rule for a middle angle.
+    const pair = readBodyPlan(editStructure(doc, { type: 'control', id: 'look', label: '보기', pair: true, pose: { 'tail_x.spread': 30, 'horn.twist': 20 } }).document, '축')
+    expect(pair.controls!.find((c) => c.id === 'look_r')!.at).toEqual({ 'tail_x.spread': -30, 'horn.twist': 20 })
   })
 
   describe('라이브러리에서', () => {
@@ -261,8 +334,22 @@ describe('M11f 몸 틀 편집', () => {
       const moved = mannequinLayer((await model.readDraft()).document)!.layer.mannequin
       expect([moved.template, moved.templateVersion]).toEqual([id, 2])
       expect(moved.rest).toEqual(fit.rest)
+      // 리뷰 1: only the draft moved; undoing it leaves the character as it was, and 확정 moves the character.
+      expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id, version: 1 })
+      const taken = (await model.readDraft()).document
+      await model.undoEdit()
+      expect(mannequinLayer((await model.readDraft()).document)!.layer.mannequin.templateVersion).toBe(1)
+      expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id, version: 1 })
+      await model.redo()
+      expect(documentHash((await model.readDraft()).document)).toBe(documentHash(taken))
+      await confirm(MANNEQUIN_STAGE)
       expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id, version: 2 })
       expect((await openBodyPlan(lib, id)).users).toEqual([{ assetId, name: '용 시험', version: 2 }])
+
+      // 리뷰 7: an old window's 이 캐릭터용 몸 틀 is refused before a plan is made.
+      const before = (await listBodyPlans(lib)).items.length
+      await expect(copyPlanForCharacter(new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE), 'old')).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+      expect((await listBodyPlans(lib)).items.length).toBe(before)
 
       // 이 캐릭터용 몸 틀: a copy confirmed as v1, the 모형 moved onto it in one step.
       const fresh = await openAsset(lib, assetId)
@@ -270,6 +357,8 @@ describe('M11f 몸 틀 편집', () => {
       const ownFit = mannequinLayer((await model.readDraft()).document)!.layer.mannequin
       expect([ownFit.template, ownFit.templateVersion]).toEqual([own, 1])
       expect((await openBodyPlan(lib, own)).draft.label).toBe('용 시험 몸')
+      expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id, version: 2 })
+      await confirm(MANNEQUIN_STAGE)
       expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id: own, version: 1 })
     }, 600_000)
   })

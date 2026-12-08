@@ -528,6 +528,8 @@ h1 {
 .bp-note { padding: 16px 24px; }
 /* The 몸 틀 screen fits a 900 window (the pixel editor keeps its 1280). */
 .ed-app.bp-app { min-width: 0; }
+.bp-app .ed-crumb-dim { min-width: 0; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bp-app .ed-title { white-space: nowrap; }
 .bp-group { display: flex; flex-direction: column; gap: 6px; }
 .bp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 .bp-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
@@ -541,7 +543,7 @@ h1 {
 .bp-num { width: 72px; }
 .bp-previews { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
 /* Two lines kept for the message, so a longer one never moves the previews. */
-.bp-message { min-height: 2.8em; margin: 0; overflow: hidden; }
+.bp-message { height: 2.8em; margin: 0; overflow-y: auto; overflow-wrap: anywhere; }
 .bp-preview { display: flex; gap: 12px; align-items: flex-end; margin: 0; flex-wrap: wrap; }
 .bp-preview canvas { image-rendering: pixelated; background: #171717; flex: none; }
 .bp-four { width: 384px; height: 384px; }

@@ -725,6 +725,13 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const gameId = ctx.asset.meta.profile?.gameId
     const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
     if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
+    // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
+    // draft only, so undoing them before confirming leaves the character where it was).
+    const confirmed = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.bodyPlan ? mannequinLayer(draft.document)?.layer.mannequin : null
+    if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
+      ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
+      await saveAssetMeta(ctx.asset)
+    }
   })
   return viewStage(ctx)
 }

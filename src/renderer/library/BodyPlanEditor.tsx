@@ -5,7 +5,7 @@ import {
   type NewChain, type NewPart, type Reach
 } from '../../shared/bodyPlanEdit'
 import {
-  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, rangeText,
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, rangeText, resolvePose,
   type ContactWay, type MannequinFit, type MannequinPose, type MannequinTemplate
 } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
@@ -89,7 +89,11 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
     }
   }, [view])
   const tests = useMemo(() => (plan ? testPoses(plan) : []), [plan])
-  const pose = useMemo((): MannequinPose => custom ?? tests.find((t) => t.id === poseId)?.pose ?? {}, [custom, tests, poseId])
+  // The pose as drawn (controls added in, 리뷰 4): the angle fields, a hand-set pose and 「지금 자세를 조절값으로」 start from it.
+  const pose = useMemo((): MannequinPose => {
+    const raw = custom ?? tests.find((t) => t.id === poseId)?.pose ?? {}
+    return plan ? resolvePose(plan, raw) : raw
+  }, [custom, tests, poseId, plan])
 
   useEffect(() => {
     if (!plan) return
@@ -186,7 +190,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
         <nav className="bp-tree" aria-label="부위 나무">
           <span className="field-label">부위 {rows.length}개{plan ? ` · 좌우 합쳐 ${plan.parts.length}개` : ''}</span>
           {rows.map((r) => (
-            <button key={r.id} type="button" className="mq-part" aria-pressed={r.id === selected} style={{ paddingLeft: 6 + r.depth * 10 }}
+            <button key={r.id} type="button" className="mq-part" aria-pressed={r.id === selected} style={{ paddingLeft: 6 + r.depth * 10,
+              background: r.id === selected ? '#262626' : 'transparent', color: r.id === selected ? '#ffffff' : '#a3a3a3' }}
               onClick={() => setSelected(r.id)}>
               <span>{r.label}{r.pair ? ' (좌우)' : ''}</span>
               <span className="mq-part-state">{r.id === selected ? '고름' : ''}</span>
@@ -290,6 +295,11 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
                 <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`조절값 ${String(c.label)} 빼기`} onClick={() => edit({ type: 'removeControl', id: String(c.id) })}>빼기</button>
               </div>
             )) : <p className="hint">조절값이 없습니다. 부위를 골라 각도를 돌린 뒤 「지금 자세를 조절값으로」를 누르면 그 자세가 값 1이 됩니다.</p>}
+            {(plan?.controls ?? []).filter((c) => c.chain).map((c) => (
+              <div key={c.id} className="bp-line">
+                <span>{c.label} −1–1 · 사슬 {c.chain}의 나누기로 만듦 · {Object.entries(c.at).map(([k, d]) => `${k} ${d}°`).join(', ')}</span>
+              </div>
+            ))}
             <p className="hint">{part ? `${part.label}의 각도 · 미리보기 자세를 고칩니다` : '나무에서 부위를 고르면 그 부위의 각도를 돌립니다.'}</p>
             {part?.angles.map((a) => (
               <div key={a.name} className="mq-row">

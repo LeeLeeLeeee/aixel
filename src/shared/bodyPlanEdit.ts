@@ -8,10 +8,10 @@
  */
 import { readBodyPlan, rightName } from './bodyPlan'
 import {
-  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, controlKey, partDef,
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, controlKey, partDef, resolvePose,
   type ChainSpec, type ContactWay, type Expr, type JointKind, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
 } from './mannequin'
-import { rawGeometry, type Prim } from './mannequinModel'
+import { exprValue, rawGeometry, type Prim } from './mannequinModel'
 import type { Vector3 } from 'three'
 
 type Raw = Record<string, unknown>
@@ -239,6 +239,25 @@ function writtenId(parts: readonly Raw[], id: string): string {
   return left !== id && parts.some((p) => p.id === left && p.pair === true) ? left : id
 }
 
+/**
+ * A part's 치수 as `sizedParts` applies it to its children's joints (T·p + (L−T)(p·d)d along its tip direction d), or its
+ * inverse, on written sums. d is read at the plan's default body values (exact while the tip keeps its direction).
+ */
+function sizeMap(part: Raw, values: Record<string, number>, inverse: boolean): (e: Vec3Expr) => Vec3Expr {
+  const size = part.size as { length: number; thick: number } | undefined
+  if (!size) return (e) => e
+  const tip = part.tip as Vec3Expr
+  const raw = [exprValue(tip.x, values), exprValue(tip.y, values), exprValue(tip.z, values)]
+  const n = Math.hypot(...raw)
+  const d = n > 1e-6 ? raw.map((c) => c / n) : [0, -1, 0]
+  const [T, along] = inverse ? [1 / size.thick, 1 / size.length - 1 / size.thick] : [size.thick, size.length - size.thick]
+  return (e) => {
+    const dot = addExpr(addExpr(scaleExpr(e.x, d[0]), scaleExpr(e.y, d[1])), scaleExpr(e.z, d[2]))
+    const axis = (c: Expr, k: number): Expr => addExpr(scaleExpr(c, T), scaleExpr(dot, along * k))
+    return { x: axis(e.x, d[0]), y: axis(e.y, d[1]), z: axis(e.z, d[2]) }
+  }
+}
+
 function removePart(document: Raw, partId: string, children: boolean): Edited {
   const out = toParts(clone(document))
   const parts = out.parts as Raw[]
@@ -249,11 +268,17 @@ function removePart(document: Raw, partId: string, children: boolean): Edited {
   if (children) {
     for (const p of parts) if (p.parent && gone.has(String(p.parent))) gone.add(String(p.id))
   } else {
-    // The children hang on the removed part's parent where they were (at rest every frame only moves).
+    // The children hang on the removed part's parent where they were (at rest every frame only moves). A part's 치수
+    // moves its children's joints (`sizedParts`), so the child's place is the removed part's 치수 applied, then the new
+    // parent's 치수 taken back off: J = P.joint + G⁻¹(M(C.joint)).
+    const values = Object.fromEntries((out.body as Raw[]).map((b) => [String(b.id), Number(b.value)]))
+    const grand = parts.find((p) => p.id === part.parent)
+    const own = sizeMap(part, values, false)
+    const back = grand ? sizeMap(grand, values, true) : (e: Vec3Expr) => e
     for (const p of parts) {
       if (p.parent !== partId) continue
       p.parent = part.parent
-      p.joint = addVec(part.joint as Vec3Expr, p.joint as Vec3Expr)
+      p.joint = addVec(part.joint as Vec3Expr, back(own(p.joint as Vec3Expr)))
     }
   }
   const isGone = (id: string): boolean => gone.has(writtenId(parts, id))
@@ -354,10 +379,12 @@ function addControl(document: Raw, plan: MannequinTemplate, id: string, label: s
   if (!ID.test(cid)) throw new Error('조절값 id는 영문 소문자로 시작하고 영문 소문자, 숫자, _만 씁니다')
   if (pair && !/_l(?=_|$)/.test(cid)) cid = `${cid}_l`
   const at: Record<string, number> = {}
+  // The pose as drawn: a control already in it counts as the angles it turns.
+  const shown = resolvePose(plan, pose)
   for (const part of plan.parts) {
     if (pair && part.side === 'r') continue
     for (const angle of part.angles) {
-      const value = pose[`${part.id}.${angle.name}`]
+      const value = shown[`${part.id}.${angle.name}`]
       if (value) at[`${part.id}.${angle.name}`] = round(value)
     }
   }

@@ -61,7 +61,11 @@ export function valueNames(template: MannequinTemplate): string[] {
     // M11f: a control turns its angles by value × degrees, added to the pose's own angles and held in their ranges.
     ...(controls.length ? [
       '조절값(@id = 뜻 범위: 값 1일 때 더하는 각도, 짝). 관절 각도 = 자세의 각도 + 조절값 × 각도, 범위 끝에서 멈춥니다:',
-      ...controls.map((c) => `- @${c.id} = ${c.label} ${rangeText({ min: c.min, max: c.max, unit: '값' })}: ${Object.entries(c.at).map(([k, d]) => `${k} ${numberText(d)}°`).join(' · ')}${c.mirror ? ` · 짝 @${c.mirror}` : ''}`)
+      ...controls.map((c) => {
+        const k = keys.find((key) => key.key === `@${c.id}`)
+        const mirror = k && k.mirror.key !== k.key ? ` · 짝 ${k.mirror.key}` : ''
+        return `- @${c.id} = ${c.label} ${rangeText({ min: c.min, max: c.max, unit: '값' })}: ${Object.entries(c.at).map(([key, d]) => `${key} ${numberText(d)}°`).join(' · ')}${mirror}`
+      })
     ] : [])
   ]
 }

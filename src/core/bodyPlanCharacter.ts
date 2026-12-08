@@ -1,15 +1,16 @@
 /**
  * M11f (design v4 2-8): a character's 모형 and its body plan. A newer confirmed version is offered on the 모형 stage
  * (「몸 틀 v2가 있음」) and taken only when the person asks (「새 판 받기」); 「이 캐릭터용 몸 틀 만들기」 copies the
- * plan into the library as the character's own and moves the 모형 onto it. Either way the 모형 draft changes in one
- * undo step and 05 onward follow the usual rule (the stage before changed).
+ * plan into the library as the character's own and moves the 모형 onto it. Either way only the 모형 draft changes, in one
+ * undo step; the character's `meta.bodyPlan` names the confirmed 모형's plan and moves when the 모형 is confirmed.
  */
 import { bodyPlan, bodyPlanName, isBuiltInBodyPlan, latestBodyPlan } from '../shared/bodyPlan'
 import { bodyValueProblem, jointShiftProblem, MANNEQUIN_STAGE, poseValueProblem, type MannequinFit } from '../shared/mannequin'
 import type { MannequinPlanView } from '../shared/mannequinEditor'
-import { saveAssetMeta, type AssetHandle } from './asset'
-import { actBodyPlan, openBodyPlan, startBodyPlan } from './bodyPlanLibrary'
-import { readVersion } from './bodyPlanStore'
+import type { AssetHandle } from './asset'
+import { rm } from 'node:fs/promises'
+import { actBodyPlan, loadLibraryBodyPlans, openBodyPlan, startBodyPlan } from './bodyPlanLibrary'
+import { planDir, readVersion } from './bodyPlanStore'
 import type { PixelDocument } from './methods/pixel/document'
 import { mannequinLayer } from './methods/pixel/mannequin'
 import { documentHash, type StageStore } from './stage'
@@ -19,7 +20,7 @@ export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<M
   const latest = latestBodyPlan(fit.template)
   const newer = latest && latest.version > fit.templateVersion ? latest.version : null
   const copyWhy = asset.meta.partRig !== 'custom' || !asset.meta.bodyPlan
-    ? '두발, 네발 부위 리그 캐릭터는 앱의 사람형, 네발 틀을 씁니다. 몸 틀을 고른 직접 구성 캐릭터만 이 캐릭터용 몸 틀을 만듭니다'
+    ? '두발, 네발 부위 리그 캐릭터는 05, 06이 앱의 사람형, 네발 부위로 정해져 있어 몸 틀을 바꾸지 않습니다. 부위를 더하려면 라이브러리에서 몸 틀을 만든 뒤 「직접 구성」으로 새 캐릭터를 만들어 주세요'
     : null
   const document = isBuiltInBodyPlan(fit.template) ? null : await readVersion(asset.lib, fit.template, fit.templateVersion).catch(() => null)
   const newerDocument = newer && !isBuiltInBodyPlan(fit.template) ? await readVersion(asset.lib, fit.template, newer).catch(() => null) : null
@@ -46,13 +47,8 @@ async function moveFit(stage: StageStore<PixelDocument>, hash: string, id: strin
   const found = mannequinLayer(draft.document)
   if (!found) throw new Error('이 작업본에는 모형이 없습니다.')
   const after = fitOn(found.layer.mannequin, id, version)
+  // Only the draft changes here (one undo step); `meta.bodyPlan` follows when the 모형 is confirmed (confirmStage).
   await stage.applyEdit({ author: 'human', reason, baseHash: hash, changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: after as never }] })
-  // New 모형 drafts (다시 시작) start on the plan the character now reads.
-  const asset = stage.asset
-  if (asset.meta.bodyPlan) {
-    asset.meta.bodyPlan = { id, version }
-    await saveAssetMeta(asset)
-  }
 }
 
 /** 「새 판 받기」: the 모형 draft moves to the plan's newest confirmed version. */
@@ -72,14 +68,24 @@ export async function takeNewerPlan(stage: StageStore<PixelDocument>, hash: stri
  */
 export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, hash: string): Promise<string> {
   const asset = stage.asset
-  const found = mannequinLayer((await stage.readDraft()).document)
+  const draft = await stage.readDraft()
+  // An old window's draft is refused before anything is made, so a retry does not leave plans nobody reads.
+  if (documentHash(draft.document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
+  const found = mannequinLayer(draft.document)
   if (!found) throw new Error('이 작업본에는 모형이 없습니다.')
   const why = (await planView(asset, found.layer.mannequin)).copyWhy
   if (why) throw new Error(why)
   const fit = found.layer.mannequin
   const id = await startBodyPlan(asset.lib, { plan: { id: fit.template, version: fit.templateVersion } }, `${asset.meta.name} 몸`)
-  const view = await openBodyPlan(asset.lib, id)
-  await actBodyPlan(asset.lib, id, { type: 'confirm', hash: view.hash })
-  await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 만들기: ${bodyPlanName(fit)} → ${id} v1`)
+  try {
+    const view = await openBodyPlan(asset.lib, id)
+    await actBodyPlan(asset.lib, id, { type: 'confirm', hash: view.hash })
+    await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 만들기: ${bodyPlanName(fit)} → ${id} v1`)
+  } catch (error) {
+    // The draft changed in between (or the copy failed): the copy goes, as if the button was never pressed.
+    await rm(planDir(asset.lib, id), { recursive: true, force: true })
+    await loadLibraryBodyPlans(asset.lib)
+    throw error
+  }
   return id
 }
