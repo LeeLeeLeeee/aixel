@@ -24,7 +24,7 @@
 | M4 | 끝 (2026-12-08) | aixel 합침 774d4ed, gw 합침 3ee42f70 | 리그 동작의 컷 구조 편집은 컷별 계획을 컷 ID에 잇기 전까지 막음(M5) |
 | M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 m5/tail ba8e15a로 고쳐 main 918d489에 합침(typecheck, vitest 189 통과). 고침 전 시험 에셋의 세트(22)는 followups |
 | M6a | 끝 (2026-12-08) | aixel 합침 9087d30(m6a/fix 05ffac3), gw 합침 6b9d1633(m6a/gw-hold 1447fdd3) | 그림 품질 둘(02가 어두운 회색을 초록·갈색으로, 06 첫 그리기 무기가 1칸 점선), 같은 시각 두 대상 이펙트 줄, 스크립트 05 결과 카드는 앱에서 못 봄 → followups |
-| M6b | 진행 중(앞당김) | 약속 m6b/kinds 89433be, tools m6b/tools 9d38f64, core m6b/core(구현 중), gw m6b/gw a5466e9c | core 구현 중 |
+| M6b | 끝 (2026-12-08) | aixel 합침 23ec659(m6b/integrate 0b5f497, m6b/fix e01bd02 포함), gw 합침 8998e10a(m6b/gw-int, 방 재질 판 변경 감지 50af965d 포함) | 01 검토에 고른 벽 시안이 안 넘어감(흠 3), gw main에서 전부터 실패하던 단위 시험 둘 → codex-b가 M7a 흠과 함께 고침 |
 
 ## M1 기록
 
@@ -63,6 +63,12 @@
 - 실제 끝까지(claude-b-3): 셋을 실제 AI로 만들어 게임 사본에 보내 gw에서 씀(이펙트를 스킬에 붙여 맵 싸움에서 재생, 소품을 방에 놓아 게임에 넣음, 다음 판 v2 셋 모두 게임 값 지킴). 흠 24개 가운데 높음 셋: aixel 캐릭터가 게임에서 아이템을 못 쥠(gw a91af066, 장비 탭과 손 위치 찍기), 이펙트 05 다시 시작 뒤 보내기가 소리 없이 막힘(4ce54b3), Codex 01 시안 0장(최종 크기를 거름 기준으로 씀, f4ef959). 나머지는 claude-b-2(m6a/fix)와 claude-b-3(gw 15–22)가 고치고 claude-b-3이 앱으로 다시 봄.
 - 판 시험(2026-12-08): aixel m6a/fix 05ffac3(main이 조상) typecheck, vitest 22파일 226개(AIXEL_TEST_PYTHON), build, Python 12개, e2e 8개 통과. gw m6a/gw-hold 1447fdd3(main이 조상, 합친 트리와 같음)은 claude-b-3이 typecheck, vitest, test_map 181, e2e 53 통과. gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
 - 리그에서 컷별 쥐는 점을 자동으로 내보내는 일은 followups(지금은 gw에서 손 위치 찍기).
+
+## M6b 기록
+
+- 조각: core(재질·타일셋·벽 세트 단계), tools(Python 검사와 실행), gw(재질·타일셋·벽 묶음 가져오기, 방에서 독립 재질 판 변경 감지). 리뷰와 실제 확인 고침은 m6b/fix e01bd02(재질 05 다시 요청이 모든 변형의 같은 칸을 고침, 벽 01 자홍 바탕).
+- 실제 끝까지(codex-b): 벽은 Claude Sonnet 시안으로 01→05 확정과 보내기(v1), 05 견본 방 이음 19곳 중 차이 0곳. 재질은 Codex 시안이 크기·색 수를 못 맞춰 기존 돌바닥으로 02→04 확정. 반투명 PNG와 네 방향 세트를 다른 에셋 01 입력으로 연결해 02까지 확정했고, 받는 쪽이 요청을 바꿔도 v1 컷 시간과 반복을 지킴.
+- 판 시험(2026-12-08): aixel 0b5f497(= main 23ec659 트리) typecheck, build, Python 24개, e2e 10개 통과. vitest 25파일 246개 중 motion.test.ts 하나가 부하로 5초 시간 초과, 혼자 다시 돌려 4/4 통과. gw m6b/gw-int 8998e10a build, e2e aixel-import-ui·aixel-recovery 8개 통과. 단위 시험은 파일 목록 실수로 전부(214파일) 돌았고 13개 실패: 방 등록 10개는 부하 시간 초과(혼자 통과), gym 하나는 범위 밖, 나머지 둘(codex-final-progress, map-backdrop-reads)은 합치기 전 gw main에서도 실패해 따로 고침. gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
 
 ## 뒤 판으로 넘긴 것
 
