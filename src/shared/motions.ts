@@ -99,6 +99,8 @@ export interface ShortGroup {
   /** The cut the guide is taken from (the first one) and the bone's screen turn there, degrees as `rig2d`. */
   guideCut: string
   turn: number
+  wheel?: { phase: number; degrees: number }
+  reveal?: { modelPart: string; parent: string }
 }
 
 /** A hand-placed cut whose pose the new 판 changes: keep it as placed (`keep`) or build it from the model. */
@@ -120,6 +122,8 @@ export interface ModelMotionOption {
   template: MannequinTemplateId
   version: number
   cuts: number
+  match?: string
+  problem?: string
 }
 
 export interface MotionPose {
@@ -152,7 +156,7 @@ export interface MotionList {
   motions: MotionSummary[]
   sourceVersion: number | null
   designInput?: PictureSetPick
-  /** Rig characters: confirmed library motions of the character's 모형 template, or why there are none. */
+  /** Rig characters: confirmed library motions and how they fit the character's 모형. */
   models?: { options: ModelMotionOption[]; why: string | null }
   /** M11d-2 「동작 고르기」: characters with a 모형. */
   pick?: PickInfo

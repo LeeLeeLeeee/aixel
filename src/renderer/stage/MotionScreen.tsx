@@ -176,11 +176,11 @@ function ModelMotion({ models, motions, onCreate }: { models: NonNullable<Motion
     suggestedName = `${baseName.slice(0, 80 - suffix.length)}${suffix}`
   }
   const name = nameOverride ?? suggestedName
-  const why = models.why ?? (busy ? '내 동작을 컷마다 옮기는 중입니다…' : !name.trim() ? '동작 이름을 적어 주세요.' : null)
+  const why = models.why ?? chosen?.problem ?? (busy ? '내 동작을 컷마다 옮기는 중입니다…' : !name.trim() ? '동작 이름을 적어 주세요.' : null)
   return (
     <form className="motion-card motion-request" aria-label="내 동작에서" onSubmit={(event) => {
       event.preventDefault()
-      if (!chosen) return
+      if (!chosen || why !== null) return
       setBusy(true)
       setError(null)
       void onCreate({ motionId: chosen.id, name }).catch((reason: unknown) => setError(messageOf(reason))).finally(() => setBusy(false))
@@ -189,7 +189,7 @@ function ModelMotion({ models, motions, onCreate }: { models: NonNullable<Motion
       <p className="hint">라이브러리의 내 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 그다음은 다른 캐릭터 동작과 같이 다른 모델의 자세 검토, 짓기, 손질, 확정입니다.</p>
       <fieldset disabled={busy || models.options.length === 0}>
         <label>내 동작<select className="input" value={chosen?.id ?? ''} onChange={(e) => { setMotionId(e.target.value); setNameOverride(null) }}>
-          {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · v{option.version} · {option.cuts}컷</option>)}
+          {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · v{option.version} · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
         </select></label>
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
         <button className="btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>

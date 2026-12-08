@@ -189,6 +189,8 @@ export interface RigPosesJson {
   tag: string
   loop: boolean
   ground?: 'none'
+  slide?: string[]
+  support?: string[]
   travel?: number
   hit?: { frame: number; chain: string }
   poses: {
@@ -199,6 +201,7 @@ export interface RigPosesJson {
     note?: string
     air?: boolean
     turn?: boolean
+    wheelPatterns?: Record<string, number>
     hand?: { pose: string; layer: 'back' | 'front' } | null
     rot: Record<string, number>
     world: Record<string, number>

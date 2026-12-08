@@ -5,9 +5,10 @@
  * the new shape's own cells, pivot on the bone's joint, as the build turns it with the bone.
  */
 import { Vector3 } from 'three'
+import { motionGround, motionPose } from '../../../shared/bodyMotion'
 import type { MannequinFit } from '../../../shared/mannequin'
-import { cameraFor, partSilhouettes, posedModel, toScreen } from '../../../shared/mannequinModel'
-import { cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
+import { cameraFor, partMask, partSilhouettes, posedModel, toScreen } from '../../../shared/mannequinModel'
+import type { MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
 import { blankImage, pixelAt, setPixel, type Rgba } from '../../png'
 import type { Point, RigSkeleton } from './document'
@@ -20,8 +21,13 @@ export function shortGuide(fit: MannequinFit, motion: MotionDoc, skeleton: RigSk
   const bone = skeleton.bones.find((b) => b.id === group.bone)
   const index = motion.cuts.findIndex((c) => c.id === group.guideCut)
   if (!modelPart || !bone || index < 0) throw new Error(`${group.key} 묶음의 가이드를 만들 모형 부위나 컷이 없습니다`)
-  const model = posedModel(fit, cutPose(motion, index))
-  const silhouette = partSilhouettes(fit, model, width, height).get(modelPart)
+  const model = posedModel(fit, motionPose(fit, motion, index, undefined, false), motionGround(motion))
+  let silhouette: Uint8Array | undefined
+  if (group.reveal) {
+    const mask = partMask(fit, model, width, height)
+    const id = mask.parts.indexOf(group.reveal.modelPart) + 1
+    silhouette = mask.cells.map((cell) => Number(cell === id))
+  } else silhouette = partSilhouettes(fit, model, width, height).get(modelPart)
   if (!silhouette) throw new Error(`모형에 부위 ${modelPart}가 없습니다`)
   const joint = toScreen(fit, cameraFor(fit.view), new Vector3().applyMatrix4(model.world.get(modelPart)!))
   // Cell edges → the cell whose centre the joint is: the rig's pivot is a cell index.

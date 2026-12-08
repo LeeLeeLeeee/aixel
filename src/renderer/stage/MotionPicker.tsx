@@ -4,8 +4,10 @@
  * slide a template's values, try one cut, and build it on every drawn direction with one press.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { samePlan } from '../../shared/bodyPlan'
+import { motionForBody, motionGround, motionPose } from '../../shared/bodyMotion'
 import { guideRgba, partMask, posedModel } from '../../shared/mannequinModel'
-import { cutPose, motionLength, type MotionDoc } from '../../shared/mannequinMotion'
+import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate
 } from '../../shared/motionTemplates'
@@ -24,6 +26,7 @@ interface Card {
   kind: string
   doc: MotionDoc
   parts: { match: number; total: number }
+  problem?: string
   template: MotionTemplate | null
 }
 
@@ -40,9 +43,10 @@ function freeName(base: string, motions: MotionSummary[]): string {
   return name
 }
 
-function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions'][number]['fit'], pose: Record<string, number>, size: { width: number; height: number }): void {
+function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions'][number]['fit'], doc: MotionDoc | null, cut: number, ground: 'floor' | 'none' | undefined, size: { width: number; height: number }): void {
   if (!canvas) return
-  const mask = partMask(fit, posedModel(fit, pose), size.width, size.height)
+  const pose = doc ? motionPose(fit, doc, cut) : fit.rest
+  const mask = partMask(fit, posedModel(fit, pose, ground), size.width, size.height)
   const rgba = guideRgba(mask, null)
   canvas.width = size.width
   canvas.height = size.height
@@ -87,7 +91,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
       }),
       ...pick.options.map((option): Card => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: `내 동작 v${option.version}${option.fromTemplate ? ' · 동작 틀 값' : ''}`,
-        doc: option.doc, parts: option.parts, template: null
+        doc: option.doc, parts: option.parts, problem: option.problem, template: null
       }))
     ]
   }, [fit, templates, values, pick.options])
@@ -114,12 +118,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
 
   const main = useRef<HTMLCanvasElement | null>(null)
   const small = useRef<(HTMLCanvasElement | null)[]>([])
-  const pose = useMemo(() => (doc ? cutPose(doc, cut) : {}), [doc, cut])
+  const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
+  const ground = adapted && doc ? motionGround(doc) : undefined
   useEffect(() => {
     if (!canvas || !direction) return
-    drawGuide(main.current, direction.fit, pose, canvas)
-    pick.directions.forEach((d, i) => drawGuide(small.current[i] ?? null, d.fit, pose, canvas))
-  }, [pose, direction, pick.directions, canvas])
+    drawGuide(main.current, direction.fit, adapted, cut, ground, canvas)
+    pick.directions.forEach((d, i) => drawGuide(small.current[i] ?? null, d.fit, adapted, cut, ground, canvas))
+  }, [adapted, cut, ground, direction, pick.directions, canvas])
 
   // While a press goes on, its steps are read again now and then (a step can end without a run change).
   const changed = useRef(onChanged)
@@ -156,12 +161,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     finally { setBusy(null) }
   }
 
-  const buildWhy = pick.why ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+  const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
       : job?.running ? '이 동작을 짓는 중입니다.'
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
-  const tryWhy = busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
-    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 ${direction?.dir ? '08' : '06'} 부위를 확정하면 지어 볼 수 있습니다.` : null
+  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 ${direction?.dir ? '08' : '06'} 부위를 확정하면 지어 볼 수 있습니다.` : null)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
@@ -185,7 +190,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <button key={`${c.choice.kind}:${c.choice.id}`} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}>
                 <strong>{c.title}</strong>
                 <span className="hint">{c.kind}</span>
-                <span className="hint">맞음 {c.parts.match}/{c.parts.total} 부위 · {c.doc.cuts.length}컷 · {seconds(motionLength(c.doc.cuts))}</span>
+                <span className="hint">
+                  {c.problem ? `적용할 수 없음 · ${c.problem}` : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
+                  {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
+                </span>
                 <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             )

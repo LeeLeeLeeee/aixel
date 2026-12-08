@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
+import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
+import { modelPlan } from '../../src/core/methods/pixel/modelPose'
+import { shortPose } from '../../src/core/stages/shortShapes'
+import { blankImage } from '../../src/core/png'
+import { motionForBody, motionMatch, motionPose, wheelRadius } from '../../src/shared/bodyMotion'
+import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
+import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import vehicle from '../../src/shared/bodies/vehicle.v1.json'
+import fish from '../../src/shared/bodies/fish.v1.json'
+import { partLowest, posedModel } from '../../src/shared/mannequinModel'
+import { resolvePose } from '../../src/shared/mannequin'
+import type { MotionDoc } from '../../src/shared/mannequinMotion'
+
+function builtInMotion(id: string): MotionDoc {
+  return bodyMotionDefaults([{
+    id, label: id, version: 1, builtIn: true, problem: null, from: null, parts: 0,
+    confirmed: { label: id, parts: 0 }, broken: []
+  }]).at(-1)!.doc
+}
+
+function modelFit(template: string, azimuth: number) {
+  return { ...initialFit({ template, templateVersion: 1 }, { azimuth, elevation: 0 }, blankImage(96, 96)),
+    ground: { x: 48, y: 72 }, scale: 42 }
+}
+
+function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc) {
+  const skeleton = skeletonFromModel(fit, 'custom', guideImage(fit, fit.rest, 96, 96, { joints: false }))
+  return modelPlan(fit, motion, { skeleton, parts: skeleton.bones.map(({ id, parent }) => ({ id, parent })) })
+}
+
+describe('몸에 맞는 기본 동작', () => {
+  it('다른 틀의 같은 부위와 축만 옮기고, 빠진 각도는 기준 자세를 유지한다', () => {
+    const target = readBodyPlan({ ...fish, id: 'motion-compatibility-fish' }, '시험 물고기')
+    const body = target.parts.find(({ id }) => id === 'body_2')!
+    body.angles.find(({ name }) => name === 'bend')!.sign *= -1
+    registerBodyPlans([target])
+    const fit = { ...modelFit(target.id, 270), rest: { 'body_2.bend': 12, 'body_3.side': -9 } }
+    const source = builtInMotion('fish')
+    source.keys.c1.pose = { 'body_2.bend': 18, 'body_2.side': 5 }
+    expect(motionMatch(source, fit)).toMatchObject({ problem: null, matched: 1, total: 1 })
+    expect(motionForBody(source, fit).keys.c1.pose).toEqual({ 'body_2.bend': 12, 'body_2.side': 5, 'body_3.side': -9 })
+    expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 body')
+  })
+
+  it('물결은 컷 시각과 마디에 따라 달라지고, 바닥 없는 계획은 물고기를 받치거나 잠그지 않는다', () => {
+    const fit = modelFit('fish', 270)
+    const swim = builtInMotion('fish')
+    const a = motionPose(fit, swim, 0)
+    const b = motionPose(fit, swim, 1)
+    expect(a['body_1.side']).toBe(0)
+    expect(a['body_2.side']).not.toBe(0)
+    expect(b['body_1.side']).not.toBe(0)
+    const plan = project(fit, swim)
+    expect(plan.ground).toBe('none')
+    expect(plan.support).toBeUndefined()
+    expect(plan.cuts.every(({ standing, free }) => !standing.length && !free.length)).toBe(true)
+    expect(partLowest(posedModel(fit, { ...a, 'root.y': 0.3 }, 'none'), 'body_1')! -
+      partLowest(posedModel(fit, a, 'none'), 'body_1')!).toBeCloseTo(0.25)
+  })
+
+  it('다른 판의 같은 조절값을 옮기고 물결과 합친 각도를 마지막에 자른다', () => {
+    const id = 'test-fish-control'
+    const v1 = readBodyPlan({ ...fish, id }, id)
+    const key = 'body_2.side'
+    const control = { id: 'curl', label: '말기', min: 0, max: 1, at: { [key]: 20 } }
+    const v2 = { ...v1, version: 2, controls: [control] }
+    const v3 = { ...v2, version: 3, controls: [{ ...control, at: { [key]: 25 } }] }
+    registerBodyPlans([{ ...v1, controls: [control] }, v2, v3])
+    const fit = { ...modelFit(id, 270), templateVersion: 2, rest: { '@curl': 1 } }
+    const min = v2.parts.find(({ id }) => id === 'body_2')!.angles.find(({ name }) => name === 'side')!.min
+    const swim = { ...builtInMotion('fish'), template: id }
+    swim.keys.c1.pose = { [key]: min, '@curl': 1 }
+    const match = motionMatch(swim, fit)
+    expect(match).toMatchObject({ problem: null, matched: 1, total: 1, omitted: [] })
+    expect(motionMatch(swim, { ...fit, templateVersion: 3 }).omitted).toEqual(['말기'])
+    const raw = motionPose(fit, motionForBody(swim, fit, match), 0)
+    expect(raw[key]).toBeLessThan(min)
+    const resolved = resolvePose(v2, raw)
+    expect(resolved[key]).toBeCloseTo(raw[key] + 20)
+    const withControl = posedModel(fit, raw, 'none')
+    const withAngles = posedModel({ ...fit, rest: resolvePose(v2, fit.rest) }, resolved, 'none')
+    expect(withControl.world.get('body_2')?.elements).toEqual(withAngles.world.get('body_2')?.elements)
+  })
+
+  it('몸에 가렸던 날개 막은 드러나는 컷에만 새 모양을 붙인다', () => {
+    const id = 'test-reveal-wing'
+    const origin = { x: 0, y: 0, z: 0 }
+    const part = { kind: 'fixed', joint: origin, tip: { ...origin, z: 0.15 } }
+    registerBodyPlans([readBodyPlan({ kind: 'body', geometry: 'parts', id, label: '날개', version: 1,
+      ground: 'none', body: [], chains: [], contacts: [], parts: [
+        { ...part, id: 'torso', label: '몸통', parent: null, shapes: [{ kind: 'sphere', center: origin, r: 0.5 }] },
+        { ...part, id: 'wing', label: '날개 뼈', parent: 'torso', move: 1, shapes: [{ kind: 'sphere', center: origin, r: 0.05 }] },
+        { ...part, id: 'web', label: '날개 막', parent: 'wing', shapes: [{ kind: 'flat', thick: 0.02,
+          points: [origin, { ...origin, x: 0.25 }, { ...origin, z: 0.25 }] }] }
+      ] }, id)])
+    const fit = { ...modelFit(id, 135), view: { azimuth: 135, elevation: 25 } }
+    const motion = { ...builtInMotion('fish'), template: id, waves: [], requires: [],
+      cuts: [{ id: 'c1', label: '접힘', ms: 100 }, { id: 'c2', label: '펼침', ms: 100 }],
+      keys: { c1: { pose: {}, ease: 'step' }, c2: { pose: { 'wing.y': 0.75 }, ease: 'step' } } } satisfies MotionDoc
+    const canvas = { width: 96, height: 96 }
+    const skeleton = skeletonFromModel(fit, 'custom', guideImage(fit, fit.rest, canvas.width, canvas.height, { joints: false }))
+    const parts = skeleton.bones.filter(({ id }) => id !== 'web').map(({ id, parent }) => ({ id, parent }))
+    const plan = modelPlan(fit, motion, { skeleton, canvas, parts })
+    const group = plan.shapes.find(({ reveal }) => reveal?.modelPart === 'web')!
+    expect(group).toMatchObject({ bone: 'wing', part: 'web', cutIds: ['c2'], reveal: { parent: 'wing' } })
+    const shape = { id: 'web.reveal', partId: 'web', name: '날개 막', image: { hash: 'test', ext: 'png' } }
+    const attachments = plan.cuts.map(({ pose }, index) => shortPose(skeleton, parts as never, pose,
+      group.cutIds.includes(motion.cuts[index].id) ? [{ group, shape }] : []).pose.attach.web)
+    expect(attachments).toEqual([undefined, shape.id])
+  })
+
+  it.each([0, 2, 3] as const)('무늬 %i장: 옆모습에서만 무늬를 바꾸고 바퀴 뼈는 돌리지 않는다', (phases) => {
+    const id = `test-vehicle-${phases}`
+    registerBodyPlans([readBodyPlan({ ...vehicle, id, chains: vehicle.chains.map((chain) => chain.kind === 'wheel' ? { ...chain, phases } : chain) }, id)])
+    const fit = modelFit(id, 270)
+    const roll = builtInMotion(id)
+    const wheel = 'wheel_l_f'
+    roll.travel = wheelRadius(fit).get(wheel)! * (2 * Math.PI / 4 / Math.max(1, phases))
+    const plan = project(fit, roll)
+    expect(plan.ground).toBe('floor')
+    expect(plan.slide).toEqual(expect.arrayContaining([wheel]))
+    expect(plan.support).toEqual(plan.slide)
+    expect(plan.cuts.every(({ pose }) => pose.rot[wheel] === undefined)).toBe(true)
+    expect(new Set(plan.shapes.flatMap(({ wheel: shape }) => shape ? [shape.phase] : []))).toEqual(new Set(phases === 0 ? [] : phases === 2 ? [1] : [1, 2]))
+    for (const group of plan.shapes.filter(({ wheel }) => !!wheel)) {
+      for (const cutId of group.cutIds) {
+        const index = roll.cuts.findIndex(({ id }) => id === cutId)
+        expect(plan.cuts[index].cut.wheelPatterns?.[group.part]).toBe(group.wheel?.phase)
+      }
+    }
+    expect(project(modelFit(id, 90), roll).shapes.some(({ wheel }) => !!wheel)).toBe(phases > 0)
+    expect(project(modelFit(id, 315), roll).shapes.some(({ wheel }) => !!wheel)).toBe(false)
+    expect(plan.cuts.at(-1)?.pose.move.chassis?.y).toBe(-1)
+    const bigger = { ...fit, scale: 70, view: { azimuth: 315, elevation: 30 } }
+    expect(project(bigger, roll).cuts.at(-1)?.pose.move.chassis?.y).toBe(-1)
+    expect(motionPose(fit, roll, 1)[`${wheel}.spin`]).toBeGreaterThan(0)
+    expect(motionPose(fit, roll, 1, undefined, false)[`${wheel}.spin`]).toBe(0)
+    if (phases) {
+      roll.keys.c2 = { ease: 'step', pose: { [`${wheel}.steer`]: 45 } }
+      const shapes = project(fit, roll).shapes.filter((group) => group.bone === wheel && group.cutIds.includes('c2'))
+      expect(shapes).toHaveLength(1)
+      expect(shapes[0].wheel).toBeUndefined()
+    }
+  })
+})

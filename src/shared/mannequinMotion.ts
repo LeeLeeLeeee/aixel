@@ -49,6 +49,14 @@ export interface MotionKey {
 }
 
 /** 모형 동작: cuts first (count and ms), keys on cuts, the cuts between worked out by time. */
+export interface MotionWave {
+  chain: string
+  axis: 'side' | 'bend'
+  amplitude: number
+  cycles: number
+  grow: number
+}
+
 export interface MotionDoc {
   kind: 'motion'
   name: string
@@ -58,6 +66,12 @@ export interface MotionDoc {
   /** Cut id → key. The first cut is always a key. */
   keys: Record<string, MotionKey>
   loop: boolean
+  ground?: 'floor' | 'none'
+  /** Use projected cells for the keyed root height, independent of character scale. */
+  rootYCells?: true
+  waves?: MotionWave[]
+  /** Named chains that the motion needs on another body. */
+  requires?: string[]
   /** Forward (+Z) per cut for an in-place loop, 키 단위 (used when the motion becomes a rig motion). */
   travel: number
   hit: { cutId: string; chain: string } | null
@@ -228,6 +242,17 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     if (!EASES.includes(key.ease)) return `컷 ${at + 1}: 모르는 보간 ${String(key.ease)}`
     const problem = poseProblem(doc, key.pose)
     if (problem) return `컷 ${at + 1}: ${problem}`
+  }
+  const template = bodyPlanFor(doc)
+  if (doc.ground !== undefined && doc.ground !== 'floor' && doc.ground !== 'none') return '바닥 맞춤은 바닥 또는 없음입니다'
+  for (const name of doc.requires ?? []) {
+    if (!template.chains[name] && !template.chainKinds?.some((chain) => chain.name === name)) return `모르는 필수 사슬입니다: ${name}`
+  }
+  for (const wave of doc.waves ?? []) {
+    const chain = template.chainKinds?.find((c) => c.name === wave.chain && c.kind === 'segments')
+    if (!chain || chain.kind !== 'segments' || !chain.parts.every((id) => template.parts.find((p) => p.id === id)?.angles.some((a) => a.name === wave.axis))) return `물결을 넣을 ${wave.axis} 사슬이 없습니다: ${wave.chain}`
+    if (!Number.isInteger(wave.cycles) || wave.cycles < 1) return '물결 횟수는 양의 정수입니다'
+    if (!Number.isFinite(wave.amplitude) || !Number.isFinite(wave.grow) || wave.grow < 0) return '물결 크기와 증가율을 숫자로 적어 주세요. 증가율은 0 이상입니다'
   }
   if (!Number.isFinite(doc.travel)) return '이동 거리는 숫자입니다'
   if (doc.hit) {

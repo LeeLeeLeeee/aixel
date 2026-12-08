@@ -231,6 +231,8 @@ class Plan:
         self.rig, self.parts = rig2d.load(Path(rig_dir))
         self.ground = None if data.get('ground') == 'none' else self.rig['ground_y']
         self.travel = float(data.get('travel', 0))
+        self.slide = set(data.get('slide', []))
+        self.support = set(data['support']) if 'support' in data else None
         self.bone = {b['name']: b for b in self.rig['bones']}
         slot_of = {b: s['name'] for s in self.rig['slots'] for b in s.get('bones', [s['bone']])}
         parent = {b['name']: b['parent'] for b in self.rig['bones']}
@@ -284,7 +286,7 @@ class Plan:
                 for chain, at in ends.items() if chain in s['ik']}
         ys, xs = np.nonzero(on)
         centre = np.array([xs.mean(), ys.mean()]) if ys.size else np.zeros(2)
-        return {'note': p.get('note', ''), 'air': bool(p.get('air')), 'turn': bool(p.get('turn')), 'ms': p.get('ms'), 'img': img, 'owner': owner,
+        return {'note': p.get('note', ''), 'air': bool(p.get('air')), 'turn': bool(p.get('turn')), 'ms': p.get('ms'), 'wheel_patterns': p.get('wheelPatterns', {}), 'img': img, 'owner': owner,
                 'names': names, 'angles': angles, 'colours': colours, 'layers': layers, 'paint': paint, 'xform': xform, 'z': z,
                 'top': top, 'bottom': bottom, 'touch': touch, 'centre': centre,
                 'ends': ends, 'gaps': gaps}
@@ -409,21 +411,27 @@ def check_plan(plan, loop, hit):
     if plan.ground is not None:
         for a, b in pairs:
             f, g = F[a], F[b]
-            for x in set(f['touch']) & set(g['layers']):
+            planted = set(f['touch']) - plan.slide
+            next_planted = set(g['touch']) - plan.slide
+            if plan.support is not None:
+                planted &= plan.support
+                next_planted &= plan.support
+            for x in planted & set(g['layers']):
                 P = plan.carry(f, g, x, f['touch'][x])
                 stay = np.floor(P[:, 1]).astype(int) == plan.ground
                 if stay.any():
                     slide = np.abs(P[stay, 0] - (f['touch'][x][stay] + 0.5 - plan.travel))
                     if slide.max() > TOL['slide']:
                         fail(b + 1, 'contact', f"{a + 1}→{b + 1}번: 바닥에 닿은 {ko(x)}의 같은 점이 {slide.max():.1f}칸 미끄러짐. 디딘 동안은 제자리" + (f"(프레임당 {-plan.travel:+.0f}칸)" if plan.travel else ''), [a + 1, b + 1])
-            if not f['air'] and not g['air'] and f['touch'] and g['touch'] and not set(f['touch']) & set(g['touch']):
+            if not f['air'] and not g['air'] and planted and next_planted and not planted & next_planted:
                 warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 공중(air)이나 두 발 디딤이 필요할 수 있음")
         m = margin(plan, 0.03)
         for k in range(n):
             f = F[k]
-            if f['air'] or not f['touch']:
+            supporting = [xs for name, xs in f['touch'].items() if plan.support is None or name in plan.support]
+            if f['air'] or not supporting:
                 continue
-            xs = np.concatenate(list(f['touch'].values()))
+            xs = np.concatenate(supporting)
             lo, hi, c = xs.min(), xs.max(), f['centre'][0]
             side = 1 if c > hi + m else -1 if c < lo - m else 0
             if not side:
@@ -434,7 +442,9 @@ def check_plan(plan, loop, hit):
                 continue
             g = F[nxt]
             ok = g['air'] or (side * (g['centre'][0] - c) > 0.5)
-            for xs2 in g['touch'].values():
+            for name, xs2 in g['touch'].items():
+                if plan.support is not None and name not in plan.support:
+                    continue
                 ok = ok or (side > 0 and xs2.max() > hi) or (side < 0 and xs2.min() < lo)
             if not ok:
                 fail(k + 1, 'weight', f"{k + 1}번: 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) {'앞' if side > 0 else '뒤'}로 {abs(c - (hi if side > 0 else lo)):.0f}칸 벗어났는데 {nxt + 1}번에서 받쳐 주는 발도, 계속 넘어지는 움직임도 없음", [k + 1, nxt + 1])
@@ -544,11 +554,16 @@ def check_plan(plan, loop, hit):
     if loop and n > 2:
         step = [float(np.linalg.norm(F[(k + 1) % n]['centre'] - F[k]['centre'])) for k in range(n)]
         mean = float(np.mean(step[:-1]))
-        if np.array_equal(F[-1]['img'], F[0]['img']):
+        if same_planned_drawing(F[-1], F[0]):
             fail(n, 'loop', f"{n}번이 1번과 같음. 반복하면 같은 그림이 두 번 나와 멈칫함", [n, 1])
         elif mean > 1 and not 0.5 * mean <= step[-1] <= 2 * mean:
             warn(n, 'loop', f"{n}→1번 이음매에서 몸이 {step[-1]:.1f}칸 움직임(다른 프레임 평균 {mean:.1f}칸). 반복이 튀거나 멈칫함")
     return fails, warns
+
+
+def same_planned_drawing(a, b):
+    # The build can use the base drawing until the scheduled patterns are attached.
+    return a['wheel_patterns'] == b['wheel_patterns'] and np.array_equal(a['img'], b['img'])
 
 
 def seen(f, name, rows):
@@ -777,7 +792,7 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             fails.append({'frame': k + 1, 'rule': 'mass', 'text': f"{k + 1}번: 몸집(칠한 칸)이 1번의 {drawn_r:.2f}배 (계획 {plan_r:.2f}배). 몸은 커지거나 줄지 않는다"})
     for i in range(n_fr):
         for j in range(i + 1, n_fr):
-            if np.array_equal(plan.frames[i]['img'], plan.frames[j]['img']):
+            if same_planned_drawing(plan.frames[i], plan.frames[j]):
                 diff = int((frames[i] != frames[j]).any(-1).sum())
                 if diff:
                     fails.append({'frame': j + 1, 'rule': 'same', 'text': f"{i + 1}번과 {j + 1}번은 같은 자세인데 그림이 {diff}칸 다름. 같은 그림으로(이어지는 동작으로 넘어갈 때 튐)"})

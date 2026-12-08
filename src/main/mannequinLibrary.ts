@@ -9,7 +9,7 @@ import { listAssetIds, openLibrary, type Library } from '../core/library'
 import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlan } from '../core/bodyPlanLibrary'
-import { otherPlanProblem } from '../shared/bodyPlan'
+import { motionForBody } from '../shared/bodyMotion'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { StageStore, type VersionFile } from '../core/stage'
@@ -54,13 +54,10 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   if (![1, 2, 4].includes(request.zoom)) throw new Error('배율은 1배, 2배, 4배입니다.')
   const motion = view.document as MotionDoc
   const model = request.preview ? await previewVersion(lib, request.preview) : null
-  // M11a 리뷰 3: the same plan id and version, until M11c maps motions across plans.
-  const other = model && otherPlanProblem(motion, model.fit)
-  if (other) throw new Error(`${other}.`)
   const view3d = { azimuth, elevation: request.elevation }
   // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
   const fit = model ? { ...model.fit, view: view3d } : previewFit(motion, view3d)
-  const result = motionSheet(motion, fit, request.direction, model ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
+  const result = motionSheet(model ? motionForBody(motion, fit) : motion, fit, request.direction, model ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
   let folder = request.folder
   if (!folder) {
     const chosen = await dialog.showOpenDialog({ title: 'PNG 시트를 저장할 폴더', properties: ['openDirectory', 'createDirectory'] })

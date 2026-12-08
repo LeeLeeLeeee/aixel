@@ -284,11 +284,13 @@ export function validatePlan(settings: MotionSettings, plan: MotionPlan): Motion
     !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(valid)
   const point = (value: unknown) => !!value && typeof value === 'object' && 'x' in value && 'y' in value &&
     Number.isFinite(value.x) && Number.isFinite(value.y)
-  if (rig.poses.some((pose) => !pose || !fields(pose.rot, Number.isFinite) || !fields(pose.world, Number.isFinite) ||
+  const ids = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.every((id) => typeof id === 'string'))
+  if (!ids(rig.slide) || !ids(rig.support) || rig.poses.some((pose) => !pose || !fields(pose.rot, Number.isFinite) || !fields(pose.world, Number.isFinite) ||
       !fields(pose.move, point) || !fields(pose.ik, point) || !fields(pose.order, Number.isInteger) ||
       !fields(pose.attach, (id) => id === null || typeof id === 'string')) ||
       rig.cuts.some((cut) => !cut || typeof cut !== 'object' || Array.isArray(cut) ||
         [cut.air, cut.turn].some((flag) => flag !== undefined && typeof flag !== 'boolean') ||
+        (cut.wheelPatterns !== undefined && !fields(cut.wheelPatterns, (phase) => Number.isInteger(phase) && Number(phase) > 0)) ||
         (cut.hand != null && (typeof cut.hand.pose !== 'string' || !['back', 'front'].includes(cut.hand.layer)))) ||
       (rig.hit !== null && (!rig.hit || typeof rig.hit.chain !== 'string' || typeof rig.hit.cutId !== 'string' || !rig.hit.cutId))) {
     throw new Error('리그 자세, 컷 설정 또는 타격 위치의 형식을 확인해 주세요')

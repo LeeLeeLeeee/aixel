@@ -10,7 +10,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
-import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
+import { motionGround, motionPose } from '../../shared/bodyMotion'
+import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
 import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
@@ -85,11 +86,13 @@ const label = (text: string, i: number): string => text.trim().slice(0, 400) || 
 export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions) {
   const layer = rigOf(setup)
   const skeleton = layer.skeleton!
-  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts })
+  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup })
   const rows = motion.cuts.map((cut, i) => ({ pose: label(cut.label, i), durationMs: cut.ms, x: 0, y: 0 }))
   const rig: RigMotionPlan = {
     poses: projected.cuts.map((c) => c.pose), cuts: projected.cuts.map((c) => c.cut),
-    loop: projected.loop, ground: 'floor', travel: projected.travel, hit: projected.hit
+    loop: projected.loop, ground: projected.ground ?? 'floor', travel: projected.travel, hit: projected.hit,
+    ...(projected.slide ? { slide: projected.slide } : {}),
+    ...(projected.support ? { support: projected.support } : {})
   }
   const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
@@ -111,7 +114,7 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     const probe = async () => (await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id) }, folder, options)).rows
     // Read the drawn poses and fit them: a cut off the floor moves onto it whole; on the floor, a swinging limb on the
     // floor row goes up and a standing foot drawn above the floor goes down onto it (kept within the leg's reach).
-    for (let pass = 0; pass < FIT_PASSES; pass++) {
+    for (let pass = 0; rig.ground === 'floor' && pass < FIT_PASSES; pass++) {
       const drawn = await probe()
       let moved = false
       rig.poses = rig.poses.map((pose, i) => {
@@ -122,13 +125,13 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
           return shiftCut(pose, root, skeleton.groundY - row.bottom)
         }
         const { standing, free } = projected.cuts[i]
-        for (const name of new Set(row.touch.map(chainOf))) {
+        for (const name of new Set(row.touch.filter((part) => !rig.slide?.includes(part) && (!rig.support || rig.support.includes(part))).map(chainOf))) {
           if (!name || standing.includes(name) || !free.includes(name)) continue
           pose = liftChain(skeleton, pose, name)
           moved = true
         }
         for (const name of standing) {
-          const low = Math.max(-1, ...Object.entries(row.lows).filter(([part]) => chainOf(part) === name).map(([, y]) => y))
+          const low = Math.max(-1, ...Object.entries(row.lows).filter(([part]) => chainOf(part) === name && !rig.slide?.includes(part) && (!rig.support || rig.support.includes(part))).map(([, y]) => y))
           if (low < 0 || low >= skeleton.groundY) continue
           pose = lowerChain(pose, name, skeleton.groundY - low)
           moved = true
@@ -145,7 +148,7 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     // a cut whose miss changed sign stays where it is, and the plan says it.
     rig.poses = rig.poses.map(roundPose)
     const missed = new Map<number, number>()
-    for (let pass = 0; pass < GROUND_PASSES; pass++) {
+    for (let pass = 0; rig.ground === 'floor' && pass < GROUND_PASSES; pass++) {
       const drawn = await probe()
       let moved = false
       rig.poses = rig.poses.map((pose, i) => {
@@ -295,7 +298,10 @@ export interface CutDiff {
   reordered: boolean
 }
 
-const cutKey = (doc: MotionDoc, i: number) => hashJson({ pose: cutPose(doc, i), air: doc.cuts[i].air ?? null })
+const cutKey = (doc: MotionDoc, i: number) => hashJson({
+  pose: motionPose(previewFit(doc, { azimuth: 270, elevation: 0 }), doc, i),
+  air: doc.cuts[i].air ?? null, ground: motionGround(doc), travel: doc.travel
+})
 
 /**
  * Two 판 of a library motion compared by cut id (design 5-4): a cut changes pose when the model pose it shows changes

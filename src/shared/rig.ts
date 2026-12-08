@@ -57,6 +57,8 @@ export interface RigPose {
 
 /** What the plan check needs to know about one cut besides its pose (game-workbench plan `air`, `turn`, `hand`). */
 export interface RigPlanCut {
+  /** Planned non-base wheel drawings, by slot, including before the drawings are attached. */
+  wheelPatterns?: Record<string, number>
   /** The body is off the ground in this cut (planted feet and ground are not checked). */
   air?: boolean
   /** The body turns in this cut (a limb may change sides of the torso). */
@@ -80,6 +82,10 @@ export interface RigMotionPlan {
   loop: boolean
   /** `none` for flying or swimming bodies (no ground check). */
   ground: 'floor' | 'none'
+  /** Drawn parts exempt from the planted-point check. */
+  slide?: string[]
+  /** Drawn parts that can carry weight. Omitted by older plans. */
+  support?: string[]
   /** Cells per cut the body goes forward in an in-place loop (a planted point then moves −travel a cut). */
   travel: number
   /** The cut where an IK chain's end strikes (타격), by cut id. */

@@ -47,7 +47,7 @@ const sourceHash = ({ plan, setup, document }: RigMotionBuild, keep: string[]) =
 async function setupRigFiles(asset: AssetHandle, setup: PixelDocument, document: PixelDocument, palette: string[]) {
   const setupLayer = hasRig(setup)
   const motionLayer = hasRig(document)
-  const parts = motionLayer.parts.flatMap(({ id }) => setupLayer.parts.filter((part) => part.id === id))
+  const parts = motionLayer.parts.map((part) => setupLayer.parts.find(({ id }) => id === part.id) ?? part)
   const files = await writeRigFolder({ ...setup, palette }, { ...setupLayer, parts, skeleton: motionLayer.skeleton }, { blobs: asset.blobs }, {
     char: asset.meta.name, frameId: setup.frames[0].id, moves: setupLayer.moves ?? []
   })
@@ -244,7 +244,7 @@ async function replayPlacements({ asset, document, plan, cuts }: RigMotionBuild)
       })
       continue
     }
-    if (plan.rig.cuts[i]?.air || ground === null || ground === undefined || ground < 0 || ground >= document.height) continue
+    if (plan.rig.ground === 'none' || plan.rig.cuts[i]?.air || ground === null || ground === undefined || ground < 0 || ground >= document.height) continue
     const image = await renderFrame(body, { blobs: asset.blobs }, id, BODY_KINDS)
     let bottom = image.height - 1
     while (bottom >= ground && !image.data.subarray(bottom * image.width * 4, (bottom + 1) * image.width * 4)

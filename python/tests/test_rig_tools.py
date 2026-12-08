@@ -241,6 +241,28 @@ class RigToolsTest(unittest.TestCase):
                 self.assertIn([1, 2], [issue["transition"] for issue in report["failures"]
                                        if issue["rule"] == "contact"])
 
+    def test_loop_distinguishes_scheduled_wheel_patterns(self):
+        plan = {"tag": "motion", "loop": True, "poses": [{"frame": i, "ms": 75} for i in range(1, 4)]}
+        plan["poses"][1]["wheelPatterns"] = {"hand": 1}
+        self.write("poses.json", plan)
+        run_rig(self, self.root, "plan")
+        self.assertIn("loop", self.read("out/check.json")["failRules"])
+        plan["poses"][2]["wheelPatterns"] = {"hand": 2}
+        self.write("poses.json", plan)
+        run_rig(self, self.root, "plan")
+        self.assertNotIn("loop", self.read("out/check.json")["failRules"])
+
+    def test_sliding_part_can_bear_weight_without_being_a_planted_contact(self):
+        plan = {"tag": "motion", "support": ["hand"], "poses": [
+            {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},
+            {"frame": 2, "ms": 75, "move": {"hand": [3, 2]}},
+        ]}
+        for fields, expected in [({}, {"contact", "weight"}), ({"slide": ["hand"]}, {"weight"}), ({"support": []}, set())]:
+            with self.subTest(fields=fields):
+                self.write("poses.json", {**plan, **fields})
+                run_rig(self, self.root, "plan")
+                self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, expected)
+
 
 class RebuildShapeTest(unittest.TestCase):
     """흠 24: rebuilding one cut takes the turned drawing a kept cut already shows at that angle."""

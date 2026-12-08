@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
-import { cutPose, motionLength, type MotionDoc } from '../../shared/mannequinMotion'
-import { followsValues, matchedParts, templateById } from '../../shared/motionTemplates'
+import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
+import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
+import { followsValues, templateById } from '../../shared/motionTemplates'
 import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../shared/motions'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -109,7 +110,8 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
   const offered = await modelOptions(asset)
   const options = await Promise.all(offered.options.map(async (option) => {
     const doc = await readLibraryVersion(asset.lib, 'motion', option.id, option.version) as MotionDoc
-    return { ...option, doc, totalMs: motionLength(doc.cuts), parts: matchedParts(doc, fit), fromTemplate: !!doc.from && followsValues(doc) }
+    const { matched, total } = motionMatch(doc, fit)
+    return { ...option, doc, totalMs: motionLength(doc.cuts), parts: { match: matched, total }, fromTemplate: !!doc.from && followsValues(doc) }
   }))
   const jobs: PickInfo['jobs'] = []
   for (const name of Object.keys(asset.meta.motions)) {
@@ -212,7 +214,13 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   const source = await latestReference(asset, 'rig', request.dir ?? undefined)
   if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '06 부위'}를 먼저 확정해 주세요`)
   const { fit } = await characterModel(asset, source)
-  const one: MotionDoc = { ...doc, cuts: [{ ...cut }], keys: { [cut.id]: { pose: cutPose(doc, request.cut), ease: 'step' } }, hit: null, loop: false }
+  const adapted = motionForBody(doc, fit)
+  const pose = motionPose(fit, adapted, request.cut, undefined, false)
+  // Sample the original cycle before slicing it so automatic values keep the chosen cut's phase.
+  const one: MotionDoc = {
+    ...adapted, cuts: [{ ...cut }], keys: { [cut.id]: { pose, ease: 'step' } },
+    ground: motionGround(doc), rootYCells: undefined, waves: undefined, hit: null, loop: false
+  }
   const made = await planFromModel(asset, source.document, fit, one, options)
   if (made.blocks.length) return { image: null, text: `계획 검사에서 막힘: ${made.blocks.join(' / ')}` }
   const setup = source.document
