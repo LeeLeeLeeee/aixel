@@ -251,12 +251,41 @@ def underfill(base, owner, skeleton, slots, line):
     return extra
 
 
+def model_slots(skeleton, slots):
+    """{3D model part: slot index}: a model part goes to the slot holding the bone of its name (muzzle in head)."""
+    of = {n: i for i, bones in enumerate(part_bones(slots)) for n in bones}
+    model = skeleton.get("model") or {}
+    return {p: of[p] for p in model.get("parts", []) if p in of}
+
+
+def model_owner(base, skeleton, slots):
+    """Step 1b (M10c): the 3D model's part mask as the first cut, slot index per pixel where the model covers a
+    painted pixel (-1 elsewhere), or None without a model. Cells the model does not cover keep the nearest bone."""
+    model = skeleton.get("model")
+    if not model or "mask" not in model:
+        return None
+    mask = np.array(model["mask"], int)
+    if mask.shape != base.shape[:2]:
+        raise ValueError("모형 마스크와 기준 그림의 캔버스가 다릅니다.")
+    to = model_slots(skeleton, slots)
+    lookup = np.array([to.get(p, -1) for p in model["parts"]] + [-1])
+    owner = lookup[np.where(mask >= 0, mask, len(model["parts"]))]
+    owner[base[..., 3] == 0] = -1
+    return owner
+
+
 def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
-    """Steps 1-5: part index per pixel (-1 = transparent). bench_parts.py measures this against the confirmed parts."""
+    """Steps 1-5: part index per pixel (-1 = transparent). bench_parts.py measures this against the confirmed parts.
+    With the 3D model's mask (M10c) the cells it covers take its part, and the votes keep them."""
     is_line = line_mask(base, line)
     owner = nearest_bone(base, skeleton, slots)
     front_wins(base, owner, skeleton, slots)
     keep = core(skeleton, slots, owner.shape)
+    model = model_owner(base, skeleton, slots)
+    if model is not None:
+        owner = np.where(model >= 0, model, owner)
+        for i in range(len(slots)):
+            keep[i] |= model == i
     vote(owner, materials(base, mats), is_line, joined(skeleton, slots), keep)
     locked = claim(owner, edits, slots, step)
     outline_follows(owner, is_line, locked)

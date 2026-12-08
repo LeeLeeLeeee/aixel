@@ -75,7 +75,7 @@ export interface RigFolderJson {
   ground_y: number
   height: number
   /** Parents first. `part`: the part this bone is cut into. */
-  bones: { name: string; parent: string | null; pivot: Xy; radius: number; part: string }[]
+  bones: { name: string; parent: string | null; pivot: Xy; radius: number; part: string; side?: 'near' | 'far' | 'centre' }[]
   ik: Record<string, { bones: [string, string]; end: Xy; bend: 1 | -1 }>
   /** Draw order back to front; one slot per part. `part` null hides it. */
   slots: { name: string; bone: string; part: string | null; bones: string[]; fx?: boolean }[]

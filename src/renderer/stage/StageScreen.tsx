@@ -1072,6 +1072,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
           directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}
+          model={stage.def.id === MANNEQUIN_STAGE}
         />
       )
     }
@@ -1112,11 +1113,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const c = internalUpstream
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
+    // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.
     if (stage.def.id === MANNEQUIN_STAGE) return (
-      <section className="card">
-        <h3>모형은 직접 맞춥니다</h3>
-        <p className="hint">손질 화면에서 부위를 돌리고 옮겨 04 그림에 맞춥니다. 이 단계에는 AI 요청이 없습니다.</p>
-      </section>
+      <>
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
+        <section className="card">
+          <h3>AI에게 모형 맞추기 요청</h3>
+          <p className="hint">손질 화면에서 직접 맞추거나, 맞출 곳을 적어 AI에게 보냅니다. AI는 각도와 체형을 값 이름으로만 고치고, 범위 밖 값은 도구가 거절합니다. 결과는 받아들일 때 편집 한 번으로 들어가 되돌릴 수 있습니다.</p>
+          <textarea className="input textarea textarea-sm" placeholder="무엇을 맞출지 적어 주세요" value={form.reason}
+            onChange={(e) => setForm({ ...form, kind: 'reason', reason: e.target.value })} />
+          {pick}
+          <div className="run-actions">
+            <button type="button" className="btn" disabled={p.busy || sendWhy !== null || form.kind !== 'reason'} onClick={() => void send()}>AI에게 보내기</button>
+          </div>
+          <p className="hint hint-warn why-slot">{p.busy ? '보내는 중입니다…' : sendWhy ?? ''}</p>
+        </section>
+      </>
     )
     if (paintRefine) return <section className="card">
       <h3>2D 그림 다듬기</h3>

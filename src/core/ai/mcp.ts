@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { KeyRing, RunKey } from './keys'
 import { callTool, toolsFor, type ToolContext } from './tools'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 
 export const MCP_SERVER_NAME = 'aixel'
 const VERSION = '0.0.1'
@@ -20,9 +21,17 @@ const INSTRUCTIONS = [
   '5) 판 확정은 사람이 앱에서 합니다. 이 서버에는 확정, 파일 쓰기, 셸 명령 도구가 없습니다.'
 ].join('\n')
 
+const MANNEQUIN_INSTRUCTIONS = [
+  'aixel 캐릭터의 3D 모형(마네킹)을 04 그림에 맞추는 도구입니다. 이 실행의 열쇠가 허용한 에셋의 모형 작업본만 읽고 고칩니다.',
+  '1) mannequin_read로 문서 해시(baseHash), 값 이름과 범위, 지금 값, 04 위 모형 그림을 받습니다.',
+  '2) mannequin_pose로 기준 자세의 각도와 위치를, mannequin_set_body로 체형, 관절 위치 보정, 배율, 바닥 기준점을 이름으로 고칩니다. 값마다 지금 값(before)이 필요하고, 범위 밖 값이나 맞지 않는 before가 하나라도 있으면 아무것도 바뀌지 않습니다.',
+  '3) mannequin_preview로 고치기 전에 값이 어떻게 보일지 봅니다. 결과의 전후 그림을 보고, 잘못 고쳤으면 pixel_undo로 이 실행의 최근 편집을 되돌립니다.',
+  '4) 판 확정은 사람이 앱에서 합니다. 이 서버에는 확정, 파일 쓰기, 셸 명령 도구가 없습니다.'
+].join('\n')
+
 /** One MCP server bound to one key: it lists and runs only the tools that key may use. */
 export function buildMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId === undefined ? INSTRUCTIONS : '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' })
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId !== undefined ? '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' : ctx.key.stageId === MANNEQUIN_STAGE ? MANNEQUIN_INSTRUCTIONS : INSTRUCTIONS })
   for (const tool of ctx.isLive() ? toolsFor(ctx.key) : []) {
     server.registerTool(
       tool.name,
@@ -47,7 +56,10 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           ctx.onError?.(tool.name, message)
-          const hint = tool.readOnly ? '' : tool.name === 'pixel_undo' ? '\n아무것도 바뀌지 않았습니다.' : '\n아무것도 바뀌지 않았습니다. 다음: pixel_read로 다시 읽고 새 baseHash와 before로 고쳐 주세요. 그사이 사람이 고친 칸은 덮지 않습니다.'
+          const hint = tool.readOnly ? ''
+            : tool.name === 'pixel_undo' ? '\n아무것도 바뀌지 않았습니다.'
+            : tool.name.startsWith('mannequin_') ? '\n아무것도 바뀌지 않았습니다. 다음: mannequin_read로 다시 읽고 새 baseHash와 지금 값(before)으로 고쳐 주세요. 그사이 사람이 고친 값은 덮지 않습니다.'
+            : '\n아무것도 바뀌지 않았습니다. 다음: pixel_read로 다시 읽고 새 baseHash와 before로 고쳐 주세요. 그사이 사람이 고친 칸은 덮지 않습니다.'
           return { isError: true, content: [{ type: 'text', text: `${message}${hint}` }] }
         }
       }

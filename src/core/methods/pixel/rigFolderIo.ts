@@ -135,7 +135,7 @@ export type SkeletonJson = Pick<RigFolderJson, 'body' | 'ground_y' | 'height' | 
 }
 
 export function skeletonFromJson(json: SkeletonJson): RigSkeleton {
-  const bones: RigBone[] = json.bones.map((b) => ({ id: b.name, parent: b.parent, pivot: pt(b.pivot), radius: b.radius, partId: b.part }))
+  const bones: RigBone[] = json.bones.map((b) => ({ id: b.name, parent: b.parent, pivot: pt(b.pivot), radius: b.radius, partId: b.part, ...(b.side ? { side: b.side } : {}) }))
   const ik: Record<string, RigIkChain> = {}
   for (const [name, chain] of Object.entries(json.ik)) ik[name] = { bones: chain.bones, end: pt(chain.end), bend: chain.bend }
   const skeleton: RigSkeleton = {
@@ -308,7 +308,7 @@ export async function writeRigFolder(
     canvas: [doc.width, doc.height],
     ground_y: skeleton.groundY,
     height: skeleton.height,
-    bones: skeleton.bones.map((b) => ({ name: b.id, parent: b.parent, pivot: xy(b.pivot), radius: b.radius, part: b.partId })),
+    bones: skeleton.bones.map((b) => ({ name: b.id, parent: b.parent, pivot: xy(b.pivot), radius: b.radius, part: b.partId, ...(b.side ? { side: b.side } : {}) })),
     ik: Object.fromEntries(Object.entries(skeleton.ik).map(([name, c]) => [name, { bones: c.bones, end: xy(c.end), bend: c.bend }])),
     slots: folderSlots(layer, new Set(Object.keys(parts))),
     tips: xyMap(skeleton.tips),

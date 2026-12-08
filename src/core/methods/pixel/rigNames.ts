@@ -1,9 +1,10 @@
 /**
- * Korean names for skeleton part ids (`arm_far_lo` → `먼 아래팔`). Only for showing: the id stays the skeleton
+ * Korean names for skeleton part ids (`arm_far_lo` → `먼 아래팔`, `arm_l_lo` → `왼 아래팔`). Only for showing: the id stays the skeleton
  * name, and an id with an unknown word is spelled out as it is.
  */
 const PART_WORDS = new Map(Object.entries({
   root: '골반',
+  pelvis: '골반',
   body: '몸',
   torso: '몸통',
   neck: '목',
@@ -57,10 +58,13 @@ function partWord(stem: string): string | null {
   return words.join(' ')
 }
 
+const SIDE_WORDS: Record<string, string> = { far: '먼 ', near: '가까운 ', l: '왼 ', r: '오른 ' }
+
 export function partLabel(id: string): string {
   const tokens = id.replace(/^fx\./, '').split('_')
-  const sideIndex = tokens.findIndex((word) => word === 'far' || word === 'near')
-  const side = sideIndex < 0 ? '' : tokens.splice(sideIndex, 1)[0] === 'far' ? '먼 ' : '가까운 '
+  // `far`/`near` in old skeleton names; `l`/`r` in 3D model part ids (M10c: `arm_l_up` → 왼 위팔).
+  const sideIndex = tokens.findIndex((word, i) => word === 'far' || word === 'near' || (i > 0 && (word === 'l' || word === 'r')))
+  const side = sideIndex < 0 ? '' : SIDE_WORDS[tokens.splice(sideIndex, 1)[0]]
   const stem = tokens.join('_')
   const numbers = /(?:_\d+)+$/.exec(stem)?.[0] ?? ''
   const word = partWord(stem.slice(0, stem.length - numbers.length))

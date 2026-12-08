@@ -307,8 +307,32 @@ def joint_checks(base, skeleton, sent, line, mats):
     ]
 
 
+def side_pairs(skeleton, names):
+    """[(near index, far index)] of part pairs: names with _near and _far (old skeletons), or the 3D model's left and
+    right parts (_l, _r) whose bones are near and far from the camera (the bone's "side" in skeleton.json, M10c)."""
+    side = sides(skeleton)
+    bone_of = {s["part"]: s["bone"] for s in skeleton.get("slots", []) if s.get("part")}
+    out = []
+    for i, n in enumerate(names):
+        if "_near" in n and n.replace("_near", "_far") in names:
+            out.append((i, names.index(n.replace("_near", "_far"))))
+            continue
+        words = n.split("_")
+        if "l" not in words[1:]:
+            continue
+        k = words.index("l", 1)
+        twin = "_".join(words[:k] + ["r"] + words[k + 1:])
+        if twin not in names:
+            continue
+        j = names.index(twin)
+        a, b = side.get(bone_of.get(n, n)), side.get(bone_of.get(twin, twin))
+        if {a, b} == {"near", "far"}:
+            out.append((i, j) if a == "near" else (j, i))
+    return out
+
+
 def sides_check(base, skeleton, slots, line, mats):
-    """Near/far part pairs (names with _near and _far) cut with these joints, both with JOINT_MIN_SIDE_PX fill cells
+    """Near/far part pairs (side_pairs()) cut with these joints, both with JOINT_MIN_SIDE_PX fill cells
     or more: mean brightness of the fill they show, and odd when the pair's brighter side differs from most pairs'
     (a tie: the pairs whose far side is brighter). Brightness alone cannot tell near from far (a mouse's small paws
     disagree), but a character whose pairs disagree has a pair the wrong way round (2026-11-21 rock golem arms)."""
@@ -319,10 +343,8 @@ def sides_check(base, skeleton, slots, line, mats):
     lum = base[..., :3].astype(float) @ np.array([0.2126, 0.7152, 0.0722])
     names = [s["part"] for s in slots]
     pairs = []
-    for i, n in enumerate(names):
-        if "_near" not in n or n.replace("_near", "_far") not in names:
-            continue
-        j = names.index(n.replace("_near", "_far"))
+    for i, j in side_pairs({**skeleton, "slots": slots}, names):
+        n = names[i]
         a, b = fill & (owner == i), fill & (owner == j)
         if a.sum() >= JOINT_MIN_SIDE_PX and b.sum() >= JOINT_MIN_SIDE_PX:
             pairs.append({"near": n, "far": names[j], "nearLum": round(float(lum[a].mean()), 1),

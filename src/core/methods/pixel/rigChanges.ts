@@ -633,7 +633,9 @@ export async function rebuildCuts(
  * The parts and cuts whose drawing differs between two versions of a document's rig layers: what the run key's
  * `parts` and `cuts` are checked against. A changed shape counts for every cut that shows it.
  */
-export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean; unknown: Set<string> } {
+export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean; unknown: Set<string>; mannequin: boolean } {
+  /** M10c: the 3D model (체형, 기준 자세, 보는 방향) changed. */
+  let mannequin = false
   const parts = new Set<string>()
   const cuts = new Set<string>()
   /** Pose ids (bones, IK chains, parts) whose part could not be found. */
@@ -649,6 +651,7 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) whole = true
     if (!same(a.skeleton ?? null, b.skeleton ?? null)) whole = true
+    if (!same(a.mannequin ?? null, b.mannequin ?? null)) mannequin = true
     for (const part of b.parts) {
       if (!same(a.parts.find((p) => p.id === part.id) ?? null, part)) parts.add(part.id)
     }
@@ -673,7 +676,7 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) for (const cut of Object.keys(b.frames)) cuts.add(cut)
   }
-  return { parts, cuts, whole, unknown }
+  return { parts, cuts, whole, unknown, mannequin }
 }
 
 /** Adds the parts a pose change reaches: the changed bones and their children, the IK chain bones, attach and order parts. */

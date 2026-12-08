@@ -13,6 +13,8 @@ import {
 import { opaqueBox } from '../../../shared/mannequinHandles'
 import { fitToBox, guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
+import type { MethodContext } from '../../method'
+import { BODY_KINDS, renderFrame } from './render'
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
@@ -283,6 +285,15 @@ export function guideImage(fit: MannequinFit, pose: MannequinPose, width: number
     }
   }
   return out
+}
+
+/** The 모형 stage's picture: the first frame with the model's guide (joints marked) over it, or null without a model. */
+export async function modelPreview(doc: PixelDocument, ctx: MethodContext): Promise<Rgba | null> {
+  const found = mannequinLayer(doc)
+  if (!found) return null
+  const fit = found.layer.mannequin
+  const under = await renderFrame({ ...doc, layers: doc.layers.filter((l) => l.kind === 'pixel') }, ctx, doc.frames[0].id, BODY_KINDS)
+  return guideImage(fit, fit.rest, doc.width, doc.height, { joints: true, under })
 }
 
 export function guidePng(fit: MannequinFit, pose: MannequinPose, width: number, height: number, options: GuideOptions): Buffer {

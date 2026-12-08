@@ -44,6 +44,8 @@ import {
   type ToolOutput
 } from './toolBase'
 import { RIG_AI_TOOLS } from './rigTools'
+import { MANNEQUIN_AI_TOOLS, MANNEQUIN_TOOLS } from './mannequinTools'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 
 export type { AiTool, ToolContext, ToolImage, ToolOutput }
 
@@ -431,7 +433,10 @@ export interface FinishToolAccess {
 }
 
 /** The fixed tool set (promise 8). Nothing runs scripts or shell commands. */
-export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool, ...RIG_AI_TOOLS, ...finishTools({ defineTool, target, assertLive, save, withPictures })]
+export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColorTool, fillTool, copyRegionTool, durationsTool, undoTool, checksTool, previewTool, ...RIG_AI_TOOLS, ...finishTools({ defineTool, target, assertLive, save, withPictures }), ...MANNEQUIN_AI_TOOLS]
+
+/** M10c: the 모형 stage edits the model by name only; its picture is the confirmed 04, so no cell or rig tools. */
+const MANNEQUIN_STAGE_TOOLS = new Set<string>(['pixel_read', 'pixel_preview', 'pixel_undo', ...MANNEQUIN_TOOLS])
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
@@ -439,6 +444,7 @@ export function toolsFor(key: RunKey): AiTool[] {
     return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')
   }
   return AI_TOOLS.filter((t) => {
+    if (key.stageId === MANNEQUIN_STAGE ? !MANNEQUIN_STAGE_TOOLS.has(t.name) : t.name.startsWith('mannequin_')) return false
     if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
     if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
     if (t.name === 'finish_set') return key.permission === 'edit' && !!key.aiDraft && !!key.scope?.finish

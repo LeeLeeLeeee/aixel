@@ -78,9 +78,9 @@ from image_ops import dilate as grow1
 
 
 # Part names in Korean by rule, word by word: the side first (leg1_far_lo -> 먼 1번 다리 아래, arm_near_up -> 가까운 팔 위).
-SIDES = {'near': '가까운', 'far': '먼'}
+SIDES = {'near': '가까운', 'far': '먼', 'l': '왼', 'r': '오른'}
 WORDS = {'head': '머리', 'torso': '몸통', 'abdomen': '배', 'arm': '팔', 'leg': '다리', 'foot': '발', 'tail': '꼬리',
-         'up': '위', 'lo': '아래'}
+         'up': '위', 'lo': '아래', 'hand': '손', 'pelvis': '골반', 'neck': '목', 'muzzle': '주둥이'}
 TOL = {'placement': 0, 'joints': 0, 'jitter': 0, 'height': 1, 'reach': rig2d.REACH_TOLERANCE, 'slide': 1, 'arc': 1}
 MIN = {'limb': 0.5, 'shape': 0.95, 'rigid': 0.97, 'turned': 0.95, 'inner_cells': 20, 'seen_share': 0.3, 'seen_cells': 8}
 MAX = {'outside': 10, 'mass': 0.05, 'inner_line': 8}

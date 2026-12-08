@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { RIG_TOOLS } from '../../src/shared/rig'
+import { MANNEQUIN_TOOLS } from '../../src/core/ai/mannequinTools'
 import { describe, expect, it, vi } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
@@ -266,9 +267,12 @@ describe('AI tool promises (plan 6-4)', () => {
       'pixel_preview',
       ...RIG_TOOLS,
       'finish_read',
-      'finish_set'
+      'finish_set',
+      ...MANNEQUIN_TOOLS
     ])
     expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_set')
+    // M10c: the 모형 tools are offered only on a 모형 key.
+    expect(toolsFor(s.key).some((t) => t.name.startsWith('mannequin_'))).toBe(false)
     expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_read')
     await expect(callTool(s.ctx, 'run_shell', { command: 'ls' })).rejects.toThrow('없는 도구')
     // Another asset in the same library is outside this key.

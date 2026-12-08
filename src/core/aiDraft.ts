@@ -14,6 +14,8 @@ import { parsePixelDocument, type Cel, type FxLayer, type PixelDocument, type Pi
 import { layerGrid } from './methods/pixel/grid'
 import { cutNumbers, rigScope } from './methods/pixel/rigChanges'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { modelPreview } from './methods/pixel/mannequin'
+import { wordJosa } from '../shared/korean'
 import { compareFinish, finishTake, readFinish } from './kinds/finishChanges'
 import { encodePng } from './png'
 import { documentHash, StageStore } from './stage'
@@ -98,9 +100,12 @@ export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDo
   const scope = rigScope(base, ai)
   const parts = [...scope.parts]
   const cuts = [...scope.cuts]
-  const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : ''].filter(Boolean)
+  const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : '',
+    scope.mannequin ? '모형(체형, 기준 자세, 보는 방향)' : ''].filter(Boolean)
   const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
-  return { changed: true, summary: `${words.join(', ') || '리그'}가 바뀜`, parts, cuts, blocked }
+  // The particle follows the last word outside brackets: 「부위 2개가」, 「모형(…)이」.
+  const text = words.join(', ') || '리그'
+  return { changed: true, summary: `${text}${wordJosa(text.replace(/\([^)]*\)$/, ''), '이', '가')} 바뀜`, parts, cuts, blocked }
 }
 
 type CelLayer = PixelLayer | FxLayer
@@ -279,6 +284,7 @@ function rigTakeChanges(mine: PixelDocument, ai: PixelDocument): EditChange[] {
 
 /** The first frame drawn as a PNG data URL, for the before/after slider. */
 export async function previewDataUrl(doc: PixelDocument, ctx: MethodContext): Promise<string> {
-  const image = await renderFrame(doc, ctx, doc.frames[0].id, PREVIEW_KINDS)
+  // 모형: the guide over the picture, so the slider shows what the run changed in the model.
+  const image = await modelPreview(doc, ctx) ?? await renderFrame(doc, ctx, doc.frames[0].id, PREVIEW_KINDS)
   return `data:image/png;base64,${encodePng(image).toString('base64')}`
 }

@@ -110,6 +110,7 @@ def parts_split(request, root, out):
     if not any(s["part"] is not None and not s.get("fx") for s in rig["slots"]):
         raise ValueError("기준 그림을 나눌 부위가 없습니다.")
     edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
+    rig = with_model(rig, root)
     cut(base, out, rig, colors, line, mats, edits, "base.png")
     source = root / "parts"
     for path in sorted(source.glob("*.json")):
@@ -166,9 +167,17 @@ def parts_prepare(request, root, out):
     return {"checks": checks}
 
 
+def with_model(rig, root):
+    """The rig with the 3D model's part mask and silhouettes (M10c `model.json`, written by the core when 05 used the
+    model) under "model"; as it was without the file."""
+    path = root / "model.json"
+    return {**rig, "model": read_json(path)} if path.is_file() else rig
+
+
 def parts_fill(request, root, out):
     source = root / request["rig"]
     rig, parts = rig2d.load(source)
+    rig = with_model(rig, root)
     base, _, line, _ = inputs(request, root, rig)
     before = composite(rig, parts)
     copy_parts(source, out)

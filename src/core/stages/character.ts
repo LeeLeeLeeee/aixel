@@ -31,12 +31,14 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
-  // M10a: the 모형 stage sits between 04 and 05 for a biped or quadruped that chose it. 05 still starts from 04.
-  if (asset.meta.mannequin && templateForBody(partRig)) graph.push(
+  // M10a: the 모형 stage sits between 04 and 05 for a biped or quadruped that chose it. M10c: 05 takes [04, 모형] and
+  // fills its joints from the model; 04 stays first, so 06 and the export find it as before (design 6-1).
+  const mannequin = !!asset.meta.mannequin && !!templateForBody(partRig)
+  if (mannequin) graph.push(
     { id: MANNEQUIN_STAGE, label: MANNEQUIN_STAGE_LABEL, branch: 'rig', runner: 'human', inputs: [TOUCH], candidates: false, editable: true, autoNext: null }
   )
   if (partRig) graph.push(
-    { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: [TOUCH], candidates: false, editable: true, autoNext: null },
+    { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: mannequin ? [TOUCH, MANNEQUIN_STAGE] : [TOUCH], candidates: false, editable: true, autoNext: null },
     { id: PARTS, label: RIG_STAGE_LABELS[PARTS], branch: 'rig', runner: 'script', inputs: [JOINTS], candidates: false, editable: true, autoNext: null }
   )
   // 07 only for a character asked with a direction set (game-workbench status.py); otherwise 04 (or 06) is the last stage.

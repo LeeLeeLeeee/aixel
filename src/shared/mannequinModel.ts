@@ -450,6 +450,34 @@ export function partMask(fit: MannequinFit, model: PosedModel, width: number, he
   return { width, height, parts, cells, marks }
 }
 
+/**
+ * M10c: each part drawn alone (부위마다 따로 찍은 실루엣), cell centres it covers whatever lies in front of it, by
+ * part id. 06 fills the hidden cells of a part within its silhouette.
+ */
+export function partSilhouettes(fit: MannequinFit, model: PosedModel, width: number, height: number): Map<string, Uint8Array> {
+  const camera = cameraFor(fit.view)
+  const dir = camera.d.clone().negate()
+  const far = 100
+  const out = new Map<string, Uint8Array>()
+  for (const part of model.parts) {
+    const m = model.world.get(part.id)
+    if (!m) continue
+    const inv = m.clone().invert()
+    const localDir = dir.clone().transformDirection(inv)
+    const cells = new Uint8Array(width * height)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const sx = (x + 0.5 - fit.ground.x) / fit.scale
+        const sy = (fit.ground.y - (y + 0.5)) / fit.scale
+        const origin = camera.r.clone().multiplyScalar(sx).add(camera.u.clone().multiplyScalar(sy)).add(camera.d.clone().multiplyScalar(far)).applyMatrix4(inv)
+        if (part.prims.some((prim) => Number.isFinite(hit(prim, origin, localDir)))) cells[y * width + x] = 1
+      }
+    }
+    out.set(part.id, cells)
+  }
+  return out
+}
+
 // ── 가이드 ──────────────────────────────────────────────────
 
 /** Fixed colours per part, by template order (light enough to read black joint dots on). */

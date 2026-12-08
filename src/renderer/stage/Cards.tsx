@@ -155,7 +155,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted, directionCount = null }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted, directionCount = null, model = false }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -173,6 +173,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   painted: boolean
   /** 07 방향: the directions the result has besides the base; cells say nothing there (each direction is a new cut). */
   directionCount?: number | null
+  /** 모형: the run changes model values, not cells; the slider shows the guide before and after. */
+  model?: boolean
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
@@ -181,6 +183,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   const blocked = rigBlocked ?? finishBlocked
   const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : blocked && changed === 0 ? `${blocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
   const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
+    : model ? '받아들이면 AI가 고친 모형 값이 편집 한 번으로 작업본에 들어갑니다. 되돌리기로 한 번에 뺄 수 있고, 버려도 기록은 남습니다.'
     : directionCount !== null ? '받아들이면 이 방향 그림들이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
     : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
       : finishBlocked ? '칸만 받으면 AI가 정한 마무리 값은 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
@@ -191,7 +194,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           실행 {run.number} {script ? '스크립트 결과' : '결과'} <StateChip chip={{ text: CHIP_WORDS.mine, tone: 'mine' }} />
         </h3>
         {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
-        {!script && result && directionCount === null ? (
+        {!script && result && directionCount === null && !model ? (
           <span className="hint">
             바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
           </span>
@@ -212,7 +215,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
             <li key={edit.id}>
               <span className="num">{LETTERS[i] ?? '·'}</span>
               <span className="edit-reason">{edit.reason}</span>
-              <span className="check-amount">{edit.cells}칸</span>
+              {model ? null : <span className="check-amount">{edit.cells}칸</span>}
             </li>
           ))}
         </ul>
@@ -249,9 +252,9 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>리그: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '리그'}: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
       {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값: {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ' · 받아들이면 함께 들어갑니다'}</p> : null}
-      {!script && result && result.overlaps.length === 0 && directionCount === null ? (
+      {!script && result && result.overlaps.length === 0 && directionCount === null && !model ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
       <div className="two-btn">
@@ -279,13 +282,15 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   const latest = stage.versions.at(-1)
   const mine = latest ? `${stage.def.label} v${latest.version}` : `${stage.def.label} 작업본`
   const times = frameTimeChange(change, true)
+  // M10c: a new 모형 version changes values (body, pose, view), not cells; 다시 시작 fills the joints from it again.
+  const model = change.stageId === MANNEQUIN_STAGE
   return (
     <section className="card">
       <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
-          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {inputLabel} v{change.latest.version}에서 바뀐 {change.changedCells.length}칸은 들어오지 않습니다.{times ? ` ${times}도 들어오지 않습니다.` : ''}
+          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {model ? `${inputLabel} v${change.latest.version}에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : `${inputLabel} v${change.latest.version}에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
         </span>
       </button>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('restart')}>
@@ -295,6 +300,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
         <span className="hint">
           {stage.def.id === MANNEQUIN_STAGE
             ? `${inputLabel} v${change.latest.version} 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「04에 맞추기」로 다시 맞춥니다.`
+            : model ? `${inputLabel} v${change.latest.version}${ro(change.latest.version)} 관절을 새로 채웁니다. 손으로 옮긴 관절은 새 작업본에 들어오지 않습니다.`
             : '새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다.'} {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.
         </span>
       </button>
@@ -329,11 +335,17 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
       : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
   }
+  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '04'} 확정 판과 모형의 최신 판으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
   if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return 'AI가 적은 이유대로 네 자세의 잡는 점과 끝점을 다시 찍습니다. 그림은 그대로입니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
+}
+
+/** M10c: 05 of a character with the 모형 stage fills its joints from the model. */
+function fromModel(stage: StageView): boolean {
+  return stage.def.id === '05-joints' && stage.def.inputs.includes(MANNEQUIN_STAGE)
 }
 
 function InputPick({ input, value, onChange }: { input: InputChoice; value: number | null; onChange: (v: number | null) => void }): React.JSX.Element {
@@ -388,6 +400,8 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
       <p className="hint">
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
+          : pickInput && fromModel(stage)
+            ? `${input?.label ?? '04'} 확정 판에 모형의 최신 판을 겹쳐 관절을 채웁니다. 04 판을 고르지 않으면 최신 판을 씁니다.`
           : pickInput
             ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
             : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
@@ -428,7 +442,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
-            {t.label}
+            {t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기' : t.label}
           </button>
         ))}
       </div>

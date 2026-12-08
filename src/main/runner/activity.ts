@@ -46,7 +46,11 @@ const AIXEL_TOOLS: Record<string, string> = {
   pixel_fill: '칸 채우는 중',
   pixel_copy_region: '칸 옮기는 중',
   pixel_set_durations: '컷 시간 바꾸는 중',
-  pixel_undo: '되돌리는 중'
+  pixel_undo: '되돌리는 중',
+  mannequin_read: '모형 읽는 중',
+  mannequin_pose: '모형 자세 고치는 중',
+  mannequin_set_body: '모형 체형 고치는 중',
+  mannequin_preview: '모형 가이드 보는 중'
 }
 
 function toolActivity(name: string): string {

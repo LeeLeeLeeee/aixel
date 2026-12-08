@@ -1,0 +1,166 @@
+import { copyFile, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { modelFolderJson, modelJointGaps, skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
+import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { partLabel } from '../../src/core/methods/pixel/rigNames'
+import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { rigLayer } from '../../src/core/stages/rigStages'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import type { RunStartRequest } from '../../src/shared/runs'
+import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
+import { tempDir, tempLibrary } from './helpers'
+
+const TOUCH = PIXEL_CHARACTER_BASE[3]
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '관절' }
+const SIDE = { azimuth: 270, elevation: 0 }
+/** Arms and legs apart so the far limbs show beside the near ones in a side view. */
+const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
+
+function box(): Rgba {
+  const image = blankImage(64, 64)
+  for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
+  return image
+}
+
+function biped(rest = STRIDE): MannequinFit {
+  return { ...initialFit('humanoid', SIDE, box()), rest }
+}
+
+/** The model's own guide as the 04 picture: every painted cell is one part's colour (no outline). */
+function modelPicture(fit: MannequinFit): Rgba {
+  return guideImage(fit, fit.rest, 64, 64, { joints: false })
+}
+
+const hash = (view: StageView): string => {
+  if (!view.draft) throw new Error('작업본이 없습니다')
+  return view.draft.documentHash
+}
+
+describe('모형에서 05·06 (M10c)', () => {
+  it('옆모습 투영으로 뼈, IK, 끝 칸, 가까운 쪽, 앞뒤 순서를 채운다', () => {
+    const fit = biped()
+    const sk = skeletonFromModel(fit, 'biped', modelPicture(fit))
+    expect(sk.bones.map((b) => b.id)).toEqual(['pelvis', 'torso', 'neck', 'head', 'arm_l_up', 'arm_r_up', 'arm_l_lo', 'arm_r_lo', 'hand_l', 'hand_r', 'leg_l_up', 'leg_r_up', 'leg_l_lo', 'leg_r_lo', 'foot_l', 'foot_r'])
+    // Facing e (right): the camera sees the right side.
+    const side = Object.fromEntries(sk.bones.map((b) => [b.id, b.side]))
+    expect(side).toMatchObject({ torso: 'centre', head: 'centre', arm_r_up: 'near', hand_r: 'near', arm_l_lo: 'far', foot_l: 'far', leg_r_lo: 'near' })
+    expect(Object.keys(sk.ik)).toEqual(['arm_l', 'arm_r', 'leg_l', 'leg_r'])
+    // A knee bends to the front (right on screen, + side), an elbow to the back.
+    expect(sk.ik.leg_r.bend).toBe(1)
+    expect(sk.ik.arm_r.bend).toBe(-1)
+    expect(sk.ik.leg_l.end).toEqual(sk.bones.find((b) => b.id === 'foot_l')!.pivot)
+    expect(Object.keys(sk.tips).sort()).toEqual(['foot_l', 'foot_r', 'hand_l', 'hand_r', 'head'])
+    const order = sk.slots!.map((s) => s.id)
+    expect(order.indexOf('arm_l_up')).toBeLessThan(order.indexOf('torso'))
+    expect(order.indexOf('torso')).toBeLessThan(order.indexOf('arm_r_up'))
+    expect(order.indexOf('leg_l_up')).toBeLessThan(order.indexOf('leg_r_up'))
+    expect(modelJointGaps(sk, fit)).toEqual([])
+    const moved = { ...sk, bones: sk.bones.map((b) => b.id === 'hand_r' ? { ...b, pivot: { x: b.pivot.x + 5, y: b.pivot.y } } : b) }
+    expect(modelJointGaps(moved, fit)).toEqual([{ id: 'hand_r', label: '오른 손', cells: 5 }])
+  })
+
+  it('네발은 주둥이를 머리 슬롯에 넣고, 정면에서는 좌우가 가운데가 된다', () => {
+    const fit: MannequinFit = { ...initialFit('quadruped', SIDE, box()), rest: {} }
+    const sk = skeletonFromModel(fit, 'quadruped', modelPicture(fit))
+    expect(sk.bones.find((b) => b.id === 'muzzle')?.partId).toBe('head')
+    expect(sk.slots!.find((s) => s.id === 'head')?.bones).toEqual(['head', 'muzzle'])
+    expect(sk.bones.find((b) => b.id === 'hl_r_thigh')?.side).toBe('near')
+    const front = skeletonFromModel({ ...fit, view: { azimuth: 0, elevation: 0 } }, 'quadruped', modelPicture(fit))
+    expect(front.bones.find((b) => b.id === 'fl_l_up')?.side).toBe('centre')
+  })
+
+  it('l, r 부위 이름을 왼, 오른으로 읽고, side가 있는 뼈대는 형식 판 4로 저장한다', () => {
+    expect(partLabel('arm_l_up')).toBe('왼 위팔')
+    expect(partLabel('leg_r_lo')).toBe('오른 정강이')
+    expect(partLabel('fl_l_foot')).toBe('왼 앞발')
+    expect(partLabel('pelvis')).toBe('골반')
+    expect(partLabel('arm_far_lo')).toBe('먼 아래팔')
+    const fit = biped()
+    const doc = pixelDocument(64, 64, ['#c0602e'], { hash: 'a'.repeat(64), ext: 'png' })
+    const skeleton = skeletonFromModel(fit, 'biped', modelPicture(fit))
+    const withRig = parsePixelDocument({ ...doc, layers: [...doc.layers, { id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, skeleton }] })
+    expect(withRig.schemaVersion).toBe(4)
+    expect(rigLayer(withRig)?.skeleton?.bones[4].side).toBe('far')
+  })
+
+  it('06 폴더의 모형 마스크와 부위 실루엣', () => {
+    const fit = biped()
+    const json = modelFolderJson(fit, 64, 64)
+    expect(json.mask).toHaveLength(64)
+    expect(json.mask[0]).toHaveLength(64)
+    const torso = json.parts.indexOf('torso')
+    const shown = json.mask.flat().filter((i) => i === torso).length
+    // The torso drawn alone is bigger than what shows of it: the near arm hides some.
+    expect(json.silhouettes.torso.length).toBeGreaterThan(shown)
+  })
+
+  it.skipIf(!pythonPath)('새 두발을 propose 없이 모형에서 05와 06까지 채우고 확정한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '모형 두발', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const fit = biped()
+    const picture = modelPicture(fit)
+    const colors = new Set<string>()
+    for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => picture.data[i + c].toString(16).padStart(2, '0')).join('')}`)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    await touch.createDraft(pixelDocument(64, 64, [...colors], await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    expect((await listStages(target(TOUCH))).graph.stages.find(({ id }) => id === '05-joints')?.inputs).toEqual([TOUCH, MANNEQUIN_STAGE])
+
+    // 모형: the draft fits the picture's box; put the picture's pose in and confirm.
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    await openStage(target(MANNEQUIN_STAGE))
+    const draft = await model.readDraft()
+    const found = mannequinLayer(draft.document)!
+    await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+    const modelView = await openStage(target(MANNEQUIN_STAGE))
+    expect(modelView.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
+    await confirmStage(target(MANNEQUIN_STAGE), hash(modelView))
+
+    const run = async (stageId: string, task: RunStartRequest['task'] = { kind: 'stage' }, seen: string | null = null) => {
+      const prepared = await prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen }, { pythonPath })
+      const dir = await tempDir()
+      await acceptPixelStage(prepared, await runPixelStage(prepared, dir), `r-${stageId}-${task.kind}`)
+      return { prepared, dir }
+    }
+    const joints = await run('05-joints')
+    expect(joints.prepared.inputs.map(({ stageId }) => stageId)).toEqual([TOUCH, MANNEQUIN_STAGE])
+    // No propose: the fit Python got is the projection itself.
+    expect(JSON.parse(await readFile(join(joints.dir, 'in.json'), 'utf8')).mode).toBe('joints')
+    const view05 = await openStage(target('05-joints'))
+    const sk = rigLayer((await new StageStore<PixelDocument>(asset, '05-joints').readDraft()).document)!.skeleton!
+    expect(sk).toEqual(skeletonFromModel(fit, 'biped', picture))
+    expect(view05.checks?.checks.find(({ id }) => id === 'modelJoints')).toMatchObject({ ok: true, label: '모형과 다른 관절' })
+    expect(view05.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
+    await confirmStage(target('05-joints'), hash(view05))
+
+    const parts = await run('06-parts')
+    expect(JSON.parse(await readFile(join(parts.dir, 'model.json'), 'utf8')).parts).toContain('torso')
+    const view06 = await openStage(target('06-parts'))
+    expect(view06.checks?.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true, amount: '0칸' })
+    const doc06 = (await new StageStore<PixelDocument>(asset, '06-parts').readDraft()).document
+    const rig = rigLayer(doc06)!
+    expect(rig.parts.map((p) => p.name)).toContain('오른 위팔')
+    // The mask made the cut: every part got the cells of its own colour.
+    expect(rig.parts.map((p) => p.id).sort()).toEqual(sk.slots!.map((s) => s.id).sort())
+
+    const check = await run('06-parts', { kind: 'check', question: '부위 검사' }, hash(view06))
+    const flex = JSON.parse(await readFile(join(check.dir, 'out', 'checks.json'), 'utf8')).find((c: { id: string }) => c.id === 'flex')
+    expect(Object.keys(flex.limbs ?? {}).length).toBeGreaterThan(0)
+    expect(flex.image).toBe('review/flex-4x.png')
+    await readFile(join(check.dir, 'out', 'look', 'flex-4x.png'))
+    // AIXEL_M10C_OUT: keep the 05 joints picture and the 06 flex sheet to look at.
+    const out = process.env.AIXEL_M10C_OUT
+    if (out) {
+      await copyFile(join(joints.dir, 'out', 'review', 'joints-8x.png'), join(out, 'model-05-joints-8x.png')).catch(() => undefined)
+      await copyFile(join(check.dir, 'out', 'look', 'flex-4x.png'), join(out, 'model-06-flex-4x.png'))
+    }
+    await confirmStage(target('06-parts'), hash(await openStage(target('06-parts'))))
+  }, 120_000)
+})

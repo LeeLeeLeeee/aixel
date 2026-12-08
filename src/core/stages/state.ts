@@ -25,7 +25,7 @@ import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck,
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
-import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { modelJointsCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mannequin'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
@@ -356,6 +356,10 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
       amount: '다시 검사 필요'
     })
+    const model = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+    const skeleton = rigLayer(doc)?.skeleton
+    const fit = model && skeleton ? mannequinLayer((await readPinned(ctx.asset, model)).document)?.layer.mannequin : undefined
+    if (skeleton && fit) checks.push(modelJointsCheck(skeleton, fit))
   }
   if (ctx.id === PARTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }

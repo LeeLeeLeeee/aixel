@@ -1,6 +1,7 @@
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
+import { modelPreview } from '../methods/pixel/mannequin'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, pixelAt, type Rgba } from '../png'
 import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
@@ -54,6 +55,8 @@ export async function sheetPreview(doc: PixelDocument, ctx: { blobs: AssetHandle
 export async function preview(asset: AssetHandle, doc: PixelDocument): Promise<string> {
   const first = doc.layers[0]
   if (doc.layers.length === 1 && first.kind === 'reference') return pngUrl(await asset.blobs.get(first.image))
+  const model = await modelPreview(doc, { blobs: asset.blobs })
+  if (model) return pngUrl(encodePng(model))
   return pngUrl(encodePng(await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, PREVIEW_KINDS)))
 }
 

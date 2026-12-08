@@ -4,10 +4,13 @@ import { directionCheckWords } from '../../shared/rig'
 import type { StageCheck } from '../../shared/stages'
 import { writeJsonAtomic } from '../fsx'
 import { asArray, asBool, asRecord, asString } from '../json'
-import type { PixelDocument, RigPartLayer, RigSkeleton } from '../methods/pixel/document'
+import { parsePixelDocument, type PixelDocument, type RigPartLayer, type RigSkeleton } from '../methods/pixel/document'
 import type { RigFitJson, RigFolderJson } from '../methods/pixel/rigFolder'
 import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng, type Rgba } from '../png'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { MODEL_JOINT_GAP, modelFolderJson, modelJointGaps, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { body, reference } from './pictures'
@@ -24,7 +27,7 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', directions: '방향 그림', jointsChecked: '관절 검사'
+  look: '다른 모델의 검토', directions: '방향 그림', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
@@ -40,6 +43,17 @@ export function readRigChecks(raw: unknown): StageCheck[] {
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
+}
+
+/** M10c 「모형과 다른 관절」: 05 joints moved away from the model's projection (알림; the picture wins). */
+export function modelJointsCheck(skeleton: RigSkeleton, fit: MannequinFit): StageCheck {
+  const gaps = modelJointGaps(skeleton, fit)
+  const shown = gaps.slice(0, 6).map(({ label, cells }) => `${label} ${cells}칸`).join(', ')
+  return {
+    ...rigCheck('modelJoints', gaps.length === 0, gaps.length === 0 ? `모든 관절이 모형과 ${MODEL_JOINT_GAP}칸 안에 있습니다.`
+      : `모형과 ${MODEL_JOINT_GAP}칸 넘게 다른 관절 ${gaps.length}개: ${shown}${gaps.length > 6 ? ' …' : ''}. 그림이 모형보다 우선이라 확정은 막지 않습니다.`),
+    amount: `${gaps.length}개`
+  }
 }
 
 export function rigBodyCheck(ctx: StageContext, doc: PixelDocument): StageCheck {
@@ -120,14 +134,32 @@ function shownSlots(rig: RigFolderJson, skeleton: RigSkeleton): void {
   }
 }
 
+/**
+ * The 04 picture a rig stage cuts, the 05 joints 06 cuts by, and the 3D model the joints were filled from (M10c): 05
+ * pins the model next to 04; 06 finds it among the inputs of the 05 version it uses. Null without a model.
+ */
 export async function setupInputs(prepared: PreparedStageRun) {
   const first = prepared.inputs[0]
   if (!first) throw new Error('앞 단계를 먼저 확정해 주세요')
   const pinned = await readPinned(prepared.asset, first)
-  if (prepared.ctx.id !== PARTS) return { setup: pinned.document, joints: null }
+  if (prepared.ctx.id !== PARTS) {
+    const ref = prepared.inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+    if (!ref) return { setup: pinned.document, joints: null, model: null }
+    const model = await readPinned(prepared.asset, ref)
+    const fitted = model.inputs.find(({ stageId }) => stageId === TOUCH)
+    if (fitted && fitted.version !== first.version) throw new Error(`모형이 04 v${fitted.version}에 맞춰져 있습니다. 모형을 04 v${first.version}에 다시 맞추세요`)
+    return { setup: pinned.document, joints: null, model: modelFit(model.document) }
+  }
   const touch = pinned.inputs.find(({ stageId }) => stageId === TOUCH)
   if (!touch) throw new Error('05 확정 판에서 사용한 04 판을 찾을 수 없습니다')
-  return { setup: (await readPinned(prepared.asset, touch)).document, joints: pinned.document }
+  const ref = pinned.inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+  return { setup: (await readPinned(prepared.asset, touch)).document, joints: pinned.document, model: ref ? modelFit((await readPinned(prepared.asset, ref)).document) : null }
+}
+
+function modelFit(doc: PixelDocument): MannequinFit {
+  const found = mannequinLayer(doc)
+  if (!found) throw new Error('모형 판에 모형이 없습니다')
+  return found.layer.mannequin
 }
 
 export async function runRigStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
@@ -136,7 +168,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   const kind = asset.meta.partRig
   if (!kind) throw new Error('에셋에 부위 리그 몸 종류를 먼저 정해 주세요')
   const check = prepared.task.kind === 'check'
-  const { setup, joints } = await setupInputs(prepared)
+  const { setup, joints, model } = await setupInputs(prepared)
   const method = { blobs: asset.blobs }
   const setupImage = await body(asset, setup)
   const base = encodePng(setupImage)
@@ -153,15 +185,17 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       if (!check) throw new Error(checks[0].text)
     } else {
       if (check && !previous) throw new Error('05 관절 작업본을 먼저 만들어 주세요')
+      // M10c: with the model pinned, the joints come from its projection and Python's propose does not run.
+      const fromModel = !previous && model !== null && kind !== 'custom'
       const initial: RigPartLayer = previous ?? {
         id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
-        skeleton: starterSkeleton(kind, setupImage)
+        skeleton: fromModel ? skeletonFromModel(model, kind, setupImage) : starterSkeleton(kind, setupImage)
       }
       const files = await writeRigFolder(setup, initial, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves: [] })
       shownSlots(files.rig, initial.skeleton!)
       await writeRigInputs(dir, files)
       await writeFile(join(dir, 'base.png'), base)
-      const layer = previous ? initial : {
+      const layer = previous || fromModel ? initial : {
         ...initial, skeleton: applyFit(initial.skeleton!, await (await execute('propose')).json('fit.json') as RigFitJson)
       }
       await writeJsonAtomic(join(dir, 'fit.json'), fitFromSkeleton(layer.skeleton!))
@@ -192,6 +226,8 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     await writeRigInputs(dir, files)
     await writeFile(join(dir, 'base.png'), base)
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
+    // M10c: the model's part mask is the first cut and each part's silhouette bounds its hidden cells.
+    if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(model, setup.width, setup.height))
     const output = await execute(check ? 'look-input' : 'recut')
     checks = readRigChecks(await output.json('checks.json'))
     if (!check) {
@@ -208,5 +244,6 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     await saveStageArtifacts(ctx, document, { checks, proposals: [] })
   })
   options.progress?.('리그 검사를 마쳤습니다', 1, 1)
-  return { document, checks, proposals: [] }
+  // Parsed as the store will save it: a skeleton with sides is schema 4, and the checks go under that hash.
+  return { document: parsePixelDocument(document), checks, proposals: [] }
 }

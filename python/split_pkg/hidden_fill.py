@@ -8,7 +8,7 @@ from rig_io import replace_bytes, write_json
 from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
-from .segment import cleared_hidden, grow, held, line_mask, part_bones, small_pieces, surface
+from .segment import cleared_hidden, grow, held, line_mask, model_slots, part_bones, small_pieces, surface
 
 
 def hull(mask):
@@ -120,6 +120,18 @@ def attached(own, add):
     return add & np.isin(lab, np.unique(lab[own]))
 
 
+def model_silhouettes(rig, slots, shape):
+    """Per slot, the cells the 3D model's parts in it cover when drawn alone (M10c, rig["model"]["silhouettes"]):
+    the whole part's outline where the picture hides it. Empty without a model."""
+    out = [np.zeros(shape, bool) for _ in slots]
+    model = rig.get("model") or {}
+    for part, i in model_slots(rig, slots).items():
+        for x, y in model.get("silhouettes", {}).get(part, []):
+            if 0 <= y < shape[0] and 0 <= x < shape[1]:
+                out[i][y, x] = True
+    return out
+
+
 def whole(rig, slots, images):
     """Per part, the cells the whole part should have that parts drawn later hide and it lacks (None: left as cut).
     A drawing cut into parts leaves every part as the piece that showed: the far upper arm a sliver beside the torso,
@@ -159,12 +171,13 @@ def whole(rig, slots, images):
                     into = seg[b["name"]][1] - pivot[b["name"]] if k == of[b["name"]] else pivot[b["parent"]] - pivot[b["name"]]
                     ends[k].append((b["pivot"], into, pair[1] if k == pair[0] else pair[0]))
     out, front = [None] * len(slots), np.zeros((h, w), bool)
+    alone = model_silhouettes(rig, slots, (h, w))
     for i in reversed(range(len(slots))):
         own = images[i][..., 3] > 0
         if i not in skip and own.any():
             if i in shapes:
                 lines, r = shapes[i]
-                shape = own.copy()
+                shape = own | alone[i]
                 for a, b, _ in lines:
                     shape |= (along(grid, a, b, False)[0] <= r).reshape(h, w)
                 for (x, y), rb in balls[i]:
@@ -177,7 +190,7 @@ def whole(rig, slots, images):
                 # inside the hull of the rest it stays; measured on what is kept, so filling again adds nothing
                 out[i] = attached(own, add & (~loose | hull(own | (add & ~loose))))
             else:
-                shape = own.copy()
+                shape = own | alone[i]
                 oy, ox = np.nonzero(own)
                 box = (yy >= oy.min()) & (yy <= oy.max()) & (xx >= ox.min()) & (xx <= ox.max())
                 for b in rig["bones"]:   # the root part round under the root of a limb in front (front_wins())

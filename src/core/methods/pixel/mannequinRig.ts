@@ -1,0 +1,177 @@
+/**
+ * M10c: 05 관절 and 06 부위 filled from the 3D model (design 6-5). The model's rest pose, projected from the base
+ * direction's camera, gives the bones, IK chains, tips, near and far sides and the back-to-front slot order; its part
+ * mask is 06's first cut and each part drawn alone bounds the hidden cells 06 fills. Pure math, no Python.
+ */
+import { Vector3 } from 'three'
+import { MANNEQUIN_TEMPLATES, type MannequinFit, type MannequinPose, type PartDef } from '../../../shared/mannequin'
+import { opaqueBox } from '../../../shared/mannequinHandles'
+import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedModel } from '../../../shared/mannequinModel'
+import type { Rgba } from '../../png'
+import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
+import { partLabel } from './rigNames'
+
+/** The slot a model part is cut into: one part one slot, except the muzzle, which is drawn with the head. */
+export function modelSlot(part: string): string {
+  return part === 'muzzle' ? 'head' : part
+}
+
+/** Depth differences below this (키 단위) keep the template's order (design 6-4). */
+const SAME_DEPTH = 0.02
+
+function cell(fit: MannequinFit, p: Vector3): Point & { depth: number } {
+  const s = toScreen(fit, cameraFor(fit.view), p)
+  return { x: Math.floor(s.x), y: Math.floor(s.y), depth: s.depth }
+}
+
+function jointOf(model: PosedModel, id: string): Vector3 {
+  const m = model.world.get(id)
+  if (!m) throw new Error(`모형에 부위 ${id}가 없습니다`)
+  return new Vector3().applyMatrix4(m)
+}
+
+function tipOf(model: PosedModel, id: string): Vector3 {
+  const part = model.parts.find((p) => p.id === id)
+  const m = model.world.get(id)
+  if (!part || !m) throw new Error(`모형에 부위 ${id}가 없습니다`)
+  return part.tip.clone().applyMatrix4(m)
+}
+
+/** The topmost part on the same side (a limb's root: 위팔, 허벅지), which decides the whole limb's side. */
+function limbRoot(defs: readonly PartDef[], def: PartDef): PartDef {
+  let at = def
+  for (;;) {
+    const parent = defs.find((p) => p.id === at.parent)
+    if (!parent || parent.side !== def.side) return at
+    at = parent
+  }
+}
+
+/** Half width in cells of the limb a part draws: a capsule's radius, a box's thinnest half side. */
+function radiusOf(model: PosedModel, id: string, scale: number): number {
+  const part = model.parts.find((p) => p.id === id)
+  const r = Math.min(...(part?.prims ?? []).map((prim) => prim.kind === 'box' ? Math.min(prim.half.x, prim.half.y, prim.half.z) : prim.r))
+  return Number.isFinite(r) ? Math.max(1, Math.round(r * scale)) : 1
+}
+
+/**
+ * Which way a chain's middle joint bends on screen (`RigIkChain.bend`): 1 when bending the lower bone by its own
+ * `bend` angle puts the middle joint on the + angle side (counter-clockwise on screen) of the upper → end line.
+ */
+function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | -1 {
+  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const lower = template.parts.find((p) => p.id === chain[1])
+  const angle = lower?.angles.find((a) => a.name === 'bend')
+  const sideOf = (pose: MannequinPose): number => {
+    const model = posedModel(fit, pose)
+    const [a, m, b] = [jointOf(model, chain[0]), jointOf(model, chain[1]), jointOf(model, end)].map((p) => toScreen(fit, cameraFor(fit.view), p))
+    // Screen y points down: turning (vx, vy) a quarter counter-clockwise as seen gives (vy, −vx).
+    const vx = b.x - a.x, vy = b.y - a.y
+    return (m.x - a.x) * vy + (m.y - a.y) * -vx
+  }
+  if (angle) {
+    const key = `${chain[1]}.bend`
+    const now = fit.rest[key] ?? 0
+    const bent = now + 30 <= angle.max ? now + 30 : now - 30
+    const s = sideOf({ ...fit.rest, [key]: bent })
+    if (Math.abs(s) > 0.5) return s > 0 ? 1 : -1
+  }
+  return sideOf(fit.rest) < 0 ? -1 : 1
+}
+
+/**
+ * The 05 skeleton of the model's rest pose, as seen from the fit's camera on the 04 canvas: a bone per model part
+ * (pivot = its joint cell), IK chains from the template's limb chains, tips at the parts with no child, `side` from
+ * which of a limb pair is nearer the camera (`centre` when neither is), and slots back to front by camera depth.
+ * Ground and height come from the picture, as the starter skeleton's do.
+ */
+export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped', picture: Rgba): RigSkeleton {
+  const box = opaqueBox(picture)
+  if (!box) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
+  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const model = posedModel(fit)
+  const defs = template.parts
+  const depth = (id: string): number => cell(fit, jointOf(model, id).add(tipOf(model, id)).multiplyScalar(0.5)).depth
+  const side = (def: PartDef): NonNullable<RigBone['side']> => {
+    if (!def.side) return 'centre'
+    const root = limbRoot(defs, def)
+    const twin = root.id.replace(`_${root.side}_`, `_${root.side === 'l' ? 'r' : 'l'}_`).replace(new RegExp(`_${root.side}$`), `_${root.side === 'l' ? 'r' : 'l'}`)
+    const mine = cell(fit, jointOf(model, root.id)).depth
+    const other = cell(fit, jointOf(model, twin)).depth
+    return Math.abs(mine - other) < SAME_DEPTH ? 'centre' : mine > other ? 'near' : 'far'
+  }
+  const bones: RigBone[] = defs.map((def) => {
+    const { x, y } = cell(fit, jointOf(model, def.id))
+    return { id: def.id, parent: def.parent, pivot: { x, y }, radius: radiusOf(model, def.id, fit.scale), partId: modelSlot(def.id), side: side(def) }
+  })
+  const ik: RigSkeleton['ik'] = {}
+  const ends = new Set<string>()
+  for (const [name, chain] of Object.entries(template.chains)) {
+    const end = defs.find((p) => p.parent === chain[1])
+    if (!end) continue
+    ends.add(chain[1])
+    const { x, y } = cell(fit, jointOf(model, end.id))
+    ik[name] = { bones: [chain[0], chain[1]], end: { x, y }, bend: bendSide(fit, chain, end.id) }
+  }
+  const tips: Record<string, Point> = {}
+  for (const def of defs) {
+    if (defs.some((p) => p.parent === def.id)) continue
+    const { x, y } = cell(fit, tipOf(model, def.id))
+    tips[def.id] = { x, y }
+  }
+  const slotList = new Map<string, RigSlot>()
+  for (const bone of bones) {
+    const slot = slotList.get(bone.partId)
+    if (slot) slot.bones.push(bone.id)
+    else slotList.set(bone.partId, { id: bone.partId, bone: bone.id, bones: [bone.id], shown: true })
+  }
+  const order = new Map(defs.map((def, i) => [def.id, i]))
+  const slots = [...slotList.values()].sort((a, b) => {
+    const da = depth(a.bone), db = depth(b.bone)
+    return Math.abs(da - db) < SAME_DEPTH ? order.get(a.bone)! - order.get(b.bone)! : da - db
+  })
+  return {
+    body, groundY: box.bottom, height: box.bottom - box.top + 1, bones, ik, tips,
+    rest: {
+      pivots: Object.fromEntries(bones.map(({ id, pivot }) => [id, pivot])),
+      ends: Object.fromEntries(Object.entries(ik).map(([id, chain]) => [id, chain.end]))
+    },
+    slots
+  }
+}
+
+/**
+ * `model.json` for a 06 run folder (Python `split.with_model`): the part mask of the rest pose, a part index per
+ * cell (−1 none), and each part's own silhouette as cells. Python maps a model part to the slot holding its bone.
+ */
+export function modelFolderJson(fit: MannequinFit, width: number, height: number): { parts: string[]; mask: number[][]; silhouettes: Record<string, [number, number][]> } {
+  const model = posedModel(fit)
+  const mask = partMask(fit, model, width, height)
+  const rows: number[][] = []
+  for (let y = 0; y < height; y++) rows.push(Array.from(mask.cells.subarray(y * width, (y + 1) * width), (c) => c - 1))
+  const silhouettes: Record<string, [number, number][]> = {}
+  for (const [id, cells] of partSilhouettes(fit, model, width, height)) {
+    const list: [number, number][] = []
+    cells.forEach((on, i) => {
+      if (on) list.push([i % width, Math.floor(i / width)])
+    })
+    silhouettes[id] = list
+  }
+  return { parts: mask.parts, mask: rows, silhouettes }
+}
+
+/** A 05 joint more than this many cells from the model's (「모형과 다른 관절」). */
+export const MODEL_JOINT_GAP = 3
+
+/** 05 joints of model parts that lie more than `MODEL_JOINT_GAP` cells from where the model puts them. */
+export function modelJointGaps(skeleton: RigSkeleton, fit: MannequinFit): { id: string; label: string; cells: number }[] {
+  const model = posedModel(fit)
+  const out: { id: string; label: string; cells: number }[] = []
+  for (const bone of skeleton.bones) {
+    if (!model.world.has(bone.id)) continue
+    const at = cell(fit, jointOf(model, bone.id))
+    const gap = Math.hypot(bone.pivot.x - at.x, bone.pivot.y - at.y)
+    if (gap > MODEL_JOINT_GAP) out.push({ id: bone.id, label: partLabel(bone.id), cells: Math.round(gap) })
+  }
+  return out
+}

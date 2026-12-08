@@ -12,7 +12,8 @@ export type { DirectionSet, RigCellMove, RigPose }
 export const PIXEL_SCHEMA_VERSION = 3
 /**
  * M10a: a document holding a 3D model (`RigPartLayer.mannequin`) is saved as schema 4, so an older app refuses it
- * instead of dropping the model on save. Every other document stays schema 3 and keeps its hash.
+ * instead of dropping the model on save. M10c: so is a skeleton with `RigBone.side` (filled from the model). Every
+ * other document stays schema 3 and keeps its hash.
  */
 export const PIXEL_MANNEQUIN_SCHEMA_VERSION = 4
 
@@ -141,6 +142,9 @@ export interface RigBone {
   radius: number
   /** The part this bone is cut into. */
   partId: string
+  /** M10c. Which side of the body the bone is on as seen from the camera: filled from the 3D model's projection for
+   * model part ids (`arm_l_up`). Python reads it before guessing from `_far`/`_near` in the name (schema 4). */
+  side?: 'near' | 'far' | 'centre'
 }
 
 /** Two bones that reach for one end (손목, 발목). `bend` 1 puts the middle joint on the + angle side. */
@@ -270,7 +274,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: layers.some((l) => l.kind === 'rig-part' && l.mannequin) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
+    schemaVersion: layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
     palette,
@@ -505,6 +509,12 @@ function parseRigShape(raw: Record<string, unknown>, partId: string, at: string)
   return shape
 }
 
+function boneSide(value: unknown, at: string): Pick<RigBone, 'side'> {
+  if (value === undefined || value === null) return {}
+  if (value === 'near' || value === 'far' || value === 'centre') return { side: value }
+  throw new Error(`${at}: near, far, centre 중 하나여야 합니다`)
+}
+
 function parseSkeleton(value: unknown, at: string): RigSkeleton {
   const raw = asRecord(value, at)
   const body = raw.body === null ? null : (['biped', 'quadruped', 'custom'] as const).find((b) => b === raw.body)
@@ -516,7 +526,8 @@ function parseSkeleton(value: unknown, at: string): RigSkeleton {
       parent: bone.parent === null ? null : asString(bone.parent, `${at}.bones[${i}].parent`),
       pivot: point(bone.pivot, `${at}.bones[${i}].pivot`),
       radius: asNumber(bone.radius, `${at}.bones[${i}].radius`),
-      partId: asString(bone.partId, `${at}.bones[${i}].partId`)
+      partId: asString(bone.partId, `${at}.bones[${i}].partId`),
+      ...boneSide(bone.side, `${at}.bones[${i}].side`)
     }
   })
   const ids = new Set(bones.map((b) => b.id))

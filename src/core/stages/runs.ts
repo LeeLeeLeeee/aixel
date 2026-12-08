@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset } from '../asset'
 import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
@@ -115,6 +116,10 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
   }
   await refuseHeld(ctx.asset.dir, 'edit')
+  // M10c: the 모형 stage takes an AI request on its draft only, as 「이유만 적고 다시」; the AI uses the mannequin tools.
+  if (ctx.id === MANNEQUIN_STAGE && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
+    throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
+  }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   if (task.kind === 'redo') {
@@ -176,7 +181,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       }
       const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
       if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
-      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion))]
+      // M10c: 05 keeps the newest 모형 next to the 04 version picked (the run refuses a model fitted to another 04).
+      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
     }
     if (!freshInput && ctx.id !== DESIGN) {
       const restart = await selectedRestartInput(ctx, old, latestAtStart)
@@ -234,7 +240,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
       baseDocument = draft.document
     } else {
-      const continuesDraft = ctx.id === TOUCH || (!!draft &&
+      const continuesDraft = ctx.id === TOUCH || ctx.id === MANNEQUIN_STAGE || (!!draft &&
         (ctx.id === '05-item' || ctx.id === '06-poses' || ((rigScript || directions) && !draft.origin?.pending)))
       const usesDraft = !(tileFinish && worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
         (redo?.kind !== 'restart' && continuesDraft))
