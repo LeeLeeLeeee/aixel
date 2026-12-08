@@ -168,8 +168,11 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const before = input.plan.rig.reconstructed ? await earlierArgs(input.asset, input.document, earlier, folder) : {}
   const placements = input.plan.rig.reconstructed ? await replayPlacements(input) : {}
   const cutCleanup = !!input.notices?.includes(MODEL_MOTION_NOTICES[0]) && !input.skipCutCleanup
+  const touchedShapes = cutCleanup ? hasRig(input.document).shapes.filter(({ touched }) => touched)
+    .map((shape) => `${shape.partId}.${variantOf(shape)}`) : []
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
-    keep, cuts: input.cuts, firstBuild, cutCleanup, ...before, ...placements, ...(input.notices?.length ? { notices: [...input.notices] } : {})
+    keep, cuts: input.cuts, firstBuild, cutCleanup, touchedShapes, ...before, ...placements,
+    ...(input.notices?.length ? { notices: [...input.notices] } : {})
   })
   const failures = await readFailures(result, input.document, input.notices)
   if (!result.files.includes('motions/motion.json')) throw new Error(failures.map(({ text }) => text).join('\n') || '리그 컷을 짓지 못했습니다.')

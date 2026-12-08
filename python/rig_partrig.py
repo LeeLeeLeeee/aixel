@@ -277,7 +277,10 @@ def build(root, out, scratch, args):
         return
     rig_ops.rigbuild(request, source, staged, known=known)
     if args.get("cutCleanup"):
-        images, changes = rig_cut_cleanup.build(staged, request["keep"])
+        touched = args.get("touchedShapes", [])
+        if not isinstance(touched, list) or any(not isinstance(key, str) for key in touched):
+            raise ValueError("손질한 모양 목록을 확인해 주세요.")
+        images, changes = rig_cut_cleanup.build(staged, request["keep"], touched)
         rig_ops.render_motion(staged, images)
         write_json(staged / "outline-check.json", outline_rules.check(staged, images=images))
         selected = set(args["cuts"]) if "cuts" in args else None

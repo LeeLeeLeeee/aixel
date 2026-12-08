@@ -7,10 +7,15 @@ import rig_outline_rules as outline
 from rig_plan_checks import MIN
 
 
-def clean(rig, comp, registered, keep):
+def clean(rig, comp, registered, keep, touched):
     sym, idx = comp['sym'], comp['idx']
     h, w = sym.shape
     tips = outline.part_tips(comp)
+    protected = np.zeros((h, w), dtype=bool)
+    for part in comp['placed']:
+        shape = rig.shape(part['key'])['raw']
+        if part['key'] in touched or shape['attachment'] in touched:
+            protected |= idx == part['rank']
     # A thin part cannot spare as many silhouette cells as the body. Use the same coverage
     # limit as the final drawing check and keep the ground and the tips fixed.
     clear_budget = [int((idx == part['rank']).sum() * (1 - MIN['shape'])) for part in comp['placed']]
@@ -97,7 +102,7 @@ def clean(rig, comp, registered, keep):
             improved = False
             for edits in dict.fromkeys(candidates(defects, stray, overlap=overlap)):
                 before = [(y, x, sym[y, x]) for y, x, _ in edits]
-                if any(color in preserve for _, _, color in before):
+                if any(protected[y, x] or color in preserve for y, x, color in before):
                     continue
                 for y, x, color in edits:
                     sym[y, x] = color
@@ -114,15 +119,18 @@ def clean(rig, comp, registered, keep):
                     sym[y, x] = color
 
 
-def build(folder, keep=()):
+def build(folder, keep=(), touched=()):
     rig = outline.Rig(folder)
     registered = outline.registered_faults(rig)
     images, changes = [], []
     keep = {color.lower() for color in keep}
+    touched = set(touched)
+    # Explicitly attached hand-drawn shapes can also be turned into new variants.
+    touched.update(f"__{key}" for key in list(touched))
     for parts in rig.frames():
         comp = rig.compose(parts)
         before = comp['sym'].copy()
-        clean(rig, comp, registered, keep)
+        clean(rig, comp, registered, keep, touched)
         after = comp['sym']
         patches = [{'x': int(x), 'y': int(y), 'before': rig.symbols.get(before[y, x]), 'after': rig.symbols.get(after[y, x])}
                    for y, x in np.argwhere(before != after)]
