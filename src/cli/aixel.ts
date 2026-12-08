@@ -16,6 +16,7 @@ import { runMigrate } from './commands/migrate'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 import { runExportPng } from './commands/export-png'
 import { runImportAseprite } from './commands/import-aseprite'
+import { CLEANUP_USAGE, runCleanup } from './commands/cleanup'
 
 const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
 
@@ -38,6 +39,7 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel migrate <라이브러리> <partrig 데이터 루트> <캐릭터 폴더 이름> --format partrig [--rig rig.json] [--profile 게임ID]
     라이브러리에 게임 프로필이 하나면 연결합니다. 여러 개면 --profile로 고릅니다.
       partrig 모양과 동작을 옮기고 손수정 Aseprite와 대조합니다.
+${CLEANUP_USAGE}
 ${AI_USAGE}`
 
 interface Parsed {
@@ -134,6 +136,7 @@ async function run(argv: string[]): Promise<void> {
       return runMigrate(need(positional, 0, '라이브러리 폴더'), need(positional, 1, '게임 사본 또는 partrig 데이터 폴더'), need(positional, 2, '에셋 이름'), options)
     case 'import-aseprite': return runImportAseprite(positional, options)
     case 'export-png': return runExportPng(positional, options)
+    case 'cleanup': return runCleanup(need(positional, 0, '라이브러리 폴더'), options)
     case 'list': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const rows = await summarizeAssets(lib)

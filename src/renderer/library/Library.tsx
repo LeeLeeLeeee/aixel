@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CleanupCard } from './CleanupCard'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
@@ -130,6 +131,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
               void window.aixel.currentLibrary().then(onResult)
             }} />
             <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <CleanupCard library={library} />
           </aside>
         ) : null}
       </div>

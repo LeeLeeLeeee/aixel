@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exists, writeFileAtomic } from './fsx'
 import { sha256 } from './hash'
@@ -29,12 +29,17 @@ export class BlobStore {
     return join(this.dir, blobFileName(ref))
   }
 
-  /** Stores bytes once. Writing the same bytes again returns the same ref and touches nothing. */
+  /**
+   * Stores bytes once. Writing the same bytes again returns the same ref and only renews the file time, so library
+   * cleanup's 24-hour grace for blobs not yet referenced (m7a-migrate.md 5절) starts again from this put.
+   */
   async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
     const normalized = ext.toLowerCase().replace(/^\./, '')
     if (!EXT.test(normalized)) throw new Error(`blob 확장자가 올바르지 않습니다: ${ext}`)
     const ref = { hash: sha256(bytes), ext: normalized }
-    if (await exists(this.path(ref))) return ref
+    const now = new Date()
+    // Fails when the file is not there (never stored, or just removed by cleanup): then it is written.
+    if (await utimes(this.path(ref), now, now).then(() => true, () => false)) return ref
     await writeFileAtomic(this.path(ref), bytes)
     return ref
   }
