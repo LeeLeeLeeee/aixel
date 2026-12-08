@@ -291,7 +291,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('01 디자인 v1 · 1배')
       await expect(page.locator('.pic-split .pic-tag').nth(1)).toHaveText('작업본 · 1배')
       const sizes = await page.locator('.pic-split img').evaluateAll((imgs) => imgs.map((img) => {
-        const el = img as HTMLImageElement
+        const el = img as unknown as { width: number; height: number; naturalWidth: number; naturalHeight: number }
         return [el.width === el.naturalWidth, el.height === el.naturalHeight]
       }))
       expect(sizes).toEqual([[true, true], [true, true]])

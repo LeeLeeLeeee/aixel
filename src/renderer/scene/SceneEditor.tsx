@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { SCENE_STAGES, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3 } from '../../shared/scene'
+import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3 } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
 import type { EditorTarget } from '../../shared/editor'
 import type { StageView } from '../../shared/stages'
@@ -74,6 +74,8 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const [materialIndex, setMaterialIndex] = useState(0)
   const [orbit, setOrbit] = useState<{ azimuth: number; elevation: number; zoom: number } | null>(null)
   const [preview, setPreview] = useState<PreviewState | null>(null)
+  // The stored preview's margin, depth and anchor checks (as 04 would report them), shown as notices before 04.
+  const [previewChecks, setPreviewChecks] = useState<{ hash: string; checks: SceneCheck[] } | null>(null)
   const [modelState, setModelState] = useState<{ hash: string; error: string | null } | null>(null)
   const [liveSize, setLiveSize] = useState({ width: 1, height: 1 })
   const [replaced, setReplaced] = useState<string | null>(null)
@@ -130,6 +132,11 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
 
   // The stored preview (library rows, stage screen) is drawn off-screen per settings hash; the editor asks once per hash.
   const settingsHash = view?.settingsHash ?? null
+  const checks = useMemo((): SceneCheck[] => [
+    ...(view?.checks ?? []),
+    ...(previewChecks && previewChecks.hash === settingsHash
+      ? previewChecks.checks.map((check) => ({ ...check, id: `preview-${check.id}`, level: 'warn' as const, text: `저장 미리보기 · ${check.text}` })) : [])
+  ], [view?.checks, previewChecks, settingsHash])
   useEffect(() => {
     if (!settingsHash) return
     let active = true
@@ -138,7 +145,13 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const state = await window.aixelScene.previewState(target)
       if (!active) return
       if (!state.ok) return setPreview({ hash: settingsHash, state: 'failed', error: state.error })
-      if (state.value?.stored) return setPreview({ hash: settingsHash, state: 'stored' })
+      if (state.value?.stored) {
+        setPreview({ hash: settingsHash, state: 'stored' })
+        // A stored preview answers at once with its checks.
+        const known = await window.aixelScene.preview(target, settingsHash)
+        if (active && known.ok) setPreviewChecks({ hash: settingsHash, checks: known.checks })
+        return
+      }
       if (requested.current.has(settingsHash)) {
         const failed = requested.current.get(settingsHash)
         return setPreview(failed ? { hash: settingsHash, state: 'failed', error: failed } : { hash: settingsHash, state: 'drawing' })
@@ -149,6 +162,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       requested.current.set(settingsHash, drawn.ok ? null : drawn.error)
       if (!active) return
       setPreview(drawn.ok ? { hash: settingsHash, state: 'stored' } : { hash: settingsHash, state: 'failed', error: drawn.error })
+      if (drawn.ok) setPreviewChecks({ hash: settingsHash, checks: drawn.checks })
     })()
     return () => { active = false }
   }, [target, settingsHash])
@@ -232,7 +246,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         ctx.fillRect(Math.round(point.x), Math.round(point.y) - 3, 1, 7)
       }
       ctx.strokeStyle = '#ff693d'
-      for (const check of view?.checks ?? []) {
+      for (const check of checks) {
         if (check.cut && (check.cut.direction !== dir.id || check.cut.frame !== cut)) continue
         for (const mark of check.marks) ctx.strokeRect(mark.x + 0.5, mark.y + 0.5, mark.width - 1, mark.height - 1)
       }
@@ -240,7 +254,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     } catch (e) {
       setError(message(e))
     }
-  }, [ready, shown, take, cut, dir, mode, orbit, liveSize, ground, anchor, view?.checks])
+  }, [ready, shown, take, cut, dir, mode, orbit, liveSize, ground, anchor, checks])
 
   // 재생: steps through the plan's cuts at each cut's own time.
   useEffect(() => {
@@ -640,9 +654,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             <p className="dim-text sc-line sc-problem">{problem ?? editWhy ?? ''}</p>
           </section>
           <section className="ed-side-sec ed-side-grow">
-            <div className="ed-side-head"><h2>검사</h2><span className="dim-text">{view ? `막음 ${view.checks.filter((c) => c.level === 'block').length} · 알림 ${view.checks.filter((c) => c.level === 'warn').length}` : '읽는 중'}</span></div>
+            <div className="ed-side-head"><h2>검사</h2><span className="dim-text">{view ? `막음 ${checks.filter((c) => c.level === 'block').length} · 알림 ${checks.filter((c) => c.level === 'warn').length}` : '읽는 중'}</span></div>
             <div className="sc-checks">
-              {view?.checks.length ? view.checks.map((check) => (
+              {checks.length ? checks.map((check) => (
                 <button key={check.id} type="button" className="sc-check" disabled={!check.cut} onClick={() => {
                   if (!check.cut) return
                   setDirection(check.cut.direction)

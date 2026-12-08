@@ -1,4 +1,5 @@
 import type { EditorTarget } from './editor'
+import type { ScenePreviewReply } from './sceneRuns'
 import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake } from './scene'
 
 /** Stages whose draft the 3D editor changes. 04 and 05 are made by the render script and only viewed. */
@@ -89,7 +90,7 @@ export interface AixelSceneApi {
   /** The stage's draft (or latest version when it has no draft): its scene settings hash and whether its preview is stored. Null when it has neither. */
   previewState(target: EditorTarget): Promise<Reply<ScenePreviewState | null>>
   /** Draws the stage's base-direction preview with the off-screen renderer (M9-tools' `sceneRender:preview`). `hash` is the scene settings hash. */
-  preview(target: EditorTarget, hash: string): Promise<{ ok: true; hash: string } | { ok: false; error: string }>
+  preview(target: EditorTarget, hash: string): Promise<ScenePreviewReply>
   /** 04/05: the render set of a version, or of the draft when `version` is null. Null when it holds no render yet. */
   renderSet(target: EditorTarget, version: number | null): Promise<Reply<SceneSetView | null>>
   /** 04/05: the confirmed 03 versions to render from. */
