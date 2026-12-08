@@ -209,8 +209,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const paintDesign = p.graph.method === 'paint' && stage.def.candidates
   // 3D (M9): 01–03 show the off-screen preview stored per settings; 04 and 05 show the rendered set.
   const scene = p.graph.method === SCENE_METHOD
-  const scenePreviewWords = useScenePreview(target, scene && SCENE_EDITOR_STAGES.includes(stage.def.id),
-    stage.draft?.documentHash ?? (stage.versions.at(-1) ? String(stage.versions.at(-1)!.version) : null),
+  const scenePreviewWords = useScenePreview(target, scene && SCENE_EDITOR_STAGES.includes(stage.def.id) ? stage.scene?.settingsHash ?? null : null,
+    (stage.draft ?? stage.versions.at(-1))?.preview === null,
     () => void window.aixelStages.openStage(target).then((r) => p.applyStage(r, stage.def.id)))
   const designRedos = new Map<string, string | null>()
   if (stage.def.candidates) {
@@ -747,7 +747,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (stopped?.state === 'failed') return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
     const lastRun = runs.find((r) => r.runId === latest?.runId)
     if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
-    return stage.redoWhy ?? ''
+    return stage.inputCopyWarnings?.join(' ') || (stage.redoWhy ?? '')
   })()
 
   // ── 그림 ──
@@ -1354,7 +1354,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
               </span>
               <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
               {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
-              <span className="ver-line">{v.exported ? '게임에 보낸 판' : `${formatDay(v.committedAt)} 확정`}</span>
+              <span className="ver-line">{v.exported ? '게임에 보낸 판' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}</span>
             </span>
           </button>
         )

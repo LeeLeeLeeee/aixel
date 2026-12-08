@@ -62,7 +62,7 @@ function InputRow({ root, input, change, why, onChoose }: {
       <div className="asset-input-actions">
         {change?.key && change.asset ? (
           <>
-            <p className="hint hint-warn">{change.asset.text}</p>
+            <p className="hint hint-warn">{change.asset.text}{change.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}</p>
             {selection ? <PicturePickFields set={selection.set} pick={selection.pick} onPick={(pick) => setSelection({ ...selection, pick })} /> : null}
             <div className="run-actions">
               <button type="button" className="btn btn-sm" disabled={!!why} onClick={() => void onChoose(change.key!, 'keep')}>그대로 쓰기</button>

@@ -47,6 +47,9 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await button('블록 캐릭터').click()
       await expect(page.locator('.asset-line')).toContainText('캐릭터 · 3D')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 다른 에셋을 거쳐 보냄')
+      // The stage picture of 01 is the off-screen preview: drawn once when missing, then shown without words.
+      await expect(page.locator('.pic-area .pic-tag').first()).toHaveText('작업본', { timeout: 20_000 })
+      await expect(page.locator('.pic-area .pic-empty')).toHaveCount(0)
       await button('직접 고치기').click()
 
       await expect(page.locator('h1')).toHaveText('01 모델 · 손질 화면')
@@ -267,7 +270,32 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await page.getByRole('button', { name: '라이브러리' }).first().click()
       await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · v1' })
       await expect(page.getByText('시작 그림 · e')).toBeVisible()
+      await page.getByLabel('요청 글', { exact: true }).fill('3D 렌더를 옮긴 블록 캐릭터')
+      await page.getByLabel(/^이름/).fill('픽셀 블록')
+      await page.getByRole('button', { name: '에셋 만들기' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+      await expect(page.locator('.cand')).toHaveCount(1, { timeout: 15_000 })
+      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 v1 · e · 1번째 컷')
       if (shots) await page.screenshot({ path: join(shots, 'scene-01-pick-1280.png') })
+      await page.locator('.cand').first().click()
+      await page.getByRole('button', { name: '시안 1로 확정' }).click()
+      await page.locator('.strip-box', { hasText: '02 픽셀' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('02 픽셀')
+      await button('실행').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
+      await button('받아들이기').click()
+
+      // 02 at 1×: the 3D render (01 v1) beside the pixel result, as the game would show them.
+      await expect(page.locator('.strip-box', { hasText: '02 픽셀' })).toContainText('작업본')
+      await button('1배 나란히').click()
+      await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('01 디자인 v1 · 1배')
+      await expect(page.locator('.pic-split .pic-tag').nth(1)).toHaveText('작업본 · 1배')
+      const sizes = await page.locator('.pic-split img').evaluateAll((imgs) => imgs.map((img) => {
+        const el = img as HTMLImageElement
+        return [el.width === el.naturalWidth, el.height === el.naturalHeight]
+      }))
+      expect(sizes).toEqual([[true, true], [true, true]])
+      if (shots) await page.screenshot({ path: join(shots, 'scene-02-one-to-one-1280.png') })
     } finally {
       await app.close()
     }
