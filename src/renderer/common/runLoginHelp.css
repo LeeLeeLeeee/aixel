@@ -1,7 +1,7 @@
 .run-login { display: grid; gap: 4px; min-width: 0; }
 .run-login p.run-login-copy {
   margin: 0;
-  block-size: 3lh;
+  max-block-size: 2lh;
   overflow: auto;
   overflow-wrap: anywhere;
   font-size: 13px;

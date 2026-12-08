@@ -230,6 +230,8 @@ function depthOrder(rig: ModelRig, map: Map<string, string>, rest: Map<string, S
   return Object.fromEntries(order.map((i, rank) => [rig.parts[i].id, rank]))
 }
 
+export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다. 이 뼈를 움직이려면 컷을 지은 뒤 「편집기에서 손질」을 열어 해당 뼈의 자세를 바꾸세요.'
+
 /**
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
@@ -248,7 +250,7 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
   if (!rootBone) throw new Error('뼈대에 부모 없는 뼈가 없습니다')
   const notes: string[] = []
   const unmapped = skeleton.bones.filter((b) => !map.has(b.id)).map((b) => partLabel(b.id))
-  if (unmapped.length) notes.push(`모형에 없는 뼈 ${unmapped.length}개(${unmapped.join(', ')})는 기준 각도로 두고 부모를 따릅니다`)
+  if (unmapped.length) notes.push(`모형에 없는 뼈 ${unmapped.length}개(${unmapped.join(', ')})는 기준 각도로 두고 부모를 따릅니다. ${UNMAPPED_BONES_GUIDE}`)
   const across = camera.r.z
   const sideways = Math.abs(across) >= TRAVEL_ACROSS
   if (motion.travel !== 0 && !sideways) notes.push('이 방향은 제자리 이동 검사를 하지 않습니다')

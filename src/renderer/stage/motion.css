@@ -62,12 +62,14 @@
 .motion-tabs .btn { display: grid; gap: 2px; text-align: left; }
 .motion-picked { font-size: 11px; color: var(--muted); }
 .motion-unpicked { visibility: hidden; }
-.motion-status-slot { block-size: 8.75rem; display: grid; grid-template-rows: 2.6rem minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
+.motion-status-slot { block-size: 6.75rem; display: grid; grid-template-rows: 2.1rem minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
+.motion-status-slot > .run-login { align-self: start; max-block-size: 100%; overflow: auto; }
 .motion-status-copy, .motion-form-status { margin: 0; overflow: auto; overflow-wrap: anywhere; }
 .motion-form-status { block-size: 2lh; }
 .motion-rejection { display: flex; align-items: start; gap: 8px; }
 .motion-rejection button { flex: none; }
 .motion-rejection p { margin: 0; max-block-size: 3lh; overflow: auto; }
-.motion-confirm-help { block-size: 5.75rem; overflow: auto; }
+.motion-confirm-help { block-size: 2.5rem; overflow: auto; }
+.motion-confirm-help > p { margin: 0; }
 .motion-model-notes { max-block-size: 6lh; overflow: auto; overflow-wrap: anywhere; }
 .motion-cut-notes { block-size: 3lh; margin-bottom: 0; }

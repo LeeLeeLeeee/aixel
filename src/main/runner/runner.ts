@@ -7,7 +7,6 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import type {
   RunAcceptRequest,
@@ -679,9 +678,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return finishFailed(l, errorText(error), null)
     }
     const accountVariable = ACCOUNT_ENV[choice.tool]
-    if (accountVariable) {
-      l.record.view = { ...l.record.view, accountHome: env[accountVariable] || join(homedir(), `.${choice.tool}`) }
-    }
+    const accountOverride = accountVariable && env[accountVariable]
+    if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
     const spec: LaunchSpec = {
       prompt: method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '',
       cwd: l.workDir,

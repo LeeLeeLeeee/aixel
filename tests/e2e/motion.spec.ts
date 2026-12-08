@@ -34,12 +34,18 @@ test('plans and accepts a motion, then opens the cut-specific request from the e
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
     const reviewCalls = join(temp, 'review-calls.txt')
+    const reviewLoggedOut = join(temp, 'review-logged-out')
+    const account = join(temp, 'claude-config')
     const reviewResult = JSON.stringify({
       type: 'result', subtype: 'success',
       result: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] })
     })
     // A picture-only review opens each picture it may read (its Read(/<path>) rules) before answering.
     await writeFile(join(temp, 'claude'), `#!/bin/sh
+if [ -f "$AIXEL_TEST_REVIEW_LOGGED_OUT" ]; then
+  printf 'Not logged in. Please run /login\\n' >&2
+  exit 1
+fi
 printf '%s\\n' "$$" >> "$AIXEL_TEST_REVIEW_CALLS"
 n=0
 for a in "$@"; do
@@ -54,7 +60,10 @@ printf '%s\\n' '${reviewResult}'
 `, { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
-      env: { ...process.env, AIXEL_LIBRARY: lib.root, AIXEL_TEST_REVIEW_CALLS: reviewCalls, PATH: `${temp}${delimiter}${process.env.PATH ?? ''}` }
+      env: {
+        ...process.env, AIXEL_LIBRARY: lib.root, CLAUDE_CONFIG_DIR: account, AIXEL_TEST_REVIEW_CALLS: reviewCalls,
+        AIXEL_TEST_REVIEW_LOGGED_OUT: reviewLoggedOut, PATH: `${temp}${delimiter}${process.env.PATH ?? ''}`
+      }
     })
     try {
       expect(await realpath(await app.evaluate(({ app }) => app.getPath('userData')))).toBe(await realpath(userData))
@@ -84,6 +93,13 @@ printf '%s\\n' '${reviewResult}'
       await page.getByRole('button', { name: 'Claude에게 검토 요청' }).click()
       await expect(page.getByText('두 번 모두 짚은 곳', { exact: false })).toBeVisible({ timeout: 20000 })
       expect(new Set((await readFile(reviewCalls, 'utf8')).trim().split('\n')).size).toBe(2)
+      await expect(page.getByRole('button', { name: '동작 확정' })).toBeEnabled()
+      await writeFile(reviewLoggedOut, '')
+      await page.getByRole('button', { name: 'Claude에게 검토 요청' }).click()
+      const status = page.getByRole('region', { name: '동작 상태' })
+      await expect(status).toContainText('Not logged in')
+      await expect(status).toContainText(account)
+      await expect(status).toContainText('CLAUDE_CONFIG_DIR을 이 폴더로 지정하고')
       await expect(page.getByRole('button', { name: '동작 확정' })).toBeEnabled()
       await page.getByRole('button', { name: '동작 확정' }).click()
       await expect(page.getByText('가볍게 뛰기 v1을 확정했습니다.')).toBeVisible()

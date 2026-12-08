@@ -86,7 +86,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           <MotionDetail key={stageId} {...props} stageId={stageId} onSummaryChange={refresh} />
         ) : list ? (
           <>
-            {list.models ? <ModelMotion models={list.models} onCreate={async (request) => {
+            {list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
               const created = await window.aixelMotions.fromModel({ root, assetId }, request)
               onOpen(created.stageId)
             }} /> : null}
@@ -147,13 +147,20 @@ function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number 
 }
 
 /** 「모형 동작에서」 (M10d): a confirmed library motion becomes this character's rig motion plan. */
-function ModelMotion({ models, onCreate }: { models: NonNullable<MotionList['models']>; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
+function ModelMotion({ models, motions, onCreate }: { models: NonNullable<MotionList['models']>; motions: MotionSummary[]; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
   const [motionId, setMotionId] = useState(models.options[0]?.id ?? '')
   const [nameOverride, setNameOverride] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const chosen = models.options.find((option) => option.id === motionId) ?? models.options[0]
-  const name = nameOverride ?? chosen?.name ?? ''
+  const baseName = chosen?.name.slice(0, 80) ?? ''
+  const used = new Set(motions.map(({ name }) => name.toLowerCase()))
+  let suggestedName = baseName
+  for (let number = 2; used.has(suggestedName.toLowerCase()); number++) {
+    const suffix = ` ${number}`
+    suggestedName = `${baseName.slice(0, 80 - suffix.length)}${suffix}`
+  }
+  const name = nameOverride ?? suggestedName
   const why = models.why ?? (busy ? '모형 동작을 컷마다 옮기는 중입니다…' : !name.trim() ? '동작 이름을 적어 주세요.' : null)
   return (
     <form className="motion-card motion-request" aria-label="모형 동작에서" onSubmit={(event) => {
@@ -303,10 +310,10 @@ function MotionDetail({
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
   const rejection = needsFrames && !pending && !loginRun ? poseRejected : null
   const runStatus = run?.failure ? [run.failure.reason, run.failure.detail].filter(Boolean).join(' · ') : run?.cancelReason
-  const statusText = loginRun ? runStatus : status ?? runStatus
+  const statusText = status ?? runStatus
   const confirmHelp = (
     <div className="motion-confirm-help">
-      {failedReview ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : !view.review ? (
+      {failedReview ? <RunLoginHelp key={loginRun.runId} run={loginRun} compact /> : !view.review ? (
         <p className="hint">{needsFrames ? '컷을 만들고 그림 검토를 마치면 확정할 수 있습니다.' : '그림 검토를 마치면 확정할 수 있습니다.'}</p>
       ) : null}
     </div>
@@ -369,9 +376,7 @@ function MotionDetail({
         return left
       }} />
       {view.model?.notes.length ? <ul className="motion-model-notes" aria-label="모형 동작 알림" tabIndex={0}>{view.model.notes.map((note) => (
-        <li key={note}>{note}{note.startsWith('모형에 없는 뼈 ') ? (
-          <>. 이 알림은 짓기를 막지 않습니다. 이 뼈를 움직이려면 컷을 지은 뒤 「편집기에서 손질」을 열어 해당 뼈의 자세를 바꾸세요.</>
-        ) : null}</li>
+        <li key={note}>{note}</li>
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
@@ -538,7 +543,7 @@ function MotionDetail({
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
                 )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
-                <button type="button" className="btn" disabled={!canRun || !view.canConfirm || !!failedReview} onClick={() => void act(async () => {
+                <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
                   const next = await window.aixelMotions.confirm(target, view.draftHash!)
                   setView(next)
                   setStatus(motionConfirmedText(next.name, next.version))

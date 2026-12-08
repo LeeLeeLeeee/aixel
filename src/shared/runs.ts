@@ -135,8 +135,8 @@ export interface RunView {
   /** The run's last report (남긴 말), or null. */
   message: string | null
   failure: RunFailure | null
-  /** The CLI configuration folder used at launch, including an inherited override. */
-  accountHome?: string
+  /** The CLI configuration folder explicitly set in the launch environment, if any. */
+  accountOverride?: string
   /** Set for `canceled`: 사람이 취소함, 다시 요청으로 끊음. */
   cancelReason: string | null
   /** Set for `done`. */

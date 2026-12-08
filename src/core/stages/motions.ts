@@ -8,6 +8,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
+import { UNMAPPED_BONES_GUIDE } from '../methods/pixel/modelPose'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
@@ -172,7 +173,10 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const newer = settings.model ? await modelUpdate(asset, settings.model) : null
   const model = settings.model && {
     motionId: settings.model.motionId, version: settings.model.version,
-    latest: newer && { name: newer.name, version: newer.latest }, notes: settings.model.notes,
+    latest: newer && { name: newer.name, version: newer.latest },
+    // Earlier motion.json files saved just the first sentence of this notice.
+    notes: settings.model.notes.map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
+      ? `${note}. ${UNMAPPED_BONES_GUIDE}` : note),
     cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
     blocks: settings.model.blocks ?? [],
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => [])

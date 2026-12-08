@@ -1496,12 +1496,13 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
       <ol className="strip-row">
         {stages.map((s, i) => {
           const chip = stageChip(s, stageRun(s, runs), stages)
+          const direction = partsStageDirection(s.def.id)
           return (
-            <li key={s.def.id} className="strip-item">
+            <li key={s.def.id} className={direction ? 'strip-item strip-item-direction' : 'strip-item'}>
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
               <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
-                  {s.def.label}
+                  {direction ? <span className="strip-direction-name">08 {RIG_DIRECTION_WORDS[direction]}</span> : s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">

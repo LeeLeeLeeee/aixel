@@ -50,6 +50,9 @@
 .strip-item:first-child {
   flex-basis: 172px;
 }
+.strip-item-direction {
+  min-width: 9rem;
+}
 .strip-arrow {
   flex: none;
   width: 24px;
@@ -815,4 +818,4 @@
 }
 
 .stage-review-status { block-size: 3lh; overflow: auto; overflow-wrap: anywhere; }
-.stage-review-login { block-size: 5.75rem; overflow: auto; }
+.stage-review-login { block-size: 4.5rem; overflow: auto; }

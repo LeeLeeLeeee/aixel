@@ -26,7 +26,7 @@ import type { MotionDoc } from '../../src/shared/mannequinMotion'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
-const NAME = '모형 걷기'
+const NAME = '걷기'
 const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
 
 function box(): Rgba {
@@ -129,9 +129,11 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const env = { ...process.env }
+    delete env.CLAUDE_CONFIG_DIR
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
-      env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+      env: { ...env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` }
     })
     try {
       const page = await app.firstWindow()
@@ -141,6 +143,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
       const reopen = async (): Promise<void> => {
         await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+        await expect(page.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
       const banner = page.getByRole('group', { name: '모형 동작의 새 판' })
@@ -158,7 +161,6 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await button('동작').first().click()
       const form = page.getByRole('form', { name: '모형 동작에서' })
       await expect(form.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기')
-      await form.getByLabel('가져온 동작 이름', { exact: true }).fill(NAME)
       await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
       await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
@@ -180,18 +182,28 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await shot(page, '02-built')
       await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
       const heading = page.locator('.motion-pictures').first()
-      const beforeFailure = await heading.boundingBox()
+      const pictureY = async (width: number): Promise<number | undefined> => {
+        await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
+        return (await heading.boundingBox())?.y
+      }
+      const beforeNarrow = await pictureY(900)
+      const beforeWide = await pictureY(1440)
+      expect(beforeNarrow).toBeDefined()
+      expect(beforeWide).toBeDefined()
       await button('Claude에게 검토 요청').click()
       const status = page.getByRole('region', { name: '동작 상태' })
       await expect(status).toContainText('Not logged in', { timeout: 120_000 })
       await expect(status).toContainText('Claude · 계정')
+      await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
+      await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
       await expect(status.getByRole('button', { name: '설정 열기' })).toBeVisible()
       const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
       await expect(confirm).toBeDisabled()
       const confirmHelp = page.locator('.motion-confirm-help')
       await expect(confirmHelp.getByRole('button', { name: '다시 하기' })).toBeVisible()
-      const afterFailure = await heading.boundingBox()
-      expect(afterFailure?.y).toBe(beforeFailure?.y)
+      await expect(confirmHelp).toContainText('위 동작 상태의 안내에 따라 로그인하세요.')
+      expect(await pictureY(900)).toBe(beforeNarrow)
+      expect(await pictureY(1440)).toBe(beforeWide)
       await writeFile(login, '')
       await confirmHelp.getByRole('button', { name: '다시 하기' }).click()
       await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
