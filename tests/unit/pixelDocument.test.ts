@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createAsset } from '../../src/core/asset'
-import { applyValueChange } from '../../src/core/edits'
+import { applyValueChange, isValueChange } from '../../src/core/edits'
 import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { currentCutCleanup, cutCleanupSource, renderFrame } from '../../src/core/methods/pixel/render'
@@ -125,7 +125,7 @@ describe('pixel document', () => {
       frames: [{ id: 'f1', durationMs: 100 }, { id: 'f2', durationMs: 100 }], tags: [], layers: [layer]
     })
     const [stroke] = await paintShape(doc, ctx, layer.id, shape.id, [{ x: 0, y: 0, before: RED, after: paintColor }], { mode: 'motion' })
-    if (stroke.type !== 'value') throw new Error('모양 변경 기록이 없습니다')
+    if (!stroke || !isValueChange(stroke)) throw new Error('모양 변경 기록이 없습니다')
     const painted = applyValueChange(doc, stroke, 'forward')
     const paintedLayer = findRigLayer(painted)!
     expect(currentCutCleanup(paintedLayer, 'f1')?.cells).toEqual([patch(2, 1)])
@@ -138,7 +138,7 @@ describe('pixel document', () => {
     expect(applyValueChange(painted, stroke, 'backward')).toEqual(doc)
 
     const [erase] = await paintShape(painted, ctx, layer.id, shape.id, [{ x: 1, y: 0, before: RED, after: null }], { mode: 'motion' })
-    if (erase.type !== 'value') throw new Error('모양 변경 기록이 없습니다')
+    if (!erase || !isValueChange(erase)) throw new Error('모양 변경 기록이 없습니다')
     const erased = applyValueChange(painted, erase, 'forward')
     expect(currentCutCleanup(findRigLayer(erased)!, 'f1')?.cells).toEqual([])
     expect(currentCutCleanup(findRigLayer(erased)!, 'f2')?.cells).toEqual([patch(2, 2)])
