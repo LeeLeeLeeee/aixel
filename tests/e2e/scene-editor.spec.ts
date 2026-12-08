@@ -192,10 +192,11 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
     const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
     const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
       frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
+    const slowWalk = { ...walk, id: 'walk-slow', frames: walk.frames.map((frame) => ({ ...frame, durationMs: 180 })) }
     // 03 v1 draws the model at scale 1, which cuts the head (a margin check that names its cut); v2 keeps the fitted import scale.
     await camera.createDraft({ ...model, model: { ...model.model, scale: 1 }, takes: [...model.takes, walk] }, 'human')
     await camera.commitVersion('human')
-    await camera.replaceDraft({ ...model, takes: [...model.takes, walk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
+    await camera.replaceDraft({ ...model, takes: [...model.takes, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
     await camera.commitVersion('human')
 
     const app = await electron.launch({
@@ -209,17 +210,19 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await button('단계 보기').click().catch(() => undefined)
       await page.getByRole('button', { name: /04 렌더/ }).first().click()
 
-      const render = async (version: string, take: RegExp): Promise<void> => {
+      const render = async (version: string, take: RegExp, takeId?: string): Promise<void> => {
         await page.getByLabel('입력 판').selectOption({ label: version })
         await expect(page.getByLabel('계획')).toContainText(take)
+        if (takeId) await page.getByLabel('계획').selectOption(takeId)
         await page.getByLabel('범위').selectOption('all')
         await page.getByLabel('까닭').fill('시험 렌더')
         await button('렌더 실행').click()
         await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
         await button('받아들이기').click()
-        await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · ', { timeout: 10_000 })
+        await expect(page.locator('.scene-player .pic-tag').last()).toContainText('작업본 · ', { timeout: 10_000 })
       }
       await expect(page.locator('.scene-player-why')).toHaveText('아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.')
+      await expect(page.locator('.scene-render-cut-why')).toHaveText('전체 렌더는 모든 방향과 컷을 그립니다.')
       await expect(button('렌더 실행')).toBeEnabled()
       await render('03 조명과 카메라 v1', /still · 정지/)
 
@@ -261,6 +264,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await page.getByLabel('입력 판').selectOption({ label: '03 조명과 카메라 v1' })
       await expect(page.locator('.card .why-slot').filter({ hasText: '같은 03 판에서만' })).toBeVisible()
       await page.getByLabel('입력 판').selectOption({ label: '03 조명과 카메라 v2' })
+      await expect(page.locator('.scene-render-cut-why')).toHaveText('이 방향에는 컷이 하나입니다.')
       await page.locator('.scene-render-cut select').first().selectOption('s')
       await page.getByLabel('까닭').fill('남쪽 컷만 다시')
       await button('고른 컷 다시 렌더').click()
@@ -282,6 +286,26 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await expect(tag).toContainText('컷 1/3', { timeout: 2_000 })
       await button('재생 켬').click()
       if (shots) await page.screenshot({ path: join(shots, 'scene-05-play-1280.png') })
+
+      // Compare two motion sets at 1280px. Both players keep their full controls within their own width.
+      await page.locator('.confirm-card .btn-primary').click()
+      await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await render('03 조명과 카메라 v2', /walk-slow · 동작/, 'walk-slow')
+      await page.locator('button.ver-card').filter({ hasText: /^v1\b/ }).click()
+      const bars = page.locator('.scene-compare .scene-player-bar')
+      await expect(bars).toHaveCount(2)
+      await expect(button('밀어 보기')).toBeHidden()
+      await expect(bars.locator('.scene-player-dir')).toHaveCount(8)
+      for (const bar of await bars.all()) {
+        const bounds = (await bar.boundingBox())!
+        for (const control of await bar.getByRole('button').all()) {
+          const box = (await control.boundingBox())!
+          expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+          expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+        }
+      }
+      await bars.last().getByRole('button', { name: '다음 컷' }).click()
+      await expect(page.locator('.scene-compare .pic-tag').last()).toContainText('컷 2/3 · 180ms')
 
       // A pixel character takes the confirmed 04 set as its design input; 01 starts from the base PNG.
       await page.getByRole('button', { name: '라이브러리' }).first().click()

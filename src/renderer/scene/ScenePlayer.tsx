@@ -71,6 +71,7 @@ export function ScenePlayer(p: {
     : loaded.error ? `렌더 세트를 읽지 못했습니다. ${loaded.error}`
     : !set ? '아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.' : null
   const cutWhy = waitWhy ?? (count < 2 ? '정지 세트는 컷이 하나입니다.' : null)
+  const status = cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')
   const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} ${row.id} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   return (
@@ -78,23 +79,27 @@ export function ScenePlayer(p: {
       <Single src={cut?.png ?? null} label={`${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`} marks={sameCut ? p.open!.marks : []}
         backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
       <div className="scene-player-bar">
-        <span className="scene-player-label">방향</span>
-        {(set?.directions ?? []).map(({ id }) => (
-          <button key={id} type="button" className="btn btn-sm scene-player-dir" aria-pressed={row?.id === id}
-            style={row?.id === id ? { background: '#404040', color: '#fff' } : undefined}
-            onClick={() => { setDirection(id); setPlaying(false) }}>
-            {DIRECTION_WORDS[id]}{id === set?.baseDirection ? ' 기준' : ''}
+        <div className="scene-player-directions">
+          <span className="scene-player-label">방향</span>
+          {(set?.directions ?? []).map(({ id }) => (
+            <button key={id} type="button" className="btn btn-sm scene-player-dir" aria-pressed={row?.id === id}
+              style={row?.id === id ? { background: '#404040', color: '#fff' } : undefined}
+              onClick={() => { setDirection(id); setPlaying(false) }}>
+              {DIRECTION_WORDS[id]}{id === set?.baseDirection ? ' 기준' : ''}
+            </button>
+          ))}
+        </div>
+        <div className="scene-player-controls">
+          <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(-1)}>이전 컷</button>
+          <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(1)}>다음 컷</button>
+          <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={playing} disabled={!!cutWhy} onClick={() => setPlaying(!playing)}>
+            재생 {playing ? '켬' : '끔'}
           </button>
-        ))}
-        <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(-1)}>이전 컷</button>
-        <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(1)}>다음 컷</button>
-        <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={playing} disabled={!!cutWhy} onClick={() => setPlaying(!playing)}>
-          재생 {playing ? '켬' : '끔'}
-        </button>
-        <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={oneToOne} disabled={!!waitWhy} onClick={() => setOneToOne(!oneToOne)}>
-          1배 보기 {oneToOne ? '켬' : '끔'}
-        </button>
-        <span className="scene-player-why">{cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')}</span>
+          <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={oneToOne} disabled={!!waitWhy} onClick={() => setOneToOne(!oneToOne)}>
+            1배 보기 {oneToOne ? '켬' : '끔'}
+          </button>
+        </div>
+        <span className="scene-player-why" title={cutWhy ?? undefined}>{status}</span>
       </div>
     </div>
   )
