@@ -327,6 +327,9 @@ h1 {
   flex: none;
   width: 384px;
   overflow: auto;
+  /* The scroll bar's room is kept from the start: cards that load late (자세와 동작, 몸 틀) would otherwise bring the
+     bar in, narrow every card and move the buttons below them (M11d-2: 「지우기」 of 라이브러리 정리). */
+  scrollbar-gutter: stable;
   padding: 20px 24px;
   border-left: 1px solid #262626;
 }
