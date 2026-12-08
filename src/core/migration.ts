@@ -23,7 +23,7 @@ import { parsePixelDocument, type PixelDocument } from './methods/pixel/document
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import {
   buildGameCharacter, compareCharacterBundle, countDifferentCells, findRegisteredDir, LOCK_FILE, MigrationDeferred as Deferred,
-  readGameCharacter, type GameCharacterRead, type GameCharacterSource, type MigrationDifference
+  MissingMigrationProfile, readGameCharacter, type GameCharacterRead, type GameCharacterSource, type MigrationDifference
 } from './migrate'
 import { buildGameKind, compareKindBundle, findLinked, isMigratedKind, readGameKind, type KindFinding, type KindLinks, type KindRead } from './migrateKinds'
 import { buildPartrig, comparePartrig, partrigFiles, type PartrigSource } from './migratePartrig'
@@ -606,6 +606,10 @@ async function prepareLocked(lib: Library, request: MigrationPrepareRequest, opt
   if ('deferred' in source) return { ok: false, deferred: source.deferred }
   const root = await realpath(resolve(request.sourceRoot))
   const { destination } = request.source
+  const gameId = destination.mode === 'rehearsal' ? undefined : request.gameId
+  if (destination.mode !== 'rehearsal' && !gameId) {
+    return defer('prepare', 'missing-profile', '이전 요청에 게임 ID가 없습니다.', 'game-workbench를 업데이트한 뒤 「다시 조사」를 누르세요.')
+  }
   const hold: MigrationHold = {
     planId, entryId, sourceRoot: root, state: 'preparing', heldAt: new Date().toISOString(), exportVersion: 1,
     ...(destination.mode === 'registered' ? { registeredDir: destination.registeredDir } : {})
@@ -615,7 +619,7 @@ async function prepareLocked(lib: Library, request: MigrationPrepareRequest, opt
     ...(lastEdit && basis ? { beforePublish: (staged: string) => writeJsonAtomic(choicePath(staged), { lastEdit, basis } satisfies Choice) } : {})
   })
   try {
-    if (source.read.kind === 'partrig') await buildPartrig(lib, source.read.source, reserved())
+    if (source.read.kind === 'partrig') await buildPartrig(lib, { ...source.read.source, gameId }, reserved())
     else if (source.read.kind === 'kind') {
       const { read } = source.read
       if (read.differences.length) return { ok: false, deferred: kindDiffers(read) }
@@ -623,15 +627,17 @@ async function prepareLocked(lib: Library, request: MigrationPrepareRequest, opt
       if ('missing' in links) {
         return defer('prepare', 'missing-source', links.why, `「${links.missing}」 항목을 먼저 준비한 뒤 「다시 조사」를 누르세요.`)
       }
-      await buildGameKind(lib, read, links.found, { reserved: reserved(kindSource(read).basis) })
+      await buildGameKind(lib, read, links.found, { gameId, reserved: reserved(kindSource(read).basis) })
     } else {
       const { read } = source.read
       if (read.differences.length) return { ok: false, deferred: characterDiffers(read) }
-      // The library's one game profile is linked, as `aixel migrate` does; several profiles stop with a reason.
       const basis = characterSource(read, request.source.originalPath, destination.mode === 'registered' ? destination.makerDir : null).basis
-      await buildGameCharacter(lib, read, { reserved: reserved(basis) })
+      await buildGameCharacter(lib, read, { gameId, reserved: reserved(basis) })
     }
   } catch (error) {
+    if (error instanceof MissingMigrationProfile) {
+      return defer('prepare', 'missing-profile', error.message, '이전에 쓸 라이브러리에 이 게임의 프로필을 쓴 뒤 「다시 조사」를 누르세요.')
+    }
     if (error instanceof Deferred) {
       return defer('prepare', 'comparison-differs', `옮긴 결과가 마지막 손수정본과 다릅니다.\n${differencesText(error.differences)}`, '손수정본과 맞지 않는 부위·컷을 고친 뒤 「다시 조사」를 누르세요.')
     }

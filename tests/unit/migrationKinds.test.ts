@@ -8,7 +8,7 @@ import { parseAsepriteForComparison } from '../../src/core/methods/pixel/aseprit
 import { compare, prepare, survey } from '../../src/core/migration'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
 import { openStage } from '../../src/core/stages'
-import type { MigrationCommandResult, MigrationEntryRequest, MigrationSurveyResult } from '../../src/shared/migration'
+import type { MigrationCommandResult, MigrationPrepareRequest, MigrationSurveyResult } from '../../src/shared/migration'
 import { tempDir, tempLibrary } from './helpers'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -79,20 +79,20 @@ async function surveyed(lib: Library, game: string): Promise<MigrationSurveyResu
   return value(await survey({ source: { mode: 'game', root: game, gameId: 'g' }, library: { root: lib.root, libraryId: lib.info.libraryId }, reservedElsewhere: [] }))
 }
 
-function request(lib: Library, game: string, entries: MigrationSurveyResult, name: string, assetId: string): MigrationEntryRequest {
+function request(lib: Library, game: string, entries: MigrationSurveyResult, name: string, assetId: string): MigrationPrepareRequest {
   const entry = entries.entries.find((e) => e.source.name === name)
   if (!entry) throw new Error(`no ${name}`)
-  return { library: { root: lib.root, libraryId: lib.info.libraryId }, sourceRoot: game, planId: 'plan-1', entryId: name, assetId, source: entry.source }
+  return { library: { root: lib.root, libraryId: lib.info.libraryId }, sourceRoot: game, gameId: 'g', planId: 'plan-1', entryId: name, assetId, source: entry.source }
 }
 
-async function prepareAndCompare(req: MigrationEntryRequest) {
+async function prepareAndCompare(req: MigrationPrepareRequest) {
   const prepared = value(await prepare(req, options))
   return { prepared, comparison: value(await compare({ ...req, prepared })) }
 }
 
 describe('M7a 소품, 재질, 타일셋 이전', () => {
   it('조사는 세 종류를 확인할 검사와 함께 대기로 두고, 타일셋은 재질을 참조로 적습니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     const byName = Object.fromEntries((await surveyed(lib, game)).entries.map((e) => [e.source.name, e]))
     expect(byName.rock).toMatchObject({ status: { state: 'pending' }, source: { kind: 'prop', destination: { mode: 'registered', makerDir: 'art/make/rock' } } })
@@ -103,16 +103,17 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
   })
 
   it('소품은 04와 05 마무리(기준점, 충돌 영역)로 옮겨 묶음이 게임 파일과 같습니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'rock', ID.rock))
+    expect((await openAsset(lib, ID.rock)).meta.profile).toEqual({ gameId: 'g', version: 1 })
     expect(prepared.heads).toEqual([{ state: 'confirmed', stageId: '04-touch', version: 1 }, { state: 'confirmed', stageId: '05-prop', version: 1 }])
     expect(comparison.results.every(({ result }) => result === 'same')).toBe(true)
     expect(await readJson(join(lib.root, ...`assets/${ID.rock}/migration/bundle/prop.json`.split('/')))).toEqual({ footprint: [1, 1], tileSize: 8, anchor: [4, 16], collision: { x: 1, y: 13, width: 6, height: 3 } })
   })
 
   it.skipIf(!pythonPath)('제작 설정 없이 등록한 맵의 시점과 소품·재질·타일셋 자료로 확정판을 복원합니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     await Promise.all(['rock', 'stone', 'tiles'].map((name) => rm(join(game, 'art', 'make', name, 'spec.json'))))
     const reg = join(game, 'assets', 'characters')
@@ -148,7 +149,7 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
   })
 
   it.skipIf(!pythonPath)('재질과 타일셋은 05 확정값으로 옮기고, 타일셋은 먼저 옮긴 재질 에셋에 이어집니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     const entries = await surveyed(lib, game)
     const tiles = request(lib, game, entries, 'tiles', ID.tiles)
@@ -167,7 +168,7 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
   })
 
   it.skipIf(!pythonPath)('aixel 검사가 다시 센 값이 게임 tileset.json과 다르면 그 검사를 different로 둡니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     const path = join(game, 'assets', 'characters', 'tiles', 'tileset.json')
     await writeJsonAtomic(path, { ...await readJson(path) as Record<string, unknown>, pairs: 127 })
@@ -180,7 +181,7 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
   })
 
   it('등록 그림과 다른 손질본은 보류하고, 등록 그림을 고르면 그 손질본을 빼고 옮깁니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await kindsGame()
     const stale = blankImage(8, 16)
     paste(stale, solid(4, 4, LAVA), 2, 12)
@@ -204,7 +205,7 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
     const fixture = join(process.cwd(), 'tests', 'fixtures', 'm1-pixel.aseprite')
     const { document } = parseAsepriteForComparison(await readFile(fixture))
     for (const pick of ['assets/characters/hero/idle.aseprite', 'assets/characters/hero/idle.png']) {
-      const lib = await tempLibrary()
+      const lib = await tempLibrary('g')
       const game = await tempDir()
       await writeFile(join(game, 'project.godot'), '')
       const hero = join(game, 'assets', 'characters', 'hero')
@@ -288,7 +289,7 @@ async function itemsWallsGame() {
 
 describe('M7a 아이템, 벽 세트 이전', () => {
   it('조사는 아이템과 벽 세트를 검사와 함께 대기로 두고, 네 자세가 있는 아이템은 들 캐릭터를 참조로 적습니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await itemsWallsGame()
     const byName = Object.fromEntries((await surveyed(lib, game)).entries.map((e) => [e.source.name, e]))
     expect(byName.sword).toMatchObject({ status: { state: 'pending' }, source: { kind: 'item', references: [{ file: 'assets/characters/sword/item.json', kind: 'asset', value: 'hero' }] } })
@@ -299,7 +300,7 @@ describe('M7a 아이템, 벽 세트 이전', () => {
   })
 
   it('들 캐릭터가 옮겨지기 전의 아이템은 보류하고, 옮긴 뒤에는 05와 06 자세로 옮겨 묶음이 게임 파일과 같습니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await itemsWallsGame()
     const entries = await surveyed(lib, game)
     const sword = request(lib, game, entries, 'sword', ITEM_ID.sword)
@@ -315,7 +316,7 @@ describe('M7a 아이템, 벽 세트 이전', () => {
   })
 
   it('손에 들지 않는 아이템은 04와 05로 옮깁니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await itemsWallsGame()
     const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'potion', ITEM_ID.potion))
     expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-item'])
@@ -323,14 +324,14 @@ describe('M7a 아이템, 벽 세트 이전', () => {
   })
 
   it('벽 세트는 04 기준 틀과 05 조각으로 옮기고, 04에서 자른 조각이 등록과 다르면 등록 그림을 골라야 옮깁니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await itemsWallsGame()
     await rm(join(game, 'art', 'make', 'stonewall', 'spec.json'))
     const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'stonewall', ITEM_ID.wall))
     expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-wall'])
     expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
 
-    const other = await tempLibrary()
+    const other = await tempLibrary('g')
     const high = solid(48, 12, LAVA)
     await writeFile(join(game, 'assets', 'characters', 'stonewall', 'walls.png'), encodePng(high))
     const entries = await surveyed(other, game)
@@ -343,7 +344,7 @@ describe('M7a 아이템, 벽 세트 이전', () => {
 })
 
 it('손질본 선택은 예약 ID가 보이는 순간부터 남아 같은 요청으로 다시 준비할 수 있습니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await kindsGame()
   const stale = blankImage(8, 16)
   paste(stale, solid(4, 4, LAVA), 2, 12)
@@ -367,7 +368,7 @@ it('손질본 선택은 예약 ID가 보이는 순간부터 남아 같은 요청
 })
 
 it('등록 PNG가 사라지면 조사, 준비, 비교에서 그 항목과 경로를 알려 줍니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await itemsWallsGame()
   const where = 'assets/characters/potion/potion.png'
   const path = join(game, where)
@@ -388,7 +389,7 @@ it('등록 PNG가 사라지면 조사, 준비, 비교에서 그 항목과 경로
 })
 
 it('제작 폴더 이름이 다른 캐릭터를 등록 ID로 찾아 아이템 자세를 연결합니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await itemsWallsGame()
   await writeJsonAtomic(join(game, 'art', 'make', 'hero-maker', 'registered-v2.json'), { dir: 'assets/characters/hero' })
   const entries = await surveyed(lib, game)

@@ -16,8 +16,8 @@ import { compare, prepare, publish, release, survey } from '../../src/core/migra
 import { readHold, writeHold } from '../../src/core/migrationHold'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import type { MigrationCommandResult, MigrationEntryRequest, MigrationSurveyResult } from '../../src/shared/migration'
-import { tempDir, tempLibrary } from './helpers'
+import type { MigrationCommandResult, MigrationPrepareRequest, MigrationSurveyResult } from '../../src/shared/migration'
+import { tempDir, tempLibrary, writeTestProfile } from './helpers'
 
 function frame(color: string, x: number): Rgba {
   const image = blankImage(4, 4)
@@ -51,21 +51,60 @@ const value = <T>(result: MigrationCommandResult<T>): T => {
   return result.value
 }
 
-async function surveyed(lib: Library, game: string, reservedElsewhere: string[] = []): Promise<MigrationSurveyResult> {
-  return value(await survey({ source: { mode: 'game', root: game, gameId: 'g' }, library: { root: lib.root, libraryId: lib.info.libraryId }, reservedElsewhere }))
+async function surveyed(lib: Library, game: string, reservedElsewhere: string[] = [], gameId = 'g'): Promise<MigrationSurveyResult> {
+  return value(await survey({ source: { mode: 'game', root: game, gameId }, library: { root: lib.root, libraryId: lib.info.libraryId }, reservedElsewhere }))
 }
 
-function request(lib: Library, game: string, entries: MigrationSurveyResult, name: string, assetId: string): MigrationEntryRequest {
+function request(lib: Library, game: string, entries: MigrationSurveyResult, name: string, assetId: string, gameId?: string): MigrationPrepareRequest {
   const entry = entries.entries.find((e) => e.source.name === name)
   if (!entry) throw new Error(`no ${name}`)
-  return { library: { root: lib.root, libraryId: lib.info.libraryId }, sourceRoot: game, planId: 'plan-1', entryId: name, assetId, source: entry.source }
+  return { library: { root: lib.root, libraryId: lib.info.libraryId }, sourceRoot: game, planId: 'plan-1', entryId: name, assetId, source: entry.source,
+    ...(entry.source.destination.mode === 'rehearsal' ? {} : { gameId: gameId ?? 'g' }) }
 }
 
 const ID = '0bfd4e11-19b4-42f7-82b4-9737d2faa9a7'
 
 describe('M7a 일괄 이전 입구', () => {
-  it('조사는 등록, 미등록, 이미 aixel이 관리하는 에셋과 남길 효과를 나눕니다', async () => {
+  it('같은 라이브러리에서 승인된 게임 프로필만 쓰고 그 프로필이 없으면 보류합니다', async () => {
+    const lib = await tempLibrary('first')
+    const first = await gameCopy()
+    const second = await gameCopy()
+    const secondId = '0bfd4e11-19b4-42f7-82b4-9737d2faa9a8'
+    const firstRequest = request(lib, first, await surveyed(lib, first, [], 'first'), 'bat', ID, 'first')
+    value(await prepare(firstRequest))
+    const secondRequest = {
+      ...request(lib, second, await surveyed(lib, second, [], 'second'), 'bat', secondId, 'second'), planId: 'plan-2'
+    }
+    expect(await prepare(secondRequest)).toMatchObject({ ok: false, deferred: {
+      step: 'prepare', reason: 'missing-profile', message: expect.stringContaining('second'), fix: expect.stringContaining('다시 조사')
+    } })
+    expect(await exists(libraryPaths.asset(lib.root, secondId))).toBe(false)
+    await writeTestProfile(lib, 'second', 3)
+    value(await prepare(secondRequest))
+    expect((await openAsset(lib, ID)).meta.profile).toEqual({ gameId: 'first', version: 1 })
+    expect((await openAsset(lib, secondId)).meta.profile).toEqual({ gameId: 'second', version: 3 })
+  })
+
+  it('연습 사본은 게임 ID 없이 리그 자료를 검사합니다', async () => {
     const lib = await tempLibrary()
+    const root = await tempDir()
+    const folder = join(root, 'bat')
+    await mkdir(join(folder, 'parts'), { recursive: true })
+    await mkdir(join(folder, 'motions'))
+    await writeJsonAtomic(join(folder, 'parts', 'parts.json'), {})
+    await writeFile(join(folder, 'bat.aseprite'), '')
+    const entries = value(await survey({
+      source: { mode: 'rehearsal', root }, library: { root: lib.root, libraryId: lib.info.libraryId }, reservedElsewhere: []
+    }))
+    const req = request(lib, root, entries, 'bat', ID)
+    expect(req).not.toHaveProperty('gameId')
+    expect(await prepare(req)).toMatchObject({ ok: false, deferred: {
+      reason: 'unsupported-data', message: expect.stringContaining('.gpl 팔레트 경로가 없습니다')
+    } })
+  })
+
+  it('조사는 등록, 미등록, 이미 aixel이 관리하는 에셋과 남길 효과를 나눕니다', async () => {
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     const result = await surveyed(lib, game)
     const byName = Object.fromEntries(result.entries.map((e) => [e.source.name, e]))
@@ -79,7 +118,7 @@ describe('M7a 일괄 이전 입구', () => {
   })
 
   it('준비는 예약 ID에 이전 중 기록과 비교용 묶음을 두고, 비교·발행·풀기가 이어집니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
     const prepared = value(await prepare(req))
@@ -107,7 +146,7 @@ describe('M7a 일괄 이전 입구', () => {
   })
 
   it('끊긴 준비는 숨은 준비 폴더를 지우고, 같은 항목의 에셋은 그대로 쓰며, 다른 기록이면 보류합니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
     await mkdir(join(libraryPaths.assets(lib.root), `.asset-${ID}`, 'blobs'), { recursive: true })
@@ -129,7 +168,7 @@ describe('M7a 일괄 이전 입구', () => {
   })
 
   it('조사 뒤 원본이 바뀌면 보류하고, 보류 중 손질한 준비본은 골라서 다시 비교합니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     const entries = await surveyed(lib, game)
     const pup = request(lib, game, entries, 'pup', ID)
@@ -152,7 +191,7 @@ describe('M7a 일괄 이전 입구', () => {
   })
 
   it('보류 뒤 확정 판이 그대로면 고르지 않아도 다시 준비하고 비교합니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     const req = request(lib, game, await surveyed(lib, game), 'pup', ID)
     const prepared = value(await prepare(req))
@@ -163,7 +202,7 @@ describe('M7a 일괄 이전 입구', () => {
   })
 
   it('다른 계획이 예약한 에셋은 조사에서 target-conflict로 둡니다', async () => {
-    const lib = await tempLibrary()
+    const lib = await tempLibrary('g')
     const game = await gameCopy()
     value(await prepare(request(lib, game, await surveyed(lib, game), 'bat', ID)))
     const again = await surveyed(lib, game, [ID])
@@ -172,7 +211,7 @@ describe('M7a 일괄 이전 입구', () => {
 })
 
 it('다시 준비하다 묶음을 막 쓴 시점에도 확정을 막아 고른 판을 비교합니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await gameCopy()
   const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
   value(await prepare(req))
@@ -199,7 +238,7 @@ it('다시 준비하다 묶음을 막 쓴 시점에도 확정을 막아 고른 �
 })
 
 it('06의 부위 순서만 바뀌었어도 다시 비교할 때 same을 쓰지 않습니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await gameCopy()
   const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
   req.source.basis.checks.push({ check: 'rig-parts', site: { originalPath: 'art/make/bat/06-parts/base.aseprite' } })
@@ -228,7 +267,7 @@ it('06의 부위 순서만 바뀌었어도 다시 비교할 때 same을 쓰지 �
 })
 
 it('비교용 파일 제거에 실패하면 잠금이 남고 재호출에서 둘 다 지웁니다', async () => {
-  const lib = await tempLibrary()
+  const lib = await tempLibrary('g')
   const game = await gameCopy()
   const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
   value(await prepare(req))

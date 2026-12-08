@@ -74,10 +74,19 @@ export class MigrationDeferred extends Error {
   }
 }
 
+export class MissingMigrationProfile extends Error {
+  constructor(gameId: string) {
+    super(`게임 프로필이 라이브러리에 없습니다: ${gameId}`)
+  }
+}
+
 export async function migrationProfile(lib: Library, gameId?: string) {
   if (gameId !== undefined) {
     if (!gameId || gameId.startsWith('.') || /[/\\]/.test(gameId)) throw new Error('게임 프로필 ID가 올바르지 않습니다')
-    const profile = await readProfile(lib, gameId)
+    const profile = await readProfile(lib, gameId).catch((error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new MissingMigrationProfile(gameId)
+      throw error
+    })
     if (profile.gameId !== gameId) throw new Error(`게임 프로필 ID가 파일 이름과 다릅니다: ${gameId}`)
     return profile
   }

@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach } from 'vitest'
-import { createLibrary, type Library } from '../../src/core/library'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 
@@ -20,8 +21,17 @@ export async function tempDir(): Promise<string> {
   return dir
 }
 
-export async function tempLibrary(): Promise<Library> {
-  return createLibrary(join(await tempDir(), 'lib'), '시험')
+export async function tempLibrary(gameId?: string): Promise<Library> {
+  const lib = await createLibrary(join(await tempDir(), 'lib'), '시험')
+  if (gameId) await writeTestProfile(lib, gameId)
+  return lib
+}
+
+export async function writeTestProfile(lib: Library, gameId: string, version = 1): Promise<void> {
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), `${gameId}.json`), {
+    schemaVersion: 1, gameId, version, view: 'side', camera: 'side', tileSize: null, palette: null,
+    style: null, referenceHeight: null, characters: [], items: []
+  })
 }
 
 export const RED = '#c0602e'
