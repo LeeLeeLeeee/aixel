@@ -11,6 +11,7 @@ import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { RIG_STAGE_LABELS } from '../shared/rig'
 import { TILE_KIND_STAGE_LABELS } from '../shared/tileKinds'
+import type { MigrationHold } from '../shared/migration'
 
 /** Stage names people read, as the stage screen shows them (04 손질, 06 부위, 05 마무리). */
 const STAGE_LABELS: Record<string, string> = {
@@ -25,6 +26,7 @@ export interface AssetSummary {
   method: string
   methodLabel: string
   stageLabel: string
+  migrationState: MigrationHold['state'] | null
   stateText: string
   exportText: string
   exportDate: string | null
@@ -61,6 +63,9 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
     const methodLabel = output?.shape === 'picture-set'
       ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
+    const migrationState = asset.meta.migration?.state ?? null
+    const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
+    const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄'
     return {
       assetId,
       name: asset.meta.name,
@@ -68,8 +73,9 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       method: method.id,
       methodLabel,
       stageLabel: current.label,
-      stateText: current.state,
-      exportText: method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
+      migrationState,
+      stateText: migrationState ? migrationLabel : current.state,
+      exportText: migrationState ? `이전${migrationState === 'deferred' ? ' 보류' : ''} 중에는 보낼 수 없음` : exportText,
       exportDate: exported?.at ?? null,
       exportVersion: exported?.exportVersion ?? null,
       previewPng: preview,
@@ -85,6 +91,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       method: '?',
       methodLabel: '?',
       stageLabel: '-',
+      migrationState: null,
       stateText: '읽지 못함',
       exportText: '-',
       exportDate: null,

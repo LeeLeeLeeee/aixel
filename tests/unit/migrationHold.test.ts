@@ -8,6 +8,7 @@ import { libraryPaths } from '../../src/core/library'
 import { readHold, writeHold } from '../../src/core/migrationHold'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { chooseUpstream, openStage } from '../../src/core/stages'
+import { summarizeAssets } from '../../src/core/summary'
 import type { MigrationHold } from '../../src/shared/migration'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -46,6 +47,21 @@ describe('M7a 이전 중 기록', () => {
     await expect(touch.saveEdit({ author: 'human', baseHash: documentHash(draft.document), changes: [] })).rejects.toThrow('바꿀 내용이 없습니다')
     await expect(writeExportBundle(lib, assetId)).rejects.toThrow('보류된 동안에는 내보낼 수 없습니다')
     expect((await openStage({ root: lib.root, assetId, stageId: '04-touch' })).heldWhy).toBeUndefined()
+  })
+
+  it('라이브러리는 이전 중과 보류를 보여 주고 기록이 풀리면 판 상태로 돌아갑니다', async () => {
+    const { lib, asset, assetId } = await heldAsset('prepared')
+    expect(await summarizeAssets(lib)).toMatchObject([
+      { assetId, migrationState: 'prepared', stateText: '이전 중', exportText: '이전 중에는 보낼 수 없음' }
+    ])
+    await writeHold(asset.dir, hold('deferred'))
+    expect(await summarizeAssets(lib)).toMatchObject([
+      { assetId, migrationState: 'deferred', stateText: '이전 보류', exportText: '이전 보류 중에는 보낼 수 없음' }
+    ])
+    await writeHold(asset.dir, null)
+    expect(await summarizeAssets(lib)).toMatchObject([
+      { assetId, migrationState: null, stateText: 'v1 확정', exportText: '아직 안 보냄' }
+    ])
   })
 
   it('먼저 열어 둔 핸들이 메타를 저장해도 기록은 디스크 그대로 남고, 지우면 내보낼 수 있습니다', async () => {

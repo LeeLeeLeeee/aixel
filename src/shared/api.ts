@@ -1,11 +1,14 @@
 /** What the window can ask the main process for. Plain data only. */
 
+import type { MigrationHold } from './migration'
+
 export interface AssetRow {
   assetId: string
   name: string
   kindLabel: string
   methodLabel: string
   stageLabel: string
+  migrationState: MigrationHold['state'] | null
   stateText: string
   exportText: string
   exportDate: string | null

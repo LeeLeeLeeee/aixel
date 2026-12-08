@@ -41,6 +41,7 @@ async function view(root: string): Promise<LibraryView> {
         kind: row.kind,
         methodLabel: row.methodLabel,
         stageLabel: row.stageLabel,
+        migrationState: row.migrationState,
         stateText: row.stateText,
         exportText: row.exportText,
         exportDate: row.exportDate,

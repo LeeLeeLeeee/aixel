@@ -76,7 +76,8 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
     return library.assets
       .map((row) => {
         const stages = views.get(row.assetId) ?? []
-        const status = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId))
+        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId))
+        const status = stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText } : stageStatus
         return { row, name: row.name, status }
       })
       .sort(todoOrder)
@@ -184,7 +185,7 @@ function AssetTable({ rows, onOpen }: { rows: { row: AssetRow; status: AssetStat
               </td>
               <td>
                 <div>{row.exportText}</div>
-                {row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
+                {!row.migrationState && row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
               </td>
             </tr>
           )
@@ -219,6 +220,7 @@ function sentWhen(iso: string): string {
 /** Assets whose newest version of the export stage has not gone to the game yet: the version to send, as the stage views show it. */
 function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>): { assetId: string; name: string; version: number }[] {
   return library.assets.flatMap((row) => {
+    if (row.migrationState) return []
     const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
     return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
   })
@@ -265,7 +267,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
         <ul className="export-list">
           {sent.map((row) => (
             <li key={row.assetId}>
-              {row.name} · {row.exportText}
+              {row.name} · {row.migrationState ? `게임에 보낸 판 v${row.exportVersion}` : row.exportText}
             </li>
           ))}
           {unsent.map((item) => (
