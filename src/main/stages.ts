@@ -1,3 +1,4 @@
+import { listCharacterTodos } from '../core/stages/characterTodos'
 import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
 import type { TileTransform } from '../shared/tileKinds'
 import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
@@ -116,8 +117,20 @@ function observeAsset(sender: WebContents, target: AssetTarget): void {
         }).catch((error: unknown) => console.warn('단계 상태를 갱신하지 못했습니다', error))
       }, 80)
     }
+    let todoTimer: NodeJS.Timeout | undefined
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
-      if (file && /^stages[/\\][^/\\]+[/\\](draft\.json|next-input\.json|candidates\.json|versions[/\\]v\d+\.json|exported[/\\]v\d+\.json)$/.test(file)) schedule()
+      const path = file?.replaceAll('\\', '/')
+      if (!path) return
+      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
+      if (stageChanged) schedule()
+      if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) {
+        clearTimeout(todoTimer)
+        todoTimer = setTimeout(() => {
+          for (const receiver of senders) {
+            if (!receiver.isDestroyed()) receiver.send(STAGE_IPC.characterTodosChanged, target)
+          }
+        }, 80)
+      }
     })
     watcher.on('error', (error) => {
       watcher.close()
@@ -197,6 +210,11 @@ export function registerStageIpc(): void {
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }
+  })
+  ipcMain.handle(STAGE_IPC.characterTodos, async (event, target: AssetTarget) => {
+    const result = await listCharacterTodos(target)
+    observeAsset(event.sender, target)
+    return result
   })
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {

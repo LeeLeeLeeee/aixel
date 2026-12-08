@@ -312,8 +312,8 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
   })
 }
 
-function artifactPath(ctx: StageContext, hash: string): string {
-  return join(store(ctx).dir, 'checks', `${hash}.json`)
+function artifactPath(stage: StageStore<PixelDocument>, hash: string): string {
+  return join(stage.dir, 'checks', `${hash}.json`)
 }
 
 /** Whether this stage's script has judged any draft (a saved checks file under any hash). */
@@ -324,20 +324,28 @@ async function judgedOnce(ctx: StageContext): Promise<boolean> {
 
 export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, artifacts: StageArtifacts): Promise<void> {
   const judged = documentHash(doc)
-  await writeJsonAtomic(artifactPath(ctx, judged), { documentHash: judged, ...artifacts })
+  await writeJsonAtomic(artifactPath(store(ctx), judged), { documentHash: judged, ...artifacts })
+}
+
+export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
+  const file = artifactPath(stage, hash)
+  if (!await exists(file)) return null
+  const saved = await readJson(file) as StageArtifacts
+  // 07 checks saved before they had names show as `n-height`; use the same words as the stage.
+  return stage.stageId === DIRECTIONS_STAGE
+    ? { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
+    : saved
 }
 
 async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
-  const file = artifactPath(ctx, documentHash(doc))
-  const own = await exists(file)
-  let saved = own ? await readJson(file) as StageArtifacts : { checks: [], proposals: [] }
-  // 07 checks saved before they had names show as `n-height`; they read in the same words as new ones.
-  if (ctx.id === DIRECTIONS_STAGE) saved = { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
+  const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
+  const own = artifacts !== null
+  let saved = artifacts ?? { checks: [], proposals: [] }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
   if (ctx.id === TOUCH && input && !own) {
-    const source = artifactPath({ ...ctx, id: CLEAN }, input.hash)
+    const source = artifactPath(store({ ...ctx, id: CLEAN }), input.hash)
     if (await exists(source)) {
       const original = await readJson(source) as StageArtifacts
       const image = await body(ctx.asset, doc)
@@ -383,7 +391,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   }
   if (ctx.id === PARTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
-    checks.push(...await rigLookChecks(ctx, doc))
+    checks.push(...await rigLookChecks(store(ctx).dir, doc))
     const joints = inputs.find(({ stageId }) => stageId === JOINTS)
     const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
     if (!touch) checks.push(rigCheck('recompose', false, '05 관절 판에서 사용한 04 기준 그림이 없습니다.', 'block'))

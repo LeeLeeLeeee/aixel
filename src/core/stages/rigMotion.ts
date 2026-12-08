@@ -107,12 +107,13 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
-    if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ text, notice: true }]
-    if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [{ text }]
+    const summary = { text, ...(frame && { frameId: frame.id }) }
+    if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ ...summary, notice: true }]
+    if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [summary]
     const advice = outlineAdvice[issue.kind]
     return issue.cells.map((entry): RigMotionIssue => {
       const { x, y, part, fix, rearOverlap } = asRecord(entry, '리그 외곽선 검사 칸')
-      if (typeof x !== 'number' || typeof y !== 'number') return { text }
+      if (typeof x !== 'number' || typeof y !== 'number') return summary
       const owner = parts.find(({ id }) => id === part)
       const how = fix === 'fill' ? '이 칸을 같은 부위의 주변 몸 색으로 채워 주세요.'
         : fix === 'clear' ? '이 칸을 지워 겹친 선을 정리해 주세요.' : advice
@@ -294,7 +295,7 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
     keep, frames: files, ...(changed ? { cuts: changed } : {}), ...before
   })
   const pending = new Set(layer.needsRebuild)
-  const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])
+  const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ frameId: id, text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])
   return [...dirty, ...await readFailures(report, document, input.notices)]
 }
 

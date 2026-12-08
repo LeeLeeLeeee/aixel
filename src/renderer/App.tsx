@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
@@ -24,9 +25,9 @@ const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor], ['
 
 type Screen =
   | { kind: 'library' }
-  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[] }
-  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell }
-  | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
+  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus }
+  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string }
+  | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string }
 
 export function App(): React.JSX.Element {
@@ -57,6 +58,15 @@ function Screens(): React.JSX.Element {
       setScreen(status ? { kind: 'stage', assetId: t.assetId, stageId: status.openStageId, note: null } : { kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
+  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo): void => {
+    if (focus.kind === 'check' && focus.editor) {
+      setScreen({ kind: 'editor', assetId, stageId, issueCell: focus.cell, frameId: focus.frameId })
+    } else if (isMotionStage(stageId)) {
+      setScreen({ kind: 'motion', assetId, stageId, todoFocus: focus })
+    } else {
+      setScreen({ kind: 'stage', assetId, stageId, note: null, todoFocus: focus })
+    }
+  }
   // The asset name, from the library list; an asset made a moment ago is listed after the next read.
   const nameOf = (assetId: string): string => library?.assets.find((a) => a.assetId === assetId)?.name ?? '새 에셋'
 
@@ -82,6 +92,7 @@ function Screens(): React.JSX.Element {
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
         issueCell={screen.issueCell}
+        frameId={screen.frameId}
       />
     )
   }
@@ -95,6 +106,8 @@ function Screens(): React.JSX.Element {
         assetName={nameOf(assetId)}
         stageId={stageId}
         frameIds={frameIds}
+        todoFocus={screen.todoFocus}
+        onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
@@ -112,6 +125,8 @@ function Screens(): React.JSX.Element {
         stageId={screen.stageId}
         note={screen.note}
         cuts={screen.cuts}
+        todoFocus={screen.todoFocus}
+        onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
         onEditor={(stageId, method) => setScreen({ kind: 'editor', assetId, stageId, method })}

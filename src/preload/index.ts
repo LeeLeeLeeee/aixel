@@ -60,6 +60,12 @@ const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
   addMannequin: (target) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target),
+  characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
+  onCharacterTodosChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
+    ipcRenderer.on(STAGE_IPC.characterTodosChanged, handler)
+    return () => ipcRenderer.removeListener(STAGE_IPC.characterTodosChanged, handler)
+  },
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),

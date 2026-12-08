@@ -167,6 +167,7 @@ export interface RigMotionIssueCell {
 
 export interface RigMotionIssue {
   text: string
+  frameId?: string
   cell?: RigMotionIssueCell
   /** A model motion's 디딤·무게 rule: shown, but the pictures-only review judges it and it does not stop confirming. */
   notice?: boolean
@@ -219,6 +220,7 @@ export interface MotionView extends MotionSummary {
     blocks: string[]
     /** M10e 「새로 그릴 모양」. */
     shapes: ShortShapeView[]
+    conflicts: ModelMotionConflict[]
   }
 }
 
