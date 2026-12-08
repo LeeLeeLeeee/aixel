@@ -11,7 +11,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { encodePng } from '../png'
 import { documentHash } from '../stage'
 import { body } from './pictures'
-import { PARTS, stageContext, type StageContext } from './character'
+import { PARTS, stageContext } from './character'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigChecks, rigCheck, rigLayer, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
@@ -68,9 +68,9 @@ export async function readRigLook(stageDir: string) {
   return { ...look, accepted, problems: look.problems.filter((item) => !known.has(key(item))) }
 }
 
-export async function rigLookChecks(ctx: StageContext, doc: PixelDocument): Promise<StageCheck[]> {
+export async function rigLookChecks(stageDir: string, doc: PixelDocument): Promise<StageCheck[]> {
   const layer = rigLayer(doc)
-  const look = layer && await readRigLook(store(ctx).dir)
+  const look = layer && await readRigLook(stageDir)
   if (!layer || !look) return []
   const amount = look.rigHash === hashJson(layer) ? '' : '지난 결과'
   const checks = look.problems.map((item) => ({

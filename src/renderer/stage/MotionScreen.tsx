@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
+import { CharacterTodos } from './CharacterTodos'
 import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
-import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunWorker } from '../../shared/runs'
+import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -45,6 +47,8 @@ interface Props {
   assetName: string
   stageId: string | null
   frameIds?: string[]
+  todoFocus?: TodoFocus
+  onTodo: (todo: CharacterTodo) => void
   onLibrary: () => void
   onBase: () => void
   onOpen: (stageId: string | null) => void
@@ -76,34 +80,37 @@ export function MotionScreen(props: Props): React.JSX.Element {
   return (
     <div className="app">
       <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
-      <div className="motion-page">
-        <nav className="motion-tabs" aria-label="동작 목록">
-          {list?.motions.map((motion) => (
-            <button type="button" className="btn" key={motion.stageId} aria-current={stageId === motion.stageId ? 'page' : undefined} onClick={() => onOpen(motion.stageId)}>
-              <span>{motionName(motion)}{motion.version ? ` · v${motion.version}` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}</span>
-              {motion.direction ? <span className="hint">{directionPartsLabel(motion.direction.dir)} v{motion.sourceVersion} 기준</span> : null}
-              <span className={stageId === motion.stageId ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
-            </button>
-          ))}
-          <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>새 동작 <span className={stageId === null ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span></button>
-        </nav>
-        <p className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}>{error}</p>
-        {stageId ? (
-          <MotionDetail key={stageId} {...props} stageId={stageId} onSummaryChange={refresh} />
-        ) : list ? (
-          <>
-            {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
-              onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
-              : list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
-                const created = await window.aixelMotions.fromModel({ root, assetId }, request)
+      <div className="motion-workspace">
+        <div className="motion-page">
+          <nav className="motion-tabs" aria-label="동작 목록">
+            {list?.motions.map((motion) => (
+              <button type="button" className="btn" key={motion.stageId} aria-current={stageId === motion.stageId ? 'page' : undefined} onClick={() => onOpen(motion.stageId)}>
+                <span>{motionName(motion)}{motion.version ? ` · v${motion.version}` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}</span>
+                {motion.direction ? <span className="hint">{directionPartsLabel(motion.direction.dir)} v{motion.sourceVersion} 기준</span> : null}
+                <span className={stageId === motion.stageId ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
+              </button>
+            ))}
+            <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>새 동작 <span className={stageId === null ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span></button>
+          </nav>
+          <p className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}>{error}</p>
+          {stageId ? (
+            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} onSummaryChange={refresh} />
+          ) : list ? (
+            <>
+              {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
+                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
+                : list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
+                  const created = await window.aixelMotions.fromModel({ root, assetId }, request)
+                  onOpen(created.stageId)
+                }} /> : null}
+              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} onCreate={async (request) => {
+                const created = await window.aixelMotions.create({ root, assetId }, request)
                 onOpen(created.stageId)
-              }} /> : null}
-            <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} onCreate={async (request) => {
-              const created = await window.aixelMotions.create({ root, assetId }, request)
-              onOpen(created.stageId)
-            }} />
-          </>
-        ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
+              }} />
+            </>
+          ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
+        </div>
+        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision} />
       </div>
     </div>
   )
@@ -194,24 +201,25 @@ function ModelMotion({ models, motions, onCreate }: { models: NonNullable<Motion
 }
 
 /** The model's newer 판 (「앞이 바뀜」) and, when hand-placed cuts change, the person's choice per cut. */
-function ModelUpdate({ view, disabled, onTake }: { view: MotionView; disabled: boolean; onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]> }) {
-  const [conflicts, setConflicts] = useState<ModelMotionConflict[]>([])
+function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionView; disabled: boolean; showConflicts: boolean; onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]> }) {
+  const [conflicts, setConflicts] = useState<ModelMotionConflict[] | null>(null)
+  const choices = conflicts ?? (showConflicts ? view.model?.conflicts ?? [] : [])
   const [keep, setKeep] = useState<Record<string, boolean>>({})
   const latest = view.model?.latest
   if (!view.model || !latest) return null
   const take = async (): Promise<void> => {
-    const left = await onTake(conflicts.map(({ cutId }) => ({ cutId, keep: keep[cutId] ?? true })))
+    const left = await onTake(choices.map(({ cutId }) => ({ cutId, keep: keep[cutId] ?? true })))
     setConflicts(left)
   }
   return (
     <div className="motion-banner" role="group" aria-label="내 동작의 새 판">
       <strong>앞이 바뀜</strong>
       <span>내 동작 「{latest.name}」 v{latest.version}이 확정됐습니다. 지금 동작은 v{view.model.version}에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
-      {conflicts.length ? (
+      {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
           <legend>손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.</legend>
-          {conflicts.map(({ cutId, number }) => (
-            <div key={cutId} className="motion-actions">
+          {choices.map(({ cutId, number }) => (
+            <div key={cutId} className="motion-actions" data-todo={`conflict:${cutId}`} tabIndex={-1}>
               <span>컷 {number}</span>
               <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] ?? true} onChange={() => setKeep({ ...keep, [cutId]: true })} /> 손으로 놓은 컷 유지</label>
               <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] === false} onChange={() => setKeep({ ...keep, [cutId]: false })} /> 모형으로 다시 짓기</label>
@@ -219,14 +227,14 @@ function ModelUpdate({ view, disabled, onTake }: { view: MotionView; disabled: b
           ))}
         </fieldset>
       ) : null}
-      <button type="button" className="btn" disabled={disabled} onClick={() => void take()}>{conflicts.length ? '고른 대로 새 판 받기' : '새 판 받기'}</button>
+      <button type="button" className="btn" disabled={disabled} onClick={() => void take()}>{choices.length ? '고른 대로 새 판 받기' : '새 판 받기'}</button>
     </div>
   )
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, onOpen, onEditor, onSummaryChange
-}: Props & { stageId: string; onSummaryChange: () => void }) {
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, runs, onSummaryChange
+}: Props & { stageId: string; runs: RunView[]; onSummaryChange: () => void }) {
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
@@ -238,10 +246,27 @@ function MotionDetail({
   const pick = useRunChoice()
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
-  const run = useAssetRuns(root, assetId).find((item) => item.target.stageId === stageId)
+  const run = runs.find((item) => item.target.stageId === stageId)
   const pending = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const resultId = waiting ? run.runId : null
+  const detail = useRef<HTMLDivElement>(null)
+  const handledTodo = useRef<TodoFocus | undefined>(undefined)
+  useEffect(() => {
+    if (!view || !todoFocus || !detail.current || handledTodo.current === todoFocus) return
+    const { kind } = todoFocus
+    const key = kind === 'conflict' ? `conflict:${todoFocus.cutId}` : kind === 'shape' ? `shape:${todoFocus.key}`
+      : kind === 'plan' && todoFocus.cut ? `plan:${todoFocus.cut}` : kind
+    const anchors = Array.from(detail.current.querySelectorAll<HTMLElement>('[data-todo]'))
+    const node = anchors.find((anchor) => anchor.dataset.todo === key) ??
+      anchors.find((anchor) => anchor.dataset.todo === kind) ??
+      (kind === 'shape' ? anchors.find((anchor) => anchor.dataset.todo === 'plan') : undefined)
+    if (!node) return
+    handledTodo.current = todoFocus
+    node.focus({ preventScroll: true })
+    node.scrollIntoView({ block: 'nearest' })
+  }, [todoFocus, view])
+  const conflictFocus = todoFocus?.kind === 'conflict' ? todoFocus : undefined
   const stageRunState = run ? `${run.runId}:${run.state}:${run.decision}` : ''
   useEffect(() => {
     let live = true
@@ -250,7 +275,7 @@ function MotionDetail({
       setView(value)
     }, (error: unknown) => { if (live) setStatus(messageOf(error)) })
     return () => { live = false }
-  }, [root, assetId, stageId, focus, stageRunState])
+  }, [root, assetId, stageId, focus, stageRunState, conflictFocus])
 
   useEffect(() => {
     if (!resultId) return
@@ -327,7 +352,7 @@ function MotionDetail({
     </div>
   )
   return (
-    <>
+    <div ref={detail}>
       <div className="motion-heading">
         <div>
           <h1>{motionName(view)} {view.version !== null ? <span className="hint">v{view.version}</span> : null}</h1>
@@ -336,7 +361,7 @@ function MotionDetail({
         {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId)}>편집기에서 손질</button> : null}
       </div>
       <section className="motion-status-slot" aria-label="동작 상태">
-        <p className="motion-status motion-status-copy" role="status" tabIndex={statusText || rejection ? 0 : undefined}>
+        <p className="motion-status motion-status-copy" role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
           {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br />{status}</> : null}</> : statusText}
         </p>
         {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
@@ -370,7 +395,7 @@ function MotionDetail({
           ) : null}
         </div>
       ) : null}
-      <ModelUpdate view={view} disabled={!canRun} onTake={async (choices) => {
+      <ModelUpdate key={`${view.model?.version}:${view.model?.latest?.version}`} view={view} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
         let left: ModelMotionConflict[] = []
         await act(async () => {
           const answer = await window.aixelMotions.takeModel(target, choices)
@@ -383,12 +408,12 @@ function MotionDetail({
         })
         return left
       }} />
-      {view.model?.notes.length ? <ul className="motion-model-notes" aria-label="동작 알림" tabIndex={0}>{view.model.notes.map((note) => (
+      {view.model?.notes.length ? <ul className="motion-model-notes" aria-label="동작 알림" data-todo={needsFrames ? undefined : 'plan'} tabIndex={0}>{view.model.notes.map((note) => (
         <li key={note}>{note}</li>
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} />
+          <MotionPreview view={view} todoFocus={todoFocus} />
           {pending ? (
             <section className="motion-card" aria-label="실행 중">
               <div className="motion-actions">
@@ -436,7 +461,7 @@ function MotionDetail({
             </section>
           ) : null}
           {needsFrames ? (
-            <form className="motion-card" onSubmit={(event) => {
+            <form className="motion-card" data-todo="plan" tabIndex={-1} onSubmit={(event) => {
               event.preventDefault()
               void act(async () => {
                 const saved = await window.aixelMotions.plan(target, planForSave())
@@ -584,7 +609,7 @@ function MotionDetail({
           ) : null}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -594,7 +619,7 @@ function ModelPlanTable({ plan, notes }: { plan: MotionPlan; notes: string[][] }
     <table className="motion-plan">
       <thead><tr><th>컷</th><th>이름</th><th>시간</th><th>알림</th></tr></thead>
       <tbody>{plan.rows.map((row, i) => (
-        <tr key={i}>
+        <tr key={i} data-todo={`plan:${i + 1}`} tabIndex={-1}>
           <th scope="row">{i + 1}</th>
           <td>{row.pose}{plan.rig?.cuts[i]?.air ? ' · 공중' : ''}</td>
           <td>{row.durationMs}ms</td>
@@ -632,7 +657,7 @@ function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: Moti
   )
 }
 
-function MotionPreview({ view }: { view: MotionView }) {
+function MotionPreview({ view, todoFocus }: { view: MotionView; todoFocus?: TodoFocus }) {
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const selected = Math.min(index, Math.max(0, view.frames.length - 1))
@@ -640,6 +665,11 @@ function MotionPreview({ view }: { view: MotionView }) {
   const duration = frame?.durationMs
   const count = view.frames.length
   const loop = view.request.loop
+  useEffect(() => {
+    if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
+    setPlaying(false)
+    setIndex(todoFocus.cut - 1)
+  }, [todoFocus])
   useEffect(() => {
     if (!playing || !duration) return
     const timer = setTimeout(() => {
@@ -649,7 +679,7 @@ function MotionPreview({ view }: { view: MotionView }) {
     return () => clearTimeout(timer)
   }, [playing, duration, selected, count, loop])
   return (
-    <section className="motion-card" aria-label="동작 미리보기">
+    <section className="motion-card" aria-label="동작 미리보기" tabIndex={-1}>
       <div className="motion-pictures">
         <Single src={view.reference} label={`기준 그림 v${view.sourceVersion}`} backdrop="dark" marks={[]} paint={null} />
         {frame ? <Single src={frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
@@ -670,7 +700,7 @@ function MotionPreview({ view }: { view: MotionView }) {
           ) : null}
           <div className="motion-cuts">
             {view.frames.map((item, i) => (
-              <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} onClick={() => { setPlaying(false); setIndex(i) }}>
+              <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} data-todo={`plan:${i + 1}`} onClick={() => { setPlaying(false); setIndex(i) }}>
                 <img src={item.preview} alt="" draggable={false} />
                 <span>{i + 1} · {item.durationMs}ms</span>
                 <span className={i === selected ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
@@ -707,7 +737,7 @@ function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
       <p className="hint">모형에서 짧아 보이거나 다른 면이 보이는 부위입니다. 묶음마다 모양 하나를 기준 자세 방향으로 그리고, 그 묶음의 컷이 같이 씁니다. 짓기가 컷마다 뼈 각도만큼 돌리고 아래 부위를 짧아진 끝에 붙입니다.</p>
       <ol className="motion-short-list">
         {shapes.map((shape) => (
-          <li key={shape.key}>
+          <li key={shape.key} data-todo={`shape:${shape.key}`} tabIndex={-1}>
             <p><strong>{shape.label}</strong> · 컷 {shape.cuts.join(', ')} · {state(shape)}</p>
             <div className="motion-short-pictures">
               <figure><img src={shape.guide} alt={`${shape.label} 가이드 1배`} className="pixel" /><figcaption>가이드 1배</figcaption></figure>

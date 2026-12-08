@@ -16,6 +16,7 @@ import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
 import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
+import { pendingHandConflicts } from './modelMotion'
 import { modelOptions, modelUpdate } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
@@ -55,13 +56,17 @@ export interface PoseRejection extends PoseReview {
 }
 
 /** The newest rejected pose review of a first build that still fits the plan and the draft as they are. */
-export async function currentRejection(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<PoseRejection | null> {
-  const dir = join(stage.dir, 'pose-reviews')
-  if (!(await exists(dir))) return null
+export async function currentRejection(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null, reviews?: PoseRejection[]): Promise<PoseRejection | null> {
   const draftHash = draft ? documentHash(draft.document) : null
-  const all = await Promise.all((await readdir(dir)).filter((name) => name.endsWith('.json')).map(async (name) => await readJson(join(dir, name)) as PoseRejection))
-  return all.filter((r) => r.task === 'stage' && r.settingsHash === hashJson(settings) && r.draftHash === draftHash)
+  return (reviews ?? await readPoseRejections(stage)).filter((r) => r.task === 'stage' && r.settingsHash === hashJson(settings) && r.draftHash === draftHash)
     .sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null
+}
+
+export async function readPoseRejections(stage: StageStore<PixelDocument>): Promise<PoseRejection[]> {
+  const dir = join(stage.dir, 'pose-reviews')
+  if (!await exists(dir)) return []
+  return Promise.all((await readdir(dir)).filter((name) => name.endsWith('.json')).map(async (name) =>
+    await readJson(join(dir, name)) as PoseRejection))
 }
 
 export async function readPoseOverrides(stage: StageStore<PixelDocument>): Promise<PoseOverride[]> {
@@ -162,13 +167,9 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const needsSourceChoice = upstreamChanged && !sameSource(settings.keptThrough, newest)
   const generation = await motionGeneration(stage, draft)
   const draftHash = draft ? documentHash(draft.document) : null
-  const reviewFile = draftHash && reviewPath(stage, reviewKey(draftHash, used))
-  const review = reviewFile && await exists(reviewFile) ? await readJson(reviewFile) as MotionView['review'] : null
+  const review = draftHash ? await readMotionReview(stage, draftHash, used) : null
   const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
-  const rigFile = draft && rig ? rigCheckPath(stage, draft.document, used) : null
-  const rigFailures = rigFile && await exists(rigFile)
-    ? (await readJson(rigFile) as (RigMotionIssue | string)[]).map((issue) => typeof issue === 'string' ? { text: issue } : issue)
-    : undefined
+  const rigFailures = draft && rig ? await readRigMotionChecks(stage, draft.document, used) : undefined
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => ({
     id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
   }))) : []
@@ -176,12 +177,11 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const model = settings.model && {
     motionId: settings.model.motionId, version: settings.model.version,
     latest: newer && { name: newer.name, version: newer.latest },
-    // Earlier motion.json files saved just the first sentence of this notice.
-    notes: settings.model.notes.map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
-      ? `${note}. ${UNMAPPED_BONES_GUIDE}` : note),
+    notes: modelMotionNotes(settings.model),
     cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
     blocks: settings.model.blocks ?? [],
-    shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => [])
+    shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
+    conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : []
   }
   return {
     ...(model && { model }),
@@ -201,6 +201,12 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
       sameSource(used, settings.source) &&
       (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   }
+}
+
+export function modelMotionNotes(model: ModelSource): string[] {
+  // Earlier motion.json files saved just the first sentence of this notice.
+  return model.notes.map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
+    ? `${note}. ${UNMAPPED_BONES_GUIDE}` : note)
 }
 
 async function poseRejectedView(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
@@ -333,8 +339,19 @@ function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument,
   return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}.json`)
 }
 
+export async function readRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): Promise<RigMotionIssue[] | undefined> {
+  const file = rigCheckPath(stage, document, source)
+  if (!await exists(file)) return undefined
+  return (await readJson(file) as (RigMotionIssue | string)[]).map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+}
+
 export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[]): Promise<void> {
   await writeJsonAtomic(rigCheckPath(stage, document, source), failures)
+}
+
+export async function readMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef): Promise<MotionView['review']> {
+  const path = reviewPath(stage, reviewKey(hash, source))
+  return await exists(path) ? await readJson(path) as MotionView['review'] : null
 }
 
 export async function recordMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef, tool: MotionTool, report: string, measurements: MotionMeasurement[]): Promise<void> {

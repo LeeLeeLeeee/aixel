@@ -1,4 +1,11 @@
-.motion-page { padding: 18px 24px 32px; }
+.motion-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(13rem, 23vw, 20rem);
+  flex: 1;
+  min-height: 0;
+}
+.motion-workspace > .character-todos { border-left: 1px solid var(--line); padding: 18px 12px; }
+.motion-page { min-width: 0; overflow: auto; scrollbar-gutter: stable; padding: 18px 24px 32px; }
 .motion-tabs, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .motion-tabs { margin-bottom: 16px; }
 .motion-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
@@ -26,7 +33,7 @@
 .motion-review { max-height: 22rem; overflow: auto; }
 .motion-banner { margin: 0 0 12px; padding: 10px 12px; background: var(--panel, #292b30); border: 1px solid var(--line, #45484e); border-radius: 8px; }
 .motion-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-@media (max-width: 760px) {
+@media (max-width: 1000px) {
   .motion-layout { grid-template-columns: minmax(0, 1fr); }
   .motion-page { padding-inline: 12px; }
 }

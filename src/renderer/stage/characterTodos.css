@@ -1,0 +1,31 @@
+.character-todos {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background: var(--panel, #151515);
+  padding: 12px;
+}
+.character-todos h2 { margin: 0; font-size: 16px; }
+.character-todos-scroll { overflow: auto; scrollbar-gutter: stable; }
+.character-todos-scroll > p { margin: 0; color: var(--muted, #b8bcc4); }
+.character-todos-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 2px; }
+.character-todo {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 4px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.character-todo:hover { background: #ffffff13; }
+.character-todo:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.character-todo-context { font-weight: 700; }
+.character-todo-remedy { color: var(--muted, #b8bcc4); }
+.stage-side > .character-todos { flex: none; block-size: clamp(8rem, 24vh, 13rem); }
