@@ -134,3 +134,66 @@ describe('mannequin projection', () => {
     expect([...m2.marks].some(Boolean)).toBe(true)
   })
 })
+
+describe('±10° 가이드 (설계 4-6 확인용)', () => {
+  /** The view an angle is seen best from: turns about x from the left side, about z from the front, about y from above. */
+  const viewFor = (axis: 'x' | 'y' | 'z'): MannequinFit['view'] => axis === 'x' ? { azimuth: 90, elevation: 0 } : axis === 'z' ? { azimuth: 0, elevation: 0 } : { azimuth: 0, elevation: 90 }
+  const W = 220, H = 220
+
+  it('관절의 각도 값마다 +10°나 −10°가 그 축이 보이는 방향에서 마스크를 바꾼다', async () => {
+    const sheet = process.env.AIXEL_GUIDE_SHEET
+    const rows: string[] = []
+    for (const id of ['humanoid', 'quadruped'] as const) {
+      const template = MANNEQUIN_TEMPLATES[id]
+      const axisOf = (key: string): 'x' | 'y' | 'z' => {
+        const [part, name] = key.split('.')
+        const angles = part === 'root' ? [{ name: 'yaw', axis: 'y' as const }, { name: 'pitch', axis: 'x' as const }, { name: 'roll', axis: 'z' as const }] : template.parts.find((p) => p.id === part)!.angles
+        return angles.find((a) => a.name === name)!.axis
+      }
+      for (const info of poseKeys(template).filter((k) => k.unit === '°')) {
+        // The view down the turning axis first; a limb turning about its own length (비틀기) shows only from another side.
+        const own = axisOf(info.key)
+        const values = [-10, 10].filter((v) => v >= info.min && v <= info.max)
+        expect(values.length, info.key).toBeGreaterThan(0)
+        const fitFor = (axis: 'x' | 'y' | 'z') => fit(id, { view: viewFor(axis), scale: id === 'humanoid' ? 150 : 70, ground: axis === 'y' ? { x: W / 2, y: H / 2 } : { x: W / 2, y: H - 30 } })
+        // Every 굽히기 at 30° first: a straight limb turned about its own length looks the same from every side.
+        const bent = Object.fromEntries(poseKeys(template).filter((k) => k.key.endsWith('.bend') && k.key !== info.key).map((k) => [k.key, clampPoseValue(template, k.key, 30)]))
+        const at = (value: number) => ({ ...bent, [info.key]: (bent[info.key] ?? 0) + value })
+        const shows = (axis: 'x' | 'y' | 'z'): boolean => {
+          const f = fitFor(axis)
+          const mask = (value: number) => partMask(f, posedModel(f, at(value)), W, H).cells
+          const zero = mask(0)
+          return values.every((v) => mask(v).some((c, i) => c !== zero[i]))
+        }
+        const axis = [own, ...(['x', 'z', 'y'] as const).filter((a) => a !== own)].find(shows)
+        expect(axis, info.key).toBeDefined()
+        if (!sheet || !axis) continue
+        const base = fitFor(axis)
+        const { guideImage } = await import('../../src/core/methods/pixel/mannequin')
+        const { encodePng } = await import('../../src/core/png')
+        const { writeFile } = await import('node:fs/promises')
+        const { join } = await import('node:path')
+        const cells = [-10, 0, 10].map((v) => v < info.min || v > info.max ? null : guideImage(base, at(v), W, H, { joints: true }))
+        const strip = { width: W * 3 + 8, height: H, data: new Uint8Array((W * 3 + 8) * H * 4) }
+        cells.forEach((img, k) => {
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const from = img ? img.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4) : [60, 60, 60, 255]
+            strip.data.set(from, (y * strip.width + x + k * (W + 4)) * 4)
+          }
+        })
+        const file = `${info.key}.png`
+        await writeFile(join(sheet, `${id}-${file}`), encodePng(strip))
+        rows.push(`<tr><td>${template.label}</td><td>${info.partLabel} ${info.label}</td><td>${rangeLabel(info.min, info.max)}</td><td>${axis === 'x' ? '왼옆' : axis === 'z' ? '앞' : '위'}</td><td><img src="${id}-${file}"></td></tr>`)
+      }
+    }
+    if (sheet) {
+      const { writeFile } = await import('node:fs/promises')
+      const { join } = await import('node:path')
+      await writeFile(join(sheet, 'index.html'), `<!DOCTYPE html><meta charset="utf-8"><title>±10° 가이드</title><style>body{font:13px sans-serif;background:#222;color:#eee}img{image-rendering:pixelated;width:${W * 3 + 8}px}td{padding:4px 8px;vertical-align:middle}</style><p>모든 굽히기를 30°로 둔 자세에서, 칸마다 왼쪽 −10°, 가운데 0°, 오른쪽 +10°. 회색 칸은 범위 밖. 보는 쪽은 그 축 둘레가 보이는 쪽(x축 왼옆, z축 앞, y축 위)이고, 거기서 안 보이면 바뀐 게 보이는 다른 쪽입니다.</p><table><tr><th>틀</th><th>값</th><th>범위</th><th>보는 쪽</th><th>−10 · 0 · +10</th></tr>${rows.join('')}</table>`)
+    }
+  }, 60_000)
+})
+
+function rangeLabel(min: number, max: number): string {
+  return min === -max ? `±${max}°` : `${min}–${max}°`
+}

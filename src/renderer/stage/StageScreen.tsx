@@ -19,6 +19,7 @@ import { useScenePreview } from '../scene/useScenePreview'
 import { ScenePlayer } from '../scene/ScenePlayer'
 import { SceneRenderCard } from '../scene/SceneRenderCard'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
@@ -1111,6 +1112,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const c = internalUpstream
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
+    if (stage.def.id === MANNEQUIN_STAGE) return (
+      <section className="card">
+        <h3>모형은 직접 맞춥니다</h3>
+        <p className="hint">손질 화면에서 부위를 돌리고 옮겨 04 그림에 맞춥니다. 이 단계에는 AI 요청이 없습니다.</p>
+      </section>
+    )
     if (paintRefine) return <section className="card">
       <h3>2D 그림 다듬기</h3>
       <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기 열기</button>

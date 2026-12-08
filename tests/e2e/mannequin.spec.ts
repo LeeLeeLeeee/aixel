@@ -78,6 +78,21 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const bipedName = (await openAsset(lib, biped)).meta.name
+      // 자세 PNG 저장: 1x and 4x over the 04 picture, through the save dialog (answered here with a path).
+      const savePngs = async (prefix: string): Promise<void> => {
+        const out = shots ?? temp
+        for (const [name, label] of [[`${prefix}-pose-1x.png`, '자세 PNG 저장 · 1배'], [`${prefix}-pose-4x.png`, '4배']] as const) {
+          const file = join(out, name)
+          await app.evaluate(({ dialog }, path) => {
+            dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as unknown as typeof dialog.showSaveDialog
+          }, file)
+          await button(label).click()
+          await expect(page.locator('.mq-line')).toHaveText(`저장함: ${file}`)
+        }
+        const one = decodePng(await readFile(join(out, `${prefix}-pose-1x.png`)))
+        const four = decodePng(await readFile(join(out, `${prefix}-pose-4x.png`)))
+        expect([four.width, four.height]).toEqual([one.width * 4, one.height * 4])
+      }
 
       // 모형 만들기: a biped without the stage takes it from 04.
       await button(bipedName).click()
@@ -185,6 +200,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await shot(page, '08-confirmed')
+      await savePngs('biped')
       await button('단계 보기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('직접 고치기').click()
@@ -214,19 +230,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect(page.locator('.mq-history')).toContainText('꼬리 1')
       await shot(page, '11-quadruped-posed')
 
-      // 자세 PNG 저장: 1x and 4x over the 04 picture, through the save dialog (answered here with a path).
-      const out = shots ?? temp
-      for (const [name, label] of [['mouse-pose-1x.png', '자세 PNG 저장 · 1배'], ['mouse-pose-4x.png', '4배']] as const) {
-        const file = join(out, name)
-        await app.evaluate(({ dialog }, path) => {
-          dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as unknown as typeof dialog.showSaveDialog
-        }, file)
-        await button(label).click()
-        await expect(page.locator('.mq-line')).toHaveText(`저장함: ${file}`)
-      }
-      const one = decodePng(await readFile(join(out, 'mouse-pose-1x.png')))
-      const four = decodePng(await readFile(join(out, 'mouse-pose-4x.png')))
-      expect([four.width, four.height]).toEqual([one.width * 4, one.height * 4])
+      await savePngs('mouse')
       expect((await savedFit(lib, quad)).template).toBe('quadruped')
     } finally {
       await app.close()
