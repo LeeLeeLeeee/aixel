@@ -1,0 +1,145 @@
+/**
+ * M12d (design-m12d 2판 1-1, 5절): a character's confirmed 06 rig read for the body-plan rules (`shared/partsToBody`),
+ * and the checks a draft plan's model gets over it: 04 위 겹침, 부위별 벗어남, 떨어진 부위, 이어진 뼈와 사슬.
+ */
+import { defaultView, MANNEQUIN_STAGE, type MannequinFit, type MannequinTemplate } from '../shared/mannequin'
+import { detachedParts, type BodyStart, type PartsInput, type PartsPart } from '../shared/partsToBody'
+import type { AssetHandle } from './asset'
+import type { BlobStore } from './blobs'
+import { readCharacterElevation } from './library'
+import type { PixelDocument, RigPartLayer, RigSkeleton } from './methods/pixel/document'
+import { mannequinChecks, mannequinLayer, ON_PICTURE_MIN } from './methods/pixel/mannequin'
+import { modelOverlap } from './methods/pixel/mannequinRig'
+import { modelBoneMap } from './methods/pixel/modelPose'
+import { findRigLayer } from './methods/pixel/rigChanges'
+import { partLabel } from './methods/pixel/rigNames'
+import { decodePng, type Rgba } from './png'
+import { StageStore, type InputRef } from './stage'
+import { directionDefaults, JOINTS, PARTS, TOUCH } from './stages/character'
+import { body } from './stages/pictures'
+import { readPinned, versionRef } from './stages/state'
+
+/** What one 06 says, with the 04 picture the checks lay the model on. */
+export interface PartsSource {
+  input: PartsInput
+  picture: Rgba
+  skeleton: RigSkeleton
+  /** The 06 version read. */
+  parts: InputRef
+  start: BodyStart
+}
+
+/** A part name without its side: 「먼 아래팔」 → 「아래팔」 (the plan adds 왼, 오른 to a 좌우 짝). */
+function plainLabel(id: string): string {
+  return partLabel(id).replace(/^(먼|가까운) /, '')
+}
+
+/** The 06 rig layer as the rules read it: each body part's setup shape where the setup cut puts it. */
+export async function partsInputFrom(layer: RigPartLayer, frameId: string, blobs: Pick<BlobStore, 'get'>, size: { width: number; height: number }, view: MannequinFit['view']): Promise<PartsInput> {
+  const skeleton = layer.skeleton
+  if (!skeleton) throw new Error('06에 05 관절이 없습니다')
+  const placements = layer.frames[frameId] ?? []
+  const parts: PartsPart[] = []
+  const kept = layer.parts.filter((p) => p.role !== 'fx')
+  for (const part of kept) {
+    const placement = placements.find((p) => p.partId === part.id)
+    const shape = placement && layer.shapes.find((s) => s.id === placement.shapeId)
+    const cells: { x: number; y: number }[] = []
+    if (placement && shape) {
+      const image = decodePng(await blobs.get(shape.image))
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) if (image.data[(y * image.width + x) * 4 + 3] > 0) cells.push({ x: placement.x + x, y: placement.y + y })
+      }
+    }
+    const parent = part.parent && kept.some((p) => p.id === part.parent) ? part.parent : null
+    parts.push({
+      id: part.id, label: plainLabel(part.id), parent, joint: part.joint ?? part.id, bones: part.bones ?? [part.joint ?? part.id],
+      ...(part.thickness !== undefined ? { thickness: part.thickness } : {}), cells
+    })
+  }
+  return { width: size.width, height: size.height, skeleton, parts, view }
+}
+
+/** The camera the character's 모형 uses, or would use (mannequinDraft): the game view and its last height angle. */
+async function characterView(asset: AssetHandle): Promise<MannequinFit['view']> {
+  if (asset.meta.mannequin) {
+    const stage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const doc = (await stage.readDraft().catch(() => null))?.document ?? (await stage.latestVersion())?.document
+    const fit = doc && mannequinLayer(doc)?.layer.mannequin
+    if (fit) return { ...fit.view }
+  }
+  const { camera } = await directionDefaults(asset)
+  const view = defaultView(camera, undefined)
+  const gameId = asset.meta.profile?.gameId
+  const picked = gameId ? await readCharacterElevation(asset.lib, gameId) : null
+  return picked === null ? view : { ...view, elevation: picked }
+}
+
+/** Why 「부위로 몸 틀 초안 만들기」 cannot start for this character now, or null (design 1-1). */
+export async function partsSourceProblem(asset: AssetHandle): Promise<string | null> {
+  const { meta } = asset
+  if (meta.kind !== 'character' || meta.method !== 'pixel' || !meta.partRig) return '부위로 움직이는 픽셀 캐릭터만 부위로 몸 틀을 만듭니다'
+  const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
+  if (!rig) return '06 부위를 확정하면 만들 수 있습니다'
+  const joints = rig.inputs.find((input) => input.stageId === JOINTS)
+  const pinned = joints && (await readPinned(asset, joints)).inputs.some((input) => input.stageId === MANNEQUIN_STAGE)
+  if (pinned) return '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 편집기의 몸 틀을 고쳐 주세요'
+  if (!findRigLayer(rig.document)?.skeleton) return '06에 05 관절이 없습니다'
+  return null
+}
+
+export async function readPartsSource(asset: AssetHandle): Promise<PartsSource> {
+  const problem = await partsSourceProblem(asset)
+  if (problem) throw new Error(problem)
+  const rig = (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())!
+  const layer = findRigLayer(rig.document)!
+  const joints = rig.inputs.find((input) => input.stageId === JOINTS)
+  const touchRef = joints && (await readPinned(asset, joints)).inputs.find((input) => input.stageId === TOUCH)
+  const touch = touchRef ? await readPinned(asset, touchRef) : await new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
+  if (!touch) throw new Error('04 손질을 먼저 확정해 주세요')
+  const picture = await body(asset, touch.document)
+  const input = await partsInputFrom(layer, rig.document.frames[0].id, asset.blobs, { width: rig.document.width, height: rig.document.height }, await characterView(asset))
+  const partRig = asset.meta.partRig
+  const start: BodyStart = partRig === 'biped' ? { template: 'humanoid' } : partRig === 'quadruped' ? { template: 'quadruped' } : null
+  return { input, picture, skeleton: layer.skeleton!, parts: versionRef(asset, rig), start }
+}
+
+export interface PartsDraftCheck {
+  id: 'overlap' | 'partsOff' | 'detached' | 'bones' | 'chains'
+  ok: boolean
+  text: string
+}
+
+export interface PartsDraftReport {
+  checks: PartsDraftCheck[]
+  /** One line for the 06 card (design 1-3 2번). */
+  summary: string
+}
+
+/**
+ * The checks of design 5절 1–3 on a draft plan's model (the plan registered under `fit.template`): 04 위 겹침 70%,
+ * every part half on the picture, no child joint off its parent, every 06 part's bones and every 05 IK chain met.
+ */
+export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, source: Pick<PartsSource, 'input' | 'picture' | 'skeleton'>): PartsDraftReport {
+  const checks: PartsDraftCheck[] = []
+  const overlap = mannequinChecks(fit, source.picture).find((c) => c.id === 'overlap')
+  const share = Number(/(\d+)%/.exec(overlap?.text ?? '')?.[1] ?? 0)
+  checks.push({ id: 'overlap', ok: share >= ON_PICTURE_MIN, text: overlap?.text ?? '모형이 04 위에 없습니다' })
+  const off = modelOverlap(fit, source.picture).off
+  checks.push({ id: 'partsOff', ok: off.length === 0, text: off.length ? `04 위에 절반이 안 놓인 부위 ${off.length}개: ${off.map((p) => `${p.label} ${p.share}%`).join(', ')}` : '부위마다 절반 넘게 04 위에 있습니다' })
+  const detached = detachedParts(fit, plan)
+  checks.push({ id: 'detached', ok: detached.length === 0, text: detached.length ? `부모에서 떨어진 부위 ${detached.length}개: ${detached.map((p) => `${p.label} ${p.cells}칸`).join(', ')}` : '떨어진 부위가 없습니다' })
+  const map = modelBoneMap(source.skeleton, fit)
+  const unmet = source.input.parts.filter((p) => !p.bones.some((bone) => map.has(bone)))
+  const total = source.input.parts.length
+  checks.push({ id: 'bones', ok: unmet.length === 0, text: unmet.length ? `몸 틀 부위에 이어지지 않은 06 부위 ${unmet.length}개: ${unmet.map((p) => p.label).join(', ')}` : `06 부위 ${total}개가 모두 몸 틀 부위에 이어집니다` })
+  const chains = Object.entries(source.skeleton.ik).filter(([, chain]) => {
+    const [a, b] = chain.bones.map((bone) => map.get(bone))
+    return !a || !b || !Object.values(plan.chains).some(([up, lo]) => up === a && lo === b)
+  }).map(([name]) => name)
+  checks.push({ id: 'chains', ok: chains.length === 0, text: chains.length ? `몸 틀에 같은 두 마디 다리가 없는 05 IK 사슬: ${chains.map((name) => plainLabel(name) || name).join(', ')}` : '05 IK 사슬마다 같은 두 마디 다리가 있습니다' })
+  const contacts = Object.keys(plan.contactWays ?? {}).length || plan.contacts.length
+  const chainCount = plan.chainKinds?.length ?? Object.keys(plan.chains).length
+  const summary = `초안: 부위 ${plan.parts.length}개, 사슬 ${chainCount}개, 닿는 곳 ${contacts}개 · 모형 칸 ${share}%가 04 위 · 떨어진 부위 ${detached.length}개 · 이어진 06 부위 ${total - unmet.length}/${total}`
+  return { checks, summary }
+}
