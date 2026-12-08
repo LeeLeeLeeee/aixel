@@ -8,7 +8,7 @@
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
 import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
@@ -22,7 +22,7 @@ import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, shiftCut } from '../methods/pixel/modelPose'
+import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
@@ -60,6 +60,13 @@ function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[])
   doc.layers = [{ ...structuredClone(rigOf(setup)), frames: {}, poses: {} }]
   doc.ramps = setup.ramps
   return doc
+}
+
+/** What still stops the cuts of a plan, said on it (reach and ground; 디딤 and 무게 are notices). */
+async function blocksIn(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string): Promise<string[]> {
+  const document = probeDocument(setup, cuts)
+  const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES }, folder, options)
+  return last.failures.filter(({ notice }) => !notice).map(({ text }) => text)
 }
 
 const FIT_PASSES = 4
@@ -110,9 +117,9 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
           moved = true
           return shiftCut(pose, root, skeleton.groundY - row.bottom)
         }
-        const standing = projected.cuts[i].standing
+        const { standing, free } = projected.cuts[i]
         for (const name of new Set(row.touch.map(chainOf))) {
-          if (!name || standing.includes(name)) continue
+          if (!name || standing.includes(name) || !free.includes(name)) continue
           pose = liftChain(skeleton, pose, name)
           moved = true
         }
@@ -129,8 +136,10 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       })
       if (!moved) break
     }
-    // Last, only the floor row: each ground cut moves whole until its lowest row is the floor. Python rounds pivots
-    // half to even, so a whole-cell move can jump a row past the floor and back: after a sign flip it moves by halves.
+    // Last, only the floor row, in whole cells (as the document stores the pose): each ground cut moves whole until its
+    // lowest row is the floor. Python rounds pivots half to even, so a move can jump a row past the floor and back:
+    // a cut whose miss changed sign stays where it is, and the plan says it.
+    rig.poses = rig.poses.map(roundPose)
     const missed = new Map<number, number>()
     for (let pass = 0; pass < GROUND_PASSES; pass++) {
       const drawn = await probe()
@@ -141,14 +150,13 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
         const miss = skeleton.groundY - bottom
         const before = missed.get(i)
         missed.set(i, miss)
+        if (before !== undefined && Math.sign(before) !== Math.sign(miss)) return pose
         moved = true
-        return shiftCut(pose, root, before !== undefined && Math.sign(before) !== Math.sign(miss) ? miss / 2 : miss)
+        return shiftCut(pose, root, miss)
       })
       if (!moved) break
     }
-    // What still stops the cuts after fitting, said on the plan (reach and ground; 디딤 and 무게 are notices).
-    const last = await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id), notices: MODEL_MOTION_NOTICES }, folder, options)
-    blocks.push(...last.failures.filter(({ notice }) => !notice).map(({ text }) => text))
+    blocks.push(...await blocksIn(asset, setup, plan, motion.cuts, options, folder))
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
@@ -222,6 +230,11 @@ export function diffMotion(before: MotionDoc, after: MotionDoc): CutDiff {
   const removed = oldIds.filter((id) => !newIds.includes(id))
   const kept = newIds.filter((id) => oldIds.includes(id))
   const posed = kept.filter((id) => cutKey(before, oldIds.indexOf(id)) !== cutKey(after, newIds.indexOf(id)))
+  // A hit moved to another cut or chain changes the pose of the cut it left and the cut it went to (their IK).
+  if (hashJson(before.hit ?? null) !== hashJson(after.hit ?? null)) {
+    for (const id of [before.hit?.cutId, after.hit?.cutId]) if (id && kept.includes(id) && !posed.includes(id)) posed.push(id)
+    posed.sort((a, b) => kept.indexOf(a) - kept.indexOf(b))
+  }
   const timed = kept.filter((id) => !posed.includes(id) && before.cuts[oldIds.indexOf(id)].ms !== after.cuts[newIds.indexOf(id)].ms)
   const oldOrder = oldIds.filter((id) => newIds.includes(id))
   return { ids: newIds, added, removed, posed, timed, reordered: oldOrder.some((id, i) => id !== kept[i]) }
@@ -283,6 +296,15 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const newIds = doc.cuts.map((c) => c.id)
     const diff = diffMotion((await libraryMotion(asset, model.motionId, model.version)).doc, doc)
     made.plan = keepUnchanged(model.cutIds, oldPlan, diff, made.plan)
+    // The kept cuts are back on their old poses: what blocks the plan is read again on the plan as it is now.
+    if (diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
+      const folder = await mkdtemp(join(tmpdir(), 'aixel-model-blocks-'))
+      try {
+        made.blocks = await blocksIn(asset, setup, made.plan, doc.cuts, options, folder)
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
+    }
     const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks }
     if (oldPlan.rig.hit && diff.removed.includes(oldPlan.rig.hit.cutId)) nextModel.notes.push('타격 컷이 지워져 타격을 비웠습니다')
     const next: MotionSettings = {
@@ -334,8 +356,12 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       result = applyValueChange(result, change, 'forward')
     }
     if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 판을 넣지 않았습니다')
-    await writeJsonAtomic(settingsPath(stage), next)
-    if (changes.length) await stage.saveEdit({ author: 'human', reason: `모형 동작 v${version} 받기`, baseHash: documentHash(before), changes })
+    // The draft and the settings (판 번호, 컷 id, plan) change as one edit: a failed save writes neither, and undo
+    // puts both back so the same 판 can be taken again.
+    const edited = changes.length
+      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 v${version} 받기`, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+      : null
+    if (!edited) await writeJsonAtomic(settingsPath(stage), next)
     const saved = (await stage.readDraft()).document
     const folder = await mkdtemp(join(tmpdir(), 'aixel-model-inspect-'))
     try {

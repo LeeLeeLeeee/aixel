@@ -7,7 +7,7 @@ import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
 import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
-import { asArray, asInt, asRecord, asString } from './json'
+import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
@@ -117,6 +117,20 @@ export class StageStore<D = unknown> {
     return join(this.dir, 'edits', `${id}.json`)
   }
 
+  /** Stage files an edit changed with the document (`saveEdit` `linked`): their before and after, for undo and redo. */
+  private linkedPath(id: string): string {
+    return join(this.dir, 'edits', `${id}.linked.json`)
+  }
+
+  /** Writes each linked stage file's `before` or `after` side. */
+  private async writeLinked(id: string, side: 'before' | 'after'): Promise<void> {
+    if (!(await exists(this.linkedPath(id)))) return
+    for (const file of asArray(await readJson(this.linkedPath(id)), 'linked')) {
+      const item = asRecord(file, 'linked')
+      await writeJsonAtomic(join(this.dir, asString(item.name, 'linked name')), item[side])
+    }
+  }
+
   private versionPath(n: number): string {
     return join(this.dir, 'versions', `v${n}.json`)
   }
@@ -223,10 +237,17 @@ export class StageStore<D = unknown> {
     reason?: string
     baseHash: string
     guard?: () => void | Promise<void>
+    /**
+     * Stage files (plain names in the stage folder) that change with this edit, as one step: they are written after
+     * the draft (put back if that fails) and go back and forth with undo and redo.
+     */
+    linked?: { name: string; after: JsonValue }[]
   } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> })): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
       if (input.guard) await input.guard()
       const reason = reasonFor(input.author, input.reason)
+      const linked = input.linked ?? []
+      if (linked.some(({ name }) => !/^[\w.-]+\.json$/.test(name) || name === 'draft.json')) throw new Error('편집과 함께 바꿀 수 없는 파일입니다')
       if ('changes' in input && input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
@@ -257,10 +278,21 @@ export class StageStore<D = unknown> {
       }
       if (input.guard) await input.guard()
       await writeJsonAtomic(this.editPath(bundle.id), bundle, input.guard ? { beforeRename: input.guard } : undefined)
+      if (linked.length) {
+        const sides = await Promise.all(linked.map(async ({ name, after }) => ({ name, before: await readJson(join(this.dir, name)), after })))
+        await writeJsonAtomic(this.linkedPath(bundle.id), sides)
+      }
       await this.writeDraft({
         ...draft, document: doc,
         history: { done: [...draft.history.done, bundle.id], undone: [], ...this.trace(draft, bundle.id, 'forward') }
       }, input.guard)
+      try {
+        await this.writeLinked(bundle.id, 'after')
+      } catch (error) {
+        await this.writeLinked(bundle.id, 'before')
+        await this.writeDraft(draft)
+        throw error
+      }
       return { bundle, document: doc }
     })
   }
@@ -294,6 +326,7 @@ export class StageStore<D = unknown> {
         document: doc,
         history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, id, 'backward') }
       })
+      await this.writeLinked(id, 'before')
       return { bundle, document: doc }
     })
   }
@@ -315,6 +348,7 @@ export class StageStore<D = unknown> {
         document: doc,
         history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, id, 'forward') }
       })
+      await this.writeLinked(id, 'after')
       return bundle
     })
   }

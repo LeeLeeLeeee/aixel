@@ -19,6 +19,18 @@ describe('모형 동작 새 판 비교 (M10d)', () => {
     expect(diffMotion(before, after)).toMatchObject({ posed: ['c2'], timed: [], added: [], removed: [], reordered: false })
   })
 
+  it('타격을 다른 컷으로 옮기면 떠난 컷과 간 컷을 다시 짓는다', () => {
+    const before = walk()
+    before.hit = { cutId: 'c2', chain: 'arm_r' }
+    const after = walk()
+    after.hit = { cutId: 'c4', chain: 'arm_r' }
+    expect(diffMotion(before, after).posed).toEqual(['c2', 'c4'])
+    const chain = walk()
+    chain.hit = { cutId: 'c2', chain: 'arm_l' }
+    expect(diffMotion(before, chain).posed).toEqual(['c2'])
+    expect(diffMotion(walk(), chain).posed).toEqual(['c2'])
+  })
+
   it('시간만 바꾼 컷은 다시 짓지 않는다', () => {
     const after = walk()
     after.cuts[2].ms = 200

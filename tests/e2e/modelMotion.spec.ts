@@ -1,0 +1,317 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { hashJson } from '../../src/core/hash'
+import { createLibrary, openLibrary, type Library } from '../../src/core/library'
+import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { motionStageId } from '../../src/core/stages/motions'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import type { MotionDoc } from '../../src/shared/mannequinMotion'
+
+// M10d: a rig motion made from a library 모형 동작: plan → build (the pose review is a stand-in Codex that says ok) →
+// accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
+// remove, order, hit) and a hand-placed cut the new 판 changes (keep, undo and redo, rebuild). The built cuts of this
+// test character (its 04 is the model's own lineless picture) fail the drawn checks (outline, joints a cell apart), so
+// 「동작 확정」 stays off until a person cleans them in the editor; confirming is not part of this test.
+// AIXEL_E2E_SHOTS: save screenshots.
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+
+const NAME = '모형 걷기'
+const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
+
+function box(): Rgba {
+  const image = blankImage(64, 64)
+  for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
+  return image
+}
+
+/** A side-view biped whose 04 is its model's own picture, with 모형, 05 and 06 filled from the model and confirmed. */
+async function character(lib: Library): Promise<string> {
+  const { asset } = await createCharacter(lib.root, { name: '모형 두발', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true })
+  const target = (stageId: string) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+  const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: STRIDE }
+  const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
+  const colors = new Set<string>()
+  for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => picture.data[i + c].toString(16).padStart(2, '0')).join('')}`)
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.createDraft(pixelDocument(64, 64, [...colors], await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
+  await touch.commitVersion('human')
+  const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+  await openStage(target(MANNEQUIN_STAGE))
+  const draft = await model.readDraft()
+  const found = mannequinLayer(draft.document)!
+  await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+  await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
+  for (const id of ['05-joints', '06-parts']) {
+    const prepared = await prepareStageRun({ target: target(id), worker: { type: 'app', job: 'script', name: '관절' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    const dir = await mkdtemp(join(tmpdir(), `aixel-e2e-m10d-${id}-`))
+    await acceptPixelStage(prepared, await runPixelStage(prepared, dir), `r-${id}`)
+    await confirmStage(target(id), (await openStage(target(id))).draft!.documentHash)
+  }
+  return asset.meta.assetId
+}
+
+const rigIn = (doc: PixelDocument): { layer: RigPartLayer; index: number } => {
+  const index = doc.layers.findIndex((l) => l.kind === 'rig-part')
+  return { layer: doc.layers[index] as RigPartLayer, index }
+}
+
+test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 손으로 놓은 컷', async () => {
+  test.setTimeout(1_200_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m10d-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `m10d-${name}.png`) })
+  }
+  try {
+    // Stand-in CLIs: Codex answers the pose review ok, Claude answers the picture review with no issues.
+    const bin = join(temp, 'bin')
+    await mkdir(bin)
+    const fake = resolve('tests/fixtures/fake-cli.mjs')
+    const pose = JSON.stringify({ message: JSON.stringify({ ok: true, note: '컷마다 자세가 요청대로입니다.' }) })
+    const look = JSON.stringify({ message: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] }) })
+    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${pose}' exec node "${fake}" "$@"\n`)
+    await writeFile(join(bin, 'claude'), `#!/bin/sh\nFAKE_PLAN='${look}' exec node "${fake}" "$@"\n`)
+    await chmod(join(bin, 'codex'), 0o755)
+    await chmod(join(bin, 'claude'), 0o755)
+
+    const created = await createLibrary(join(temp, 'lib'), 'M10d 시험')
+    const assetId = await character(created)
+    const lib = await openLibrary(created.root)
+    const motionId = await startMotion(lib, 'humanoid-walk')
+    await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: (await openLibraryDoc(lib, 'motion', motionId)).hash })
+    /** The next 판 of the library motion: `change` on the draft, then confirm. */
+    const nextVersion = async (change: (doc: MotionDoc) => void): Promise<void> => {
+      const view = await openLibraryDoc(lib, 'motion', motionId)
+      const doc = structuredClone(view.document) as MotionDoc
+      change(doc)
+      const edited = await actLibraryDoc(lib, 'motion', motionId, { type: 'edit', hash: view.hash, reason: '시험', document: doc })
+      await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: edited.hash })
+    }
+    const stage = async (): Promise<StageStore<PixelDocument>> => {
+      const asset = await openAsset(lib, assetId)
+      return new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[NAME]))
+    }
+    const settings = async () => JSON.parse(await readFile(join((await stage()).dir, 'motion.json'), 'utf8')) as { model: { version: number; cutIds: string[] }; plan: { rig: { hit: unknown } } }
+    type Snap = { ids: string[]; ms: number[]; frames: RigPartLayer['frames']; poses: NonNullable<RigPartLayer['poses']>; shapes: RigPartLayer['shapes']; hash: string }
+    const snap = async (): Promise<Snap> => {
+      const doc = (await (await stage()).readDraft()).document
+      const { layer } = rigIn(doc)
+      return { ids: doc.frames.map((f) => f.id), ms: doc.frames.map((f) => f.durationMs), frames: layer.frames, poses: layer.poses ?? {}, shapes: layer.shapes, hash: documentHash(doc) }
+    }
+    /** Cut ids whose placements or pose differ between two snaps (cuts in both). */
+    const rebuilt = (a: Snap, b: Snap): string[] => b.ids.filter((id) => a.ids.includes(id) &&
+      (hashJson(a.frames[id]) !== hashJson(b.frames[id]) || hashJson(a.poses[id] ?? null) !== hashJson(b.poses[id] ?? null)))
+    /** One person's edit of the rig layer of the motion draft (as the editor would save it). */
+    const editRig = async (reason: string, change: (layer: RigPartLayer) => RigPartLayer): Promise<void> => {
+      const store = await stage()
+      const doc = (await store.readDraft()).document
+      const { layer, index } = rigIn(doc)
+      await store.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes: [{ type: 'value', path: ['layers', index], before: layer as never, after: change(structuredClone(layer)) as never }] })
+    }
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${userData}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
+      const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+      const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
+      const reopen = async (): Promise<void> => {
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+        await tab().click()
+      }
+      const banner = page.getByRole('group', { name: '모형 동작의 새 판' })
+      /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
+      const take = async (words: RegExp): Promise<void> => {
+        await reopen()
+        await expect(banner).toBeVisible()
+        await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+        await expect(page.locator('.motion-status')).toContainText(words, { timeout: 180_000 })
+        await expect(banner).toBeHidden()
+      }
+
+      // 계획: 「모형 동작에서」 the confirmed 걷기 v1 on this character.
+      await button('모형 두발').click()
+      await button('동작').first().click()
+      const form = page.getByRole('form', { name: '모형 동작에서' })
+      await form.getByLabel('동작 이름').fill(NAME)
+      await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
+      await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
+      await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
+      await shot(page, '01-plan')
+
+      // 짓기: the pose review (stand-in Codex) says ok, the cuts are built and accepted, then the picture review.
+      await button('계획 승인하고 컷 만들기').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 300_000 })
+      await shot(page, '02-built')
+      await button('받아들이기').click()
+      await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
+      await button('Claude에게 검토 요청').click()
+      await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
+      // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
+      await expect(page.getByText('알림: 디딤과 무게는 그림 검토로 판단합니다. 확정을 막지 않습니다.')).toBeVisible()
+      await expect(button('동작 확정')).toBeDisabled()
+      await shot(page, '03-reviewed')
+      const v1 = await snap()
+      expect(v1.ids).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+      expect(Object.keys(v1.poses).sort()).toEqual(v1.ids)
+
+      // 손질: one shape of cut 1 changed by hand (touched), which every new 판 keeps.
+      const touchedId = v1.frames.c1.find((p) => v1.shapes.find((s) => s.id === p.shapeId)?.angle)?.shapeId ?? v1.frames.c1[0].shapeId
+      const store = await stage()
+      const original = v1.shapes.find((s) => s.id === touchedId)!
+      const image = decodePng(await store.asset.blobs.get(original.image))
+      // One painted cell takes another colour of the palette.
+      const at = image.data.findIndex((v, i) => i % 4 === 3 && v > 0) - 3
+      const was = `#${[0, 1, 2].map((c) => image.data[at + c].toString(16).padStart(2, '0')).join('')}`
+      const now = (await store.readDraft()).document.palette.find((c) => c.toLowerCase() !== was)!
+      for (const c of [0, 1, 2]) image.data[at + c] = parseInt(now.slice(1 + c * 2, 3 + c * 2), 16)
+      const touchedImage = await store.asset.blobs.put(encodePng(image), 'png')
+      await editRig('모양 손질', (layer) => ({ ...layer, shapes: layer.shapes.map((s) => (s.id === touchedId ? { ...s, image: touchedImage, touched: true } : s)) }))
+      const keepsTouch = (s: Snap) => {
+        expect(s.shapes.find((shape) => shape.id === touchedId)).toMatchObject({ touched: true, image: touchedImage })
+        expect(s.frames.c1.some((p) => p.shapeId === touchedId)).toBe(true)
+      }
+      let before = await snap()
+
+      // 1. 자세: cut 2 bends; only cut 2 is built again.
+      await nextVersion((doc) => { doc.keys.c2 = { ...doc.keys.c2, pose: { ...doc.keys.c2.pose, 'torso.bend': 12 } } })
+      await take(/자세 바뀜 1컷/)
+      await shot(page, '04-take-pose')
+      let after = await snap()
+      expect(after.ids).toEqual(before.ids)
+      expect(rebuilt(before, after)).toEqual(['c2'])
+      keepsTouch(after)
+      expect((await settings()).model.version).toBe(2)
+
+      // 2. ms: cut 3 takes 200ms; nothing is built again.
+      before = after
+      await nextVersion((doc) => { doc.cuts[2].ms = 200 })
+      await take(/시간만 바뀜 1컷/)
+      after = await snap()
+      expect(after.ms[2]).toBe(200)
+      expect(rebuilt(before, after)).toEqual([])
+      keepsTouch(after)
+
+      // 3. 컷 더하기: c7 after cut 3; only c7 is built.
+      before = after
+      await nextVersion((doc) => {
+        doc.cuts.splice(3, 0, { id: 'c7', label: '멈칫', ms: 80 })
+        doc.keys.c7 = { ...doc.keys.c3 }
+      })
+      await take(/새 컷 1개/)
+      after = await snap()
+      expect(after.ids).toEqual(['c1', 'c2', 'c3', 'c7', 'c4', 'c5', 'c6'])
+      expect(after.poses.c7).toBeDefined()
+      expect(rebuilt(before, after)).toEqual([])
+      keepsTouch(after)
+
+      // 4. 컷 지우기: c5 goes; the rest stay as they were.
+      before = after
+      await nextVersion((doc) => {
+        doc.cuts = doc.cuts.filter((c) => c.id !== 'c5')
+        delete doc.keys.c5
+      })
+      await take(/지운 컷 1개/)
+      after = await snap()
+      expect(after.ids).toEqual(['c1', 'c2', 'c3', 'c7', 'c4', 'c6'])
+      expect(after.frames.c5).toBeUndefined()
+      expect(rebuilt(before, after)).toEqual([])
+      keepsTouch(after)
+
+      // 5. 순서: c2 and c3 swap; nothing is built again.
+      before = after
+      await nextVersion((doc) => {
+        const [a, b] = [doc.cuts.findIndex((c) => c.id === 'c2'), doc.cuts.findIndex((c) => c.id === 'c3')]
+        ;[doc.cuts[a], doc.cuts[b]] = [doc.cuts[b], doc.cuts[a]]
+      })
+      await take(/순서 바뀜/)
+      after = await snap()
+      expect(after.ids).toEqual(['c1', 'c3', 'c2', 'c7', 'c4', 'c6'])
+      expect(rebuilt(before, after)).toEqual([])
+      keepsTouch(after)
+
+      // 6. 타격: the near arm hits in cut 3; cut 3 is built again with its arm reaching.
+      before = after
+      await nextVersion((doc) => { doc.hit = { cutId: 'c3', chain: 'arm_r' } })
+      await take(/자세 바뀜 1컷/)
+      after = await snap()
+      expect(rebuilt(before, after)).toEqual(['c3'])
+      expect(Object.keys(after.poses.c3.ik)).toContain('arm_r')
+      expect((await settings()).plan.rig.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
+      keepsTouch(after)
+      await shot(page, '05-take-hit')
+
+      // 손으로 놓은 컷: a part of cut 4 moved by hand, then a 판 that changes cut 4's pose: the person chooses.
+      await editRig('컷 4 손으로 놓기', (layer) => {
+        const list = layer.frames.c4
+        const moved = list.findIndex((p) => p.offset)
+        const { offset: _offset, ...place } = list[moved]
+        list[moved] = { ...place, x: place.x + 1 }
+        return layer
+      })
+      before = await snap()
+      await nextVersion((doc) => { doc.keys.c4 = { ...doc.keys.c4, pose: { ...doc.keys.c4.pose, 'head.nod': 10 } } })
+      await reopen()
+      await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await expect(banner.getByRole('group', { name: '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.' })).toBeVisible({ timeout: 120_000 })
+      await expect(banner).toContainText('컷 5')
+      await shot(page, '06-hand-choice')
+      expect((await snap()).hash).toBe(before.hash)
+      // Rebuild from the model: only cut 4 is built again.
+      await banner.getByLabel('모형으로 다시 짓기').check()
+      await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
+      after = await snap()
+      expect(rebuilt(before, after)).toEqual(['c4'])
+      expect((await settings()).model.version).toBe(8)
+      keepsTouch(after)
+      await shot(page, '07-hand-rebuilt')
+
+      // Undo of the 판 (the editor's 되돌리기): the draft and the 판 settings both go back, so the 판 can be taken
+      // again; redo takes both forward.
+      const taken = after.hash
+      await (await stage()).undo()
+      expect((await snap()).hash).toBe(before.hash)
+      expect((await settings()).model.version).toBe(7)
+      await (await stage()).redo()
+      expect((await snap()).hash).toBe(taken)
+      expect((await settings()).model.version).toBe(8)
+      await (await stage()).undo()
+
+      // Keep this time: the draft does not change (no undo step) and only the 판 settings move on.
+      await reopen()
+      await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await banner.getByLabel('손으로 놓은 컷 유지').check()
+      await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
+      after = await snap()
+      expect(after.hash).toBe(before.hash)
+      expect((await settings()).model.version).toBe(8)
+      await expect(banner).toBeHidden()
+      await shot(page, '08-hand-kept')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

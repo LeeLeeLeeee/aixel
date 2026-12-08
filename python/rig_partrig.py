@@ -254,7 +254,11 @@ def build(root, out, scratch, args):
     request = {**pose_request(args, source), **earlier_pictures(args, root),
                "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", [])}
     checks = rig_ops.rigplan(request, source, report)
-    if not checks["pass"]:
+    # M10d: rules the stage shows as notices (a model motion's 디딤 and 무게) do not stop the build.
+    notices = args.get("notices", [])
+    if not isinstance(notices, list) or any(not isinstance(rule, str) for rule in notices):
+        raise ValueError("알림 규칙 목록을 확인해 주세요.")
+    if any(issue["rule"] not in notices for issue in checks["failures"]):
         for name in ("check.json", "feedback.md", "sheet.png"):
             (report / name).replace(out / name)
         return

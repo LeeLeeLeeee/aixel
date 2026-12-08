@@ -107,6 +107,24 @@ describe('stage store', () => {
     expect((await stage.readDraft()).history.done).toEqual([])
   })
 
+  it('writes a linked stage file with the edit and puts it back on undo, forward on redo; a stale edit writes neither', async () => {
+    const { stage } = await setup()
+    const file = join(stage.dir, 'motion.json')
+    await writeJsonAtomic(file, { v: 1 })
+    const start = await stage.readDraft()
+    await expect(stage.saveEdit({ author: 'human', baseHash: 'old', changes: [paintRed(0, 0, null)], linked: [{ name: 'motion.json', after: { v: 2 } }] }))
+      .rejects.toThrow('그사이 작업본이 바뀌었습니다')
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ v: 1 })
+    await expect(stage.saveEdit({ author: 'human', baseHash: documentHash(start.document), changes: [paintRed(0, 0, null)], linked: [{ name: '../x.json', after: {} }] }))
+      .rejects.toThrow('편집과 함께 바꿀 수 없는 파일입니다')
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(start.document), changes: [paintRed(0, 0, null)], linked: [{ name: 'motion.json', after: { v: 2 } }] })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ v: 2 })
+    await stage.undo()
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ v: 1 })
+    await stage.redo()
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ v: 2 })
+  })
+
   it('needs a reason from an AI run', async () => {
     const { stage } = await setup()
     const hash = documentHash((await stage.readDraft()).document)

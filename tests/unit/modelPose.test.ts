@@ -5,7 +5,8 @@ import { modelPlan, type ModelRig } from '../../src/core/methods/pixel/modelPose
 import { solveSkeleton } from '../../src/core/methods/pixel/rigSolve'
 import type { RigSkeleton } from '../../src/core/methods/pixel/document'
 import { blankImage, setPixel } from '../../src/core/png'
-import { defaultMotions } from '../../src/shared/mannequinMotion'
+import { defaultMotions, type MotionDoc } from '../../src/shared/mannequinMotion'
+import { cameraFor } from '../../src/shared/mannequinModel'
 import type { MannequinFit } from '../../src/shared/mannequin'
 
 function box() {
@@ -60,6 +61,33 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
       bones: sk.bones.map((b) => b.id === 'leg_l_lo' || b.id === 'leg_r_lo' ? { ...b, pivot: { x: b.pivot.x + 1, y: b.pivot.y - 2 } } : b)
     }))
     expect(outOfReach(rig, modelPlan(fit, walk(), rig))).toEqual([])
+  })
+
+  it('IK 목표는 2D 기준 끝에 모형 끝이 움직인 칸을 더한 곳이고, 컷당 이동은 배율과 투영만 곱한다', () => {
+    const fit = fitFor(270)
+    const rig = rigOf(fit)
+    const still: MotionDoc = { ...walk(), cuts: [{ id: 'c1', label: '기준', ms: 100, air: true }], keys: { c1: { pose: {}, ease: 'step' } }, travel: 0.12, hit: { cutId: 'c1', chain: 'arm_r' } }
+    const plan = modelPlan(fit, still, rig)
+    const chain = rig.skeleton.ik[plan.hit!.chain]
+    const target = plan.cuts[0].pose.ik[plan.hit!.chain]
+    // Kept off full stretch by the reach margin at most, and nothing fell short.
+    expect(Math.hypot(target.x - chain.end.x, target.y - chain.end.y)).toBeLessThanOrEqual(0.7)
+    expect(plan.cuts[0].notes.filter((n) => n.includes('못 미침'))).toEqual([])
+    const across = Math.abs(cameraFor(fit.view).r.z)
+    expect(Math.abs(plan.travel)).toBeCloseTo(Math.round(0.12 * fit.scale * across * 10) / 10, 5)
+  })
+
+  it('바닥 맞춤은 다리만, 아래 관절을 옮긴 컷의 다리는 빼고 고친다', () => {
+    const fit = fitFor(270)
+    const rig = rigOf(fit)
+    const moved = walk()
+    moved.keys.c1 = { ...moved.keys.c1, pose: { ...moved.keys.c1.pose, 'leg_l_lo.x': 0.05 } }
+    const plan = modelPlan(fit, moved, rig)
+    const legs = Object.keys(rig.skeleton.ik).filter((name) => name.startsWith('leg'))
+    expect(plan.cuts.every((c) => c.free.every((name) => legs.includes(name)))).toBe(true)
+    expect(plan.cuts[0].free).not.toContain('leg_l')
+    expect(plan.cuts[0].pose.ik.leg_l).toBeUndefined()
+    expect(plan.cuts[1].free).toEqual(expect.arrayContaining(legs))
   })
 
   it('정면에서는 제자리 이동 검사를 하지 않는다고 알린다', () => {

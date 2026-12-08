@@ -166,7 +166,7 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const before = input.plan.rig.reconstructed ? await earlierArgs(input.asset, input.document, earlier, folder) : {}
   const placements = input.plan.rig.reconstructed ? await replayPlacements(input) : {}
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
-    keep, cuts: input.cuts, firstBuild, ...before, ...placements
+    keep, cuts: input.cuts, firstBuild, ...before, ...placements, ...(input.notices?.length ? { notices: [...input.notices] } : {})
   })
   const failures = await readFailures(result, input.document, input.notices)
   if (!result.files.includes('motions/motion.json')) throw new Error(failures.map(({ text }) => text).join('\n') || '리그 컷을 짓지 못했습니다.')
