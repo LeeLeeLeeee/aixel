@@ -17,6 +17,7 @@ import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
+import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
@@ -132,6 +133,21 @@ export function effectFramesCheck(wanted: number | null, frames: number, frameId
     id: 'frame-count', label: '프레임 수', level: 'block', ok,
     text: ok ? '요청한 장 수만큼 있습니다.' : frames < wanted ? `요청한 ${wanted}장 가운데 ${frames}장만 있습니다. 04 프레임을 실행해 나머지를 그려 주세요.` : `요청한 ${wanted}장보다 ${frames - wanted}장 많습니다.`,
     amount: `${frames}/${wanted}장`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
+  }]
+}
+
+/**
+ * 흠 14: an item, prop or effect 05 draft without its finishing values (a draft started again from a new 04) cannot be
+ * sent, so it is not confirmed either: the values come from running 05 (or are carried over when starting again).
+ */
+export function finishValuesCheck(def: StageDef, finish: KindFinish | null | undefined, frameId: string): StageCheck[] {
+  const expected = def.kindPanel && def.kindPanel !== 'poses' ? PANEL_FINISH[def.kindPanel] : null
+  if (!expected) return []
+  const ok = finish?.kind === expected
+  return [{
+    id: 'finish-values', label: '마무리 값', level: 'block', ok,
+    text: ok ? '마무리 값이 있습니다.' : `마무리 값이 없습니다. ${def.label}${wordJosa(def.label, '을', '를')} 실행해 값을 정해 주세요.`,
+    amount: ok ? '있음' : '없음', cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }]
 }
 

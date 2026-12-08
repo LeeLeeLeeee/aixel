@@ -753,3 +753,16 @@
   font-size: 13px;
   white-space: nowrap;
 }
+
+/* 06 자세 검토: the other model's answer stays readable on the stage screen. */
+.pose-review h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.pose-review-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 240px;
+  overflow-y: auto;
+}
