@@ -7,13 +7,15 @@ import { StageStore } from '../../stage'
 import { applySceneChange } from './changes'
 import { checkSceneDocument } from './checks'
 import { parseSceneDocument } from './document'
+import { readScenePreview } from './preview'
 
-const { model, materials, camera, render } = SCENE_STAGES
+const { model, materials, camera, render, motion } = SCENE_STAGES
 const stages: StageDef[] = [
   { id: model, label: '01 모델', runner: 'human', inputs: [], candidates: false, editable: true, branch: 'base', autoNext: null },
   { id: materials, label: '02 재질', runner: 'human', redoRunner: 'ai', inputs: [model], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
   { id: camera, label: '03 조명과 카메라', runner: 'human', redoRunner: 'ai', inputs: [materials], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
-  { id: render, label: '04 렌더', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null }
+  { id: render, label: '04 렌더', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null },
+  { id: motion, label: '05 동작', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null }
 ]
 
 async function sceneBlockers(doc: SceneDocument, ctx: MethodContext): Promise<string[]> {
@@ -32,18 +34,18 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
   stageChecks: checkSceneDocument,
   async commitBlockers(doc, ctx) {
     const blockers = await sceneBlockers(doc, ctx)
-    if (doc.render && ctx.stage?.id === render) {
-      const draft = await new StageStore<SceneDocument>(ctx.stage.asset, render).readDraft()
+    if (doc.render && ctx.stage && (ctx.stage.id === render || ctx.stage.id === motion)) {
+      const draft = await new StageStore<SceneDocument>(ctx.stage.asset, ctx.stage.id).readDraft()
       const pins = draft.origin?.inputs
       if (!pins || pins.length !== 1 || hashJson(pins[0]) !== hashJson(doc.render.input)) {
-        blockers.push('04 작업본의 03 입력 판과 렌더에 기록한 판이 다릅니다. 쓸 판에서 다시 렌더해 주세요.')
+        blockers.push('작업본의 03 입력 판과 렌더에 기록한 판이 다릅니다. 쓸 판에서 다시 렌더해 주세요.')
       }
     }
     return blockers
   },
   async renderPreview(doc, { blobs }, opts) {
     const set = doc.render?.pictureSet
-    if (!set) return encodePng(blankImage(1, 1))
+    if (!set) return await readScenePreview(doc, blobs) ?? encodePng(blankImage(1, 1))
     const [direction, index] = opts?.frame?.split('/') ?? [set.baseDirection, '0']
     const picture = set.directions.find(({ id }) => id === direction)?.frames[Number(index)]
     if (!picture) throw new Error('미리 볼 방향과 컷을 찾을 수 없습니다.')

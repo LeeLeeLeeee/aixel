@@ -24,7 +24,8 @@ export async function applySceneChange(doc: SceneDocument, raw: unknown, ctx: Me
   if (type !== 'value' || !isSceneField(field) || before === undefined || after === undefined) {
     throw new Error('3D 편집은 장면 값과 바꾸기 전후 내용을 한 항목씩 기록해야 합니다.')
   }
-  if (doc.render || (ctx.stage && ctx.stage.id !== stageForField[field])) {
+  const stageId = ctx.stage?.id.replace(/\/ai\/[\w.-]+$/, '')
+  if (doc.render || (stageId !== undefined && stageId !== stageForField[field])) {
     throw new Error(`이 단계에서는 장면의 ${field} 값을 고칠 수 없습니다.`)
   }
   const change: ValueChange = { type, path: [field], before: before as JsonValue, after: after as JsonValue }

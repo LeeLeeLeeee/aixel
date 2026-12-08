@@ -22,6 +22,6 @@ export function registerSceneRenderer(renderer: SceneRenderer): void {
 }
 
 export function getSceneRenderer(): SceneRenderer {
-  if (!activeRenderer) throw new Error('3D 렌더 실행기가 연결되지 않았습니다.')
+  if (!activeRenderer) throw new Error('앱에서 렌더하세요.')
   return activeRenderer
 }
