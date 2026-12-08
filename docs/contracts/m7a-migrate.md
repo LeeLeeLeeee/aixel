@@ -95,7 +95,7 @@ game-workbench는 `aixel migration <명령> <라이브러리> --request <요청 
 | `publish` | `MigrationPublishRequest` | `MigrationBundle`(발행한 것) |
 | `release` | `MigrationReleaseRequest` | 없음(`value: null`) |
 
-M3 `migrate`의 04·06 변환과 비교, M5 `migrate --format partrig`의 부위·동작 변환, M1 `import-aseprite`의 작업본 읽기를 `prepare`와 `compare`에서 씁니다. 일괄 경로의 `prepare`는 예약 ID에 저장하고, 게임 쪽 표식을 쓰지 않으며, 공개 내보내기도 하지 않습니다. `compare`는 준비 기록의 정확한 판을 읽습니다. 재개는 3절의 기록으로 이 두 단계로 돌아갑니다. 등록 소품은 M6a, 재질·타일셋은 M6b의 단계 확정값과 입력 관계를 채웁니다. 아이템·방향·벽 세트·시트형 효과는 별도 견본으로도 검증합니다.
+M3 `migrate`의 04·06 변환과 비교, M5 `migrate --format partrig`의 부위·동작 변환, M1 `import-aseprite`의 작업본 읽기를 `prepare`와 `compare`에서 씁니다. 일괄 경로의 `prepare`는 예약 ID에 저장하고, 게임 쪽 표식을 쓰지 않으며, 공개 내보내기도 하지 않습니다. `compare`는 준비 기록의 정확한 판을 읽습니다. 재개는 3절의 기록으로 이 두 단계로 돌아갑니다. 등록 아이템·소품은 M6a, 재질·타일셋·벽 세트는 M6b의 단계 확정값과 입력 관계를 채웁니다. 아이템의 네 자세(`poseSet`)는 들 캐릭터가 이미 이 라이브러리에 있을 때(게임 쪽 관리 표식이나 같은 계획의 이전 중 기록)만 06 자세로 잇고, 없으면 `missing-source`로 보류합니다. 아이템·방향·벽 세트·시트형 효과는 별도 견본으로도 검증합니다.
 
 | 범위 | 기록할 비교 |
 | --- | --- |

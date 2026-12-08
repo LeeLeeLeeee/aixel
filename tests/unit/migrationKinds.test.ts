@@ -184,3 +184,116 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
     }
   })
 })
+
+const ITEM_ID = { hero: '0bfd4e11-19b4-42f7-82b4-9737d2faa9b1', sword: '0bfd4e11-19b4-42f7-82b4-9737d2faa9b2', potion: '0bfd4e11-19b4-42f7-82b4-9737d2faa9b3', wall: '0bfd4e11-19b4-42f7-82b4-9737d2faa9b4' }
+const WALL_PIECES = [['straight-x', 68], ['straight-y', 17], ['back-corner', 20], ['front-corner', 65], ['end-x', 64], ['end-y', 1]] as const
+
+/**
+ * A game copy with a registered character `hero`, a held item `sword` whose four poses are made for hero, an item
+ * `potion` nobody holds and a 6-piece wall set `stonewall` (tile 8, height 1), each item and the wall with its make folder.
+ */
+async function itemsWallsGame() {
+  const game = await tempDir()
+  await writeFile(join(game, 'project.godot'), '')
+  const reg = (name: string) => join(game, 'assets', 'characters', name)
+  const make = (name: string) => join(game, 'art', 'make', name)
+  for (const name of ['hero', 'sword', 'potion', 'stonewall']) await mkdir(reg(name), { recursive: true })
+  for (const name of ['sword', 'potion', 'stonewall']) await mkdir(join(make(name), '04-touch'), { recursive: true })
+
+  const hero = blankImage(16, 16)
+  paste(hero, solid(6, 12, STONE), 5, 4)
+  await writeFile(join(reg('hero'), 'idle.png'), encodePng(hero))
+  await writeJsonAtomic(join(reg('hero'), 'asset.json'), { version: 1, motions: { idle: { frameWidth: 16, frameHeight: 16, frameCount: 1 } } })
+
+  const blade = blankImage(16, 16)
+  paste(blade, solid(8, 8, LAVA), 4, 4)
+  await writeFile(join(reg('sword'), 'sword.png'), encodePng(blade))
+  await writeFile(join(make('sword'), '04-touch', 'base.png'), encodePng(blade))
+  const sheet = blankImage(64, 16)
+  for (let i = 0; i < 4; i++) paste(sheet, solid(8, 8, i % 2 ? STONE : LAVA), i * 16 + 4, 4)
+  await writeFile(join(reg('sword'), 'sword.poses.png'), encodePng(sheet))
+  const angles = { held: -30, raised: 110, swing_a: 20, swing_b: -70 }
+  const poses = Object.fromEntries(Object.entries(angles).map(([pose, angle], cell) => [pose, { cell, grip: [5, 10], tip: [10, 5], angle }]))
+  await writeJsonAtomic(join(reg('sword'), 'item.json'), { size: 16, grip: [5, 10], poseSet: { version: 1, sheet: 'sword.poses.png', poses, madeFor: 'hero' }, combat: { damage: { add: 2, multiply: 1 }, skills: [] } })
+  await writeJsonAtomic(join(reg('sword'), 'asset.json'), { version: 1, kind: 'item', motions: { sword: { frameWidth: 16, frameHeight: 16, frameCount: 1 } } })
+  await writeJsonAtomic(join(make('sword'), 'spec.json'), spec('item', { char: 'sword', item: { size: 16, held: true, madeFor: 'hero' } }))
+
+  const potion = blankImage(16, 16)
+  paste(potion, solid(4, 6, LAVA), 6, 6)
+  await writeFile(join(reg('potion'), 'potion.png'), encodePng(potion))
+  await writeFile(join(make('potion'), '04-touch', 'base.png'), encodePng(potion))
+  await writeJsonAtomic(join(reg('potion'), 'item.json'), { size: 16, grip: null })
+  await writeJsonAtomic(join(reg('potion'), 'asset.json'), { version: 1, kind: 'item', motions: { potion: { frameWidth: 16, frameHeight: 16, frameCount: 1 } } })
+  await writeJsonAtomic(join(make('potion'), 'spec.json'), spec('item', { char: 'potion', item: { size: 16, held: false } }))
+
+  // wallSlots(tile 8, height 1, 6 pieces): a 64×48 frame, pieces 8×12 at x 8, 28, 48 and y 7, 29.
+  const frame = blankImage(64, 48)
+  for (const [i, x] of [8, 28, 48].entries()) for (const y of [7, 29]) paste(frame, solid(8, 12, i ? STONE : LAVA), x, y)
+  await writeFile(join(make('stonewall'), '04-touch', 'base.png'), encodePng(frame))
+  const high = blankImage(48, 12)
+  for (let i = 0; i < 6; i++) paste(high, solid(8, 12, i % 3 ? STONE : LAVA), i * 8, 0)
+  await writeFile(join(reg('stonewall'), 'walls.png'), encodePng(high))
+  await writeFile(join(reg('stonewall'), 'walls-low.png'), encodePng(solid(48, 8, STONE)))
+  await writeJsonAtomic(join(reg('stonewall'), 'wall.json'), {
+    version: 1, tileSize: 8, view: 'quarter', tileWidth: 8, tileHeight: 4, columns: 6, high: { file: 'walls.png', height: 8 }, low: { file: 'walls-low.png', height: 4 },
+    pieces: WALL_PIECES.map(([role, mask], index) => ({ index, role, mask, atlas: [index, 0] })), fallback: 3
+  })
+  await writeJsonAtomic(join(reg('stonewall'), 'asset.json'), { version: 1, kind: 'wall', motions: { walls: { frameWidth: 48, frameHeight: 12, frameCount: 1 }, 'walls-low': { frameWidth: 48, frameHeight: 8, frameCount: 1 } } })
+  await writeJsonAtomic(join(make('stonewall'), 'spec.json'), spec('wall', { char: 'stonewall', wall: { view: 'quarter', tileSize: 8, height: 1, layout: 6 } }))
+  return game
+}
+
+describe('M7a 아이템, 벽 세트 이전', () => {
+  it('조사는 아이템과 벽 세트를 검사와 함께 대기로 두고, 네 자세가 있는 아이템은 들 캐릭터를 참조로 적습니다', async () => {
+    const lib = await tempLibrary()
+    const game = await itemsWallsGame()
+    const byName = Object.fromEntries((await surveyed(lib, game)).entries.map((e) => [e.source.name, e]))
+    expect(byName.sword).toMatchObject({ status: { state: 'pending' }, source: { kind: 'item', references: [{ file: 'assets/characters/sword/item.json', kind: 'asset', value: 'hero' }] } })
+    expect(byName.sword.source.basis.checks.map(({ check }) => check)).toEqual(expect.arrayContaining(['item-points', 'item-poses', 'pixels']))
+    expect(byName.potion.source.basis.checks.map(({ check }) => check)).not.toContain('item-poses')
+    expect(byName.stonewall).toMatchObject({ status: { state: 'pending' }, source: { kind: 'wall' } })
+    expect(byName.stonewall.source.basis.checks.map(({ check }) => check)).toEqual(expect.arrayContaining(['wall-height', 'wall-sheets', 'pixels']))
+  })
+
+  it('들 캐릭터가 옮겨지기 전의 아이템은 보류하고, 옮긴 뒤에는 05와 06 자세로 옮겨 묶음이 게임 파일과 같습니다', async () => {
+    const lib = await tempLibrary()
+    const game = await itemsWallsGame()
+    const entries = await surveyed(lib, game)
+    const sword = request(lib, game, entries, 'sword', ITEM_ID.sword)
+    expect(await prepare(sword, options)).toMatchObject({ ok: false, deferred: { reason: 'missing-source', message: expect.stringContaining('「hero」') } })
+
+    await prepareAndCompare(request(lib, game, entries, 'hero', ITEM_ID.hero))
+    const { prepared, comparison } = await prepareAndCompare(sword)
+    expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-item', '06-poses'])
+    expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
+    const bundle = (name: string) => readJson(join(lib.root, ...`assets/${ITEM_ID.sword}/migration/bundle/${name}`.split('/')))
+    expect(await bundle('export.json')).toMatchObject({ kind: 'item', madeFor: { assetId: ITEM_ID.hero, name: 'hero' } })
+    expect(await bundle('item.json')).toMatchObject({ size: 16, grip: [5, 10], poseSet: { sheet: 'item.poses.png' } })
+  })
+
+  it('손에 들지 않는 아이템은 04와 05로 옮깁니다', async () => {
+    const lib = await tempLibrary()
+    const game = await itemsWallsGame()
+    const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'potion', ITEM_ID.potion))
+    expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-item'])
+    expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
+  })
+
+  it('벽 세트는 04 기준 틀과 05 조각으로 옮기고, 04에서 자른 조각이 등록과 다르면 등록 그림을 골라야 옮깁니다', async () => {
+    const lib = await tempLibrary()
+    const game = await itemsWallsGame()
+    const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'stonewall', ITEM_ID.wall))
+    expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-wall'])
+    expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
+
+    const other = await tempLibrary()
+    const high = solid(48, 12, LAVA)
+    await writeFile(join(game, 'assets', 'characters', 'stonewall', 'walls.png'), encodePng(high))
+    const entries = await surveyed(other, game)
+    const wall = entries.entries.find((e) => e.source.name === 'stonewall')
+    expect(wall?.status).toMatchObject({ reason: 'comparison-differs', candidates: ['assets/characters/stonewall/walls.png', 'art/make/stonewall/04-touch/base.png'] })
+    const req = request(other, game, entries, 'stonewall', ITEM_ID.wall)
+    const picked = value(await prepare({ ...req, recheck: { entryId: 'stonewall', lastEdit: 'assets/characters/stonewall/walls.png' } }, options))
+    expect(value(await compare({ ...req, prepared: picked })).results.filter(({ result }) => result !== 'same')).toEqual([])
+  })
+})

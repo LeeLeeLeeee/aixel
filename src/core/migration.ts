@@ -25,7 +25,7 @@ import {
   buildGameCharacter, compareCharacterBundle, countDifferentCells, findRegisteredDir, LOCK_FILE, MigrationDeferred as Deferred,
   readGameCharacter, type GameCharacterRead, type GameCharacterSource, type MigrationDifference
 } from './migrate'
-import { buildGameKind, compareKindBundle, findMaterial, isMigratedKind, readGameKind, type KindFinding, type KindRead } from './migrateKinds'
+import { buildGameKind, compareKindBundle, findLinked, isMigratedKind, readGameKind, type KindFinding, type KindLinks, type KindRead } from './migrateKinds'
 import { buildPartrig, comparePartrig, partrigFiles, type PartrigSource } from './migratePartrig'
 import { readHold, writeHold } from './migrationHold'
 import { StageStore } from './stage'
@@ -447,15 +447,24 @@ async function bundleOrWhy(lib: Library, asset: AssetHandle, hold: MigrationHold
   }
 }
 
-/** The library assets a tileset's sides name by make name, or the first one this library does not have yet. */
-async function tileMaterials(lib: Library, read: KindRead, root: string, planId: string): Promise<{ found: Partial<Record<'upper' | 'lower', AssetHandle>> } | { missing: string }> {
-  const found: Partial<Record<'upper' | 'lower', AssetHandle>> = {}
-  if (read.data.kind !== 'tileset') return { found }
+/**
+ * The library assets an entry names by game name (a tileset's materials, an item's holder), or the first one this
+ * library does not have yet, with why the entry waits for it.
+ */
+async function kindLinks(lib: Library, read: KindRead, root: string, planId: string): Promise<{ found: KindLinks } | { missing: string; why: string }> {
+  const found: KindLinks = {}
+  const { data } = read
+  if (data.kind === 'item' && data.poses) {
+    const holder = await findLinked(lib, root, data.poses.holder, planId, 'character')
+    if (!holder) return { missing: data.poses.holder, why: `아이템의 네 자세(poseSet)를 쥐는 캐릭터가 아직 이 라이브러리에 없습니다: 「${data.poses.holder}」. 06 자세는 들 캐릭터에 이어야 해서 그 캐릭터 없이는 옮기지 않습니다` }
+    found.holder = holder
+  }
+  if (data.kind !== 'tileset') return { found }
   for (const slot of ['upper', 'lower'] as const) {
-    const side = read.data.sides[slot]
+    const side = data.sides[slot]
     if (side.source !== 'make') continue
-    const material = await findMaterial(lib, root, side.name, planId)
-    if (!material) return { missing: side.name }
+    const material = await findLinked(lib, root, side.name, planId, 'material')
+    if (!material) return { missing: side.name, why: `타일셋이 쓰는 재질 「${side.name}」이 아직 이 라이브러리에 없습니다` }
     found[slot] = material
   }
   return { found }
@@ -473,7 +482,7 @@ async function badPick(request: MigrationEntryRequest, lastEdit: string): Promis
   // Kinds keep their registered pictures: a hand edit that differs from them would need new registered bytes.
   const registered = plain.read.kind === 'kind' ? plain.read.read.registeredDir : null
   if (registered !== null && !(lastEdit.startsWith(`${registered}/`) && lastEdit.endsWith('.png'))) {
-    return defer('prepare', 'unsupported-data', '소품, 재질, 타일셋은 등록 그림을 마지막 손질본으로 고를 때만 옮깁니다', `손질본을 게임에 다시 등록하거나 ${registered}의 PNG를 골라 「다시 조사」를 누르세요.`)
+    return defer('prepare', 'unsupported-data', '캐릭터가 아닌 종류(아이템, 소품, 재질, 타일셋, 벽 세트)는 등록 그림을 마지막 손질본으로 고를 때만 옮깁니다', `손질본을 게임에 다시 등록하거나 ${registered}의 PNG를 골라 「다시 조사」를 누르세요.`)
   }
   return null
 }
@@ -528,11 +537,11 @@ export async function prepare(request: MigrationPrepareRequest, options: Migrati
     else if (source.read.kind === 'kind') {
       const { read } = source.read
       if (read.differences.length) return { ok: false, deferred: kindDiffers(read) }
-      const materials = await tileMaterials(lib, read, root, planId)
-      if ('missing' in materials) {
-        return defer('prepare', 'missing-source', `타일셋이 쓰는 재질 「${materials.missing}」이 아직 이 라이브러리에 없습니다`, '그 재질 항목을 먼저 준비한 뒤 「다시 조사」를 누르세요.')
+      const links = await kindLinks(lib, read, root, planId)
+      if ('missing' in links) {
+        return defer('prepare', 'missing-source', links.why, `「${links.missing}」 항목을 먼저 준비한 뒤 「다시 조사」를 누르세요.`)
       }
-      await buildGameKind(lib, read, materials.found, { reserved })
+      await buildGameKind(lib, read, links.found, { reserved })
       basis = kindSource(read).basis
     } else {
       const { read } = source.read
@@ -627,11 +636,11 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
   } else if (source.read.kind === 'kind') {
     const { read } = source.read
     found.push(...read.differences)
-    const materials = await tileMaterials(lib, read, await realpath(resolve(request.sourceRoot)), request.planId)
+    const links = await kindLinks(lib, read, await realpath(resolve(request.sourceRoot)), request.planId)
     if (!request.prepared.bundle) found.push({ check: 'pixels', site: { originalPath: read.registeredDir }, message: '비교용 묶음이 없습니다' })
     else {
       const exportJson = await readJson(join(bundlePath, 'export.json')) as ExportJson
-      found.push(...await compareKindBundle(read, bundlePath, exportJson, 'found' in materials ? materials.found : {}))
+      found.push(...await compareKindBundle(read, bundlePath, exportJson, 'found' in links ? links.found : {}))
     }
   } else {
     const { read } = source.read

@@ -1,17 +1,20 @@
 /**
- * M7a: registered props, materials and tilesets of a game copy, brought into the library with their confirmed stage
- * values (docs/contracts/m7a-migrate.md 4절; M6a 소품, M6b 재질·타일셋). Reading writes nothing; building writes only
- * the library; comparing reads the comparison bundle back against the registered files.
+ * M7a: registered items, props, materials, tilesets and wall sets of a game copy, brought into the library with their
+ * confirmed stage values (docs/contracts/m7a-migrate.md 4절; M6a 아이템·소품, M6b 재질·타일셋·벽 세트). Reading writes
+ * nothing; building writes only the library; comparing reads the comparison bundle back against the registered files.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PROP_FINISH_STAGE, type KindFinish, type PropSettings } from '../shared/kinds'
+import {
+  ITEM_FINISH_STAGE, ITEM_POSES_STAGE, ITEM_SIZES, PROP_FINISH_STAGE, WEAPON_POSES,
+  type ItemSize, type KindFinish, type PropSettings, type WeaponPose
+} from '../shared/kinds'
 import type { MigrationCheck, MigrationCheckSite, MigrationHold, MigrationPlannedCheck, MigrationReference } from '../shared/migration'
 import type { CellPoint } from '../shared/stages'
 import {
-  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, tilesetTileSize,
-  type RepeatDirection, type TileKindFinish, type TileKindSettings, type TilesetMaterialChoice, type TileView
+  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tilesetTileSize, wallSlots,
+  type RepeatDirection, type TileKindFinish, type TileKindSettings, type TilesetMaterialChoice, type TileView, type WallSettings
 } from '../shared/tileKinds'
 import { createAsset, openAsset, type AssetHandle } from './asset'
 import { BlobStore } from './blobs'
@@ -28,13 +31,13 @@ import { PIXEL_SCHEMA_VERSION, type Frame, type PixelDocument } from './methods/
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { confirmMigrationStage, countDifferentCells, crop, migrationProfile } from './migrate'
 import { readHold } from './migrationHold'
-import { decodePng, encodePng, pixelAt, type Rgba } from './png'
+import { blankImage, decodePng, encodePng, pixelAt, type Rgba } from './png'
 import { writeAssetInputs } from './stages/assetInputs'
 import { reference } from './stages/pictures'
 import { versionRef } from './stages/state'
 import { StageStore, type InputRef } from './stage'
 
-export const MIGRATED_KINDS = ['prop', 'material', 'tileset'] as const
+export const MIGRATED_KINDS = ['item', 'prop', 'material', 'tileset', 'wall'] as const
 export type MigratedKind = (typeof MIGRATED_KINDS)[number]
 export const isMigratedKind = (kind: string): kind is MigratedKind => (MIGRATED_KINDS as readonly string[]).includes(kind)
 
@@ -44,6 +47,30 @@ export interface KindFinding {
   site: MigrationCheckSite
   message: string
   changedCells?: number
+}
+
+/** Library assets an entry links to: a tileset's materials, an item's holder (the character its poses are made for). */
+export type KindLinks = Partial<Record<'upper' | 'lower' | 'holder', AssetHandle>>
+
+interface ItemData {
+  kind: 'item'
+  size: ItemSize
+  held: boolean
+  icon: Rgba
+  grip: CellPoint | null
+  /** The four weapon poses the game drew for `holder` (its character name in the game), or null without a poseSet. */
+  poses: { holder: string; sheet: string; cuts: Record<WeaponPose, { image: Rgba; grip: CellPoint; tip: CellPoint }> } | null
+  itemJson: Record<string, unknown>
+}
+
+interface WallData {
+  kind: 'wall'
+  settings: WallSettings
+  /** The 04 picture: the make folder's reference frame, its high pieces replaced by the registered ones when picked. */
+  picture: Rgba
+  high: Rgba
+  low: Rgba
+  wallJson: Record<string, unknown>
 }
 
 interface PropData {
@@ -96,7 +123,7 @@ export interface KindRead {
   references: MigrationReference[]
   checks: MigrationPlannedCheck[]
   palette: string[]
-  data: PropData | MaterialData | TilesetData
+  data: ItemData | PropData | MaterialData | TilesetData | WallData
 }
 
 class GameFiles {
@@ -312,8 +339,130 @@ async function readTileset(files: GameFiles, base: ReturnType<typeof blankRead>,
   }
 }
 
+const cell = (value: unknown, label: string, size: number): CellPoint => {
+  const [x, y] = pair(value, label)
+  if (x < 0 || y < 0 || x >= size || y >= size) throw new Error(`${label}: (${x}, ${y})가 ${size}×${size} 그림 밖입니다`)
+  return { x, y }
+}
+
+async function readItem(files: GameFiles, base: ReturnType<typeof blankRead>, layout: Record<string, unknown>, spec: Record<string, unknown>, lastEdit?: string): Promise<KindRead> {
+  const { registeredDir: reg, makeDir: make } = base
+  const motion = Object.keys(asRecord(layout.motions, `${reg}/asset.json motions`))[0]
+  if (!motion) throw new Error(`${reg}/asset.json에 아이템 그림 동작이 없습니다`)
+  const path = `${reg}/${motion}.png`
+  const icon = await files.png(path)
+  const itemJson = await files.json(`${reg}/item.json`)
+  const raw = asRecord(spec.item, 'spec.json item')
+  const size = ITEM_SIZES.find((n) => n === itemJson.size)
+  if (size === undefined) throw new Error(`${reg}/item.json size ${String(itemJson.size)}는 아이템 크기(${ITEM_SIZES.join(', ')})가 아닙니다`)
+  if (icon.width !== size || icon.height !== size) throw new Error(`${path}의 크기 ${icon.width}×${icon.height}가 item.json의 ${size}와 다릅니다`)
+  const grip = itemJson.grip === null || itemJson.grip === undefined ? null : cell(itemJson.grip, 'item.json grip', size)
+  const held = raw.held === true
+  if (held !== (grip !== null)) throw new Error(held ? 'spec.json은 손에 드는 물건인데 item.json에 잡는 점이 없습니다' : 'spec.json은 손에 들지 않는 물건인데 item.json에 잡는 점이 있습니다')
+  const read = { ...base }
+  for (const check of ['canvas', 'pixels'] as const) read.checks.push({ check, site: { originalPath: path } })
+  read.checks.push({ check: 'item-points', site: { originalPath: `${reg}/item.json` } })
+  const images = [icon]
+  let poses: ItemData['poses'] = null
+  if (itemJson.poseSet !== undefined) {
+    const set = asRecord(itemJson.poseSet, 'item.json poseSet')
+    if (typeof set.madeFor !== 'string' || !set.madeFor) throw new Error('item.json poseSet에 들 캐릭터(madeFor)가 없습니다')
+    const holder = set.madeFor
+    if (typeof raw.madeFor === 'string' && raw.madeFor !== holder) read.notes.push(`spec.json의 들 캐릭터 ${raw.madeFor}와 item.json의 ${holder}가 달라 item.json을 따랐습니다`)
+    const sheetName = String(set.sheet)
+    const sheetPath = `${reg}/${sheetName}`
+    const sheet = await files.png(sheetPath)
+    if (sheet.width !== size * WEAPON_POSES.length || sheet.height !== size) throw new Error(`${sheetPath}의 크기 ${sheet.width}×${sheet.height}가 ${size}px 네 자세와 다릅니다`)
+    const rows = asRecord(set.poses, 'item.json poseSet.poses')
+    const cuts = {} as Record<WeaponPose, { image: Rgba; grip: CellPoint; tip: CellPoint }>
+    for (const pose of WEAPON_POSES) {
+      const row = asRecord(rows[pose], `item.json poseSet.poses.${pose}`)
+      const at = WEAPON_POSES.findIndex((_, i) => i === row.cell)
+      if (at < 0) throw new Error(`item.json poseSet.poses.${pose}.cell ${String(row.cell)}을 읽을 수 없습니다`)
+      const image = crop(sheet, at * size, 0, size, size)
+      cuts[pose] = { image, grip: cell(row.grip, `poseSet.poses.${pose}.grip`, size), tip: cell(row.tip, `poseSet.poses.${pose}.tip`, size) }
+      images.push(image)
+    }
+    poses = { holder, sheet: sheetName, cuts }
+    read.references.push({ file: `${reg}/item.json`, kind: 'asset', value: holder })
+    read.checks.push({ check: 'item-poses', site: { originalPath: sheetPath } })
+    if (make) await handEdits(files, { path: sheetPath, image: sheet }, [{ path: `${make}/06-poses/${String(spec.char ?? motion)}.poses.png` }], lastEdit, read)
+  } else if (typeof raw.madeFor === 'string') {
+    read.notes.push(`spec.json에 들 캐릭터 ${raw.madeFor}가 있지만 등록한 item.json에 네 자세가 없어 06 자세 없이 옮깁니다`)
+  }
+  if (itemJson.combat !== undefined) read.notes.push('item.json의 combat은 게임이 지키는 값이라 옮기지 않고 비교에서도 뺐습니다')
+  const edits = [`${reg}/${motion}.aseprite`, ...(make ? [`${make}/04-touch/base.png`, `${make}/04-touch/base.aseprite`] : [])]
+  await handEdits(files, { path, image: icon }, edits.map((p) => ({ path: p })), lastEdit, read)
+  return { ...read, files: files.files, palette: paletteOf(spec, images, read.notes), data: { kind: 'item', size, held, icon, grip, poses, itemJson } }
+}
+
+/** `frame` with each slot's piece replaced by the strip's, transparent cells included. */
+function withPieces(frame: Rgba, strip: Rgba, boxes: [number, number][], width: number, height: number): Rgba {
+  const out: Rgba = { width: frame.width, height: frame.height, data: Uint8Array.from(frame.data) }
+  for (const [i, [x0, y0]] of boxes.entries()) {
+    for (let y = 0; y < height; y++) {
+      const from = (y * strip.width + i * width) * 4
+      out.data.set(strip.data.subarray(from, from + width * 4), ((y0 + y) * out.width + x0) * 4)
+    }
+  }
+  return out
+}
+
+async function readWall(files: GameFiles, base: ReturnType<typeof blankRead>, spec: Record<string, unknown>, lastEdit?: string): Promise<KindRead> {
+  const { registeredDir: reg, makeDir: make } = base
+  const wallJson = await files.json(`${reg}/wall.json`)
+  const raw = asRecord(spec.wall, 'spec.json wall')
+  const layout = raw.layout === 6 || raw.layout === 10 ? raw.layout : null
+  if (!layout) throw new Error('spec.json wall.layout: 6이나 10이 아닙니다')
+  const settings: WallSettings = { view: 'quarter', tileSize: Number(raw.tileSize), height: Number(raw.height), layout, actor: null }
+  const size = settings.tileSize
+  const pieceHeight = settings.height * size + size / 2
+  const highPath = `${reg}/walls.png`
+  const lowPath = `${reg}/walls-low.png`
+  const high = await files.png(highPath)
+  const low = await files.png(lowPath)
+  if (high.width !== layout * size || high.height !== pieceHeight) throw new Error(`${highPath}의 크기 ${high.width}×${high.height}가 조각 ${layout}장 × ${size}×${pieceHeight}와 다릅니다`)
+  if (low.width !== layout * size || low.height !== size) throw new Error(`${lowPath}의 크기 ${low.width}×${low.height}가 조각 ${layout}장 × ${size}×${size}와 다릅니다`)
+  const read = { ...base }
+  for (const check of ['canvas', 'pixels'] as const) read.checks.push({ check, site: { originalPath: highPath } })
+  read.checks.push({ check: 'pixels', site: { originalPath: lowPath } })
+  read.checks.push({ check: 'wall-height', site: { originalPath: `${reg}/wall.json` } }, { check: 'wall-sheets', site: { originalPath: `${reg}/wall.json` } })
+  const slots = wallSlots(settings)
+  const framePath = make && `${make}/04-touch/base.png`
+  const frame = framePath && await files.has(framePath) ? await files.png(framePath) : null
+  let picture: Rgba
+  if (!frame || !framePath) {
+    picture = withPieces(blankImage(slots.width, slots.height), high, slots.boxes, size, pieceHeight)
+    read.notes.push('04 손질 그림이 없어 등록한 높은 벽 조각을 기준 틀의 자리에 놓아 04 그림을 만들었습니다')
+  } else {
+    if (frame.width !== slots.width || frame.height !== slots.height) throw new Error(`${framePath}의 크기 ${frame.width}×${frame.height}가 벽 기준 틀 ${slots.width}×${slots.height}와 다릅니다`)
+    const cut = blankImage(layout * size, pieceHeight)
+    for (const [i, [x, y]] of slots.boxes.entries()) {
+      const piece = crop(frame, x, y, size, pieceHeight)
+      for (let row = 0; row < pieceHeight; row++) cut.data.set(piece.data.subarray(row * size * 4, (row + 1) * size * 4), (row * cut.width + i * size) * 4)
+    }
+    const cells = countDifferentCells(cut, high)
+    picture = frame
+    if (cells !== 0 && lastEdit === highPath) {
+      picture = withPieces(frame, high, slots.boxes, size, pieceHeight)
+      read.notes.push(`${highPath}을 마지막 손질본으로 골라 04 그림의 조각 자리에 등록한 높은 벽 조각을 놓았습니다`)
+    } else if (cells !== 0) {
+      read.checks.push({ check: 'pixels', site: { originalPath: framePath } })
+      read.differences.push({ check: 'pixels', site: { originalPath: framePath }, message: `04 그림에서 자른 높은 벽 조각이 ${highPath}와 ${cells}칸 다릅니다`, changedCells: cells })
+      read.candidates.push(highPath, framePath)
+    } else {
+      read.checks.push({ check: 'pixels', site: { originalPath: framePath } })
+    }
+  }
+  if (make) {
+    await handEdits(files, { path: highPath, image: high }, [{ path: `${make}/walls.png` }, { path: `${make}/walls.aseprite` }], lastEdit, read)
+    await handEdits(files, { path: lowPath, image: low }, [{ path: `${make}/walls-low.png` }], lastEdit, read)
+  }
+  return { ...read, files: files.files, palette: paletteOf(spec, [picture, high, low], read.notes), data: { kind: 'wall', settings, picture, high, low, wallJson } }
+}
+
 /**
- * Reads a registered prop, material or tileset and its make folder (`spec.json` holds the settings the registered
+ * Reads a registered item, prop, material, tileset or wall set and its make folder (`spec.json` holds the settings the registered
  * files leave out). `lastEdit`: the person picked the registered picture over a hand edit that disagrees with it.
  */
 export async function readGameKind(game: string, registeredDir: string, makeDir: string | null, options: { lastEdit?: string } = {}): Promise<KindRead> {
@@ -327,8 +476,10 @@ export async function readGameKind(game: string, registeredDir: string, makeDir:
   const name = registeredDir.split('/').at(-1) ?? registeredDir
   const base = blankRead(game, name, kind, registeredDir, makeDir)
   for (const evidence of ['status.json', 'decisions.json']) if (await files.has(`${makeDir}/${evidence}`)) await files.bytes(`${makeDir}/${evidence}`)
-  const read = kind === 'prop' ? await readProp(files, base, layout, spec, options.lastEdit)
+  const read = kind === 'item' ? await readItem(files, base, layout, spec, options.lastEdit)
+    : kind === 'prop' ? await readProp(files, base, layout, spec, options.lastEdit)
     : kind === 'material' ? await readMaterial(files, base, spec, options.lastEdit)
+    : kind === 'wall' ? await readWall(files, base, spec, options.lastEdit)
     : await readTileset(files, base, spec, options.lastEdit)
   read.candidates = [...new Set(read.candidates)]
   return read
@@ -361,8 +512,11 @@ async function confirmPictures(asset: AssetHandle, stageId: string, images: Rgba
   return confirmMigrationStage(asset, stageId, document, inputs)
 }
 
-/** A tileset side made from a material of the library: the asset its make name became, found by owner marker or hold. */
-export async function findMaterial(lib: Library, game: string, name: string, planId: string): Promise<AssetHandle | null> {
+/**
+ * The library asset a game name became (a tileset side's material, an item's holder), found by owner marker or by the
+ * hold of the same plan.
+ */
+export async function findLinked(lib: Library, game: string, name: string, planId: string, kind: 'material' | 'character'): Promise<AssetHandle | null> {
   for (const marker of [`art/make/${name}/aixel-managed.json`, `art/make/${name}/aixel-draft.json`, `assets/characters/${name}/.workbench-registration`]) {
     const path = join(game, ...marker.split('/'))
     if (!(await exists(path))) continue
@@ -372,44 +526,64 @@ export async function findMaterial(lib: Library, game: string, name: string, pla
     const { libraryId, assetId } = owner as Record<string, unknown>
     if (libraryId === lib.info.libraryId && typeof assetId === 'string') {
       const asset = await openAsset(lib, assetId).catch(() => null)
-      if (asset?.meta.kind === 'material') return asset
+      if (asset?.meta.kind === kind) return asset
     }
   }
   for (const id of await listAssetIds(lib)) {
     const asset = await openAsset(lib, id).catch(() => null)
-    if (asset?.meta.kind !== 'material' || asset.meta.name !== name) continue
+    if (asset?.meta.kind !== kind || asset.meta.name !== name) continue
     const hold = await readHold(asset.dir)
     if (hold?.planId === planId) return asset
   }
   return null
 }
 
-/** Makes the library asset: 04 손질 (when the make folder has it) and the kind's 05 마무리, both confirmed. */
+/** Makes the library asset: 04 손질 (when the make folder has it), the kind's 05 마무리 and an item's 06 자세, all confirmed. */
 export async function buildGameKind(
-  lib: Library, read: KindRead, materials: Partial<Record<'upper' | 'lower', AssetHandle>>,
+  lib: Library, read: KindRead, links: KindLinks,
   options: { gameId?: string; reserved?: { assetId: string; migration: MigrationHold } }
 ): Promise<AssetHandle> {
   const profile = await migrationProfile(lib, options.gameId)
   const { data, palette } = read
-  const settings = data.kind === 'prop' ? { kind: 'prop' as const, prop: data.settings } : data.kind === 'material' ? data.settings : {
-    kind: 'tileset' as const,
-    tileset: {
-      tileSize: data.tileSize, view: data.view, layout: data.layout,
-      upper: side(data.sides.upper, materials.upper), lower: side(data.sides.lower, materials.lower)
+  if (data.kind === 'item' && data.poses && !links.holder) throw new Error(`들 캐릭터 「${data.poses.holder}」를 찾지 못했습니다`)
+  const settings = data.kind === 'item' ? { kind: 'item' as const, item: { size: data.size, held: data.held, madeFor: data.poses && links.holder ? links.holder.meta.assetId : null } }
+    : data.kind === 'prop' ? { kind: 'prop' as const, prop: data.settings } : data.kind === 'material' ? data.settings
+    : data.kind === 'wall' ? { kind: 'wall' as const, wall: data.settings } : {
+      kind: 'tileset' as const,
+      tileset: {
+        tileSize: data.tileSize, view: data.view, layout: data.layout,
+        upper: side(data.sides.upper, links.upper), lower: side(data.sides.lower, links.lower)
+      }
     }
-  }
-  const { fit, ...defaults } = settings.kind === 'prop' ? KIND_STAGES.prop.defaults(settings, profile) : TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
+  const { fit, ...defaults } = settings.kind === 'prop' || settings.kind === 'item' ? KIND_STAGES[settings.kind].defaults(settings, profile) : TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
   const created = await createAsset(lib, { kind: data.kind, method: 'pixel', name: read.name, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: `게임 사본에서 옮긴 ${read.name}`, settings, defaults, fit, profile, references: [] })
     const choices = []
     for (const slot of ['upper', 'lower'] as const) {
-      const material = materials[slot]
+      const material = links[slot]
       if (!material) continue
       const version = await new StageStore<PixelDocument>(material, MATERIAL_FINISH_STAGE).latestVersion()
       if (!version) throw new Error(`재질 「${material.meta.name}」에 확정한 05 판이 없습니다`)
       choices.push({ slot, assetId: material.meta.assetId, version: { assetId: material.meta.assetId, stageId: MATERIAL_FINISH_STAGE, version: version.version, hash: version.documentHash } })
     }
     if (choices.length) await writeAssetInputs(staged, choices)
+    if (data.kind === 'item') {
+      const touch = await confirmPictures(staged, PIXEL_EXPORT_STAGE, [data.icon], palette, ['f1'], () => undefined, [])
+      const icon = await confirmPictures(staged, ITEM_FINISH_STAGE, [data.icon], palette, ['f1'], (doc) => { doc.finish = { kind: 'item', grip: data.grip } }, [versionRef(staged, touch)])
+      const { poses } = data
+      if (!poses) return
+      await confirmPictures(staged, ITEM_POSES_STAGE, WEAPON_POSES.map((pose) => poses.cuts[pose].image), palette, [...WEAPON_POSES], (doc) => {
+        doc.finish = { kind: 'poses', poses: Object.fromEntries(WEAPON_POSES.map((pose) => [pose, { frameId: pose, grip: poses.cuts[pose].grip, tip: poses.cuts[pose].tip }])) as Record<WeaponPose, { frameId: string; grip: CellPoint; tip: CellPoint }> }
+      }, [versionRef(staged, icon)])
+      return
+    }
+    if (data.kind === 'wall') {
+      const touch = await confirmPictures(staged, PIXEL_EXPORT_STAGE, [data.picture], palette, ['f1'], () => undefined, [])
+      const strip = async (image: Rgba) => ({ hash: (await staged.blobs.put(encodePng(image), 'png')).hash, ext: 'png' as const })
+      const pieces = { high: await strip(data.high), low: await strip(data.low) }
+      await confirmPictures(staged, WALL_FINISH_STAGE, [data.picture], palette, ['f1'], (doc) => { doc.finish = { kind: 'wall', pieces } }, [versionRef(staged, touch)])
+      return
+    }
     if (data.kind === 'prop') {
       const touch = await confirmPictures(staged, PIXEL_EXPORT_STAGE, [data.picture], palette, ['f1'], () => undefined, [])
       await confirmPictures(staged, PROP_FINISH_STAGE, [data.picture], palette, ['f1'], (doc) => { doc.finish = data.finish }, [versionRef(staged, touch)])
@@ -463,13 +637,43 @@ function pixels(findings: KindFinding[], check: MigrationCheck, originalPath: st
 }
 
 /** The comparison bundle read back against the registered files. */
-export async function compareKindBundle(read: KindRead, bundleDir: string, exportJson: ExportJson, materials: Partial<Record<'upper' | 'lower', AssetHandle>>): Promise<KindFinding[]> {
+export async function compareKindBundle(read: KindRead, bundleDir: string, exportJson: ExportJson, links: KindLinks): Promise<KindFinding[]> {
   const out: KindFinding[] = []
   const reg = read.registeredDir
   const png = async (name: string): Promise<Rgba> => decodePng(await readFile(join(bundleDir, name)))
   const json = async (name: string): Promise<Record<string, unknown>> => asRecord(await readJson(join(bundleDir, name)), `묶음 ${name}`)
   const { data } = read
   if (exportJson.kind !== data.kind) out.push({ check: 'canvas', site: { originalPath: reg }, message: `묶음 종류가 ${exportJson.kind}입니다` })
+  if (data.kind === 'item') {
+    const sitePath = read.checks.find((c) => c.check === 'pixels')?.site.originalPath ?? reg
+    pixels(out, 'pixels', sitePath, [data.icon], [await png('item.png')], '그림')
+    const value = await json('item.json')
+    const jsonPath = `${reg}/item.json`
+    for (const key of ['size', 'grip']) same(out, 'item-points', jsonPath, key, data.itemJson[key] ?? null, value[key] ?? null)
+    // The game installs the sheet under its own name and fills `madeFor` from export.json (shared/kinds.ts ItemJson).
+    const points = (set: unknown) => set && typeof set === 'object' ? { version: (set as Record<string, unknown>).version, poses: (set as Record<string, unknown>).poses } : null
+    same(out, 'item-points', jsonPath, 'poseSet', points(data.itemJson.poseSet), points(value.poseSet))
+    if (!data.poses) return out
+    const sheetPath = `${reg}/${data.poses.sheet}`
+    const sheet = exportJson.files['item.poses.png'] ? await png('item.poses.png') : null
+    if (!sheet) out.push({ check: 'item-poses', site: { originalPath: sheetPath }, message: '묶음에 item.poses.png가 없습니다' })
+    else pixels(out, 'item-poses', sheetPath, [decodePng(await readFile(join(read.game, ...sheetPath.split('/'))))], [sheet], '네 자세 시트')
+    same(out, 'item-points', jsonPath, '들 캐릭터', links.holder ? { assetId: links.holder.meta.assetId, name: links.holder.meta.name } : null, exportJson.madeFor ?? null)
+    return out
+  }
+  if (data.kind === 'wall') {
+    const high = await png('walls.png')
+    const low = await png('walls-low.png')
+    for (const [path, game, bundle, label] of [[`${reg}/walls.png`, data.high, high, '높은 벽'], [`${reg}/walls-low.png`, data.low, low, '낮은 벽']] as const) {
+      if (bundle.width !== game.width || bundle.height !== game.height) out.push({ check: 'canvas', site: { originalPath: path }, message: `묶음 ${label} 시트가 ${bundle.width}×${bundle.height}입니다(게임 ${game.width}×${game.height})` })
+      else pixels(out, 'pixels', path, [game], [bundle], `${label} 시트`)
+    }
+    const value = await json('wall.json')
+    const jsonPath = `${reg}/wall.json`
+    for (const key of ['high', 'low']) same(out, 'wall-height', jsonPath, key, data.wallJson[key], value[key])
+    for (const key of ['version', 'view', 'tileSize', 'tileWidth', 'tileHeight', 'columns', 'pieces', 'fallback']) same(out, 'wall-sheets', jsonPath, key, data.wallJson[key], value[key])
+    return out
+  }
   if (data.kind === 'prop') {
     const motion = `${reg}/${read.name}.png`
     const sitePath = read.checks.find((c) => c.check === 'pixels')?.site.originalPath ?? motion
@@ -529,8 +733,9 @@ export async function compareKindBundle(read: KindRead, bundleDir: string, expor
   for (const slot of ['upper', 'lower'] as const) {
     const wanted = data.sides[slot]
     const got = exportJson.materials?.[slot]
+    const material = links[slot]
     const expected = wanted.source === 'make'
-      ? (materials[slot] ? { source: 'asset', assetId: materials[slot].meta.assetId, name: wanted.name } : null)
+      ? (material ? { source: 'asset', assetId: material.meta.assetId, name: wanted.name } : null)
       : wanted
     same(out, 'terrain-links', linkPath, `${slot === 'upper' ? '위' : '아래'} 재질`, expected, got ?? null)
   }
