@@ -1,0 +1,360 @@
+/**
+ * M6a 약속: 캐릭터 말고 종류(아이템, 소품, 이펙트). M6b(재질, 타일셋, 벽 세트)도 같은 표로 들어옵니다.
+ * Plain data only: the window, the main process, the CLI and the Python run folder use these shapes.
+ * Explained in docs/contracts/m6a-kinds.md.
+ */
+
+import type { CellPoint } from './stages'
+
+// ── 종류 ───────────────────────────────────────────────────
+
+/** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
+export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'effect'
+
+/** The kinds M6a makes besides characters. */
+export type M6aKind = 'item' | 'prop' | 'effect'
+
+/** One button of 새 에셋 > 종류. Shown in this order; a closed one stays in place, off, with its reason beside it. */
+export interface KindCard {
+  id: KindId
+  label: string
+  /** One line of examples under the button. */
+  examples: string
+  /** Why the button is off, or null when the kind can be made. */
+  closedWhy: string | null
+}
+
+/**
+ * The state at the end of M6a. M6a-core shows it once the kind's stages and export work end to end; until then the
+ * screen keeps its own list. M6b opens the last three the same way.
+ */
+export const KIND_CARDS: readonly KindCard[] = [
+  { id: 'character', label: '캐릭터', examples: '고블린, 기사, 동물', closedWhy: null },
+  { id: 'item', label: '아이템', examples: '칼, 물약, 열쇠', closedWhy: null },
+  { id: 'prop', label: '소품', examples: '나무, 돌, 상자, 횃불', closedWhy: null },
+  { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
+  { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: '재질은 다음 판(M6b)에서 엽니다' },
+  { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: '타일셋은 다음 판(M6b)에서 엽니다' },
+  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: '벽 세트는 다음 판(M6b)에서 엽니다' }
+]
+
+// ── 단계 이름 ──────────────────────────────────────────────
+
+/**
+ * Stage ids the M6a kinds add. Items and props use the character base line (01–04) first; effects use 01, 02 and
+ * their own 04. The graph per kind is in docs/contracts/m6a-kinds.md 2절 and is built by `src/core/stages/kinds.ts`.
+ */
+export const ITEM_FINISH_STAGE = '05-item'
+export const ITEM_POSES_STAGE = '06-poses'
+export const PROP_FINISH_STAGE = '05-prop'
+export const EFFECT_FRAMES_STAGE = '04-frames'
+export const EFFECT_FINISH_STAGE = '05-effect'
+
+export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
+  [ITEM_FINISH_STAGE]: '05 마무리',
+  [ITEM_POSES_STAGE]: '06 자세',
+  [PROP_FINISH_STAGE]: '05 마무리',
+  [EFFECT_FRAMES_STAGE]: '04 프레임',
+  [EFFECT_FINISH_STAGE]: '05 마무리'
+}
+
+/**
+ * Which kind panel a stage shows beside the picture (`StageDef.kindPanel`).
+ * - `item`: the grip point (손에 드는 물건만), size, light and dark backdrops at 1, 2 and 4 times.
+ * - `poses`: the four poses side by side with grip and tip points.
+ * - `prop`: anchor, collision box and light point on the tile grid.
+ * - `effect-frames`: the M4 timeline (frames, durations, onion skin) for an effect's frames.
+ * - `effect`: the sheet played at its durations, the anchor and 반복.
+ */
+export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect'
+
+// ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
+
+export const ITEM_SIZES = [16, 24, 32, 48] as const
+export type ItemSize = (typeof ITEM_SIZES)[number]
+
+export interface ItemSettings {
+  /** The square canvas in cells. */
+  size: ItemSize
+  /** Held in a hand: 05 picks a grip point; otherwise the grip is null and 05 has no grip handle. */
+  held: boolean
+  /**
+   * A character asset of this library (its assetId) that holds the item. Only with `held`. When set, the graph has
+   * 06 자세 and the bundle carries the four weapon poses.
+   */
+  madeFor: string | null
+}
+
+/** Same three views as the game's prop settings. A profile's `side` is `side`, `top` is `top-down`; `quarter` is picked by hand. */
+export type PropView = 'side' | 'top-down' | 'quarter'
+export type PropLightColor = 'warm' | 'white'
+export type PropLightRange = 'small' | 'medium' | 'large'
+
+export interface PropSettings {
+  /** Tiles the prop stands on, 1–8 each. */
+  footprint: { cols: number; rows: number }
+  /** One tile in pixels, 8–64 (even for `quarter`). From the profile's tile size, or 16. */
+  tileSize: number
+  /** Extra rows above the footprint the picture may use, 0–8. */
+  heightAllowance: number
+  shadow: boolean
+  view: PropView
+  /** A prop that gives off light (candle, torch), or null. 05 picks where it shines from. */
+  light: { color: PropLightColor; range: PropLightRange } | null
+  /** A 1×1 prop used as a room exit frame. */
+  exitFrame: boolean
+}
+
+export interface EffectSettings {
+  /** One frame in cells, 8–256 each. */
+  frameWidth: number
+  frameHeight: number
+  /** Frames the 04 run draws, 1–64. People may add or remove frames in the editor afterwards. */
+  frameCount: number
+  /** Starting duration of every frame, 20–60000 ms (the game refuses shorter or longer ones). */
+  durationMs: number
+  /** Plays over and over (true) or once, stopping on the last frame (false). */
+  loop: boolean
+}
+
+export type KindSettings =
+  | { kind: 'item'; item: ItemSettings }
+  | { kind: 'prop'; prop: PropSettings }
+  | { kind: 'effect'; effect: EffectSettings }
+
+// ── 마무리 값 (문서의 `finish`) ──────────────────────────────
+
+export const WEAPON_POSES = ['held', 'raised', 'swing_a', 'swing_b'] as const
+export type WeaponPose = (typeof WEAPON_POSES)[number]
+/** Degrees counterclockwise from screen right, as the game checks them. */
+export const WEAPON_POSE_ANGLES: Readonly<Record<WeaponPose, number>> = { held: -30, raised: 110, swing_a: 20, swing_b: -70 }
+export const WEAPON_POSE_LABELS: Readonly<Record<WeaponPose, string>> = {
+  held: '앞으로 내린 채 듦', raised: '머리 위로 치켜듦', swing_a: '내리치는 중간', swing_b: '내리친 끝'
+}
+
+/** A box in pixel edges: x and y from the top-left, width and height at least 1. */
+export interface EdgeBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface PoseCell {
+  /** The cut (frame id) of the 06 document that shows this pose. Made by the core when the drawn poses are taken in. */
+  frameId: string
+  /**
+   * Pixel cells (0 to size − 1), both on opaque cells. null between taking in the drawn poses and marking the points
+   * (2-1절); 06 is confirmed only with all eight points set and four different cuts.
+   */
+  grip: CellPoint | null
+  tip: CellPoint | null
+}
+
+/**
+ * The finishing values a stage's version locks with its picture. Lives in the pixel document as the optional field
+ * `finish` (proposal: docs/contracts/m6a-kinds.md 1절), so confirm, the document hash and undo (value edits on
+ * `['finish', …]`) work as they do for cells.
+ *
+ * Coordinates:
+ * - `item.grip`, `poses.*.grip`, `poses.*.tip`: pixel cells, 0 to size − 1 (the game's `item.json`).
+ * - `prop.anchor`, `prop.collision`, `prop.light.at`: pixel edges, 0 to width or height inclusive (the bottom edge is
+ *   y = height), as the game's `prop.json`.
+ * - `effect.anchor`: pixel edges inside one frame, 0 to frameWidth or frameHeight inclusive (the game's `sheet.anchor`).
+ */
+export type KindFinish =
+  | { kind: 'item'; grip: CellPoint | null }
+  | { kind: 'poses'; poses: Record<WeaponPose, PoseCell> }
+  | {
+      kind: 'prop'
+      anchor: CellPoint
+      collision: EdgeBox
+      /** Color `#rrggbb` and radius in pixels from the request's light setting; `at` is picked in 05. */
+      light: { color: string; radius: number; at: CellPoint } | null
+    }
+  | { kind: 'effect'; anchor: CellPoint; loop: boolean }
+
+/** What a finishing stage shows beside the picture (`StageView.kindPanel`). */
+export interface KindPanelView {
+  panel: KindPanel
+  /**
+   * The stage still needs its first run: a finishing stage its script never judged, or 04 프레임 still holding only the
+   * copied 02 picture of a several-frame request. The stage screen shows the 「… 실행」 card instead of 다시 요청.
+   */
+  firstRun: boolean
+  /** The draft's values, or the latest version's when there is no draft; null before the first run. */
+  finish: KindFinish | null
+  /** 05 소품: the box the finishing script suggests from the lowest three opaque rows. Shown, never applied by itself. */
+  suggestedCollision: EdgeBox | null
+  /** 05 소품: the tile grid drawn over the picture. */
+  tileSize: number | null
+  /** Review pictures the finishing script drew (data: URLs), with their labels. */
+  review: { label: string; image: string }[]
+  /** 05 아이템: the item is held, so its grip can be set even while it is empty. */
+  held?: boolean
+  /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
+   * edit is something else or there is none. */
+  lastFinishEdit?: string | null
+  /** 04 프레임 of an effect: the first cut, kept from the 02 picture and never drawn again. */
+  firstCut?: string | null
+}
+
+// ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
+
+/**
+ * Bundle file names per kind. Fixed names, not the production name: renaming an asset does not move files, and the
+ * game app renames them to its own folder name (`<asset>.png`) when it installs them.
+ */
+export const KIND_BUNDLE_FILES = {
+  item: { picture: 'item.png', poses: 'item.poses.png', json: 'item.json' },
+  prop: { picture: 'prop.png', json: 'prop.json' },
+  effect: { sheet: 'sheet.png', json: 'effect.json' }
+} as const
+
+/** `asset.json` of an item, prop or effect bundle: the kind and the production palette. No motions. */
+export interface KindAssetJson {
+  version: 1
+  kind: M6aKind
+  palette?: { file: null; colors: string[] }
+}
+
+/** `item.json` in the bundle. The game keeps `combat` and fills `poseSet.madeFor`; neither is in the bundle. */
+export interface ItemJson {
+  size: ItemSize
+  grip: [number, number] | null
+  poseSet?: PoseSetJson
+}
+
+export interface PoseSetJson {
+  version: 1
+  /** `item.poses.png` in the bundle; the game writes its own `<asset>.poses.png`. */
+  sheet: string
+  poses: Record<WeaponPose, { cell: number; grip: [number, number]; tip: [number, number]; angle: number }>
+}
+
+/** `prop.json` in the bundle, the game's shape as it is. */
+export interface PropJson {
+  footprint: [number, number]
+  tileSize: number
+  anchor: [number, number]
+  collision: EdgeBox
+  light?: { color: string; radius: number; at: [number, number] }
+  exitFrame?: true
+}
+
+/** `effect.json` in the bundle: the sheet only. The game keeps `id`, `name`, `description`, `style` and skill links. */
+export interface EffectJson {
+  sheet: {
+    file: 'sheet.png'
+    frameWidth: number
+    frameHeight: number
+    frameCount: number
+    /** One per frame, 20–60000 ms. */
+    durations: number[]
+    loop: boolean
+    anchor: { x: number; y: number }
+  }
+}
+
+/** Fields `export.json` gains for M6a kinds (bundle version stays 2; `kind` tells the reader what to expect). */
+export interface KindExportFields {
+  /** Items with poses: the character the poses were made for, so the game can name its own installed folder. */
+  madeFor?: { assetId: string; name: string }
+}
+
+// ── 새 에셋 만들기 ────────────────────────────────────────
+
+/** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
+export interface KindAssetRequest {
+  root: string
+  name: string
+  request: string
+  gameId: string | null
+  /** The profile version shown; a different one in the library refuses the request. */
+  profileVersion?: number
+  settings: KindSettings
+}
+
+// ── M6a-core ──────────────────────────────────────────────
+
+/** Every stage id the M6a kinds add; the stage context accepts these besides the character base. */
+export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE] as const
+export type KindStageId = (typeof KIND_STAGE_IDS)[number]
+
+/**
+ * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
+ * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
+ */
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE]
+
+/** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE]
+
+const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
+
+/** Why these item settings cannot be made, or null. Shown beside 에셋 만들기 and refused again by the main process. */
+export function itemSettingsProblem(item: ItemSettings): string | null {
+  if (!ITEM_SIZES.some((size) => size === item.size)) return `아이템 크기는 ${ITEM_SIZES.join(', ')} 가운데 하나로 골라 주세요.`
+  if (item.madeFor !== null && !item.held) return '들 캐릭터는 손에 드는 물건일 때만 고를 수 있습니다.'
+  return null
+}
+
+export function propSettingsProblem(prop: PropSettings): string | null {
+  const { cols, rows } = prop.footprint
+  if (!whole(cols, 1, 8) || !whole(rows, 1, 8)) return '차지하는 칸은 가로와 세로 1부터 8까지로 적어 주세요.'
+  if (!whole(prop.heightAllowance, 0, 8)) return '위쪽 여유는 0부터 8칸까지로 적어 주세요.'
+  if (!whole(prop.tileSize, 8, 64)) return '한 칸 크기는 8부터 64px까지로 적어 주세요.'
+  if (prop.view === 'quarter' && prop.tileSize % 2) return '쿼터뷰 소품의 한 칸 크기는 짝수로 적어 주세요.'
+  if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '문틀은 1×1칸 소품만 쓸 수 있습니다.'
+  return null
+}
+
+export function effectSettingsProblem(effect: EffectSettings): string | null {
+  if (!whole(effect.frameWidth, 8, 256) || !whole(effect.frameHeight, 8, 256)) return '프레임 가로와 세로는 8부터 256칸까지로 적어 주세요.'
+  if (!whole(effect.frameCount, 1, 64)) return '프레임 수는 1부터 64장까지로 적어 주세요.'
+  if (!whole(effect.durationMs, 20, 60000)) return '프레임 시간은 20부터 60000ms까지로 적어 주세요.'
+  return null
+}
+
+export function kindSettingsProblem(settings: KindSettings): string | null {
+  if (settings.kind === 'item') return itemSettingsProblem(settings.item)
+  if (settings.kind === 'prop') return propSettingsProblem(settings.prop)
+  return effectSettingsProblem(settings.effect)
+}
+
+/** game-workbench `propCanvas`: the picture size for a prop's footprint, view and height allowance. */
+export function propCanvas(prop: PropSettings): { width: number; height: number } {
+  const { cols, rows } = prop.footprint
+  if (prop.view === 'quarter') {
+    return { width: Math.ceil((cols + rows) * prop.tileSize / 2), height: Math.ceil((cols + rows) * prop.tileSize / 4 + prop.heightAllowance * prop.tileSize) }
+  }
+  return { width: cols * prop.tileSize, height: (rows + prop.heightAllowance) * prop.tileSize }
+}
+
+// ── 약속 리뷰 반영 (docs/contracts/m6a-kinds.md 2-5절, 4절) ──────
+
+/**
+ * What an AI run's key may change besides reading (`KeyGrant.scope`, src/core/ai/keys.ts). Cell edit tools and
+ * `finish_set` both refuse anything outside it before saving. Table in 4절.
+ */
+export interface RunScope {
+  /** Cell edit tools work (still limited to `KeyGrant.cuts` when set). false: refused. */
+  cells: boolean
+  /**
+   * What `finish_set` may change: the item's grip (05), the grip and tip of these poses (06), or nothing. The cut a pose
+   * is bound to (`frameId`) is never changed by `finish_set`.
+   */
+  finish: { kind: 'grip' } | { kind: 'poses'; poses: WeaponPose[] } | null
+}
+
+/**
+ * The finishing values an AI run changed, on its result screen (`RunResult.finish`, 2-5절). The AI's `finish` goes in
+ * whole, and only while the draft's `finish` is still the one the run started from.
+ */
+export interface FinishChange {
+  /** In words: 「잡는 점 (7, 20) → (8, 21)」, 「자세 2개의 점이 바뀜」. */
+  text: string
+  /** false: the draft's `finish` changed since the run started; `why` says so and only cells can be taken. */
+  takeable: boolean
+  why: string | null
+}

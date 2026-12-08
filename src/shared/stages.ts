@@ -4,6 +4,7 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionPicture, DirectionSetName } from './rig'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
@@ -45,6 +46,8 @@ export interface StageDef {
   editable: boolean
   /** After this stage is confirmed, the next stage starts by itself (02 → 03). It still keeps its own versions. */
   autoNext: StageId | null
+  /** M6a. The kind panel the stage screen shows beside the picture (05 마무리, 06 자세, 04 프레임 of an effect). */
+  kindPanel?: KindPanel
 }
 
 /** The stages of one asset, chosen by its kind and drawing method (plan 4-2: kind decides stages). */
@@ -52,6 +55,11 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  /**
+   * M6a. The stage whose confirmed version is sent to the game and shown in the library list: a kind's last stage, a
+   * character's bundle stage (06 부위 with a part rig, else 04 손질). Missing: the drawing method's `exportStage`.
+   */
+  exportStage?: StageId
   /** The asset's direction set (07 is in the graph only then); null or absent without one. */
   directionSet?: DirectionSetName | null
   /** Sets 「방향 그림 더하기」 may add now; empty when the asset cannot take one (side view, already has one). */
@@ -113,6 +121,8 @@ export interface UpstreamChange {
   latest: InputVersionRef
   /** Cells that differ between the two input versions (shown as orange squares). */
   changedCells: CellPoint[]
+  /** Frame times (ms, in cut order) of the two input versions, when they differ: a new version may change only times. */
+  frameTimes?: { before: number[]; after: number[] }
 }
 
 /**
@@ -261,6 +271,8 @@ export interface StageDefaults {
   widenedFrom?: { width: number; height: number }
   /** The profile's own version (listProfiles), copied into the asset with it. */
   profileVersion?: number
+  /** M6a. The profile's tile (listProfiles), for a prop's default tile size. */
+  tileSize?: { width: number; height: number } | null
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */
@@ -277,6 +289,17 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 // ── 단계 화면에 주는 값 ─────────────────────────────────────
 
 /** One stage as the stage screen and the library row read it. */
+/**
+ * 흠 12: on an effect's 04 프레임 and 05 마무리 the pictures (draft, versions, run results) are every cut on one sheet,
+ * left to right and then down, `columns` cuts a row, each `width`×`height`. Cells of cut `frameIds[i]` sit there.
+ */
+export interface FrameSheet {
+  frameIds: string[]
+  width: number
+  height: number
+  columns: number
+}
+
 export interface StageView {
   assetId: string
   def: StageDef
@@ -307,6 +330,10 @@ export interface StageView {
   confirmWhy: string | null
   /** Why 다시 요청 is off, or null. */
   redoWhy: string | null
+  /** M6a. Set on stages whose `def.kindPanel` is set. */
+  kindPanel?: KindPanelView
+  /** 흠 12: set when the previews are sheets of every cut (the draft's, else the latest version's layout). */
+  frameSheet?: FrameSheet | null
 }
 
 export interface StageTarget {
@@ -327,6 +354,13 @@ export interface AixelStagesApi {
   confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
   chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
+  /**
+   * M6a. Replaces the draft's finishing values (grip, anchor, box, light point, pose points, 반복) as one undoable
+   * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
+   */
+  setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
+  /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
+  undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
@@ -340,6 +374,8 @@ export const STAGE_IPC = {
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
+  setFinish: 'stages:set-finish',
+  undoFinish: 'stages:undo-finish',
   changed: 'stages:changed'
 } as const
 

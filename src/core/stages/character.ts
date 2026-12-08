@@ -7,8 +7,10 @@ import { libraryPaths, openLibrary, readProfile, type Library } from '../library
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
+import { readKindRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionSetWhy, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
+import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -94,7 +96,7 @@ const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is D
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | KindStageId
 }
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
@@ -106,8 +108,8 @@ export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle>
 
 export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
-  const def = characterGraph(asset).stages.find(({ id }) => id === target.stageId)
-  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE] as const).find((stage) => stage === target.stageId)
+  const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
@@ -201,7 +203,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
 }
 
 /** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */
-async function profilePicture(lib: Library, entry: { name: string; file: string }): Promise<Buffer> {
+export async function profilePicture(lib: Library, entry: { name: string; file: string }): Promise<Buffer> {
   const dir = await realpath(libraryPaths.profiles(lib.root))
   const path = resolve(dir, entry.file)
   if (!path.startsWith(dir + sep)) throw new Error(`게임 프로필 폴더 밖의 참고 그림입니다: ${entry.name}`)
@@ -217,6 +219,8 @@ export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec
 }
 
 export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
+  const kind = await readKindRequest(asset)
+  if (kind) return { request: kind.request, profile: kind.profile, defaults: kind.defaults, references: kind.references }
   const path = join(asset.dir, 'character-request.json')
   if (await exists(path)) return await readJson(path) as CharacterSpec
   const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId) : null

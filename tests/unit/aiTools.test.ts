@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { RIG_TOOLS } from '../../src/shared/rig'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
 import { AI_TOOLS, callTool, toolsFor, type ToolContext } from '../../src/core/ai/tools'
@@ -19,6 +19,9 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../../src/core/stage'
 import { withStageLock } from '../../src/core/stageLock'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import type { KindFinish } from '../../src/shared/kinds'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const BLUE = '#2a5a7a'
@@ -109,6 +112,74 @@ describe('AI tool promises (plan 6-4)', () => {
     expect(await cell(s.stage, 5, 0)).toBe(DARK)
   })
 
+  it('blocks cells, durations and undoing a cell edit with a finish-only key', async () => {
+    const s = await setup()
+    await edit(s, await hash(s.stage), [{ x: 0, y: 0, before: null, after: RED }])
+    const before = await s.stage.readDraft()
+    const baseHash = documentHash(before.document)
+    const key = s.keys.issue({ ...s.key, scope: { cells: false, finish: { kind: 'grip' } } })
+    const ctx = { key, isLive: () => s.keys.isLive(key.token) }
+    await expect(edit({ ...s, ctx }, baseHash, [{ x: 0, y: 0, before: RED, after: DARK }])).rejects.toThrow('그림 칸을 바꿀 수 없습니다')
+    await expect(callTool(ctx, 'pixel_set_durations', { baseHash, durations: { f1: 80 }, reason: '시험' })).rejects.toThrow('컷 시간을 바꿀 수 없습니다')
+    await expect(callTool(ctx, 'pixel_undo', { baseHash })).rejects.toThrow('그림 편집을 되돌릴 수 없습니다')
+    expect(await s.stage.readDraft()).toEqual(before)
+  })
+
+  it('blocks stale finish edits, changes to other poses and frame reassignment before saving', async () => {
+    const { lib, assetId } = await setup()
+    const aiDraft = '06-poses/ai/r1'
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), aiDraft)
+    const doc = pixelDocument(16, 16, [DARK])
+    doc.frames = ['f1', 'f2', 'f3', 'f4'].map((id) => ({ id, durationMs: 100 }))
+    const pose = (frameId: string) => ({ frameId, grip: null, tip: null })
+    const before: Extract<KindFinish, { kind: 'poses' }> = {
+      kind: 'poses', poses: { held: pose('f1'), raised: pose('f2'), swing_a: pose('f3'), swing_b: pose('f4') }
+    }
+    await stage.createDraft({ ...doc, finish: before }, 'run:r1')
+    const saveEdit = vi.spyOn(StageStore.prototype, 'saveEdit')
+    try {
+      const keys = new KeyRing()
+      const key = keys.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: '06-poses', aiDraft,
+        permission: 'edit', scope: { cells: false, finish: { kind: 'poses', poses: ['held'] } } })
+      const ctx = { key, isLive: () => keys.isLive(key.token) }
+      const baseHash = documentHash({ ...doc, finish: before })
+      const after = structuredClone(before)
+      after.poses.held.grip = { x: 2, y: 3 }
+      const write = (change: Record<string, unknown>) => callTool(ctx, 'finish_set', { before, after, baseHash, reason: '시험', ...change })
+      await expect(write({ baseHash: 'old-hash' })).rejects.toThrow('작업본이 바뀌었습니다')
+      await expect(write({ before: after })).rejects.toThrow('작업본이 바뀌었습니다')
+      const outside = structuredClone(before)
+      outside.poses.raised.tip = { x: 5, y: 6 }
+      await expect(write({ after: outside })).rejects.toThrow('실행의 범위가 아닙니다')
+      const reassigned = structuredClone(after)
+      reassigned.poses.held.frameId = 'f2'
+      await expect(write({ after: reassigned })).rejects.toThrow('자세의 컷은 바꿀 수 없습니다')
+      expect(saveEdit).not.toHaveBeenCalled()
+    } finally {
+      saveEdit.mockRestore()
+    }
+  })
+
+  it('enforces the effect duration limit without changing the draft on refusal', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 80, loop: true } } })
+    const stage = new StageStore<PixelDocument>(asset, '04-frames')
+    const doc = pixelDocument(16, 16, [DARK])
+    doc.frames.push({ id: 'f2', durationMs: 80 })
+    await stage.createDraft(doc, 'human')
+    const key = new KeyRing().issue({ runId: 'r1', libraryRoot: lib.root, assets: [asset.meta.assetId], stageId: '04-frames',
+      permission: 'edit', cuts: ['f2'], scope: { cells: true, finish: null } })
+    const ctx = { key, isLive: () => true }
+    const base = await stage.readDraft()
+    const baseHash = documentHash(base.document)
+    const change = (ms: number) => callTool(ctx, 'pixel_set_durations', { baseHash, durations: { f2: ms }, reason: '시험' })
+    await expect(change(19)).rejects.toThrow('20–60000ms')
+    expect(await stage.readDraft()).toEqual(base)
+    await change(20)
+    expect((await stage.readDraft()).document.frames[1].durationMs).toBe(20)
+  })
+
   it('5. answers an edit with the changed frame before and after', async () => {
     const s = await setup()
     const out = await edit(s, await hash(s.stage), [{ x: 0, y: 0, before: null, after: RED }])
@@ -193,8 +264,12 @@ describe('AI tool promises (plan 6-4)', () => {
       'pixel_undo',
       'pixel_checks',
       'pixel_preview',
-      ...RIG_TOOLS
+      ...RIG_TOOLS,
+      'finish_read',
+      'finish_set'
     ])
+    expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_set')
+    expect(toolsFor(s.key).map((t) => t.name)).not.toContain('finish_read')
     await expect(callTool(s.ctx, 'run_shell', { command: 'ls' })).rejects.toThrow('없는 도구')
     // Another asset in the same library is outside this key.
     const other = await importPicture(s.lib, await writeSamplePng(await tempDir()), { name: '다른 것', palette: [DARK, RED] })

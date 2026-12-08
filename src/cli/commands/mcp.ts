@@ -1,25 +1,34 @@
 import { writeFile } from 'node:fs/promises'
 import { KeyRing, type KeyGrant } from '../../core/ai/keys'
 import { serveStdio, startAiHttpServer } from '../../core/ai/mcp'
-import { openAsset } from '../../core/asset'
+import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
-import { getMethod } from '../../core/method'
+import { exportStageOf } from '../../core/stages/kinds'
 import { need, type CommandArgs, type Command } from './aiCommon'
 
 async function grant(args: CommandArgs): Promise<KeyGrant> {
   const lib = await openLibrary(need(args.positional, 0, '라이브러리 폴더'))
   const assets = need([args.options.asset], 0, '--asset').split(',').map((s) => s.trim()).filter(Boolean)
-  const first = await openAsset(lib, assets[0])
-  for (const id of assets.slice(1)) await openAsset(lib, id)
+  const opened: AssetHandle[] = []
+  for (const id of assets) opened.push(await openAsset(lib, id))
   const permission = args.options.permission ?? 'read'
   if (permission !== 'read' && permission !== 'edit') throw new Error('--permission은 read나 edit입니다')
   return {
     runId: need([args.options.run], 0, '--run(실행 ID)'),
     libraryRoot: lib.root,
     assets,
-    stageId: args.options.stage ?? getMethod(first.meta.method).exportStage,
+    stageId: args.options.stage ?? await sharedExportStage(opened),
     permission
   }
+}
+
+/** Without `--stage`, every asset must send the same stage to the game; one key holds one stage. */
+export async function sharedExportStage(assets: AssetHandle[]): Promise<string> {
+  const stages = await Promise.all(assets.map(async (asset) => ({ name: asset.meta.name, stage: await exportStageOf(asset) })))
+  const first = stages[0].stage
+  if (stages.every(({ stage }) => stage === first)) return first
+  const list = stages.map(({ name, stage }) => `${name} ${stage}`).join(', ')
+  throw new Error(`에셋마다 기본 단계가 다릅니다(${list}). --stage로 단계를 정하거나 에셋마다 따로 실행하세요`)
 }
 
 /** `aixel mcp`: MCP over stdio without the app, limited to the given assets, stage and permission. */

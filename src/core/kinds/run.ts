@@ -1,0 +1,196 @@
+import { execFile } from 'node:child_process'
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { WEAPON_POSES, type KindFinish, type WeaponPose } from '../../shared/kinds'
+import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
+import { openAsset, type AssetHandle } from '../asset'
+import { readJson, writeJsonAtomic } from '../fsx'
+import type { PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { decodePng, encodePng } from '../png'
+import { documentHash, StageStore } from '../stage'
+import { exportStageOf, readKindRequest, type KindArtifacts } from '../stages/kinds'
+import { graphLock, readPinned, saveStageArtifacts } from '../stages/state'
+import type { PixelStageOptions, PixelStageResult, PreparedStageRun } from '../stages/runs'
+import { checkEffect } from './effectChecks'
+import type { KindPyMode, KindPyRequest, KindPyResult, KindPySpec } from './folder'
+
+const run = promisify(execFile)
+const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
+const point = ([x, y]: [number, number]): CellPoint => ({ x, y })
+
+export async function runKindPython(
+  root: string, request: KindPyRequest, pictures: Record<string, Uint8Array>,
+  options: PixelStageOptions & { resourceRoot: string }
+): Promise<{ result: KindPyResult; checks: StageCheck[]; proposals: Proposal[]; pictures: Map<string, Buffer> }> {
+  await mkdir(root, { recursive: true })
+  const dir = await mkdtemp(join(resolve(root), 'kind-'))
+  const pngPath = /^(?:(?:sources|frames|review)\/)?[\w-]+\.png$/
+  try {
+    for (const [name, image] of Object.entries(pictures)) {
+      if (!pngPath.test(name)) throw new Error('마무리 도구의 입력 PNG 이름이 올바르지 않습니다.')
+      await mkdir(join(dir, name, '..'), { recursive: true })
+      await writeFile(join(dir, name), image)
+    }
+    await writeJsonAtomic(join(dir, 'in.json'), request)
+    options.progress?.('마무리 도구를 실행합니다', 0, 1)
+    await run(options.pythonPath ?? 'python3', ['-B', resolve(options.resourceRoot, 'python/kinds.py'), dir], { cwd: dir, signal: options.signal })
+    const out = join(dir, 'out')
+    const result = await readJson(join(out, 'result.json')) as KindPyResult
+    if (result.mode !== request.mode || result.sourceHash !== request.sourceHash || !Array.isArray(result.review)) {
+      throw new Error('마무리 결과의 실행 종류나 입력 해시가 요청과 다릅니다.')
+    }
+    if (result.failure) throw new Error(`${result.failure.result} ${result.failure.reason} ${result.failure.next}`)
+    const checks = await readJson(join(out, 'checks.json')) as StageCheck[]
+    const proposals = request.mode === 'poses-outline' ? await readJson(join(out, 'proposals.json')) as Proposal[] : []
+    if (!Array.isArray(checks) || !Array.isArray(proposals)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
+    const outputs = new Map<string, Buffer>()
+    const names = [...result.review.map(({ file }) => file), ...Object.values(result.frames ?? {})]
+    for (const name of names) {
+      if (!/^(frames|review)\/[-\w]+\.png$/.test(name)) throw new Error('마무리 도구의 결과 PNG 이름이 올바르지 않습니다.')
+      const path = join(out, name)
+      if (!(await lstat(path)).isFile()) throw new Error(`마무리 도구의 결과 PNG가 파일이 아닙니다. ${name}`)
+      outputs.set(name, await readFile(path))
+    }
+    options.progress?.('마무리 결과를 읽었습니다', 1, 1)
+    return { result, checks, proposals, pictures: outputs }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function framePng(asset: AssetHandle, doc: PixelDocument, frameId = doc.frames[0].id, effects = false): Promise<Buffer> {
+  return encodePng(await renderFrame(doc, { blobs: asset.blobs }, frameId, effects ? PREVIEW_KINDS : BODY_KINDS, true))
+}
+
+/** The item's holder (들 캐릭터): its name and, when its export stage has a version, that picture and its drawn height. */
+export async function holderPicture(asset: AssetHandle, madeFor: string): Promise<{ name: string; png: Buffer | null; height: number | null }> {
+  const holder = await openAsset(asset.lib, madeFor)
+  const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
+  const latest = (await stage.listVersions()).at(-1)
+  if (latest === undefined) return { name: holder.meta.name, png: null, height: null }
+  const png = await framePng(holder, (await stage.readVersion(latest)).document)
+  const { data, width } = decodePng(png)
+  const rows = new Set<number>()
+  for (let i = 3; i < data.length; i += 4) if (data[i]) rows.add(Math.floor(i / 4 / width))
+  return { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null }
+}
+
+export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{
+  request: KindPyRequest; pictures: Record<string, Uint8Array>; poseIds: Map<string, string>
+}> {
+  const { asset } = prepared
+  const settings = (await readKindRequest(asset))?.settings
+  if (!settings || settings.kind === 'effect') throw new Error('아이템이나 소품의 제작 설정을 읽을 수 없습니다.')
+  const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: 'darkest' }
+  const args: KindPyRequest['args'] = {}
+  const pictures: Record<string, Uint8Array> = {}
+  const poseIds = new Map<string, string>()
+  const finish = document.finish
+  let spec: KindPySpec
+  if (settings.kind === 'prop') {
+    const { footprint, ...prop } = settings.prop
+    spec = { kind: 'prop', char: 'prop', prop: { ...prop, footprint: [footprint.cols, footprint.rows], exitFrame: prop.exitFrame || undefined, light: prop.light ?? undefined }, criteria }
+    if (finish?.kind === 'prop') Object.assign(args, { anchor: xy(finish.anchor), collision: finish.collision, lightAt: finish.light ? xy(finish.light.at) : undefined })
+  } else {
+    const { size, held, madeFor } = settings.item
+    spec = { kind: 'item', char: 'item', item: { size, held }, criteria }
+    if (mode === 'item') {
+      args.grip = finish?.kind === 'item' && finish.grip ? xy(finish.grip) : null
+      if (madeFor) args.madeFor = true
+    } else {
+      const input = prepared.inputs.find(({ stageId }) => stageId === '05-item')
+      if (!input) throw new Error('05 마무리를 먼저 확정해 주세요.')
+      const icon: PixelDocument = (await readPinned(asset, input)).document
+      if (icon.finish?.kind !== 'item' || !icon.finish.grip) throw new Error('05의 잡는 점을 먼저 확정해 주세요.')
+      args.iconGrip = xy(icon.finish.grip)
+      pictures['icon.png'] = await framePng(asset, icon)
+      if (mode !== 'poses-prepare') {
+        if (finish?.kind !== 'poses') throw new Error('네 자세를 작업본에 먼저 넣어 주세요.')
+        for (const pose of WEAPON_POSES) {
+          const { frameId } = finish.poses[pose]
+          if ([...poseIds.values()].includes(frameId) || !document.frames.some(({ id }) => id === frameId)) throw new Error('네 자세에 서로 다른 컷을 연결해 주세요.')
+          poseIds.set(pose, frameId)
+          pictures[`frames/${pose}.png`] = await framePng(asset, document, frameId)
+        }
+        args.points = Object.fromEntries(WEAPON_POSES.flatMap((pose) => {
+          const { grip, tip } = finish.poses[pose]
+          return grip && tip ? [[pose, { grip: xy(grip), tip: xy(tip) }]] : []
+        })) as KindPyRequest['args']['points']
+      }
+    }
+    if (madeFor && (mode === 'item' || mode === 'poses-check')) {
+      const holder = await holderPicture(asset, madeFor)
+      if (holder.png) {
+        if (holder.height) args.characterHeight = holder.height
+        pictures['character.png'] = holder.png
+      }
+    }
+  }
+  if (mode === 'item' || mode === 'prop') pictures['picture.png'] = await framePng(asset, document)
+  return { request: { mode, sourceHash: documentHash(document), spec, args }, pictures, poseIds }
+}
+
+export async function runKindFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions, persist = true, guard?: () => void): Promise<PixelStageResult> {
+  const { ctx, task, asset } = prepared
+  const base: PixelDocument | null = prepared.baseDocument
+  if (!base) throw new Error('마무리할 그림을 먼저 넣어 주세요.')
+  const check = task.kind === 'check'
+  let document: PixelDocument = base
+  let checks: StageCheck[]
+  let proposals: Proposal[] = []
+  let kind: KindArtifacts | undefined
+  if (ctx.id === '05-effect') {
+    const request = await readKindRequest(asset)
+    if (request?.settings.kind !== 'effect') throw new Error('이펙트의 제작 설정을 읽을 수 없습니다.')
+    const finish: Extract<KindFinish, { kind: 'effect' }> = base.finish?.kind === 'effect' ? base.finish : {
+      kind: 'effect', anchor: { x: Math.floor(base.width / 2), y: Math.floor(base.height / 2) }, loop: request.settings.effect.loop
+    }
+    if (!check) document = { ...base, finish }
+    checks = await checkEffect(document, { blobs: asset.blobs }, finish)
+  } else {
+    const mode = ctx.id === '05-item' ? 'item' : ctx.id === '05-prop' ? 'prop' : 'poses-check'
+    const input = await prepareKindPython(prepared, base, mode)
+    const output = await runKindPython(dir, input.request, input.pictures, {
+      ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath
+    })
+    checks = output.checks.map((row) => ({ ...row, frameId: input.poseIds.get(row.frameId ?? '') ?? (mode === 'poses-check' ? null : base.frames[0].id) }))
+    if (mode === 'poses-check' && input.request.spec.criteria.outline === 'darkest') {
+      const outline = await runKindPython(dir, { ...input.request, mode: 'poses-outline' }, input.pictures, {
+        ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath
+      })
+      for (const proposal of outline.proposals) {
+        const frameId = input.poseIds.get(proposal.frameId)
+        const layer = base.layers.find(({ kind, visible }) => kind === 'pixel' && visible)
+        if (!frameId || layer?.kind !== 'pixel' || base.layers.filter(({ kind, visible }) => kind === 'pixel' && visible).length !== 1) continue
+        proposals.push({ ...proposal, frameId, layerId: layer.id })
+      }
+      checks.push(...outline.checks.map((row) => ({ ...row, frameId: input.poseIds.get(row.frameId ?? '') ?? null,
+        proposalId: proposals.some(({ id }) => id === row.proposalId) ? row.proposalId : null })))
+      for (const [name, bytes] of outline.pictures) output.pictures.set(name, bytes)
+      output.result.review.push(...outline.result.review)
+    }
+    const { item, prop, suggestedCollision, review } = output.result
+    if (!check && mode === 'item' && item) document = { ...base, finish: { kind: 'item', grip: item.grip && point(item.grip) } }
+    if (!check && mode === 'prop' && prop) document = { ...base, finish: { kind: 'prop', anchor: point(prop.anchor), collision: prop.collision,
+      light: prop.light ? { ...prop.light, at: point(prop.light.at) } : null } }
+    kind = { suggestedCollision: suggestedCollision ?? null, review: [] }
+    for (const { file, label } of review) {
+      const bytes = output.pictures.get(file)
+      if (bytes) kind.review.push({ label, blob: await asset.blobs.put(bytes, 'png') })
+    }
+  }
+  if (check && persist) await graphLock(asset, async () => {
+    guard?.()
+    options.signal?.throwIfAborted()
+    await saveStageArtifacts(ctx, document, { checks, proposals, kind })
+  })
+  return { document, checks, proposals, kind }
+}
+
+export function posesForFrames(document: PixelDocument, frames?: string[]): WeaponPose[] {
+  const finish = document.finish
+  if (finish?.kind !== 'poses') return []
+  return WEAPON_POSES.filter((pose) => !frames || frames.includes(finish.poses[pose].frameId))
+}

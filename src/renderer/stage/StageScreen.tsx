@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
-import type { OverlapCell, RigRunJob, RunLog, RunResult, RunView } from '../../shared/runs'
+import type { OverlapCell, RigRunJob, RunCell, RunLog, RunResult, RunView } from '../../shared/runs'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -11,10 +11,14 @@ import {
   type InputChoice
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
+import { KIND_CARDS, KIND_JUDGED_STAGES, WEAPON_POSES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
+import { wordJosa } from '../../shared/korean'
 import {
+  frameTimeChange,
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
-  stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
+  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
 import { useFocusCount } from '../useFocus'
@@ -25,14 +29,16 @@ export interface StageScreenProps {
   assetName: string
   stageId: string
   note: string | null
+  /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
+  cuts?: string[]
   onLibrary: () => void
   onStage: (stageId: string) => void
-  /** The stage whose draft the editor opens: 05, 06 or 07 when it has a draft or a version, otherwise 04. */
+  /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string) => void
   onMotions: () => void
 }
 
-const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null }
+const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
 const DIRECTION_CHOICES = [
   [['n', '위'], ['e', '오른쪽'], ['s', '아래'], ['w', '왼쪽']],
   [['ne', '오른쪽 위'], ['sw', '왼쪽 아래'], ['nw', '왼쪽 위']]
@@ -183,7 +189,7 @@ interface BodyProps extends StageScreenProps {
 }
 
 function StageBody(p: BodyProps): React.JSX.Element {
-  const { stage, stages, labels, runs, root, assetId } = p
+  const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const run = stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
@@ -198,7 +204,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const stopped = run ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
-  const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   const [hiddenParts, setHiddenParts] = useState('')
   const [passReason, setPassReason] = useState('')
@@ -219,6 +225,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sending = useRef(false)
   const [log, setLog] = useState<RunLog | null>(null)
   const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
+  // M6a: finishing values typed or picked on the picture, until saved; reset when the stage's values change.
+  const [finishValues, setFinishValues] = useState<Record<string, string>>({})
+  const [picking, setPicking] = useState<Field | null>(null)
+  const boxStart = useRef<CellPoint | null>(null)
+  const finishKey = `${stage.def.id}|${JSON.stringify(stage.kindPanel?.finish ?? null)}`
+  useEffect(() => {
+    setFinishValues({})
+    setPicking(null)
+  }, [finishKey])
 
   // The result of a done run waits for the person; read it again when the draft or the run changes.
   const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
@@ -279,7 +294,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
   const checkPreview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
   const checkMarks: Mark[] = chosen
-    ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
+    ? chosen.check.cells.slice(0, 40).flatMap((at, i) => {
+      const cell = sheetCell(stage.frameSheet, chosen.check.frameId, at)
+      return cell ? [{ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }] : []
+    })
     : []
 
   // ── 칠하기 ──
@@ -297,7 +315,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 실행 요청 ──
   const worker = workerFor(stage.def, pickedWorker.choice)
-  const firstRun = !stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)
+  // A kind stage (05, 06, 04 프레임) opens with a copy of its input as the draft; the core says whether it still needs its first run.
+  const firstRun = !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
   const directionStage = stage.def.id === DIRECTIONS_STAGE
   // 직접 고치기 always opens this stage's own draft (05, 06, 07 too: the part rig screen); with none yet it says why.
   const ownDraft = stage.draft !== null || stage.versions.length > 0
@@ -309,9 +328,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task = directionStage && ordinaryTask.kind !== 'check' ? { ...ordinaryTask, directions } : ordinaryTask
-  const inputVersion = takesInputVersion(stage, task) ? form.inputVersion : null
-  const inputText = input ? `${input.label} ${inputVersion ? `v${inputVersion}` : `v${input.versions.at(-1) ?? '?'}`}` : null
-  const scope = scopeText(stage, task, inputText, workerScope(worker))
+  const pickInput = takesInputVersion(stage, task)
+  const inputVersion = pickInput ? form.inputVersion : null
+  // A run on the draft names the input version the draft started from, not the newest one.
+  const draftInput = stage.draft?.startedFrom && input && stage.def.inputs.includes(stage.draft.startedFrom.stageId) ? stage.draft.startedFrom.version : null
+  const inputText = input ? `${input.label} v${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}` : null
+  // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
+  const scope = scopeText(stage, task, inputText, workerLabel(worker))
   const stageWhy = firstRun
     ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
@@ -347,9 +370,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The picture accepting would leave: the draft now (with what the person changed meanwhile), the AI's own cells,
   // and each overlap as picked (not picked yet: the person's colour, as it is now).
   const mergedOnDraft = !!result && !!stage.draft && (result.mineCount > 0 || result.overlaps.length > 0)
+  // On an effect's sheet of cuts (흠 12) each cell goes to its cut's place on the draft's sheet.
+  const onDraft = (c: RunCell): PaintCell[] => {
+    const at = sheetCell(stage.frameSheet, c.frameId, c)
+    return at ? [{ x: at.x, y: at.y, color: c.ai }] : []
+  }
   const mergePaints: PaintCell[] = mergedOnDraft && result
-    ? [...result.aiCells.map((c) => ({ x: c.x, y: c.y, color: c.ai })),
-      ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').map((c) => ({ x: c.x, y: c.y, color: c.ai }))]
+    ? [...result.aiCells.flatMap(onDraft), ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').flatMap(onDraft)]
     : []
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
@@ -382,15 +409,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const checking = checkRun !== null && !isEnded(checkRun)
   // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
   const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
-  const recheck = !directionStage && stage.def.editable && stage.checks ? {
+  // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
+  const recheck = !directionStage && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
     why: checking ? '검사하는 중입니다…' : p.busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
     note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
     onRun: () => void runCheck()
   } : null
-  const reviewer = directionStage || partsStage
-    ? runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
-          item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)[0]?.worker
-    : undefined
+  // 06 자세: the model that drew the poses (the first run, or a later 정한 컷만 다시 or 처음부터 다시) may not review them.
+  const posesStage = stage.kindPanel?.panel === 'poses'
+  const drawn = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
+    item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)
+  const reviewer = directionStage || partsStage ? drawn[0]?.worker
+    : posesStage ? (drawn.find((item) => item.task.kind === 'redo' && (item.task.redo.kind === 'cuts' || item.task.redo.kind === 'restart')) ??
+        drawn.filter((item) => item.task.kind === 'stage').at(-1))?.worker
+      : undefined
   // The other model's review (06 부위 검토, 07 방향 검토) runs as a check; when it fails, why stays beside its button.
   const reviewRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'check' && item.worker.type === 'cli')
     .sort((a, b) => b.number - a.number)[0] ?? null
@@ -403,15 +435,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : pickedTool
   // The account and model picked here belong to the picked tool; the other model reviews with its own CLI defaults.
   const reviewChoice = reviewTool === pickedTool ? pickedWorker.choice : { tool: reviewTool, account: null, model: null, effort: null }
-  const runCheck = async (review = false): Promise<void> => {
-    if (!stage.draft || sending.current) return
+  const runCheck = async (review = false, draftHash = stage.draft?.documentHash): Promise<void> => {
+    if (!draftHash || sending.current) return
     sending.current = true
     p.setBusy(true)
     try {
       const started = await window.aixelRuns.startRun({
         target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
         worker: review ? { type: 'cli', choice: reviewChoice } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
-        seenDraftHash: stage.draft.documentHash
+        seenDraftHash: draftHash
       })
       if (!started.ok) p.setMessage(started.error)
     } finally {
@@ -419,10 +451,24 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
-  const pickedLook = chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
+  // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
+  // checks itself once per draft, as a save does; the person no longer meets 「막힘」 for a button press. A failed
+  // check is not run again on its own: its reason stays beside 다시 검사.
+  const autoChecked = useRef(new Set<string>())
+  const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null && checkRun?.state !== 'failed' && stage.draft
+    ? stage.draft.documentHash : null
+  useEffect(() => {
+    if (!autoCheck || autoChecked.current.has(autoCheck)) return
+    autoChecked.current.add(autoCheck)
+    void runCheck(false, autoCheck)
+  }, [autoCheck])
+  const pickedLook =chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
   const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
   const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
+  const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
+  const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
+    ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
   const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위 ID를 적어 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
@@ -478,15 +524,19 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
-  const exportStage = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  const exportStage = graph.exportStage ?? '04-touch'
   const sendable = latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id) : null
+  // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
+  const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
     p.setBusy(true)
     try {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
-      p.setMessage(r.ok ? r.message : r.error)
+      setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
+      if (r.ok) p.setMessage(r.message)
     } finally {
       sending.current = false
       p.setBusy(false)
@@ -500,6 +550,77 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // M6a: values typed in the kind panel go in as one edit on the draft the person sees.
+  const finishWhy = !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null
+  // Saved or undone values are checked again at once, as an accepted run is (흠 8): no 다시 검사 to press before 확정.
+  // Always, even when this draft was judged before: a check saved by an older script (one that read a point on a
+  // transparent cell as 「없음」) would otherwise stand for the same picture and values.
+  const finishSaved = (r: StageResult): void => {
+    p.applyStage(r, stage.def.id)
+    if (!r.ok || !r.stage.draft || r.stage.kindPanel?.firstRun || !KIND_JUDGED_STAGES.includes(r.stage.def.id)) return
+    autoChecked.current.add(r.stage.draft.documentHash)
+    void runCheck(false, r.stage.draft.documentHash)
+  }
+  const finishEditing: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
+    why: finishWhy,
+    onSave: (finish) => {
+      const hash = stage.draft?.documentHash
+      if (!hash) return
+      p.setBusy(true)
+      void window.aixelStages.setFinish(target, finish, hash).then((r) => {
+        p.setBusy(false)
+        finishSaved(r)
+      }, () => p.setBusy(false))
+    },
+    values: finishValues,
+    setValues: setFinishValues,
+    picking: picking?.key ?? null,
+    onPick: (field) => {
+      boxStart.current = null
+      setPicking(field)
+    },
+    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '가장 최근 편집이 마무리 값 저장이 아니라 되돌릴 것이 없습니다.'),
+    onUndo: () => {
+      const hash = stage.draft?.documentHash
+      if (!hash) return
+      p.setBusy(true)
+      void window.aixelStages.undoFinish(target, hash).then((r) => {
+        p.setBusy(false)
+        finishSaved(r)
+      }, () => p.setBusy(false))
+    }
+  }
+  // 그림에서 찍기: a cell, a cell corner, or a box dragged from the cell first pressed.
+  // On a sheet of cuts the values are the first cut's: picks land there, never on a later cut (흠 12).
+  const pickSize = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : size
+  const pickOnPicture = (cell: CellPoint, first: boolean, corner: CellPoint): void => {
+    if (!picking || !pickSize) return
+    if (picking.pick !== 'edge' && (cell.x >= pickSize.width || cell.y >= pickSize.height)) return
+    if (picking.pick === 'edge' && (corner.x > pickSize.width || corner.y > pickSize.height)) return
+    if (picking.pick === 'box') {
+      if (first || !boxStart.current) boxStart.current = cell
+      const a = boxStart.current
+      const box = { x: Math.min(a.x, cell.x), y: Math.min(a.y, cell.y), width: Math.abs(a.x - cell.x) + 1, height: Math.abs(a.y - cell.y) + 1 }
+      setFinishValues({ ...finishValues, [picking.key]: boxText(box) })
+      return
+    }
+    const at = picking.pick === 'edge' ? corner : cell
+    setFinishValues({ ...finishValues, [picking.key]: `${at.x}, ${at.y}` })
+  }
+  const pickedCells = useMemo((): CellPoint[] => {
+    if (!picking || !pickSize) return []
+    const text = finishValues[picking.key] ?? picking.value
+    const box = picking.pick === 'box' ? numbers(text, 4) : null
+    if (box) {
+      const cells: CellPoint[] = []
+      for (let y = box[1]; y < Math.min(pickSize.height, box[1] + box[3]); y++) {
+        for (let x = box[0]; x < Math.min(pickSize.width, box[0] + box[2]); x++) cells.push({ x, y })
+      }
+      return cells
+    }
+    const xy = numbers(text, 2)
+    return xy ? [{ x: Math.min(pickSize.width - 1, xy[0]), y: Math.min(pickSize.height - 1, xy[1]) }] : []
+  }, [picking, finishValues, pickSize?.width, pickSize?.height])
   const pickCandidate = async (id: string): Promise<void> => {
     p.applyStage(await window.aixelStages.pickCandidate(target, id), stage.def.id)
   }
@@ -544,7 +665,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && stage.upstream[0]) {
       const c = stage.upstream[0]
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
     }
     if (stopped?.state === 'canceled') {
       return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
@@ -557,7 +678,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
-    ...(result?.overlaps ?? []).map((cell: OverlapCell, i) => ({ key: `o${i}`, cell, label: i === 0 ? '겹친 칸' : null, strong: true })),
+    ...(result?.overlaps ?? []).flatMap((c: OverlapCell, i) => {
+      const cell = sheetCell(result?.frameSheet, c.frameId, c)
+      return cell ? [{ key: `o${i}`, cell, label: i === 0 ? '겹친 칸' : null, strong: true }] : []
+    }),
     // 칠한 곳만 다시: cells the AI changed outside the painted area, marked apart from the overlaps.
     ...(result?.outsidePainted ?? []).slice(0, 40).map((cell, i) => ({ key: `p${i}`, cell, label: i === 0 ? '칠한 곳 밖' : null, strong: false }))
   ]
@@ -605,6 +729,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (picking && stage.draft) {
+      return (
+        <Single
+          src={stage.draft.preview}
+          label={`작업본 · ${picking.label} 찍는 중`}
+          marks={picking.pick === 'box' ? [] : pickedCells.map((cell) => ({ key: 'picked', cell, label: `지금 ${picking.label}`, strong: true }))}
+          backdrop={backdrop}
+          paint={{ cells: picking.pick === 'box' ? pickedCells : [], onCell: pickOnPicture }}
+        />
+      )
+    }
     if (painting) {
       return (
         <Single
@@ -647,7 +782,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && stage.upstream[0]) {
       const c = stage.upstream[0]
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
+      const times = frameTimeChange(c)
+      return `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
@@ -659,7 +795,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
-    if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
+    if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${diff.length.toLocaleString()}개`
     return ''
   })()
 
@@ -711,7 +847,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
       <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
@@ -730,7 +866,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
         ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 02 픽셀을 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
         : '시안을 하나 고르면 확정할 수 있습니다.'
     }
-    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${p.labels.get(stage.def.autoNext) ?? stage.def.autoNext}이 대기열에 들어갑니다.`
+    const nextLabel = stage.def.autoNext ? p.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
+    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.`
     return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.`
   })()
   const zoom = (() => {
@@ -756,7 +893,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          캐릭터 · 픽셀{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}칸` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · 픽셀{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}칸` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -770,8 +907,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
-        {stage.def.id === exportStage || directionStage ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+        {graph.kind === 'character' && (stage.def.id === exportStage || directionStage) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
@@ -847,6 +984,21 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setSelectedCheck(selectedCheck === id ? null : id)
             setPassReason('')
           }} recheck={recheck} />
+          {stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          {posesStage && stage.draft ? (
+            <div className="rig-actions">
+              <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void runCheck(true)}>
+                자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
+              </button>
+              <p className={!poseLookWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{poseLookWhy ?? reviewFailed ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다'}</p>
+              {reviewRun?.state === 'done' && reviewRun.message ? (
+                <section className="card pose-review">
+                  <h3>자세 검토 답 · 실행 {reviewRun.number}</h3>
+                  <p className="pose-review-text">{reviewRun.message}</p>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
@@ -888,8 +1040,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
               onConfirm={() => void sendToGame()}
-              onEdit={() => p.onEditor(stage.def.id)}
+              onEdit={onEditor}
               editWhy={editWhy}
+              error={sendError?.version === sendable.version ? sendError.text : null}
             />
           ) : (
             <ConfirmCard
@@ -899,7 +1052,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               why={stage.confirmWhy}
               busy={p.busy}
               onConfirm={() => void confirm()}
-              onEdit={stage.def.editable ? () => p.onEditor(stage.def.id) : null}
+              onEdit={onEditor}
               editWhy={editWhy}
             />
           )}

@@ -2,6 +2,7 @@
 // No Electron here (ipc.ts registers it with the window).
 import { join, resolve } from 'node:path'
 import type { RunTarget, RunView } from '../../shared/runs'
+import { completeKindStageCli, prepareKindStageCli } from '../../core/kinds/draw'
 import * as stages from '../../core/stages'
 import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '../../core/stages'
 import { isMotionStage } from '../../shared/motions'
@@ -49,9 +50,15 @@ export function stagesBridge(
     restorePreparedRun: (raw) => raw && typeof raw === 'object' && 'motion' in raw && raw.motion === true
       ? restoreMotionRun(raw as Parameters<typeof restoreMotionRun>[0])
       : stages.restorePreparedRun(raw),
-    prepareStageCli: async (prepared, runDir) => 'motion' in prepared ? prepareMotionCli(prepared, runDir) : prepareRigStageCli(prepared, runDir),
-    completeStageCli: async (prepared, runDir, message, guard, first) =>
-      'motion' in prepared ? completeMotionCli(prepared, runDir, message, guard, first) : completeRigStageCli(prepared, runDir, message, guard, first),
+    async prepareStageCli(prepared, runDir) {
+      if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
+      return await prepareRigStageCli(prepared, runDir) ?? await prepareKindStageCli(prepared, runDir)
+    },
+    async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
+      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first)
+      return await completeRigStageCli(prepared, runDir, message, guard, first) ??
+        await completeKindStageCli(prepared, runDir, guard, runId, note)
+    },
     motionPreview,
     async prepareDesignRun(prepared, runDir) {
       if ('motion' in prepared) throw new Error('동작 단계에는 디자인 시안이 없습니다')

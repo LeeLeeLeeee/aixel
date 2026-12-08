@@ -1,3 +1,4 @@
+import type { RunScope } from '../../shared/kinds'
 import { randomBytes } from 'node:crypto'
 
 /** `read`: only reading tools. `edit`: may also change the stage draft. Nobody but a person confirms a version. */
@@ -26,6 +27,7 @@ export interface KeyGrant {
    * placements and anchors. Left out: every part.
    */
   parts?: string[]
+  scope?: RunScope
 }
 
 export interface RunKey extends KeyGrant {
@@ -54,7 +56,7 @@ export class KeyRing {
     if (!grant.stageId.trim()) throw new Error('열쇠: 단계가 비어 있습니다')
     if (grant.aiDraft !== undefined && grant.assets.length !== 1) throw new Error('열쇠: AI 작업본 열쇠는 에셋 하나에만 묶습니다')
     if (grant.cuts !== undefined && grant.cuts.length === 0) throw new Error('열쇠: 고칠 컷이 비어 있습니다')
-    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
+    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
     this.keys.set(key.token, key)
     return key
   }

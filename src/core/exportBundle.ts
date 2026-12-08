@@ -6,22 +6,24 @@ import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
+import { kindExporter } from './kinds/export'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
 import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste } from './png'
+import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
 import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
+import type { KindExportFields } from '../shared/kinds'
 
 export const EXPORT_BUNDLE_VERSION = 2
 const PARTS = RIG_STAGES[1]
 
-export function bundleStage(asset: AssetHandle): string {
-  return asset.meta.method === 'pixel' && asset.meta.partRig ? PARTS : getMethod(asset.meta.method).exportStage
-}
+/** The stage a character's bundle is made from (06 부위 with a part rig). Kinds use `exportStageOf`, which calls this. */
+export { bundleStage } from './stages/kinds'
 
 export async function bundleDirections(asset: AssetHandle, source: VersionFile<unknown>) {
   if (asset.meta.method !== 'pixel') return null
@@ -31,7 +33,7 @@ export async function bundleDirections(asset: AssetHandle, source: VersionFile<u
 }
 
 /** `exports/<assetId>/export.json` (export bundle spec v1–v2). */
-export interface ExportJson {
+export interface ExportJson extends KindExportFields {
   version: 1 | 2
   libraryId: string
   assetId: string
@@ -135,7 +137,7 @@ async function writeDirections(asset: AssetHandle, out: MethodExport, doc: Pixel
 async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | undefined, only: number | undefined): Promise<{ dir: string; exportJson: ExportJson; olderSourceMotions: string[] }> {
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
-  const stage = new StageStore(asset, bundleStage(asset))
+  const stage = new StageStore(asset, await exportStageOf(asset))
   if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
@@ -151,9 +153,11 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
     baseSource = await new StageStore(asset, input.stageId).readVersion(input.version)
     if (baseSource.documentHash !== input.hash) throw new Error('06 판이 사용한 04 기준 그림의 해시가 다릅니다')
   }
-  const out = await method.exportFiles(baseSource.document, ctx, asset.meta)
+  const exportKind = kindExporter(asset)
+  const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
+  const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
-  const directions = await bundleDirections(asset, version)
+  const directions = kindOut ? null : await bundleDirections(asset, version)
   if (directions) await writeDirections(asset, out, directions.document)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
@@ -161,7 +165,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
   const motionVersions: NonNullable<PendingExport['motions']> = {}
   if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
   const olderSourceMotions: string[] = []
-  if (asset.meta.method === 'pixel') {
+  if (!kindOut && asset.meta.method === 'pixel') {
     const doc = parsePixelDocument(baseSource.document)
     const tagged = motionFrames(doc)
     const baseId = isRig ? parsePixelDocument(version.document).frames[0].id : tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
@@ -193,7 +197,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
     }
-  } else {
+  } else if (!kindOut) {
     for (const name of out.motions.map((name) => name.normalize('NFC'))) {
       motions[name] = { motionId: motionIdFor(asset.meta, name) }
     }
@@ -230,6 +234,7 @@ async function writeLocked(lib: Library, assetId: string, hooks: ExportHooks | u
       motions,
       files: hashes,
       profile: asset.meta.profile,
+      ...kindOut?.exportFields,
       // Old migrations can still carry game-owned rig metadata without local rig files.
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig
     }

@@ -35,7 +35,7 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
-import { body, directionPictures } from '../../core/stages/pictures'
+import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
@@ -452,7 +452,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
-    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !(isMotionStage(request.target.stageId) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작 단계에서 쓸 수 있습니다'
+    if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 06 자세, 04 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (worker.type === 'app') {
       if (worker.job === 'render') return '3D 렌더 작업은 M9에서 붙습니다'
@@ -482,6 +482,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         producer?.worker.type === 'cli' && producer.worker.choice.tool === request.worker.choice.tool) {
       return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
     }
+    if (prepared.workerOverride) request = { ...request, worker: prepared.workerOverride }
     const runId = newRunId()
     const folder = runFolder(root, target.assetId, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up
@@ -560,7 +561,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const stageCli = await opts.bridge.prepareStageCli?.(prepared, l.workDir)
     if (l.cancelRequested) return finishCanceled(l)
     const { task } = request
-    if (!stageCli) {
+    const standalone = !!stageCli && !stageCli.withMcp
+    if (!standalone) {
+      const cuts = task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : prepared.editableCuts
       l.token = opts.keys.issue({
         runId: view.runId,
         libraryRoot: view.target.root,
@@ -568,7 +571,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         stageId: view.target.stageId,
         permission: l.record.aiDraft ? 'edit' : 'read',
         ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
-        ...(task.kind === 'redo' && task.redo.kind === 'cuts' ? { cuts: task.redo.frameIds } : {}),
+        ...(prepared.scope ? { scope: prepared.scope } : {}),
+        ...(cuts ? { cuts } : {}),
         ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})
       }).token
     }
@@ -584,12 +588,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const spec: LaunchSpec = {
       prompt: stageCli?.prompt ?? designRun?.prompt ?? prepared.prompt,
       cwd: l.workDir,
-      mcpUrl: stageCli ? '' : await opts.mcpUrl(),
+      mcpUrl: standalone ? '' : await opts.mcpUrl(),
       token: l.token ?? '',
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: choice.tool === 'claude' ? [stageCli?.command ?? designRun?.command].filter((command) => command !== undefined) : [],
       design: designRun !== null,
-      standalone: !!stageCli,
+      standalone,
       imagesOnly: stageCli?.imagesOnly,
       images: stageCli?.images,
       choice
@@ -814,7 +818,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const guard = (): void => {
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
-      const document = l.prepared && await opts.bridge.completeStageCli?.(l.prepared, l.workDir, l.end.message, guard, first)
+      const notes: string[] = []
+      const document = l.prepared && await opts.bridge.completeStageCli?.(
+        l.prepared, l.workDir, l.end.message, guard, first, view.runId, (note) => notes.push(note)
+      )
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
@@ -826,7 +833,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (first !== undefined) {
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
       }
-      await finishDone(l, reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.' : first === undefined ? l.end.message : '그림을 따로 두 번 검토했습니다.', l.record.aiDraft ? 'waiting' : 'accepted')
+      const summary = reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.'
+        : first === undefined ? l.end.message : view.target.stageId === '06-poses'
+        ? [first && `첫 번째 검토\n${first}`, l.end.message && `두 번째 검토\n${l.end.message}`].filter(Boolean).join('\n\n')
+        : '그림을 따로 두 번 검토했습니다.'
+      await finishDone(l, notes.length ? [summary, ...notes].filter(Boolean).join('\n') : summary, l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
@@ -871,7 +882,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { view } = l.record
     const asset = await openAsset(await openLibrary(view.target.root), view.target.assetId)
     const ctx = { blobs: asset.blobs }
-    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || previewDataUrl
+    const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
+    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
@@ -913,9 +925,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
+      ...(cmp.finish ? { finish: cmp.finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
-      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null
+      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
+      ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
     }
   }
 
@@ -940,8 +954,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       ...empty,
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
+      ...(cmp?.finish ? { finish: cmp.finish } : {}),
       beforePreview: mine ? await preview(mine, ctx) : null,
-      afterPreview: await preview(out, ctx)
+      afterPreview: await preview(out, ctx),
+      ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
     }
   }
 
@@ -1018,10 +1034,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         guard
       )
       const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
+      const values = [taken.rig ? '리그 편집' : '', taken.finish ? '마무리 값' : ''].filter(Boolean).join('과 ')
       const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
-        : taken.taken > 0 && taken.rig ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 리그 편집)`
+        : taken.taken > 0 && values ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 ${values})`
           : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`
-            : `실행 ${view.number}의 리그 편집을 받아들였습니다`
+            : `실행 ${view.number}의 ${values}을 받아들였습니다` // 「편집」, 「값」 both take 을.
       return await decide(l, 'accepted', accepted)
     } catch (error) {
       // Kept in the run's record with the result still waiting: the person's draft stays, the result can be

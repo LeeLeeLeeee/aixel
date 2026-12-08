@@ -20,6 +20,7 @@ import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng } from '../core/png'
 import { josa } from '../shared/korean'
+import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 
@@ -28,7 +29,7 @@ const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_S
 const MOTION_STAGE = /^motion-/
 
 function stageLabel(stageId: string): string {
-  return STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
+  return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
 }
 
 /** What an action adds to the edit: its reason and the cut to show after it is saved. */
@@ -93,6 +94,11 @@ function directionsText(doc: PixelDocument): string | null {
 
 /** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
 const RIG_STRUCTURE_WHY = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+/** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
+const POSE_CUTS_WHY = '06 자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
+const EFFECT_FIRST_CUT_WHY = '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'
+const POSE_TAGS_WHY = '06 자세는 네 자세를 컷으로 보내고 동작을 쓰지 않아 동작을 만들 수 없습니다'
+const EFFECT_TAGS_WHY = '이펙트는 동작을 쓰지 않아 동작을 만들 수 없습니다. 반복은 05 마무리에서 정합니다'
 
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
@@ -205,6 +211,9 @@ export class EditorSession {
       tags,
       timeline,
       restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0),
+      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
+      firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
+      tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
       layers,
       drawOrder: drawOrder(doc, frameId),
@@ -347,6 +356,7 @@ export class EditorSession {
     const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
+    if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
     const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
     switch (action.type) {
       case 'cells': {

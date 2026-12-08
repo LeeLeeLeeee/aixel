@@ -6,12 +6,14 @@ import { libraryPaths, listProfiles, openLibrary } from '../core/library'
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
-  openStage, pickCandidate, type PrepareStageOptions
+  openStage, pickCandidate, setFinish, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { listAccounts } from './runner/executable'
+import { createKindAsset } from '../core/stages/kinds'
+import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import { ADD_DIRECTIONS_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -198,6 +200,12 @@ export function registerStageIpc(): void {
     act(target, () => pickCandidate(target, candidateId))
   )
   ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string) => confirm(target, hash))
+  ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
+    act(target, () => setFinish(target, finish, hash))
+  )
+  ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
+    act(target, () => undoFinish(target, hash))
+  )
   ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice) =>
     act(target, () => chooseUpstream(target, id, choice))
   )
@@ -209,9 +217,17 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_SETUP_IPC.createAsset, async (_event, input: KindAssetRequest) => {
+    try {
+      const { asset, defaults } = await createKindAsset(input)
+      return { ok: true, assetId: asset.meta.assetId, defaults }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {
     try {
-      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version })) }
+      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version, tileSize: profile.tileSize })) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

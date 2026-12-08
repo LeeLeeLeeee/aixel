@@ -1120,7 +1120,8 @@
 .ed-run-form .field-label {
   margin-top: 0;
 }
-.ed-run-form .run-choice {
+.ed-run-form .run-choice,
+.ed-run-form .run-actions {
   margin-top: 8px;
 }
 

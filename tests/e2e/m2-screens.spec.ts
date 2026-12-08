@@ -190,13 +190,43 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const before = grid.cells[filled]
     const others = doc.palette.filter((c) => c !== before)
     await writeFile(plan, JSON.stringify({ edits: [[{ ...cell, before, after: others[0] }]], waitAfterFirstMs: 6000 }))
+    // Every run form: AI, 계정 and 모델 on one line, the button under them, and the why slot keeps the button in place.
+    const redoButton = page.getByRole('button', { name: '다시 요청', exact: true })
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('')
+    await expect(page.getByText('무엇이 아쉬운지 적어야 보낼 수 있습니다.')).toBeVisible()
+    const toolBox = (await page.getByRole('combobox', { name: '실행할 AI', exact: true }).boundingBox())!
+    const accountBox = (await page.getByRole('combobox', { name: '계정', exact: true }).boundingBox())!
+    const modelBox = (await page.getByLabel('모델', { exact: true }).boundingBox())!
+    const redoBox = (await redoButton.boundingBox())!
+    expect(accountBox.y).toBe(toolBox.y)
+    expect(modelBox.y).toBe(toolBox.y)
+    expect(redoBox.y).toBeGreaterThan(modelBox.y + modelBox.height)
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('눈을 한 칸 넓혀 주세요')
+    await expect(redoButton).toBeEnabled()
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    // Another AI or a long model name changes only the 범위 line's words; the fields and the button stay put.
+    const tool = page.getByRole('combobox', { name: '실행할 AI', exact: true })
+    const firstTool = await tool.inputValue()
+    const tools = await tool.locator('option').evaluateAll((options) => options.map((o) => o.getAttribute('value') ?? ''))
+    const otherTool = tools.find((v) => v !== firstTool) ?? firstTool
+    await tool.selectOption(otherTool)
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    await tool.selectOption(firstTool)
+    await page.getByRole('tab', { name: '처음부터 다시' }).click()
+    await expect(page.getByText(/^쓸 .+ 판$/)).toBeVisible()
+    expect((await tool.boundingBox())?.y).toBe(toolBox.y)
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+    await page.getByLabel('모델', { exact: true }).fill('a-very-long-model-name-that-keeps-going-past-the-field-width-2026-12')
+    expect(await redoButton.boundingBox()).toEqual(redoBox)
+    expect((await page.getByLabel('모델', { exact: true }).boundingBox())?.y).toBe(modelBox.y)
+    await page.getByLabel('모델', { exact: true }).fill('test-default-model')
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-default-model')
     await page.getByRole('combobox', { name: '계정', exact: true }).selectOption('')
     await page.getByLabel('모델', { exact: true }).fill('test-redo-model')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('계정 CLI 기본값 · 모델 test-redo-model')
+    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('기본 계정 · 모델 test-redo-model')
     expect((await workers('04-touch'))[0]).toEqual(chosenWorker(null, 'test-redo-model'))
     const now = await touch.readDraft()
     const mine: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ ...cell, before, after: others[1] }] }

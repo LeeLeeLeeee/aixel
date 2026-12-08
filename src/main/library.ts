@@ -38,6 +38,7 @@ async function view(root: string): Promise<LibraryView> {
         assetId: row.assetId,
         name: row.name,
         kindLabel: KIND_LABELS[row.kind] ?? row.kind,
+        kind: row.kind,
         methodLabel: row.methodLabel,
         stageLabel: row.stageLabel,
         stateText: row.stateText,

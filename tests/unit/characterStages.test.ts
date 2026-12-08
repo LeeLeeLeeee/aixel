@@ -257,6 +257,9 @@ describe('픽셀 캐릭터 단계', () => {
     const run = await prepareDesignRun(prepared, dir)
     expect(run.count).toBe(2)
     expect(run.prompt).toContain('키 26칸')
+    // 흠 19: the cell size is the final size 02 shrinks to; Codex must not drop a large original for it.
+    expect(run.prompt).toContain('원본 PNG 크기로 거르지 않습니다')
+    expect(run.prompt).toContain('원본의 가로세로 비율만 1:1에 가깝게 맞춥니다')
     expect(run.prompt).toContain('참조 PNG를 전달하세요.')
     expect(run.prompt).toContain(`"${join(dir, 'prompt.txt')}"의 전체 글`)
     expect(run.prompt).toContain('generated_images')

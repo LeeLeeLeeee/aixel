@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, RIG_STAGES, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
+import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
+import { wordJosa } from '../../shared/korean'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
@@ -22,8 +25,10 @@ export interface OpenTarget {
 }
 
 /** Stage views per asset, read once per asset and kept up to date from stage changes. */
-function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
+function useStageViews(library: LibraryView | null): { views: Map<string, StageView[]>; exportStages: Map<string, string> } {
   const [views, setViews] = useState<Map<string, StageView[]>>(new Map())
+  /** Per asset, the stage sent to the game (the graph's `exportStage`: 06 부위 for a rig character, else 04 손질). */
+  const [exportStages, setExportStages] = useState<Map<string, string>>(new Map())
   useEffect(() => {
     if (!library) return
     let live = true
@@ -32,6 +37,7 @@ function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
       void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
         if (!live || !result.ok) return
         setViews((map) => new Map(map).set(row.assetId, result.stages))
+        setExportStages((map) => new Map(map).set(row.assetId, result.graph.exportStage ?? '04-touch'))
       })
     }
     const off = window.aixelStages.onStageChanged((stage) => {
@@ -46,7 +52,7 @@ function useStageViews(library: LibraryView | null): Map<string, StageView[]> {
       off()
     }
   }, [library])
-  return views
+  return { views, exportStages }
 }
 
 export function Library({ result, onResult, onOpen }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void }): React.JSX.Element {
@@ -54,7 +60,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
   const library = result?.ok ? result.library : null
-  const views = useStageViews(library)
+  const { views, exportStages } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent] : []), [queue])
 
@@ -109,7 +115,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
                 <span className="hint">할 일이 있는 것부터</span>
                 <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
-              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터를 만들 수 있습니다.</p> : null}
+              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p> : null}
               {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
               {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} /> : null}
             </>
@@ -117,11 +123,11 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset root={library.root} onMade={(t) => {
+            <NewAsset root={library.root} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
-            <ExportCard library={library} views={views} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
           </aside>
         ) : null}
       </div>
@@ -202,20 +208,19 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-function unsentVersions(library: LibraryView, views: Map<string, StageView[]>): { assetId: string; name: string; version: number }[] {
+/** Assets whose newest version of the export stage has not gone to the game yet: the version to send, as the stage views show it. */
+function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>): { assetId: string; name: string; version: number }[] {
   return library.assets.flatMap((row) => {
-    const stages = views.get(row.assetId) ?? []
-    const source = stages.find((s) => s.def.id === RIG_STAGES[1]) ?? stages.find((s) => s.def.id === '04-touch')
-    const latest = source?.versions.at(-1)
+    const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
     return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
   })
 }
 
-function ExportCard({ library, views, onSent }: { library: LibraryView; views: Map<string, StageView[]>; onSent: () => void }): React.JSX.Element {
+function ExportCard({ library, views, exportStages, onSent }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   const sent = library.assets.filter((row) => row.exportVersion != null)
-  const unsent = unsentVersions(library, views)
+  const unsent = unsentVersions(library, views, exportStages)
 
   const sendAll = async (): Promise<void> => {
     setBusy(true)
@@ -275,7 +280,6 @@ function ExportCard({ library, views, onSent }: { library: LibraryView; views: M
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
-const KINDS = ['캐릭터', '아이템', '소품', '재질', '타일셋', '벽 세트', '이펙트']
 const METHODS = ['픽셀', '2D 그림', '3D']
 const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
   '': { label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
@@ -306,7 +310,11 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+const CLOSED_KINDS = KIND_CARDS.filter((card) => card.closedWhy)
+
+function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+  const [kind, setKind] = useState<KindId>('character')
+  const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
@@ -334,6 +342,7 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
+  const other = kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen)
   // The set is the game's view (game-workbench): a side view or no profile draws no extra directions; a profile with
   // `camera` takes only that view's set, and a quarter view does not go with parts. Sets it rules out say why.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
@@ -341,20 +350,20 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
     const reason = setWhy(set)
-    return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
+    return reason ? [`${DIRECTION_SET_LABELS[set]}${wordJosa(DIRECTION_SET_LABELS[set], '은', '는')} 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
-  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-    : busy ? '만드는 중입니다…' : pick.why
+  const why = !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+    : other?.why ?? (busy ? '만드는 중입니다…' : pick.why)
 
   const make = async (): Promise<void> => {
     if (why) return
     setBusy(true)
     setError(null)
     try {
-      const made = await window.aixelStageSetup.createCharacter({
-        root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, size: typed === 'partial' ? null : typed,
-        profileVersion: chosen?.profileVersion, partRig: partRig || undefined, directionSet: directions
-      })
+      const asked = { root, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
+      const made = other
+        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings })
+        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -382,13 +391,17 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
       <h2>새 에셋 만들기</h2>
       <div className="field-label">종류</div>
       <div className="pill-row">
-        {KINDS.map((k) => (
-          <button key={k} type="button" className="pill" aria-pressed={k === '캐릭터'} disabled={k !== '캐릭터'}>
-            {k}
+        {KIND_CARDS.map((card) => (
+          <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={card.closedWhy !== null}
+            title={card.closedWhy ?? card.examples} onClick={() => setKind(card.id)}>
+            {card.label}
           </button>
         ))}
       </div>
-      <p className="hint">지금은 캐릭터만 만들 수 있습니다. 다른 종류는 다음 판에서 엽니다.</p>
+      <p className="hint">
+        {`${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것. `}
+        {CLOSED_KINDS.length ? `${CLOSED_KINDS.map((card) => card.label).join(', ')}는 다음 판(M6b)에서 엽니다.` : ''}
+      </p>
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
         {METHODS.map((m) => (
@@ -397,12 +410,16 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
           </button>
         ))}
       </div>
-      <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
-      <select id="new-part-rig" className="input" value={partRig} aria-describedby="new-part-rig-hint"
-        onChange={(e) => setPartRig(e.target.value as RigBody | '')}>
-        {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-      </select>
-      <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
+      {kind === 'character' ? (
+        <>
+          <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
+          <select id="new-part-rig" className="input" value={partRig} aria-describedby="new-part-rig-hint"
+            onChange={(e) => setPartRig(e.target.value as RigBody | '')}>
+            {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
+        </>
+      ) : null}
       <label className="field-label" htmlFor="new-request">
         요청 글
       </label>
@@ -429,43 +446,52 @@ function NewAsset({ root, onMade }: { root: string; onMade: (t: OpenTarget) => v
         ))}
         <option value="">고르지 않음</option>
       </select>
-      <p className="hint">
-        {chosen
-          ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
-          : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+      <p className="hint profile-hint">
+        {kind !== 'character'
+          ? chosen ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색` : '색 수'}을 따릅니다. 크기는 아래 칸에서 정합니다.` : '프로필 없이 만듭니다. 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 크기는 아래 칸에서 정합니다.'
+          : chosen
+            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
+            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
-      <label className="field-label" htmlFor="new-directions">방향 세트</label>
-      <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
-        onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
-        {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
-          <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
-        ))}
-      </select>
-      <p className="hint" id="new-directions-hint">
-        {topView ? `${DIRECTION_OPTIONS[directions ?? ''].hint}${blockedText ? ` ${blockedText}` : ''}`
-          : `${chosen ? '옆모습 게임은' : '프로필 없이 만드는 캐릭터는'} 방향 세트를 쓰지 않아 고를 수 없습니다.`}
-      </p>
-      <div className="field-label">크기 (비우면 위 기준)</div>
-      <div className="size-row">
-        {SIZE_FIELDS.map(([key, label]) => (
-          <label key={key} className="size-field">
-            <span className="hint">{label}</span>
-            <input
-              className="input input-sm"
-              inputMode="numeric"
-              aria-label={`크기 ${label}`}
-              value={size[key]}
-              onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
-            />
-          </label>
-        ))}
-      </div>
-      <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+      {kind !== 'character' ? (
+        <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} />
+      ) : (
+        <div className="kind-fields">
+          <label className="field-label" htmlFor="new-directions">방향 세트</label>
+          <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
+            onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
+            {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
+              <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
+            ))}
+          </select>
+          <p className="hint" id="new-directions-hint">
+            {topView ? [DIRECTION_OPTIONS[directions ?? ''].hint, blockedText].filter(Boolean).join(' ') : `${chosen ? '옆모습 게임은' : '프로필 없이 만드는 캐릭터는'} 방향 세트를 쓰지 않아 고를 수 없습니다.`}
+          </p>
+          <div className="field-label">크기 (비우면 위 기준)</div>
+          <div className="size-row">
+            {SIZE_FIELDS.map(([key, label]) => (
+              <label key={key} className="size-field">
+                <span className="hint">{label}</span>
+                <input
+                  className="input input-sm"
+                  inputMode="numeric"
+                  aria-label={`크기 ${label}`}
+                  value={size[key]}
+                  onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+        </div>
+      )}
       <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" />
-      <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-        에셋 만들기
-      </button>
-      <p className={error || (why && !busy) ? 'hint hint-warn' : 'hint'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
+      <div className="run-actions">
+        <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
+          에셋 만들기
+        </button>
+      </div>
+      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? '만들면 01 디자인 시안 3장부터 받습니다.'}</p>
     </section>
   )
 }

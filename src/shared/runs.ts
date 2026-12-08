@@ -5,7 +5,8 @@
  * Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
+import type { FinishChange } from './kinds'
+import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 
 // ── 누가 도나 ──────────────────────────────────────────────
@@ -178,10 +179,14 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  /** M6a: the finishing values the run changed (`compareFinish`, m6a-kinds.md 2-5). Missing: it changed none. */
+  finish?: FinishChange
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
   rig?: { summary: string; blocked: string | null } | null
   /** 07 방향: the AI draft's directions one by one, the base first (the slider shows only the first cut). */
   directionPictures?: DirectionPicture[] | null
+  /** 흠 12: the AI draft's layout when the before and after previews are sheets of every cut. */
+  frameSheet?: FrameSheet | null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────

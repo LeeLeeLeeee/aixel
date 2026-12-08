@@ -609,6 +609,9 @@
   gap: 16px;
   min-height: 0;
 }
+.pick-row-kept {
+  min-height: 30px;
+}
 .overlap-row {
   display: flex;
   align-items: center;
@@ -673,6 +676,19 @@
   color: #f49ab4;
 }
 
+/* M6a: 마무리, 자세, 이펙트 프레임 칸 */
+.kind-rows { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0; }
+.kind-row { display: grid; grid-template-columns: 96px 1fr; gap: 8px; }
+.kind-row dd { margin: 0; }
+.kind-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 10px; }
+.kind-form .run-actions, .kind-form .why-slot { grid-column: 1 / -1; }
+.kind-field { display: flex; flex-direction: column; gap: 2px; }
+.kind-field-row { display: flex; gap: 4px; align-items: center; }
+.kind-field-row .input { flex: 1; min-width: 0; }
+.kind-review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.kind-figure { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.kind-figure img { width: 100%; image-rendering: pixelated; background: #1b1b1b; }
+
 .dir-strip {
   position: absolute;
   inset: 48px 16px 16px;
@@ -720,4 +736,17 @@
   color: #fff;
   font-size: 13px;
   white-space: nowrap;
+}
+
+/* 06 자세 검토: the other model's answer stays readable on the stage screen. */
+.pose-review h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.pose-review-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 240px;
+  overflow-y: auto;
 }

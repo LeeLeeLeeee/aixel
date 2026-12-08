@@ -9,3 +9,12 @@ export function josa(n: number, withBatchim: string, without: string): string {
 export function ro(n: number): string {
   return [3, 6, 0].includes(Math.abs(n) % 10) ? '으로' : '로'
 }
+
+/** 을/를 and the like after a word: the first form when the word's last syllable has a final consonant. M6a. */
+export function wordJosa(word: string, withBatchim: string, without: string): string {
+  // A word ending in a number reads the number in Korean: 「시안 2를」, 「v3을」 (흠 13).
+  const digits = /(\d+)$/.exec(word.trim())?.[1]
+  if (digits) return josa(Number(digits.slice(-1)), withBatchim, without)
+  const code = word.trim().charCodeAt(word.trim().length - 1) - 0xac00
+  return code >= 0 && code < 11172 && code % 28 !== 0 ? withBatchim : without
+}
