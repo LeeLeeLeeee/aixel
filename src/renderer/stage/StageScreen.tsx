@@ -12,6 +12,8 @@ import {
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
+import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
+import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileCard } from './TileCard'
@@ -37,7 +39,7 @@ export interface StageScreenProps {
   onLibrary: () => void
   onStage: (stageId: string) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
-  onEditor: (stageId: string) => void
+  onEditor: (stageId: string, method: string) => void
   onMotions: () => void
 }
 
@@ -198,10 +200,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
   const scriptWaiting = waiting && run.worker.type === 'app'
+  const paintRefine = p.graph.method === 'paint' && stage.def.id === PAINT_EDITOR_STAGE
+  const paintDesign = p.graph.method === 'paint' && stage.def.candidates
   const designRedos = new Map<string, string | null>()
   if (stage.def.candidates) {
     for (const item of runs) {
-      if (item.target.stageId === stage.def.id && item.task.kind === 'redo') designRedos.set(item.runId, item.task.redo.reason)
+      if (item.target.stageId !== stage.def.id) continue
+      if (item.task.kind === 'redo') designRedos.set(item.runId, item.task.redo.reason)
+      if (paintDesign && item.task.kind === 'method') {
+        const { kind, reason, fromCandidate } = item.task.payload as PaintDesignRunTask['payload']
+        if (kind === 'paint-design' && (reason || fromCandidate)) designRedos.set(item.runId, reason ?? null)
+      }
     }
   }
   const stopped = run ? null : lastStoppedRun(stage, runs)
@@ -218,7 +227,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  const pickedWorker = useRunChoice(stage.def.candidates, lastChoice)
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign, lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -347,6 +356,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && (ordinaryTask.kind === 'stage' || ordinaryTask.kind === 'redo') ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
+  const requestTask: RunTask = paintDesign ? {
+    kind: 'method', payload: {
+      kind: 'paint-design', count: form.count,
+      ...(!firstRun && form.kind !== 'restart' && stage.design?.pickedId ? { fromCandidate: stage.design.pickedId } : {}),
+      ...(!firstRun && form.reason.trim() ? { reason: form.reason.trim() } : {})
+    } satisfies PaintDesignRunTask['payload']
+  } : task
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice } : workerFor(stage.def, pickedWorker.choice)
   const pickInput = takesInputVersion(stage, task)
@@ -362,7 +378,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
   const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
-  const send = async (requested: RunTask = task, scriptInput?: number): Promise<void> => {
+  const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
     // A second press before the run shows up must not register a second run.
     if (sending.current || (scriptInput === undefined ? sendWhy : p.busy || going || waiting)) return
     sending.current = true
@@ -538,7 +554,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const exportStage = graph.exportStage ?? '04-touch'
   const pictureSet = graph.method === 'picture-set'
   const sendable = !pictureSet && latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
-  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id) : null
+  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
@@ -690,6 +706,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
     }
+    if (paintRefine && waiting && result?.afterPreview) {
+      return <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel="AI가 받은 그림"
+        afterLabel="AI가 다시 그린 그림" marks={[]} backdrop={backdrop} />
+    }
     if (waiting && result?.directionPictures) {
       return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop}
         compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} />
@@ -791,7 +811,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (painting) return `칠한 곳 ${form.painted.length}칸`
     if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
-    if (waiting && result) return scriptWaiting ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
+    if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
     if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}과 다른 칸 ${diff.length.toLocaleString()}개`
@@ -843,6 +863,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
       </section>
     )
     if (run && going) return <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
+    if (paintRefine && waiting) return <section className="card">
+      <h3>다시 그린 그림</h3>
+      <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기에서 비교</button>
+      <p className="hint">{editWhy ?? '편집기에서 겹친 픽셀을 견주고 받아들일 수 있습니다.'}</p>
+    </section>
     if (run && waiting && !stage.def.candidates) {
       return (
         <ResultCard
@@ -877,6 +902,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const c = internalUpstream
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
+    if (paintRefine) return <section className="card">
+      <h3>2D 그림 다듬기</h3>
+      <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기 열기</button>
+      <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
+    </section>
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (

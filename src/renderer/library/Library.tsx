@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
+import { paintSettingsProblem } from '../../shared/paint'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
@@ -314,7 +315,7 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
 
 function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
-  const [method, setMethod] = useState<'픽셀' | '가져온 그림 세트'>('픽셀')
+  const [method, setMethod] = useState<Exclude<(typeof METHODS)[number], '3D'>>('픽셀')
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
@@ -327,7 +328,8 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const [gameId, setGameId] = useState<string>('')
   const [partRig, setPartRig] = useState<RigBody | ''>('')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
-  const pick = useRunChoice(true)
+  const painting = method === '2D 그림'
+  const pick = useRunChoice(!painting)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
@@ -356,6 +358,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen) : null
   const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
   const importing = method === '가져온 그림 세트'
+  const paintWhy = paintSettingsProblem(kind, other?.settings)
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
@@ -365,7 +368,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
     return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
   const why = importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-    : other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
+    : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -381,7 +384,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design] : [])]
       const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
       const made = other
-        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings })
+        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}) })
         : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions })
       if (!made.ok) {
         setError(made.error)
@@ -390,7 +393,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       if (!design) saveTool(pick.choice.tool)
       const started = design ? null : await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
-        task: { kind: 'stage', design: { count: 3 } },
+        task: painting ? { kind: 'method', payload: { kind: 'paint-design', count: 3 } } : { kind: 'stage', design: { count: 3 } },
         worker: { type: 'cli', choice: pick.choice },
         seenDraftHash: null
       })
@@ -423,13 +426,16 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
         {METHODS.map((m) => {
-          const available = m === '픽셀' || m === '가져온 그림 세트'
-          return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={!available}
-            onClick={() => { if (available) setMethod(m) }}>
-            {available ? m : `${m} · 준비 중`}
+          const blocked = m === '3D' || (m === '2D 그림' && paintWhy !== null)
+          return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={blocked}
+            aria-describedby={m === '2D 그림' ? 'new-paint-hint' : m === '3D' ? 'new-3d-hint' : undefined}
+            onClick={() => { if (m !== '3D' && !blocked) setMethod(m) }}>
+            {m === '3D' ? '3D · 준비 중' : m}
           </button>
         })}
       </div>
+      <p className="hint"><span id="new-paint-hint">{paintWhy ?? '2D 그림은 색과 투명도를 자유롭게 씁니다.'}</span>{' '}
+        <span id="new-3d-hint">3D는 아직 고를 수 없습니다.</span></p>
       {importing ? <div className="kind-fields">
         <label>이름 (비우면 파일이나 폴더 이름)
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
@@ -479,7 +485,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
         <option value="">고르지 않음</option>
       </select>
       <p className="hint profile-hint">
-        {kind !== 'character'
+        {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 아래 칸에서 정합니다.' : kind !== 'character'
           ? chosen ? `${chosen.gameId}의 ${chosen.palette ? `팔레트 ${chosen.palette.length}색` : '색 수'}을 따릅니다. 크기는 아래 칸에서 정합니다.` : '프로필 없이 만듭니다. 팔레트는 02 픽셀이 고른 시안에서 제안합니다. 크기는 아래 칸에서 정합니다.'
           : chosen
             ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 02가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`

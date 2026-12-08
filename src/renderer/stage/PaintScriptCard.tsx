@@ -2,6 +2,7 @@ import { useState, type PointerEvent } from 'react'
 import type { PaintPoint, PaintRect, PaintScriptPanel } from '../../shared/paint'
 import type { MethodRunTask } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
+import { useImageSize } from '../common/images'
 
 type Props = {
   inputs: NonNullable<StageView['methodScript']>['inputs']
@@ -35,7 +36,7 @@ export function PaintScriptCard({ inputs, inputLabel, busy, onSend }: Props): Re
       </label>
       {input && panel?.kind === 'paint-background' ?
         <BackgroundFields key={input.version} canvas={panel.canvas} preview={input.preview} busy={busy} run={run} /> :
-        input && panel?.kind === 'paint-fit' ? <FitFields key={input.version} panel={panel} busy={busy} run={run} /> :
+        input && panel?.kind === 'paint-fit' ? <FitFields key={input.version} panel={panel} preview={input.preview} busy={busy} run={run} /> :
           <Submit why={inputs.length ? '입력 그림을 읽을 수 없습니다.' : '앞 단계의 판을 먼저 확정해 주세요.'} />}
     </section>
   )
@@ -117,14 +118,16 @@ function NumberField({ label, value, change, min }: {
   )
 }
 
-function FitFields({ panel, busy, run }: {
+function FitFields({ panel, preview, busy, run }: {
   panel: Extract<PaintScriptPanel, { kind: 'paint-fit' }>
+  preview: string | null
   busy: boolean
   run(payload: unknown): void
 }): React.JSX.Element {
   const [destination, setDestination] = useState(panel.destination)
   const [layout, setLayout] = useState(panel.layout)
   const { canvas, source } = panel
+  const previewSize = useImageSize(preview)
   const { x, y, width, height } = destination
   const place = (key: keyof PaintRect, value: number) => {
     setDestination((old) => ({
@@ -146,9 +149,31 @@ function FitFields({ panel, busy, run }: {
     !values.every(Number.isInteger) ? '배치와 기준점에 정수를 넣어 주세요.' :
       width < 1 || height < 1 || Math.max(Math.abs(x), Math.abs(y), width, height) > 4096 ? '그림 배치를 4096px 이내로 맞춰 주세요.' :
         prop && values.slice(4).some((value) => value < 0) ? '기준점, 충돌 영역과 광원에 0 이상의 수를 넣어 주세요.' : null
+  const position = (rect: PaintRect) => ({
+    left: `${rect.x / canvas.width * 100}%`, top: `${rect.y / canvas.height * 100}%`,
+    width: `${rect.width / canvas.width * 100}%`, height: `${rect.height / canvas.height * 100}%`
+  })
+  const clipped = x < 0 || y < 0 || x + width > canvas.width || y + height > canvas.height
   return (
     <>
       <p className="hint">출력 {canvas.width}×{canvas.height}px · 원본 비율 유지</p>
+      <div className="paint-fit-preview" role="img" aria-label="출력 캔버스에서 그림과 기준점 미리보기"
+        style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, width: `min(100%, ${200 * canvas.width / canvas.height}px)` }}>
+        {[x, y, width, height].every(Number.isFinite) && width > 0 && height > 0 &&
+          <div className="paint-fit-image" style={position(destination)}>
+            {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
+              left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
+              width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
+            }} />}
+          </div>}
+        {prop && Object.values(prop.collision).every(Number.isFinite) &&
+          <span className="paint-fit-collision" style={position(prop.collision)} />}
+        {([['anchor', anchor], ['light', lightAt]] as const).map(([kind, point]) =>
+          point?.every(Number.isFinite) && <span key={kind} className="paint-fit-point" data-kind={kind}
+            style={{ left: `${(point[0] + 0.5) / canvas.width * 100}%`, top: `${(point[1] + 0.5) / canvas.height * 100}%` }} />)}
+      </div>
+      <p className="hint why-slot">{clipped ? '배치 영역이 캔버스 밖에 걸립니다. 결과에서 잘린 곳을 확인할 수 있습니다.' :
+        [anchor && '노란 점 기준점', prop && '파란 선 충돌 영역', lightAt && '흰 점 광원'].filter(Boolean).join(' · ') || '출력 캔버스 안의 그림 위치입니다.'}</p>
       <fieldset disabled={busy}>
         <legend>그림 배치</legend>
         <div className="paint-fields">

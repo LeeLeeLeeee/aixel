@@ -1,0 +1,196 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { paintDocumentFromPng, readPaintTile } from '../../src/core/methods/paint/tiles'
+import { blankImage, encodePng } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { confirmStage, openStage } from '../../src/core/stages/state'
+import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
+
+const WIDTH = 320
+const HEIGHT = 256
+const FAINT = [173, 44, 29, 3]
+
+function lantern(): Buffer {
+  const img = blankImage(WIDTH, HEIGHT)
+  for (let y = 0; y < HEIGHT; y++) {
+    for (let x = 0; x < WIDTH; x++) {
+      const dx = x - 160
+      const dy = y - 134
+      const glow = Math.max(0, 1 - Math.hypot(dx / 118, dy / 99))
+      const halo = Math.abs(Math.hypot(dx, y - 61) - 19)
+      let color = [236, 137, 37, Math.round(glow * glow * 216)]
+      if (y < 62 && halo < 3) color = [185, 139, 75, 255]
+      if (Math.abs(dx) < 47 && y >= 82 && y <= 192) {
+        const edge = Math.abs(dx) > (y < 95 || y > 178 ? 35 : 40)
+        const rib = y % 26 < 3 || Math.abs(dx) < 2
+        color = edge || rib ? [115 + (x % 5) * 8, 71, 38, 250] : [250, 161 + (y % 26), 56, 188]
+      }
+      if (Math.abs(dx) < 56 && ((y > 74 && y < 84) || (y > 190 && y < 202))) color = [179, 125 + y % 8 * 6, 62, 255]
+      img.data.set(color, (y * WIDTH + x) * 4)
+    }
+  }
+  img.data.set(FAINT, (230 * WIDTH + 240) * 4)
+  return encodePng(img)
+}
+
+test('paint editor saves and undoes each gesture, compares versions and previews kind layout', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-paint-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '2D 그림 시험')
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '호박빛 등불', request: '반투명 주황 유리와 황동 테두리가 있는 소품',
+      gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
+        footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
+        shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+      } }
+    })
+    const target = (stageId: PaintStageId) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const store = (stageId: PaintStageId) => new StageStore<PaintDocument>(asset, stageId)
+    const doc = await paintDocumentFromPng(lantern(), asset.blobs, '등불과 빛')
+    await store('01-design').createDraft(doc, 'human')
+    await store('01-design').commitVersion('human')
+    const refine = await openStage(target('02-refine'))
+    await confirmStage(target('02-refine'), refine.draft!.documentHash)
+    const refined = await store('02-refine').readVersion(1)
+    const input = { assetId: asset.meta.assetId, stageId: '02-refine', version: 1, hash: refined.documentHash }
+    await store('03-remove-background').createDraft(doc, 'human', { inputs: [input], startedFrom: input })
+    await store('03-remove-background').commitVersion('human')
+
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const label = (name: string) => page.getByLabel(name, { exact: true })
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await expect(button('2D 그림')).toBeDisabled()
+      await expect(page.getByText('2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')).toBeVisible()
+      await button('소품').click()
+      await expect(button('2D 그림')).toBeEnabled()
+      await button('2D 그림').click()
+      await expect(button('2D 그림')).toHaveAttribute('aria-pressed', 'true')
+
+      await button('호박빛 등불').click()
+      await page.getByRole('button', { name: /02 다듬기/ }).click()
+      await button('2D 편집기 열기').click()
+      const canvas = page.locator('.pe-canvas')
+      await expect(canvas).toBeVisible()
+      await expect(button('AI에게 다시 요청')).toBeDisabled()
+      await expect(page.getByText('마스크 붓으로 다시 그릴 곳을 표시해 주세요.')).toBeVisible()
+      await expect(button('레이어 삭제')).toBeDisabled()
+      await expect(page.getByText('마지막 레이어는 삭제할 수 없습니다.')).toBeVisible()
+      const workspace = page.locator('.pe-view')
+      const originalBox = await workspace.boundingBox()
+      const draft = store('02-refine')
+      const hash = async () => documentHash((await draft.readDraft()).document)
+
+      async function drag(points: [number, number][]) {
+        const box = await canvas.boundingBox()
+        if (!box) throw new Error('캔버스를 찾을 수 없습니다.')
+        const at = ([x, y]: [number, number]): [number, number] =>
+          [box.x + (x + 0.5) * box.width / WIDTH, box.y + (y + 0.5) * box.height / HEIGHT]
+        await page.mouse.move(...at(points[0]))
+        await page.mouse.down()
+        for (const point of points.slice(1)) await page.mouse.move(...at(point), { steps: 3 })
+        await page.mouse.up()
+      }
+
+      async function edit(action: () => Promise<void>) {
+        const before = await draft.readDraft()
+        const oldHash = documentHash(before.document)
+        await action()
+        await expect.poll(async () => (await draft.readDraft()).history.done.length).toBe(before.history.done.length + 1)
+        const after = await hash()
+        expect(after).not.toBe(oldHash)
+        await button('되돌리기').click()
+        await expect.poll(hash).toBe(oldHash)
+        await button('다시 하기').click()
+        await expect.poll(hash).toBe(after)
+        await expect(button('다시 하기')).toBeDisabled()
+      }
+
+      await label('붓 색').fill('#ffd482')
+      await label('크기 px').fill('18')
+      await label('불투명도 %').fill('64')
+      await edit(() => drag([[125, 112], [142, 123], [150, 134]]))
+      const drawn = (await draft.readDraft()).document
+      const tile = await readPaintTile(asset.blobs, drawn.canvas, drawn.layers[0].tiles.find(({ x, y }) => x === 0 && y === 0)!)
+      expect([...tile.data.subarray((230 * 256 + 240) * 4, (230 * 256 + 241) * 4)]).toEqual(FAINT)
+
+      await button('지우개').click()
+      await edit(() => drag([[118, 93], [127, 96]]))
+      await button('사각형 선택').click()
+      await drag([[105, 80], [204, 180]])
+      await edit(() => button('선택 적용').click())
+      await button('자유 선택').click()
+      await drag([[123, 100], [185, 102], [197, 158], [150, 173], [123, 100]])
+      await edit(() => button('선택 적용').click())
+
+      await button('이동·변형').click()
+      await label('가로 이동').fill('-300')
+      await expect(button('변형 적용')).toBeDisabled()
+      await expect(page.getByText(/그림이 캔버스 밖에서 잘립니다/)).toBeVisible()
+      await label('가로 이동').fill('12')
+      await label('회전').fill('8')
+      await label('배율 (%)').fill('110')
+      await edit(() => button('변형 적용').click())
+      await button('마스크 붓').click()
+      await edit(() => drag([[142, 122], [158, 136], [174, 145]]))
+      await button('마스크 지우개').click()
+      await label('크기 px').fill('9')
+      await edit(() => drag([[143, 124], [148, 129]]))
+      await button('AI에게 다시 요청').click()
+      await expect(button('다시 그리기')).toBeDisabled()
+      await expect(page.getByText('다시 그릴 이유를 써 주세요.')).toBeVisible()
+      await button('AI에게 다시 요청').click()
+      expect(await workspace.boundingBox()).toEqual(originalBox)
+
+      await edit(() => button('레이어 추가').click())
+      await edit(async () => {
+        await label('레이어 이름').fill('광택')
+        await label('레이어 이름').press('Enter')
+      })
+      await edit(async () => {
+        await label('레이어 불투명도 (%)').fill('65')
+        await label('레이어 불투명도 (%)').press('Enter')
+      })
+      await edit(() => button('뒤로').click())
+      await edit(() => label('레이어 보이기').click())
+      await edit(() => button('레이어 삭제').click())
+      if (shots) await page.screenshot({ path: join(shots, 'paint-editor-1280.png') })
+
+      await button('전후 비교').click()
+      await expect(button('전후 비교 선')).toBeVisible()
+      await expect(page.locator('.pe-center .pic')).toContainText('확정한 판 v1')
+      await button('전후 비교 선').press('ArrowRight')
+      await expect(page.locator('.pe-center .pic-line')).toHaveAttribute('style', 'left: 52%;')
+      expect(await workspace.boundingBox()).toEqual(originalBox)
+      await page.setViewportSize({ width: 2560, height: 1440 })
+      if (shots) await page.screenshot({ path: join(shots, 'paint-compare-2560.png') })
+
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await button('단계 보기').click()
+      await page.getByRole('button', { name: /04 크기 맞춤/ }).click()
+      await expect(page.getByRole('img', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
+      const marker = page.locator('.paint-fit-point[data-kind="anchor"]')
+      const position = await marker.getAttribute('style')
+      await label('기준점 X').fill('2')
+      await expect(marker).not.toHaveAttribute('style', position!)
+      await expect(label('충돌 영역 너비')).toBeVisible()
+      await expect(label('광원 Y')).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'paint-layout-1280.png') })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

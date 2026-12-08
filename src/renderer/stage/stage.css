@@ -759,3 +759,17 @@
 .paint-mask span { position: absolute; width: 6px; height: 6px; border: 1px solid #141414; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .paint-mask [data-mark="erase"] { background: #ff7a7a; }
 .paint-mask [data-mark="keep"] { background: #73d6a1; }
+
+.paint-fit-preview {
+  position: relative;
+  overflow: hidden;
+  margin: 6px auto;
+  outline: 1px solid var(--line);
+  background: repeating-conic-gradient(#21262f 0% 25%, #282f3a 0% 50%) 50% / 16px 16px;
+}
+.paint-fit-image, .paint-fit-image img, .paint-fit-collision, .paint-fit-point { position: absolute; }
+.paint-fit-image { overflow: hidden; }
+.paint-fit-image img { display: block; max-width: none; }
+.paint-fit-collision { outline: 1px dashed #8dd9ff; }
+.paint-fit-point { width: 8px; height: 8px; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); }
+.paint-fit-point[data-kind="light"] { background: white; }

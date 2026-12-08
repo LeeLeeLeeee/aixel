@@ -115,3 +115,15 @@ const motionsApi: AixelMotionsApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)
+
+import { PAINT_EDITOR_IPC, type AixelPaintEditorApi } from '../shared/paintEditor'
+
+const paintEditorApi: AixelPaintEditorApi = {
+  open: (target) => ipcRenderer.invoke(PAINT_EDITOR_IPC.open, target),
+  readTiles: (target, hash, refs) => ipcRenderer.invoke(PAINT_EDITOR_IPC.readTiles, target, hash, refs),
+  putTiles: (request) => ipcRenderer.invoke(PAINT_EDITOR_IPC.putTiles, request),
+  act: (target, action) => ipcRenderer.invoke(PAINT_EDITOR_IPC.act, target, action),
+  compare: (target, hash) => ipcRenderer.invoke(PAINT_EDITOR_IPC.compare, target, hash)
+}
+
+contextBridge.exposeInMainWorld('aixelPaintEditor', paintEditorApi)

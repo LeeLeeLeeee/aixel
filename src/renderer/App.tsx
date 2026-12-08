@@ -4,6 +4,8 @@ import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
+import { PaintEditor } from './editor/PaintEditor'
+import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type OpenTarget } from './library/Library'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
@@ -13,10 +15,12 @@ import { useFocusCount } from './useFocus'
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
 
+const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor]])
+
 type Screen =
   | { kind: 'library' }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[] }
-  | { kind: 'editor'; assetId: string; stageId: string | null; issueCell?: RigMotionIssueCell }
+  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
 
 export function App(): React.JSX.Element {
@@ -52,6 +56,9 @@ function Screens(): React.JSX.Element {
 
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
+    const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
+    if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
+      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
@@ -94,7 +101,7 @@ function Screens(): React.JSX.Element {
         cuts={screen.cuts}
         onLibrary={toLibrary}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onEditor={(stageId) => setScreen({ kind: 'editor', assetId, stageId })}
+        onEditor={(stageId, method) => setScreen({ kind: 'editor', assetId, stageId, method })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )

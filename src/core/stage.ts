@@ -294,10 +294,11 @@ export class StageStore<D = unknown> {
     })
   }
 
-  async redo(): Promise<EditBundle | null> {
+  async redo(expect?: Pick<UndoExpect, 'id' | 'baseHash'>): Promise<EditBundle | null> {
     return this.withLock(async () => {
       const draft = await this.readDraft()
       const id = draft.history.undone.at(-1)
+      if (expect && (id !== expect.id || documentHash(draft.document) !== expect.baseHash)) throw new Error(STALE_DRAFT)
       if (!id) return null
       const bundle = await this.readEdit(id)
       if (!this.matchesDocumentHash(draft.document, bundle.beforeHash)) throw new Error('작업본이 기록과 다릅니다. 다시 할 수 없습니다')
