@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
+import { directionsLink } from '../../src/core/exportBundle'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -66,12 +67,19 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     const fit = mannequinLayer(draft.document)!.layer.mannequin
     expect(fit.template).toBe('humanoid')
     const picture = figureWithBook()
-    expect(fit.ground.x).toBeCloseTo(fitToBox(fit, opaqueBox(picture)!).ground.x - 7, 3)
+    expect(fit.ground.x).toBeCloseTo(fitToBox(fit, opaqueBox(picture)!).ground.x - 6.5, 3)
   })
 
   it('부위 리그 더하기는 모형의 몸으로 05, 06을 넣고, 06을 확정하기 전에는 04 동작과 내보내기를 바꾸지 않는다', async () => {
     const { asset, target, reopen } = await rigless()
     const { stageId } = await createMotion(target(TOUCH), { name: '걷기', description: '천천히 걷기', frameCount: 2, loop: true })
+    // A 07 confirmed on 04 before the rig: its directions must not drop out of the 06 bundle unsaid.
+    const touchVersion = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
+    const turns = new StageStore<PixelDocument>(asset, '07-directions')
+    const drawnDoc = pixelDocument(64, 64, [RED])
+    await turns.createDraft({ ...drawnDoc, directions: { set: 'quarter', base: 'se', drawn: { ne: drawnDoc.frames[0].id }, flip: {} } }, 'human',
+      { inputs: [{ assetId: asset.meta.assetId, stageId: TOUCH, version: touchVersion.version, hash: touchVersion.documentHash }], startedFrom: null })
+    await turns.commitVersion('human')
     await expect(addPartRig(target(TOUCH))).rejects.toThrow('몸 구조를 먼저')
     await addMannequin(target(TOUCH), plan('humanoid'))
     await addPartRig(target(TOUCH))
@@ -90,8 +98,12 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     // The first confirmed 06 takes over the bundle.
     const parts = new StageStore<PixelDocument>(asset, '06-parts')
     await parts.createDraft(pixelDocument(64, 64, [RED]), 'human', { inputs: [], startedFrom: null })
-    await parts.commitVersion('human')
+    const firstParts = await parts.commitVersion('human')
     expect(await exportStageOf(await reopen())).toBe('06-parts')
+    const link = await directionsLink(await reopen(), firstParts)
+    expect(link.directions).toBeNull()
+    expect(link.stale).toContain('07 v1은 04 v1에서 그렸고, 묶음은 이제 06 v1에서 나갑니다')
+    expect(link.stale).toContain('07을 06에서 다시 확정한 뒤 보내 주세요')
   })
 
   it('사람형, 네발 말고 다른 몸은 직접 구성 리그와 몸 틀을 그대로 쓴다', async () => {
@@ -108,11 +120,21 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
 })
 
 describe('M12c 바닥 기준', () => {
-  it('바닥 기준 가로는 칠한 칸 전체가 아니라 아래 줄의 발 가운데다', () => {
+  it('바닥 기준 가로는 칠한 칸 전체가 아니라 아래 절반의 몸 가운데다', () => {
     const picture = figureWithBook()
     const box = opaqueBox(picture)!
     expect((box.left + box.right + 1) / 2).toBe(39)
-    expect(footCenter(picture, box)).toBe(32)
+    expect(footCenter(picture, box)).toBe(32.5)
+  })
+
+  it('발보다 아래로 내려온 가는 소품은 바닥 기준을 끌고 가지 않는다', () => {
+    // Body x 26..37 standing to row 55; a sword held low, x 8..9 down to row 62 (the bottom rows hold only the sword).
+    const picture = blankImage(64, 64)
+    for (let y = 8; y < 56; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, RED)
+    for (let y = 40; y < 63; y++) for (let x = 8; x < 10; x++) setPixel(picture, x, y, DARK)
+    const center = footCenter(picture, opaqueBox(picture)!)
+    expect(center).toBeGreaterThanOrEqual(26)
+    expect(center).toBeLessThanOrEqual(38)
   })
 
   it('04에 맞추기는 키와 바닥 줄을 맞추고 가로는 모형 가운데를 발 가운데에 둔다', () => {
@@ -121,11 +143,11 @@ describe('M12c 바닥 기준', () => {
     const box = opaqueBox(picture)!
     const old = fitToBox(base, box)
     const placed = fitToPicture(base, picture)!
-    // The box's middle is 39, the feet's 32: the model moves 7 cells left; its height and floor stay.
-    expect(placed.ground.x).toBeCloseTo(old.ground.x - 7, 3)
+    // The box's middle is 39, the body's 32.5: the model moves 6.5 cells left; its height and floor stay.
+    expect(placed.ground.x).toBeCloseTo(old.ground.x - 6.5, 3)
     expect(placed.ground.y).toBe(old.ground.y)
     expect(placed.scale).toBe(old.scale)
-    // Feet in the box's middle: the same as before.
+    // Symmetric across: the same as before.
     const plain = blankImage(64, 64)
     for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(plain, x, y, RED)
     expect(fitToPicture(base, plain)).toEqual(fitToBox(base, opaqueBox(plain)!))
