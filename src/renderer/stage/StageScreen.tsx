@@ -933,7 +933,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{titleLine}</span>
           </div>
-          <p className="stage-message">{messageLine}</p>
+          <p className="stage-message">{stage.heldWhy ?? messageLine}</p>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (

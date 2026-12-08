@@ -328,6 +328,8 @@ export interface StageView {
   redoWhy: string | null
   /** M6a. Set on stages whose `def.kindPanel` is set. */
   kindPanel?: KindPanelView
+  /** M7a. Why the asset cannot be edited, run or confirmed now (a game copy is migrating it), or null. */
+  heldWhy?: string | null
 }
 
 export interface StageTarget {

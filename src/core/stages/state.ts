@@ -27,6 +27,7 @@ import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
+import { holdWhy, readHold } from '../migrationHold'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -402,6 +403,13 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 }
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
+  const view = await viewUnheld(ctx)
+  // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
+  const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
+  return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
+}
+
+async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const stage = store(ctx)
   const versions = await Promise.all((await stage.listVersions()).map((n) => stage.readVersion(n)))
   const latest = versions.at(-1)

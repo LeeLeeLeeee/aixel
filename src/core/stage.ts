@@ -9,6 +9,7 @@ import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString } from './json'
 import { getMethod, type DrawingMethod, type MethodContext } from './method'
 import { withStageLock } from './stageLock'
+import { refuseHeld } from './migrationHold'
 
 export const STAGE_FILE_SCHEMA_VERSION = 1
 
@@ -382,8 +383,12 @@ export class StageStore<D = unknown> {
     })
   }
 
+  /** Every write goes through here, so a held asset (M7a migration) refuses edits, runs and confirms in one place. */
   private withLock<T>(fn: () => Promise<T>): Promise<T> {
-    return withStageLock(join(this.dir, '.lock'), fn)
+    return withStageLock(join(this.dir, '.lock'), async () => {
+      await refuseHeld(this.asset.dir, 'edit')
+      return fn()
+    })
   }
 
   private matchesDocumentHash(document: D, hash: string): boolean {

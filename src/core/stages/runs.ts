@@ -26,6 +26,7 @@ import { body, pixelDocument, reference } from './pictures'
 import { readRigLook } from './rigLook'
 import { rigLayer, runRigStage } from './rigStages'
 import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
+import { refuseHeld } from '../migrationHold'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -93,6 +94,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const { task } = request
   let { worker } = request
   const ctx = await stageContext(request.target)
+  await refuseHeld(ctx.asset.dir, 'edit')
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   if (task.kind === 'redo') {
