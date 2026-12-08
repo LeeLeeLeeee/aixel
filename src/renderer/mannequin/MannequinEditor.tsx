@@ -6,8 +6,8 @@ import {
   DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
-import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
-import { angleFrame, fitToBox, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
+import { clampRootMove, clampShift, editWords, fitEdits, fitToPicture, ringValue } from '../../shared/mannequinHandles'
+import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
@@ -375,9 +375,9 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const shift = part && fit ? fit.joints[part.id] ?? { x: 0, y: 0, z: 0 } : null
   const fitTo04 = (): void => {
     if (!fit || !picture) return
-    const box = opaqueBox(picture)
-    if (!box) return setProblem('04 그림에 칠한 칸이 없어 맞출 수 없습니다.')
-    const next = { ...fit, ...fitToBox(fit, box) }
+    const placed = fitToPicture(fit, picture)
+    if (!placed) return setProblem('04 그림에 칠한 칸이 없어 맞출 수 없습니다.')
+    const next = { ...fit, ...placed }
     if (!view || fitEdits(view.fit, next).length === 0) return setProblem('배율과 바닥 기준점이 이미 04 그림에 맞춰져 있습니다.')
     setProblem(null)
     commit(next)
@@ -550,7 +550,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={onBack}>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 보기</button>}
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">04에 맞추기</button>
-        {stage?.state === 'confirmed' && <ModelNextActions parts={parts} onStage={onNextStage} onMotions={onMotions} />}
+        {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={onNextStage} onMotions={onMotions} />}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
       </EditorHeader>
@@ -647,7 +647,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           </div>
         </section>
         <aside className="ed-side">
-          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ? `04에 맞추기 · ${fitWhy}` : '04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</p>
+          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ? `04에 맞추기 · ${fitWhy}` : '04에 맞추기는 배율과 바닥 줄을 04 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.'}</p>
           <section className="ed-side-sec mq-props">
             <h2>{partLabel}</h2>
             <div className="mq-fields">{panel}</div>

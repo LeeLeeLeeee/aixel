@@ -3,6 +3,7 @@
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
 import { bodyPlanFor } from './bodyPlan'
+import { fitToBox } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
   type MannequinEdit, type MannequinFit, type Vec3
@@ -21,6 +22,35 @@ export function opaqueBox(picture: { width: number; height: number; data: ArrayL
     }
   }
   return right < 0 ? null : { left, top, right, bottom }
+}
+
+/**
+ * M12c: where the feet stand across: the middle of the painted cells in the box's bottom rows (an eighth of its height,
+ * at least two), in cell edges. A book held out or a tail to one side moves the 모형 no more than the feet do.
+ */
+export function footCenter(picture: { width: number; height: number; data: ArrayLike<number> }, box: { left: number; top: number; right: number; bottom: number }): number {
+  const rows = Math.max(2, Math.round((box.bottom - box.top + 1) / 8))
+  let left = Infinity, right = -1
+  for (let y = Math.max(box.top, box.bottom - rows + 1); y <= box.bottom; y++) {
+    for (let x = box.left; x <= box.right; x++) {
+      if (picture.data[(y * picture.width + x) * 4 + 3] === 0) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+  }
+  return (left + right + 1) / 2
+}
+
+/**
+ * 「04에 맞추기」: the scale and floor height over the picture's painted box, and across, the model's middle over the
+ * feet's (`footCenter`) instead of the box's. A picture whose feet stand in the box's middle fits as before.
+ */
+export function fitToPicture(fit: MannequinFit, picture: { width: number; height: number; data: ArrayLike<number> }): Pick<MannequinFit, 'scale' | 'ground'> | null {
+  const box = opaqueBox(picture)
+  if (!box) return null
+  const placed = fitToBox(fit, box)
+  const across = footCenter(picture, box) - (box.left + box.right + 1) / 2
+  return { ...placed, ground: { ...placed.ground, x: Math.round((placed.ground.x + across) * 1000) / 1000 } }
 }
 
 /**

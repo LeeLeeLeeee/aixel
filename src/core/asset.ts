@@ -38,6 +38,11 @@ export interface AssetMeta {
   rigInGame?: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
   /** The body kind that enables stages 05 and 06 for a pixel character. */
   partRig?: RigBody
+  /**
+   * M12c: the part rig came later, by 「부위 리그 더하기」 on a character drawn without one. Until its first 06 is confirmed
+   * the bundle keeps going out from 04 (`bundleStage`), so adding the rig changes nothing the game gets.
+   */
+  partRigAdded?: true
   /** M10a: the character has the 모형 stage (a 3D model fitted to 04). Chosen when it is made or added later. */
   mannequin?: true
   /**
@@ -103,6 +108,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
     ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),
     ...(raw.directionParts === undefined ? {} : { directionParts: parseDirectionParts(raw.directionParts) }),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
