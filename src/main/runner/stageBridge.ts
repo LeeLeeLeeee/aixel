@@ -49,6 +49,7 @@ export interface ScriptOptions {
 }
 
 export interface StageBridge<P extends PreparedRun = PreparedRun, S extends ScriptResult = ScriptResult> {
+  methodResourceRoot?(): Promise<string>
   prepare(request: RunStartRequest): Promise<P>
   /**
    * The prepared run as JSON (inputs, the latest input at start, the draft copy), written to

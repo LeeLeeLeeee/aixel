@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import type { OverlapPick, RunChoice, RunStartRequest, RunTask, RunView } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { openAiDraft } from '../../core/aiDraft'
@@ -29,7 +29,19 @@ function paintedOption(raw: string): CellPoint[] {
     })
 }
 
+function jsonOption(name: string, raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    throw new Error(`--${name}에 올바른 JSON을 넣어 주세요.`)
+  }
+}
+
 function taskOf(options: Record<string, string>): RunTask {
+  if (options['method-payload'] !== undefined) {
+    if (options.check || options.painted || options.reason) throw new Error('--method-payload는 --check, --painted, --reason과 함께 쓸 수 없습니다.')
+    return { kind: 'method', payload: jsonOption('method-payload', options['method-payload']) }
+  }
   if (options.check) return { kind: 'check', question: options.check }
   if (options.painted) return { kind: 'redo', redo: { kind: 'painted', reason: options.reason ?? '칠한 곳을 다시', cells: paintedOption(options.painted) } }
   if (options.reason) return { kind: 'redo', redo: { kind: 'reason', reason: options.reason } }
@@ -54,6 +66,13 @@ export const runCommand: Command = async (args) => {
   const assetId = need(args.positional, 1, 'assetId')
   const tool = options.tool ?? 'claude'
   if (tool !== 'claude' && tool !== 'codex' && tool !== 'agy') throw new Error(`--tool은 claude나 codex입니다: ${tool}`)
+  const task = taskOf(options)
+  const method = task.kind === 'method'
+  const detailRaw = options.detail
+  if (method && !options.stage) throw new Error('--stage에 실행할 단계 ID를 넣어 주세요.')
+  if (method && (options.pick || options['human-after-edit'])) throw new Error('그림 방식 실행은 받아들이기 선택을 --detail로 받습니다. --pick과 --human-after-edit는 픽셀 단계에서만 씁니다.')
+  if (!method && detailRaw !== undefined) throw new Error('--detail은 --method-payload와 함께 씁니다.')
+  const detail = detailRaw === undefined ? undefined : jsonOption('detail', detailRaw)
   const asset = await openAsset(await openLibrary(root), assetId)
   const stageId = options.stage ?? '04-touch'
   const stage = new StageStore<PixelDocument>(asset, stageId)
@@ -63,7 +82,10 @@ export const runCommand: Command = async (args) => {
   const lines: string[] = []
   let printed = ''
   const runner = createRunner({
-    bridge: defaultBridge,
+    bridge: {
+      ...defaultBridge,
+      methodResourceRoot: async () => resolve(dirname(process.argv[1]), '../..')
+    },
     keys,
     mcpUrl: async () => server.url,
     termDelayMs: (intOption(options, 'cut-delay') ?? 0) * 1000,
@@ -80,7 +102,7 @@ export const runCommand: Command = async (args) => {
   const server = await startAiHttpServer(keys, { onToolError: (key, toolName, message) => runner.noteRefused(key.runId, toolName, message) })
   try {
     const seen = (await stage.hasDraft()) ? documentHash((await stage.readDraft()).document) : null
-    const request: RunStartRequest = { target: { root, assetId, stageId }, task: taskOf(options), worker: { type: 'cli', choice }, seenDraftHash: seen }
+    const request: RunStartRequest = { target: { root, assetId, stageId }, task, worker: { type: 'cli', choice }, seenDraftHash: seen }
     const started = await runner.start(request)
     if (!started.ok) throw new Error(started.error)
     const runId = started.run.runId
@@ -121,6 +143,7 @@ export const runCommand: Command = async (args) => {
     let decision: unknown = null
     if (result && view.decision === 'waiting') {
       if (options.discard === 'yes') decision = await runner.discard(runId)
+      else if (method && detailRaw !== undefined) decision = await runner.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], detail })
       else if (options.pick === 'mine' || options.pick === 'ai') {
         const picks: OverlapPick[] = result.overlaps.map((o) => ({ layerId: o.layerId, frameId: o.frameId, x: o.x, y: o.y, keep: options.pick as 'mine' | 'ai' }))
         decision = await runner.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks })
@@ -129,17 +152,21 @@ export const runCommand: Command = async (args) => {
     const after = runner.get(runId)
     const summary = {
       run: after,
-      result: result && { ...result, beforePreview: result.beforePreview ? '(data URL)' : null, afterPreview: result.afterPreview ? '(data URL)' : null },
+      result: method ? result : result && { ...result, beforePreview: result.beforePreview ? '(data URL)' : null, afterPreview: result.afterPreview ? '(data URL)' : null },
       decision,
       stageDraftHash: (await stage.hasDraft()) ? documentHash((await stage.readDraft()).document) : null,
       aiDraftLeft: await openAiDraft(asset, stageId, runId).hasDraft(),
       log: (await runner.log(runId))?.lines.map((l) => `${l.at} ${l.text}`) ?? []
     }
-    if (result) console.log(`결과: AI 칸 ${result.aiCells.length} · 사람만 고친 칸 ${result.mineCount} · 겹친 칸 ${result.overlaps.length}${result.overlaps.map((o) => ` (${o.x},${o.y}) 처음 ${o.base} AI ${o.ai} 사람 ${o.mine}`).join('')}`)
+    if (result && method) {
+      if (result.candidateIds.length) console.log(`디자인 후보: ${result.candidateIds.join(', ')}`)
+      if (result.detail !== undefined) console.log(`결과: ${JSON.stringify(result.detail, (_key, value: unknown) => typeof value === 'string' && value.startsWith('data:image/') ? '(data URL)' : value)}`)
+    } else if (result) console.log(`결과: AI 칸 ${result.aiCells.length} · 사람만 고친 칸 ${result.mineCount} · 겹친 칸 ${result.overlaps.length}${result.overlaps.map((o) => ` (${o.x},${o.y}) 처음 ${o.base} AI ${o.ai} 사람 ${o.mine}`).join('')}`)
     console.log(`끝: ${after?.state} · 결정 ${after?.decision ?? '-'} · 늦은 결과 거절 ${after?.lateResultRefused ? '예' : '아니오'} · 거절한 호출 ${after?.refused.length ?? 0}개`)
     if (decision) console.log(`받아들이기/버리기: ${JSON.stringify(decision && typeof decision === 'object' && 'message' in decision ? decision.message : decision)}`)
     if (options.json) await writeFile(options.json, `${JSON.stringify(summary, null, 2)}\n`)
     if (after?.state === 'failed') process.exitCode = 1
+    if (method && decision && typeof decision === 'object' && 'ok' in decision && decision.ok === false) process.exitCode = 1
   } finally {
     await runner.stopAll('명령을 끝내 끊음')
     await server.close()

@@ -7,6 +7,8 @@ import { checkPaintDocument } from './checks'
 import { compositePaint } from './composite'
 import { parsePaintDocument, paintVersionDocument } from './document'
 import { readPaintSettings } from './settings'
+import { paintDesign } from './runDesign'
+import { paintRuns } from './runs'
 
 export const PAINT_METHOD = 'paint'
 export const PAINT_STAGES = ['01-design', '02-refine', '03-remove-background', '04-fit'] as const satisfies readonly PaintStageId[]
@@ -25,6 +27,8 @@ export const paintMethod: DrawingMethod<PaintDocument> = {
   graph: (asset) => ({ kind: asset.meta.kind, method: PAINT_METHOD, exportStage: FIT, stages }),
   kindSettingsProblem: paintSettingsProblem,
   typedEdits: true,
+  design: paintDesign,
+  runs: paintRuns,
   parseDocument: parsePaintDocument,
   versionDocument: paintVersionDocument,
   applyChange: (doc, change, { blobs }, direction) => applyPaintChange(doc, change, blobs, direction),

@@ -24,6 +24,8 @@ export interface InputRef {
  * `stages/<stageId>/draft.json`: the stage's working document (the plan's `document.json`). Edits pile up here
  * until a person confirms a version. `history` lists applied and undone edit bundles, newest last.
  */
+export type EditTraceEntry = { id: string; direction: 'forward' | 'backward' }
+
 export interface DraftFile<D> {
   schemaVersion: 1
   method: string
@@ -31,7 +33,7 @@ export interface DraftFile<D> {
   createdAt: string
   createdBy: Author
   document: D
-  history: { done: string[]; undone: string[] }
+  history: { done: string[]; undone: string[]; trace?: EditTraceEntry[] }
   origin?: DraftOrigin
 }
 
@@ -134,7 +136,12 @@ export class StageStore<D = unknown> {
       document: this.method.parseDocument(raw.document),
       history: {
         done: asArray(history.done, 'history.done').map((id, i) => asString(id, `history.done[${i}]`)),
-        undone: asArray(history.undone, 'history.undone').map((id, i) => asString(id, `history.undone[${i}]`))
+        undone: asArray(history.undone, 'history.undone').map((id, i) => asString(id, `history.undone[${i}]`)),
+        ...(history.trace === undefined ? {} : { trace: asArray(history.trace, 'history.trace').map((entry): EditTraceEntry => {
+          const row = asRecord(entry, '편집 이동 기록')
+          if (row.direction !== 'forward' && row.direction !== 'backward') throw new Error('편집 이동 기록의 방향이 올바르지 않습니다')
+          return { id: asString(row.id, '편집 ID'), direction: row.direction }
+        }) })
       },
       ...(raw.origin === undefined ? {} : { origin: raw.origin as DraftOrigin })
     }
@@ -207,17 +214,23 @@ export class StageStore<D = unknown> {
    * `applyEdit` that also gives back the document as saved. `guard` runs once the stage lock is held and again
    * just before anything is written; if it throws (an AI run key cut off meanwhile), nothing is written.
    */
-  async saveEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[]; guard?: () => void }): Promise<SavedEdit<D> | null> {
+  async saveEdit(input: {
+    author: Author
+    reason?: string
+    baseHash: string
+    guard?: () => void | Promise<void>
+  } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> })): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
-      input.guard?.()
+      if (input.guard) await input.guard()
       const reason = reasonFor(input.author, input.reason)
-      if (input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
+      if ('changes' in input && input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
       if (beforeHash !== input.baseHash) throw new Error(STALE_DRAFT)
+      const changes = 'prepare' in input ? await input.prepare(draft) : input.changes
       let doc = draft.document
       const recorded: EditChange[] = []
-      for (const change of input.changes) {
+      for (const change of changes) {
         const result = await this.applyOne(doc, change, 'forward')
         doc = result.doc
         if (Array.isArray(result.recorded)) recorded.push(...result.recorded)
@@ -225,7 +238,10 @@ export class StageStore<D = unknown> {
       }
       doc = this.method.parseDocument(doc)
       const afterHash = documentHash(doc)
-      if (afterHash === beforeHash) return null
+      if (afterHash === beforeHash) {
+        if (input.guard) await input.guard()
+        return null
+      }
       const bundle: EditBundle = {
         id: randomUUID(),
         author: input.author,
@@ -235,9 +251,12 @@ export class StageStore<D = unknown> {
         afterHash,
         changes: recorded
       }
-      input.guard?.()
-      await writeJsonAtomic(this.editPath(bundle.id), bundle)
-      await this.writeDraft({ ...draft, document: doc, history: { done: [...draft.history.done, bundle.id], undone: [] } })
+      if (input.guard) await input.guard()
+      await writeJsonAtomic(this.editPath(bundle.id), bundle, input.guard ? { beforeRename: input.guard } : undefined)
+      await this.writeDraft({
+        ...draft, document: doc,
+        history: { done: [...draft.history.done, bundle.id], undone: [], ...this.trace(draft, bundle.id, 'forward') }
+      }, input.guard)
       return { bundle, document: doc }
     })
   }
@@ -269,7 +288,7 @@ export class StageStore<D = unknown> {
       await this.writeDraft({
         ...draft,
         document: doc,
-        history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id] }
+        history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, id, 'backward') }
       })
       return { bundle, document: doc }
     })
@@ -289,7 +308,7 @@ export class StageStore<D = unknown> {
       await this.writeDraft({
         ...draft,
         document: doc,
-        history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1) }
+        history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, id, 'forward') }
       })
       return bundle
     })
@@ -411,7 +430,16 @@ export class StageStore<D = unknown> {
     return this.method.applyChange(doc, change, this.ctx, direction)
   }
 
-  private async writeDraft(draft: DraftFile<D>): Promise<void> {
-    await writeJsonAtomic(this.draftPath, draft, this.hooks)
+  private trace(draft: DraftFile<D>, id: string, direction: EditTraceEntry['direction']): Pick<DraftFile<D>['history'], 'trace'> {
+    return this.method.runs ? { trace: [...(draft.history.trace ?? []), { id, direction }] } : {}
+  }
+
+  private async writeDraft(draft: DraftFile<D>, guard?: () => void | Promise<void>): Promise<void> {
+    await writeJsonAtomic(this.draftPath, draft, guard ? {
+      beforeRename: async (path) => {
+        await this.hooks?.beforeRename?.(path)
+        await guard()
+      }
+    } : this.hooks)
   }
 }

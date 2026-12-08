@@ -1,0 +1,94 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import type { PaintDocument } from '../../../shared/paint'
+import type { MethodRunContext, MethodRuns } from '../../method'
+import { encodePng } from '../../png'
+import { compositePaint } from './composite'
+import { comparePaintRun, takePaintRun } from './runCompare'
+import { designInputs, publishDesign } from './runDesign'
+import { fixMask, generatorInput, scopedLayer } from './runMask'
+import { crop, GENERATOR_SIZE, tileCrop } from './runPixels'
+import { designCount, feather, readScope } from './runScope'
+import { applyMasked, maskedReceipt, paintApplyMasked, paintRead, readPaintRun } from './runTools'
+
+const payload = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('paint-design'), count: designCount.default(3), fromCandidate: z.string().min(1).optional(), reason: z.string().trim().min(1).optional() }).strict(),
+  z.object({ kind: z.literal('paint-review'), question: z.string().trim().min(1).optional() }).strict(),
+  z.object({ kind: z.literal('paint-masked'), reason: z.string().trim().min(1), featherPx: feather.default(0) }).strict()
+])
+
+async function generation(ctx: MethodRunContext, count: number, images: string[], instructions: string) {
+  const command = [join(ctx.resourceRoot, 'resources', 'stages', 'gen.sh'), ctx.directory, String(count)]
+  await writeFile(join(ctx.directory, 'prompt.txt'), instructions)
+  const worker = ctx.run.worker
+  const prompt = worker.type === 'cli' && worker.choice.tool === 'claude'
+    ? `${instructions}\n\nBash로 다음 명령을 한 번 실행하고 결과를 확인하세요.\n${command.map((arg, i) => i === 2 ? arg : `"${arg.replace(/["\\$`]/g, '\\$&')}"`).join(' ')}`
+    : `${instructions}\n\n내장 image_gen을 사용하고 이 실행 폴더의 out/candidate-1.png부터 out/candidate-${count}.png까지 저장하세요.`
+  return { generation: { count, command, images }, prompt }
+}
+
+export const paintRuns: MethodRuns<PaintDocument> = {
+  async prepare(task, doc, ctx) {
+    const parsed = payload.safeParse(task.payload)
+    if (!parsed.success) throw new Error('2D 실행 종류, 수정 이유 또는 생성 옵션을 확인해 주세요.')
+    const args = parsed.data
+    if (ctx.run.worker.type !== 'cli' || !['claude', 'codex'].includes(ctx.run.worker.choice.tool)) {
+      throw new Error('2D 그림 실행은 Claude 또는 Codex에서 사용할 수 있습니다.')
+    }
+    if (args.kind === 'paint-design') {
+      if (ctx.run.target.stageId !== '01-design') throw new Error('시안은 01 디자인에서 그릴 수 있습니다.')
+      const scope = { ...args, fromCandidate: args.fromCandidate ?? null, reason: args.reason ?? null }
+      const { images, prompt } = await designInputs(ctx, scope)
+      return { scope, permission: 'read', review: true, ...await generation(ctx, scope.count, images, prompt) }
+    }
+    if (!doc) throw new Error('실행할 2D 작업본이 없습니다.')
+    if (args.kind === 'paint-review') {
+      return { scope: { kind: args.kind }, permission: 'read', review: true, prompt: args.question ?? 'paint_read로 합성 그림을 보고 수정할 곳을 알려 주세요.' }
+    }
+    if (ctx.run.target.stageId !== '02-refine') throw new Error('마스크 다시 그리기는 02 다듬기에서 할 수 있습니다.')
+    const write = await fixMask(doc, ctx.blobs, args.featherPx)
+    const { sourceBounds, generatorBox } = write
+    const layer = scopedLayer(doc, write)
+    const [source, composite, mask] = await Promise.all([
+      tileCrop(ctx.blobs, doc, layer.tiles, sourceBounds),
+      compositePaint(doc, ctx.blobs).then((image) => crop(image, sourceBounds)),
+      tileCrop(ctx.blobs, doc, write.mask.tiles, sourceBounds)
+    ])
+    const pictures = [
+      ['source-candidate.png', source], ['reference-1.png', composite], ['painted-mask.png', mask]
+    ] as const
+    await Promise.all(pictures.map(([name, image]) => writeFile(join(ctx.directory, name), encodePng(generatorInput(image, generatorBox, name === 'painted-mask.png')))))
+    const instructions = [
+      '2D 그림을 다시 그립니다. source-candidate.png가 대상 레이어이며 reference-1.png는 같은 위치의 합성 참고 그림입니다.',
+      'painted-mask.png의 불투명한 부분만 수정하세요. 나머지 위치, 크기, 투명도 및 주위 그림을 유지하세요.',
+      '결과는 같은 구도의 정사각형 RGBA PNG 한 장으로 저장하세요.',
+      `수정 이유: ${args.reason}`
+    ].join('\n')
+    const warning = Math.max(sourceBounds.width, sourceBounds.height) > GENERATOR_SIZE ? '줄여서 그린 뒤 키웁니다' : undefined
+    return {
+      scope: { kind: args.kind, reason: args.reason, canvas: doc.canvas, write }, permission: 'edit', warning,
+      ...await generation(ctx, 1, pictures.map(([name]) => join(ctx.directory, name)), instructions)
+    }
+  },
+  tools(value) {
+    const scope = readScope(value)
+    if (scope.kind === 'paint-design') return []
+    return scope.kind === 'paint-masked' ? [paintRead, paintApplyMasked] : [paintRead]
+  },
+  async complete(ctx) {
+    const scope = readScope(ctx.scope)
+    if (scope.kind === 'paint-design') return { candidateIds: await publishDesign(ctx, scope) }
+    if (scope.kind === 'paint-review') return {}
+    const { result } = await readPaintRun(ctx.tool)
+    const receipt = await maskedReceipt(ctx.tool)
+    if (receipt) {
+      if (receipt.hash !== result.baseHash) throw new Error('AI 그림과 저장한 결과의 해시가 다릅니다.')
+      return { detail: receipt.alignmentWarning }
+    }
+    const applied = await applyMasked(ctx.tool, { baseHash: result.baseHash, before: result.before, reason: scope.reason })
+    return { detail: applied.alignmentWarning }
+  },
+  compare: comparePaintRun,
+  take: takePaintRun
+}

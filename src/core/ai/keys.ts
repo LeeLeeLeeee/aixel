@@ -30,6 +30,7 @@ export interface KeyGrant {
   scope?: RunScope
   /** Validated by the drawing method at preparation; the caller cannot supply it. */
   methodScope?: unknown
+  methodId?: string
 }
 
 export interface RunKey extends KeyGrant {
@@ -45,6 +46,7 @@ export class KeyRing {
   private readonly keys = new Map<string, RunKey>()
   /** Cut tokens and the run each belonged to. */
   private readonly revoked = new Map<string, string>()
+  private readonly sealed = new Set<string>()
   private readonly busy = new Map<string, Set<Promise<unknown>>>()
   /** Per cut token: the saves it had under way, so every caller of `revoke` waits for the same ones. */
   private readonly cutting = new Map<string, Promise<void>>()
@@ -58,7 +60,7 @@ export class KeyRing {
     if (!grant.stageId.trim()) throw new Error('열쇠: 단계가 비어 있습니다')
     if (grant.aiDraft !== undefined && grant.assets.length !== 1) throw new Error('열쇠: AI 작업본 열쇠는 에셋 하나에만 묶습니다')
     if (grant.cuts !== undefined && grant.cuts.length === 0) throw new Error('열쇠: 고칠 컷이 비어 있습니다')
-    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
+    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), ...(grant.methodId !== undefined ? { methodScope: structuredClone(grant.methodScope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
     this.keys.set(key.token, key)
     return key
   }
@@ -77,6 +79,7 @@ export class KeyRing {
     const key = this.keys.get(token)
     if (!key) return false
     this.keys.delete(token)
+    this.sealed.delete(token)
     this.revoked.set(token, key.runId)
     const done = Promise.allSettled([...(this.busy.get(token) ?? [])]).then(() => undefined)
     this.cutting.set(token, done)
@@ -91,8 +94,15 @@ export class KeyRing {
     return tokens.length
   }
 
+  /** Stops new tool calls while already-admitted saves finish. Cancel can still revoke immediately. */
+  async seal(token: string): Promise<void> {
+    if (this.isLive(token)) this.sealed.add(token)
+    await Promise.allSettled([...(this.busy.get(token) ?? [])])
+  }
+
   /** Runs one save for a key and keeps it in view until it ends, so `revoke` can wait for it. */
   async track<T>(token: string, work: () => Promise<T>): Promise<T> {
+    if (this.sealed.has(token) || !this.isLive(token)) throw new Error('이 실행 열쇠로는 더 고칠 수 없습니다.')
     const running = work()
     const set = this.busy.get(token) ?? new Set<Promise<unknown>>()
     this.busy.set(token, set)
@@ -113,6 +123,7 @@ export class KeyRing {
       this.onLateCall?.(cut)
       throw new Error('끊긴 열쇠입니다. 이 실행은 더 고칠 수 없습니다')
     }
+    if (this.sealed.has(token)) throw new Error('실행의 결과를 정리하는 중입니다.')
     const key = this.keys.get(token)
     if (!key) throw new Error('모르는 열쇠입니다')
     return key

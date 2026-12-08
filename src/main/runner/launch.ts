@@ -13,6 +13,7 @@ export interface LaunchSpec {
   mcpUrl: string
   token: string
   design: boolean
+  methodRun?: boolean
   /** Folders the CLI may write files in (01 design pictures). Empty: no file writes at all. */
   write: string[]
   /** Shell commands (argv) a Claude run may run, each exactly as given (01: the picture script). */
@@ -133,6 +134,6 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }

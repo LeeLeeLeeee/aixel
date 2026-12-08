@@ -5,7 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { KeyRing, RunKey } from './keys'
-import { toolsFor, type ToolContext } from './tools'
+import { callTool, toolsFor, type ToolContext } from './tools'
 
 export const MCP_SERVER_NAME = 'aixel'
 const VERSION = '0.0.1'
@@ -22,8 +22,8 @@ const INSTRUCTIONS = [
 
 /** One MCP server bound to one key: it lists and runs only the tools that key may use. */
 export function buildMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: INSTRUCTIONS })
-  for (const tool of toolsFor(ctx.key)) {
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId === undefined ? INSTRUCTIONS : '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' })
+  for (const tool of ctx.isLive() ? toolsFor(ctx.key) : []) {
     server.registerTool(
       tool.name,
       {
@@ -34,7 +34,7 @@ export function buildMcpServer(ctx: ToolContext): McpServer {
       },
       async (args: unknown): Promise<CallToolResult> => {
         try {
-          const out = await tool.run(ctx, args)
+          const out = await callTool(ctx, tool.name, args)
           return {
             content: [
               { type: 'text', text: out.text },

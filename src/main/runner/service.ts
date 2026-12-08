@@ -43,6 +43,7 @@ export function stagesBridge(
   notify: (target: RunTarget) => void
 ): StageBridge<PreparedStageRun | PreparedMotionRun, PixelStageResult> {
   return {
+    methodResourceRoot: async () => (await options()).resourceRoot ?? process.cwd(),
     prepare: async (request) => isMotionStage(request.target.stageId)
       ? prepareMotionRun(request, await options())
       : stages.prepareStageRun(request, await options()),

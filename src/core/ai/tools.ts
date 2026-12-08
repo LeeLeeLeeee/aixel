@@ -1,3 +1,4 @@
+import { getMethod } from '../method'
 import { z } from 'zod'
 import { isValueChange } from '../edits'
 import type { MethodContext } from '../method'
@@ -434,6 +435,9 @@ export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColor
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
+  if (key.methodId !== undefined) {
+    return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')
+  }
   return AI_TOOLS.filter((t) => {
     if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
     if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
@@ -443,6 +447,7 @@ export function toolsFor(key: RunKey): AiTool[] {
 }
 
 export async function callTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolOutput> {
+  if (ctx.key.methodId !== undefined) assertLive(ctx)
   const tool = toolsFor(ctx.key).find((t) => t.name === name)
   if (!tool) throw new Error(`없는 도구입니다: ${name}`)
   return tool.run(ctx, args)

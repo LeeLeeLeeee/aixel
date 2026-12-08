@@ -121,6 +121,14 @@ export type PaintChange =
   | { type: 'paint-layer-presence'; index: number; before: PaintLayer; after: null }
   | { type: 'paint-layout'; before: PaintLayout | null; after: PaintLayout | null }
 
+export interface PaintDesignRunTask extends MethodRunTask {
+  payload: { kind: 'paint-design'; count?: number; fromCandidate?: string; reason?: string }
+}
+
+export interface PaintReviewRunTask extends MethodRunTask {
+  payload: { kind: 'paint-review'; question?: string }
+}
+
 export interface PaintMaskedRunTask extends MethodRunTask {
   payload: {
     kind: 'paint-masked'

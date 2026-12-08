@@ -1,6 +1,7 @@
 import type { MethodRunTask, RunResult, RunView } from '../shared/runs'
 import type { KeyPermission } from './ai/keys'
-import type { AiTool } from './ai/tools'
+import type { AiTool, ToolContext } from './ai/toolBase'
+import type { DesignCandidate } from '../shared/stages'
 import type { AssetHandle, AssetMeta } from './asset'
 import type { KindSettings } from '../shared/kinds'
 import type { BlobStore } from './blobs'
@@ -55,20 +56,48 @@ export interface MethodRunContext extends MethodContext {
   inputs: readonly InputRef[]
   /** Directory for this run's input and output files. */
   directory: string
+  resourceRoot: string
+}
+
+export interface MethodRunPreparation {
+  scope: unknown
+  permission: KeyPermission
+  prompt: string
+  /** A CLI may write PNGs to the work directory and use its configured generator. */
+  generation?: { count: number; command: string[]; images?: string[] }
+  warning?: string
+  /** Review and candidate generation publish without a draft comparison. */
+  review?: boolean
+}
+
+export interface MethodRunCompletionContext extends MethodRunContext {
+  tool: ToolContext
+  scope: unknown
+  /** Checks the run before making its result visible outside its private work directory. */
+  beforePublish(): Promise<void>
+}
+
+export interface MethodRunCompletion {
+  candidateIds?: string[]
+  message?: string
+  detail?: unknown
 }
 
 export interface MethodRunComparisonContext extends MethodRunContext {
   /** The scope returned by prepare and saved with the run. */
   scope: unknown
+  /** Data reported during completion, independent of acceptance choices. */
+  completion?: unknown
   /** Stage edits since the start snapshot, including undo/redo. Null if the history cannot be traced. */
   mineEdits: readonly { bundle: EditBundle; direction: 'forward' | 'backward' }[] | null
 }
 
 export interface MethodRuns<D> {
   /** Validates the payload and may write inputs in the run directory. */
-  prepare(task: MethodRunTask, doc: D | null, ctx: MethodRunContext): Promise<{ scope: unknown; permission: KeyPermission; prompt: string }>
+  prepare(task: MethodRunTask, doc: D | null, ctx: MethodRunContext): Promise<MethodRunPreparation>
   /** The base also filters by key permission and checks that the key is live on each call. */
   tools(scope: unknown): readonly AiTool[]
+  complete?(ctx: MethodRunCompletionContext): Promise<MethodRunCompletion>
   compare(base: D, ai: D, mine: D, ctx: MethodRunComparisonContext): Promise<{
     summary: Pick<RunResult, 'beforePreview' | 'afterPreview'>
     detail: unknown
@@ -94,6 +123,11 @@ export interface DrawingMethod<D = unknown> {
   versionDocument?(doc: D): D
   /** Method-owned tasks. Existing pixel runs use the stage bridge. */
   runs?: MethodRuns<D>
+  /** Optional 01 design candidate UI. The method owns the PNG-to-document conversion. */
+  design?: {
+    candidates(asset: AssetHandle): Promise<DesignCandidate[]>
+    pick(asset: AssetHandle, candidateId: string): Promise<void>
+  }
   /** Routes even a generic value edit to methods whose edits must validate typed transitions. */
   typedEdits?: boolean
   /**
