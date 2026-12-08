@@ -26,7 +26,7 @@
 | M6a | 끝 (2026-12-08) | aixel 합침 9087d30(m6a/fix 05ffac3), gw 합침 6b9d1633(m6a/gw-hold 1447fdd3) | 그림 품질 둘(02가 어두운 회색을 초록·갈색으로, 06 첫 그리기 무기가 1칸 점선), 같은 시각 두 대상 이펙트 줄, 스크립트 05 결과 카드는 앱에서 못 봄 → followups |
 | M6b | 끝 (2026-12-08) | aixel 합침 23ec659(m6b/integrate 0b5f497, m6b/fix e01bd02 포함), gw 합침 8998e10a(m6b/gw-int, 방 재질 판 변경 감지 50af965d 포함) | 01 검토에 고른 벽 시안이 안 넘어감(흠 3), gw main에서 전부터 실패하던 단위 시험 둘 → codex-b가 M7a 흠과 함께 고침 |
 | M7a | 끝 (2026-12-08) | aixel 합침 f1a0caa(m7a/aixel-fix 02a7645), gw 합침 14dedf4f(m7a/gw-fix 3eb566aa + gw 시험 고침 e9f34ac1) | 원본 자료 탓으로 못 옮기는 둘(Pixel Knights knight 시트 크기, Sprite Lab test 기준 그림 없음)과 Part Lab 원본 그림의 부스러기 6개 리그는 사용자 결정. 원본 게임 이전은 M7b 결정과 함께 |
-| M7b | 가지에만 (2026-12-08) | gw m7b/strip 5df861e3(제작 화면과 도구 걷기, main 531983ea까지 합침). 리뷰(claude-a) 높음 0, 중간 4 고침 | gw main에 넣는 것은 사용자 결정(원본 게임 이전 시점, 못 옮긴 knight·test) 뒤. 넣기 전 원본 게임마다 `.workbench/character-edits/*/journal`이 비었는지 확인 |
+| M7b | 끝 (2026-12-08) | gw 합침 697731cf(m7b/strip 27c1f21c, main 2c5b7f8a까지 합침). 리뷰(claude-a) 높음 0, 중간 4 고침. 합치기 전 앱 아이콘 수정을 사용자 허락으로 커밋(7089da3f), index.ts 겹친 한 줄은 아이콘을 남기고 옛 브리지 시작을 뺌 | 원본 게임 이전 뒤에 넣음. 원본 8개의 character-edits 일지 없음 확인. 시험: m7b 합친 판에서 codex-b가 단위 330건 중 329(방 초안 1건 시간 초과), Electron 22, Godot 1, Python 218. 합친 main에서 typecheck와 시간 초과 파일만 다시(44건 통과) |
 | M8 | 끝 (2026-12-08) | aixel 합침 b1a29b9(m8/paint b9bbccc, m8/integrate) | 없음(실제 확인 흠 하나, 03 자동 배경 지우기가 외곽선 밖에 알파를 남기던 것은 b9bbccc로 고침) |
 | M9 | 끝 (2026-12-08) | aixel 합침 5b20c5e(m9/3d 668ad4f core, m9/tools d6e64ac, m9/screen 7ab2251, m9/integrate) | 「설정 같음, 다시 렌더함」은 같은 설정이면 바이트가 같아 새 판이 안 생겨 실제로 못 봄, Kenney에서 조명 방위각 차이가 거의 안 보임 → followups. AI 3D 생성 도구(Hunyuan3D, Meshy)는 사용자 결정 |
 
@@ -95,7 +95,7 @@
 
 ## 원본 게임 이전 기록
 
-- 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
+- 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
 - 처음엔 gw가 등록된 원본을 거절해(M7a 사본 전용) 게임마다 확인 창을 거치는 원본 경로를 더함(gw a78dfcbc).
 - 흠: 게임 여럿이 라이브러리 하나를 쓰면 이전 에셋이 아무 게임 프로필에나 붙음(다른 게임 에셋 17개가 tide-cliffs 프로필에). aixel 6a58991(승인한 게임 ID로 프로필 연결, 없으면 보류), gw 2c5b7f8a(조사·실행 전에 그 게임 프로필 기록)로 고침. 잘못 만든 라이브러리는 `~/agent-lab/aixel-library-bad-20261208`로 옮겨 두고, 원본의 이전 기록 618경로를 백업 상태로 되돌린 뒤 8개를 다시 옮김. 새 에셋 47개 모두 자기 게임 프로필.
 - 못 옮긴 까닭 조사(codex-b): 앱 흠은 mine_tiles 하나(옛 색 분류 오류는 고침, 지금도 47장 중 27장이 05에서야 실패). 등불지기 둘의 나중 손수정은 이미 `_v2`로 등록돼 있어 옛 등록본은 게임 PNG로 옮김.
@@ -111,5 +111,4 @@
 - M9 「설정 같음, 다시 렌더함」을 실제로 못 봄(같은 설정은 바이트가 같아 새 판이 안 생김). 화면 글이 필요한지 다시 볼 것.
 - M9 Kenney에서 주 조명 방위각을 바꿔도 미리보기 차이가 거의 없음(재질이나 조명 세기, 원인 미확인).
 - gw 벽 검사를 Godot 창 모드로 돌리면 인물 가림 6건 실패(W7-B012 검토부터, M7b와 무관).
-- crow_soldier: 등록 폴더의 `04-touch/base.aseprite`에서 기준 그림 PNG를 다시 뽑으면 옮길 수 있음(사본에서 확인). 원본에 PNG를 넣을지 사용자 답 대기.
 - 타일셋 견본 검사 실패를 05에서야 아는 문제(mine_tiles, gw followups).
