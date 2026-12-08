@@ -13,7 +13,7 @@ import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/l
 import { probePixelGrid } from '../core/stages/runs'
 import { passRigLook } from '../core/stages/rigLook'
 import {
-  addDirections, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  addDirections, addMannequin, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, setFinish, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -22,7 +22,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { listAccounts } from './runner/executable'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
-import { ADD_DIRECTIONS_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -185,6 +185,14 @@ export function registerStageIpc(): void {
   ipcMain.handle(ADD_DIRECTIONS_IPC, async (_event, target: AssetTarget, set: DirectionSetName) => {
     try {
       await addDirections(target, set)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(ADD_MANNEQUIN_IPC, async (_event, target: AssetTarget) => {
+    try {
+      await addMannequin(target)
       return { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }

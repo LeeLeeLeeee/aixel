@@ -3,6 +3,7 @@ import { CleanupCard } from './CleanupCard'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
+import { templateForBody } from '../../shared/mannequin'
 import { paintSettingsProblem } from '../../shared/paint'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
@@ -341,6 +342,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const [gameId, setGameId] = useState<string>('')
   const [partRig, setPartRig] = useState<RigBody | ''>('')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
+  const [mannequin, setMannequin] = useState(false)
   const painting = method === '2D 그림'
   const pick = useRunChoice(!painting)
   const [busy, setBusy] = useState(false)
@@ -421,7 +423,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
       const made = other
         ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}) })
-        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions })
+        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions, mannequin: mannequin && templateForBody(partRig || undefined) !== null })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -522,6 +524,12 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
             {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
+          <label className="check-line">
+            <input type="checkbox" checked={mannequin && templateForBody(partRig || undefined) !== null}
+              disabled={templateForBody(partRig || undefined) === null} onChange={(e) => setMannequin(e.target.checked)} />
+            모형 단계 넣기
+            <span className="hint"> {templateForBody(partRig || undefined) === null ? '두발이나 네발 리그를 고르면 넣을 수 있습니다' : '04 다음에 3D 모형을 그림에 맞춥니다'}</span>
+          </label>
         </>
       ) : null}
       <label className="field-label" htmlFor="new-request">

@@ -1,0 +1,31 @@
+/* 모형 편집기 (M10a): the 3D editor's frame with a part list on the left and the 04 overlay under the 3D view. */
+.mq-body { grid-template-columns: 200px minmax(0, 1fr) 340px; }
+.mq-parts { display: flex; flex-direction: column; gap: 1px; padding: 10px 6px; border-right: 1px solid #262626; overflow: auto; }
+.mq-part {
+  height: 26px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-right: 8px;
+  border: 0; border-radius: 5px; font: inherit; font-size: 12px; text-align: start; cursor: pointer;
+}
+.mq-part > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mq-part-state { width: 28px; flex: none; font-size: 11px; color: #ffffff; text-align: end; }
+.mq-center { display: grid; grid-template-rows: minmax(0, 1fr) 300px 39px 39px 32px; min-width: 0; min-height: 0; }
+/* Both overlay boxes keep one size whatever the canvas size, the pose or a drag: nothing around them moves. */
+.mq-overlay { display: flex; align-items: flex-start; gap: 16px; padding: 12px; border-top: 1px solid #262626; overflow: hidden; }
+.mq-overlay-one { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; flex: none; }
+.mq-box {
+  flex: none; display: grid; place-items: center; overflow: hidden;
+  background: conic-gradient(#2a2d34 25%, #343842 0 50%, #2a2d34 0 75%, #343842 0) 0 0 / 16px 16px;
+  box-shadow: 0 0 0 1px #404040;
+}
+.mq-pixel { display: block; image-rendering: pixelated; }
+.mq-overlay-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mq-line { margin: 0; min-height: calc(3 * 1.45em); overflow-wrap: anywhere; }
+.mq-history { flex: 1; min-width: 0; color: #a3a3a3; overflow: hidden; text-overflow: ellipsis; }
+/* The fields box has one height for every part, so picking a part never moves the checks below. */
+.mq-props { height: 460px; overflow: hidden; }
+.mq-fields { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.mq-group { display: flex; flex-direction: column; gap: 4px; }
+.mq-group-label { font-size: 11px; color: #8f8f8f; padding: 2px 4px; }
+.mq-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 6px; }
+.mq-range { font-size: 11px; text-align: end; white-space: nowrap; }
+.mq-problem { flex: none; }
+.mq-check { margin: 0; font-size: 12px; padding: 4px 10px; }

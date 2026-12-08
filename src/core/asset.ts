@@ -38,6 +38,8 @@ export interface AssetMeta {
   rigInGame?: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
   /** The body kind that enables stages 05 and 06 for a pixel character. */
   partRig?: RigBody
+  /** M10a: the character has the 모형 stage (a 3D model fitted to 04). Chosen when it is made or added later. */
+  mannequin?: true
   /** The direction set the character is drawn in (07 방향 is in its stages only then; game-workbench spec `directions`). */
   directionSet?: DirectionSetName
   /** Top-level make fields of a migrated game `asset.json` the editor does not edit yet (`directions`), written back as they are. */
@@ -93,6 +95,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
+    ...(raw.mannequin === true ? { mannequin: true as const } : {}),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
     ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) }),
@@ -152,7 +155,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -169,7 +172,8 @@ export async function createAsset(
     motions: {},
     lastExportVersion: 0,
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
-    ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) })
+    ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
+    ...(input.mannequin ? { mannequin: true as const } : {})
   }
   const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
   if (!initialize) {

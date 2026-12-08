@@ -1,0 +1,53 @@
+import type { EditorTarget } from './editor'
+import type { MannequinEdit, MannequinFit, MannequinPose } from './mannequin'
+
+/** One row of the 모형 checks: `block` stops 확정 (the model leaves the canvas), the rest are notices. */
+export interface MannequinCheckView {
+  id: string
+  label: string
+  level: 'block' | 'notice'
+  ok: boolean
+  text: string
+}
+
+export interface MannequinEditorView {
+  name: string
+  fit: MannequinFit
+  canvas: { width: number; height: number }
+  /** The 04 picture the model is fitted to, as a PNG data URL. */
+  picture: string
+  checks: MannequinCheckView[]
+  hash: string
+  /** The newest confirmed version, or null. */
+  version: number | null
+  undoId: string | null
+  redoId: string | null
+  lastEdit: { reason: string; author: string } | null
+}
+
+export type MannequinEditorAction =
+  | { type: 'edit'; hash: string; reason: string; edits: MannequinEdit[] }
+  | { type: 'undo' | 'redo'; hash: string; id: string }
+
+/** 「자세 PNG 저장」: the guide of one pose (part colours, joint dots), 1x or 4x, alone or over the 04 picture. */
+export interface MannequinPngRequest {
+  hash: string
+  pose: MannequinPose
+  zoom: 1 | 4
+  overPicture: boolean
+}
+
+type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
+
+export interface AixelMannequinApi {
+  open(target: EditorTarget): Promise<Reply<MannequinEditorView>>
+  act(target: EditorTarget, action: MannequinEditorAction): Promise<Reply<MannequinEditorView>>
+  /** Asks where to save; null value when the person closed the dialog. */
+  savePng(target: EditorTarget, request: MannequinPngRequest): Promise<Reply<string | null>>
+}
+
+export const MANNEQUIN_IPC = {
+  open: 'mannequin-editor:open',
+  act: 'mannequin-editor:act',
+  savePng: 'mannequin-editor:save-png'
+} as const

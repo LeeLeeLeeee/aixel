@@ -52,12 +52,13 @@ const runsApi: AixelRunsApi = {
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
 
 // Character stages (M2).
-import { ADD_DIRECTIONS_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 
 const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
+  addMannequin: (target) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
@@ -154,6 +155,17 @@ const sceneApi: AixelSceneApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelScene', sceneApi)
+
+// 모형 편집기 (M10a).
+import { MANNEQUIN_IPC, type AixelMannequinApi } from '../shared/mannequinEditor'
+
+const mannequinApi: AixelMannequinApi = {
+  open: (target) => ipcRenderer.invoke(MANNEQUIN_IPC.open, target),
+  act: (target, action) => ipcRenderer.invoke(MANNEQUIN_IPC.act, target, action),
+  savePng: (target, request) => ipcRenderer.invoke(MANNEQUIN_IPC.savePng, target, request)
+}
+
+contextBridge.exposeInMainWorld('aixelMannequin', mannequinApi)
 // 라이브러리 정리 (M7a).
 import { CLEANUP_IPC, type AixelCleanupApi } from '../shared/cleanup'
 

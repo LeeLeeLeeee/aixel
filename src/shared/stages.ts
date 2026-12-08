@@ -71,6 +71,8 @@ export interface StageGraph {
   directionSetsToAdd?: DirectionSetName[]
   /** Sets the game's view or the body rules out, each with why (shown beside 「방향 그림 더하기」). */
   directionSetsBlocked?: { set: DirectionSetName; why: string }[]
+  /** M10a. 「모형 단계 더하기」 may add the 모형 stage (a biped or quadruped part rig without it). */
+  mannequinAddable?: boolean
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -392,6 +394,7 @@ export interface AixelStagesApi {
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
+  addMannequin(target: { root: string; assetId: string }): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export type PixelGridResult =
@@ -434,3 +437,4 @@ export interface PassRigLookRequest {
 
 export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
 export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
+export const ADD_MANNEQUIN_IPC = 'stages:add-mannequin'

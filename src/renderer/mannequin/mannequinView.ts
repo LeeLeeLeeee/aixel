@@ -1,0 +1,197 @@
+/**
+ * M10a 모형 편집기의 3D 보기: the posed model as plain meshes, an orthographic camera that orbits it, and one
+ * TransformControls on a stand-in object for the chosen part. The editor turns the stand-in into clamped values.
+ */
+import {
+  AmbientLight, BoxGeometry, CapsuleGeometry, Color, DirectionalLight, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
+  Object3D, OrthographicCamera, Quaternion, Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer
+} from 'three'
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import { cameraFor, guideColor, type PosedModel, type Prim } from '../../shared/mannequinModel'
+
+export interface Orbit {
+  azimuth: number
+  elevation: number
+  zoom: number
+}
+
+export interface Gizmo {
+  mode: 'rotate' | 'translate'
+  /** Where the stand-in sits (the part's frame, or the root's). */
+  world: Matrix4
+  /** Rotate rings shown: only the axes the part turns about. */
+  axes: { x: boolean; y: boolean; z: boolean }
+}
+
+export interface ViewEvents {
+  dragStart(): void
+  drag(standIn: Object3D): void
+  dragEnd(): void
+}
+
+const UP = new Vector3(0, 1, 0)
+
+function primMesh(prim: Prim, material: MeshLambertMaterial): Mesh {
+  switch (prim.kind) {
+    case 'box': {
+      const mesh = new Mesh(new BoxGeometry(prim.half.x * 2, prim.half.y * 2, prim.half.z * 2), material)
+      mesh.position.copy(prim.center)
+      return mesh
+    }
+    case 'sphere': {
+      const mesh = new Mesh(new SphereGeometry(prim.r, 16, 12), material)
+      mesh.position.copy(prim.center)
+      return mesh
+    }
+    case 'capsule': {
+      const along = prim.b.clone().sub(prim.a)
+      const mesh = new Mesh(new CapsuleGeometry(prim.r, along.length(), 4, 12), material)
+      mesh.position.copy(prim.a).add(prim.b).multiplyScalar(0.5)
+      if (along.lengthSq() > 1e-12) mesh.quaternion.setFromUnitVectors(UP, along.normalize())
+      return mesh
+    }
+  }
+}
+
+export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvents) {
+  const renderer = new WebGLRenderer({ canvas, antialias: true })
+  renderer.setPixelRatio(window.devicePixelRatio)
+  renderer.setClearColor(new Color('#14161b'))
+  const scene = new Scene()
+  scene.add(new AmbientLight(0xffffff, 1.4))
+  const sun = new DirectionalLight(0xffffff, 1.6)
+  sun.position.set(2, 4, 3)
+  scene.add(sun)
+  const grid = new GridHelper(4, 16, 0x555b66, 0x2c3038)
+  scene.add(grid)
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 100)
+  const model = new Group()
+  scene.add(model)
+  const standIn = new Object3D()
+  scene.add(standIn)
+  const controls = new TransformControls(camera, canvas)
+  controls.setSize(0.8)
+  scene.add(controls.getHelper())
+  let dragging = false
+  controls.addEventListener('dragging-changed', (event) => {
+    dragging = Boolean(event.value)
+    if (dragging) events.dragStart()
+    else events.dragEnd()
+  })
+  controls.addEventListener('objectChange', () => events.drag(standIn))
+  controls.addEventListener('change', () => render())
+
+  let size = { width: 1, height: 1 }
+  let orbit: Orbit = { azimuth: 315, elevation: 15, zoom: 1 }
+  const meshes = new Map<Mesh, string>()
+
+  function render(): void {
+    renderer.render(scene, camera)
+  }
+
+  function placeCamera(): void {
+    const aspect = size.width / size.height
+    const half = 0.8 / orbit.zoom
+    camera.left = -half * aspect
+    camera.right = half * aspect
+    camera.top = half
+    camera.bottom = -half
+    const { d } = cameraFor({ azimuth: orbit.azimuth, elevation: Math.min(89.5, orbit.elevation) })
+    const target = new Vector3(0, 0.5, 0)
+    camera.position.copy(target).addScaledVector(d, 10)
+    camera.up.copy(UP)
+    camera.lookAt(target)
+    camera.updateProjectionMatrix()
+  }
+
+  return {
+    setModel(posed: PosedModel, selected: string | null): void {
+      for (const child of [...model.children]) {
+        model.remove(child)
+        child.traverse((node) => {
+          if (node instanceof Mesh) {
+            node.geometry.dispose()
+            ;(node.material as MeshLambertMaterial).dispose()
+          }
+        })
+      }
+      meshes.clear()
+      posed.parts.forEach((part, index) => {
+        const world = posed.world.get(part.id)
+        if (!world) return
+        const group = new Group()
+        group.matrixAutoUpdate = false
+        group.matrix.copy(world)
+        const chosen = part.id === selected
+        for (const prim of part.prims) {
+          const color = new Color(guideColor(index))
+          if (prim.mark) color.multiplyScalar(0.5)
+          const material = new MeshLambertMaterial({ color, emissive: chosen ? new Color(0x5a5a5a) : new Color(0x000000) })
+          const mesh = primMesh(prim, material)
+          meshes.set(mesh, part.id)
+          group.add(mesh)
+        }
+        model.add(group)
+      })
+      model.updateMatrixWorld(true)
+      render()
+    },
+    setOrbit(next: Orbit): void {
+      orbit = next
+      placeCamera()
+      render()
+    },
+    /** Puts the handle on the chosen part, or takes it away. Left alone while a drag holds it. */
+    setGizmo(gizmo: Gizmo | null): void {
+      if (dragging) return
+      if (!gizmo) {
+        controls.detach()
+        render()
+        return
+      }
+      const position = new Vector3()
+      const quaternion = new Quaternion()
+      gizmo.world.decompose(position, quaternion, new Vector3())
+      standIn.position.copy(position)
+      standIn.quaternion.copy(quaternion)
+      standIn.updateMatrixWorld(true)
+      controls.attach(standIn)
+      controls.setMode(gizmo.mode)
+      controls.setSpace(gizmo.mode === 'rotate' ? 'local' : 'world')
+      controls.showX = gizmo.mode === 'translate' || gizmo.axes.x
+      controls.showY = gizmo.mode === 'translate' || gizmo.axes.y
+      controls.showZ = gizmo.mode === 'translate' || gizmo.axes.z
+      render()
+    },
+    /** Sets the stand-in to the clamped place, so the handle stops at the range end. */
+    holdStandIn(world: Matrix4): void {
+      world.decompose(standIn.position, standIn.quaternion, new Vector3())
+      standIn.updateMatrixWorld(true)
+    },
+    /** The part under a click, or null. */
+    pick(clientX: number, clientY: number): string | null {
+      const box = canvas.getBoundingClientRect()
+      const ray = new Raycaster()
+      ray.setFromCamera(new Vector2(((clientX - box.left) / box.width) * 2 - 1, -((clientY - box.top) / box.height) * 2 + 1), camera)
+      const hit = ray.intersectObjects([...meshes.keys()], false)[0]
+      return hit ? meshes.get(hit.object as Mesh) ?? null : null
+    },
+    /** True while the pointer is on a handle (a press there drags the part, not the view). */
+    onHandle(): boolean {
+      return controls.axis !== null
+    },
+    resize(width: number, height: number): void {
+      size = { width: Math.max(1, width), height: Math.max(1, height) }
+      renderer.setSize(size.width, size.height, false)
+      placeCamera()
+      render()
+    },
+    dispose(): void {
+      controls.detach()
+      controls.dispose()
+      renderer.dispose()
+    }
+  }
+}
+
+export type MannequinView = ReturnType<typeof createMannequinView>

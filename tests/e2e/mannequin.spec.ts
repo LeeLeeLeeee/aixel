@@ -1,0 +1,237 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { Vector3 } from 'three'
+import { openAsset } from '../../src/core/asset'
+import { createLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { cameraFor, posedModel } from '../../src/shared/mannequinModel'
+
+const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
+const ORBIT = { azimuth: 315, elevation: 15 }
+
+/** A plain standing figure for a new biped when no library copy is given. */
+function figure(): Buffer {
+  const image = blankImage(64, 64)
+  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, x === 26 ? '#14121a' : '#c0602e')
+  return encodePng(image)
+}
+
+async function withTouch(lib: Library, name: string, partRig: 'biped' | 'quadruped', mannequin: boolean, png: Buffer): Promise<string> {
+  const { asset } = await createCharacter(lib.root, { name, request: name, gameId: null, partRig, mannequin })
+  const image = decodePng(png)
+  const colors = new Set<string>()
+  for (let i = 0; i < image.data.length; i += 4) {
+    if (image.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => image.data[i + c].toString(16).padStart(2, '0')).join('')}`)
+  }
+  const store = new StageStore<PixelDocument>(asset, '04-touch')
+  await store.createDraft(pixelDocument(image.width, image.height, [...colors], await asset.blobs.put(png, 'png')), 'human', { inputs: [], startedFrom: null })
+  await store.commitVersion('human')
+  return asset.meta.assetId
+}
+
+/** Screen point of a model point in the editor's 3D view (orthographic, half height 0.8, looking at (0, 0.5, 0)). */
+async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
+  const box = await page.locator('.sc-live').boundingBox()
+  if (!box) throw new Error('3D 보기가 없습니다')
+  const { r, u } = cameraFor(ORBIT)
+  const q = p.clone().sub(new Vector3(0, 0.5, 0))
+  const half = 0.8
+  return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
+}
+
+async function savedFit(lib: Library, assetId: string): Promise<MannequinFit> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  return mannequinLayer((await store.readDraft()).document)!.layer.mannequin
+}
+
+test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위, 되돌리기, 확정과 다시 열기', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-mannequin-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), 'M10a 시험')
+    // AIXEL_E2E_BIPED: an asset folder of a real library (a migrated biped), copied in; the original is only read.
+    const source = process.env.AIXEL_E2E_BIPED
+    let biped: string
+    if (source) {
+      await cp(join(dirname(dirname(source)), 'profiles'), join(lib.root, 'profiles'), { recursive: true })
+      await cp(source, join(lib.root, 'assets', basename(source)), { recursive: true })
+      biped = basename(source)
+    } else biped = await withTouch(lib, '두발 시험', 'biped', false, figure())
+    const quad = await withTouch(lib, '생쥐 그림 네발', 'quadruped', true, await readFile(MOUSE))
+
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const bipedName = (await openAsset(lib, biped)).meta.name
+
+      // 모형 만들기: a biped without the stage takes it from 04.
+      await button(bipedName).click()
+      await page.locator('.strip-box[title="04 손질"]').click()
+      await button('모형 단계 더하기').click()
+      await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
+      await page.locator('.strip-box[title="모형"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await shot(page, '01-stage-model-added')
+      await button('직접 고치기').click()
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('.mq-check').first()).toBeVisible()
+      await shot(page, '02-editor-opened')
+
+      // Nothing moves when a part is picked.
+      const undoBox = await button('되돌리기').boundingBox()
+      const zoomBox = await page.locator('.mq-box').nth(1).boundingBox()
+      const still = async (): Promise<void> => {
+        expect(await button('되돌리기').boundingBox()).toEqual(undoBox)
+        expect(await page.locator('.mq-box').nth(1).boundingBox()).toEqual(zoomBox)
+      }
+
+      // 부위 고르기
+      await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
+      await expect(page.locator('.mq-props h2')).toHaveText('왼 정강이')
+      await expect(page.locator('.mq-part', { hasText: '왼 정강이' })).toContainText('고름')
+      await still()
+      await shot(page, '03-part-picked')
+
+      // 숫자 칸: out of range is refused in words; in range saves one edit.
+      const bend = page.locator('.mq-row', { hasText: '굽히기' }).locator('input')
+      await bend.fill('170')
+      await expect(page.locator('.mq-problem')).toContainText('0–150')
+      await shot(page, '04a-number-refused')
+      await bend.press('Escape')
+      await bend.fill('40')
+      await bend.press('Enter')
+      await expect(page.locator('.mq-history')).toContainText('왼 정강이 굽히기 40°')
+      expect((await savedFit(lib, biped)).rest['leg_l_lo.bend']).toBe(40)
+      await still()
+      await shot(page, '04-number-field')
+
+      // 손잡이: the knee's ring dragged far past 150° stops at the end.
+      let fit = await savedFit(lib, biped)
+      let model = posedModel(fit)
+      const knee = model.world.get('leg_l_lo')!
+      const ring = (deg: number): Vector3 => new Vector3(0, Math.cos((deg * Math.PI) / 180) * 0.16, Math.sin((deg * Math.PI) / 180) * 0.16).applyMatrix4(knee)
+      const box = (await page.locator('.sc-live').boundingBox())!
+      const drag = async (points: Vector3[]): Promise<void> => {
+        const first = await screenOf(page, points[0])
+        await page.mouse.move(first.x, first.y)
+        await page.mouse.move(first.x + 1, first.y)
+        await page.mouse.down()
+        for (const p of points.slice(1)) {
+          const s = await screenOf(page, p)
+          await page.mouse.move(Math.min(box.x + box.width - 2, Math.max(box.x + 2, s.x)), Math.min(box.y + box.height - 2, Math.max(box.y + 2, s.y)), { steps: 3 })
+        }
+        await page.mouse.up()
+      }
+      // A long pull along the ring's tangent: the value runs to one end of 0–150° and stops there.
+      const pull = async (sign: 1 | -1): Promise<number> => {
+        const from = await screenOf(page, ring(90))
+        const next = await screenOf(page, ring(90 - sign * 10))
+        const len = Math.hypot(next.x - from.x, next.y - from.y)
+        const dir = { x: (next.x - from.x) / len, y: (next.y - from.y) / len }
+        await page.mouse.move(from.x, from.y)
+        await page.mouse.move(from.x + 1, from.y)
+        await page.mouse.down()
+        for (let i = 1; i <= 30; i++) {
+          await page.mouse.move(Math.min(box.x + box.width - 2, Math.max(box.x + 2, from.x + dir.x * i * 20)), Math.min(box.y + box.height - 2, Math.max(box.y + 2, from.y + dir.y * i * 20)))
+        }
+        await page.mouse.up()
+        await expect(button('되돌리기')).toBeEnabled()
+        return (await savedFit(lib, biped)).rest['leg_l_lo.bend']
+      }
+      let turned = await pull(1)
+      if (turned !== 0 && turned !== 150) turned = await pull(-1)
+      expect([0, 150]).toContain(turned)
+      await expect(page.locator('.mq-problem')).toContainText('0–150°입니다 · 끝에서 멈췄습니다')
+      await shot(page, '05-handle-dragged')
+
+      // 관절 범위: the joint shift handle stops at ±0.15.
+      await button('옮기기').click()
+      fit = await savedFit(lib, biped)
+      model = posedModel(fit)
+      const joint = new Vector3().setFromMatrixPosition(model.world.get('leg_l_lo')!)
+      await drag([joint, joint.clone().add(new Vector3(0.1, 0, 0)), joint.clone().add(new Vector3(0.4, 0, 0))])
+      await expect.poll(async () => (await savedFit(lib, biped)).joints.leg_l_lo ?? null).not.toBeNull()
+      const shift = (await savedFit(lib, biped)).joints.leg_l_lo!
+      expect(Math.max(Math.abs(shift.x), Math.abs(shift.y), Math.abs(shift.z))).toBeLessThanOrEqual(0.15)
+      await shot(page, '06-joint-range')
+
+      // 되돌리기 takes the shift back.
+      await button('되돌리기').click()
+      await expect.poll(async () => (await savedFit(lib, biped)).joints.leg_l_lo ?? null).toBeNull()
+      await still()
+      await shot(page, '07-undo')
+
+      // 몸 전체: 04에 맞추기, 04 방향, then confirm and read back.
+      await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+      await button('04에 맞추기').click()
+      await button('04 방향').click()
+      await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
+      const kept = await savedFit(lib, biped)
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      await shot(page, '08-confirmed')
+      await button('단계 보기').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await button('직접 고치기').click()
+      await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
+      await expect(page.locator('.mq-row', { hasText: '굽히기' }).locator('input')).toHaveValue(String(kept.rest['leg_l_lo.bend']))
+      const version = await new StageStore<PixelDocument>(await openAsset(lib, biped), MANNEQUIN_STAGE).latestVersion()
+      expect(mannequinLayer(version!.document)!.layer.mannequin).toEqual(kept)
+      await shot(page, '09-reopened')
+
+      // 네발: the mouse picture with the stage chosen at creation.
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await button('생쥐 그림 네발').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.mq-parts')).toContainText('꼬리')
+      await button('04 방향').click()
+      await shot(page, '10-quadruped-opened')
+      await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+      // The model was fitted when the stage began: 04에 맞추기 says so instead of saving nothing.
+      await button('04에 맞추기').click()
+      await expect(page.locator('.mq-problem')).toHaveText('배율과 바닥 기준점이 이미 04 그림에 맞춰져 있습니다.')
+      // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
+      await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
+      const lift = page.locator('.mq-row').first().locator('input')
+      await lift.fill('30')
+      await lift.press('Enter')
+      await expect(page.locator('.mq-history')).toContainText('꼬리 1')
+      await shot(page, '11-quadruped-posed')
+
+      // 자세 PNG 저장: 1x and 4x over the 04 picture, through the save dialog (answered here with a path).
+      const out = shots ?? temp
+      for (const [name, label] of [['mouse-pose-1x.png', '자세 PNG 저장 · 1배'], ['mouse-pose-4x.png', '4배']] as const) {
+        const file = join(out, name)
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as unknown as typeof dialog.showSaveDialog
+        }, file)
+        await button(label).click()
+        await expect(page.locator('.mq-line')).toHaveText(`저장함: ${file}`)
+      }
+      const one = decodePng(await readFile(join(out, 'mouse-pose-1x.png')))
+      const four = decodePng(await readFile(join(out, 'mouse-pose-4x.png')))
+      expect([four.width, four.height]).toEqual([one.width * 4, one.height * 4])
+      expect((await savedFit(lib, quad)).template).toBe('quadruped')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

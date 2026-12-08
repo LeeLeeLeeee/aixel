@@ -14,6 +14,7 @@ import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
+import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, templateForBody } from '../../shared/mannequin'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -30,6 +31,10 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
+  // M10a: the 모형 stage sits between 04 and 05 for a biped or quadruped that chose it. 05 still starts from 04.
+  if (asset.meta.mannequin && templateForBody(partRig)) graph.push(
+    { id: MANNEQUIN_STAGE, label: MANNEQUIN_STAGE_LABEL, branch: 'rig', runner: 'human', inputs: [TOUCH], candidates: false, editable: true, autoNext: null }
+  )
   if (partRig) graph.push(
     { id: JOINTS, label: RIG_STAGE_LABELS[JOINTS], branch: 'rig', runner: 'script', inputs: [TOUCH], candidates: false, editable: true, autoNext: null },
     { id: PARTS, label: RIG_STAGE_LABELS[PARTS], branch: 'rig', runner: 'script', inputs: [JOINTS], candidates: false, editable: true, autoNext: null }
@@ -92,6 +97,23 @@ export async function addDirections(target: StageAssetTarget, set: DirectionSetN
   await saveAssetMeta(asset)
 }
 
+/** Why the asset cannot take the 모형 stage now, or null (M10a: a biped or quadruped pixel character without it). */
+export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin'>): string | null {
+  if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 모형 단계를 넣습니다'
+  if (meta.mannequin) return '이미 모형 단계가 있습니다'
+  if (!templateForBody(meta.partRig)) return meta.partRig === 'custom' ? '직접 구성 리그는 모형 틀이 없습니다' : '부위로 움직이는 두발이나 네발 캐릭터만 모형 단계를 넣습니다'
+  return null
+}
+
+/** 「모형 단계 더하기」: the 모형 stage joins after 04. 05 and 06 stay as they are (M10c fills them from the model). */
+export async function addMannequin(target: StageAssetTarget): Promise<void> {
+  const asset = await stageAsset(target)
+  const problem = mannequinProblem(asset.meta)
+  if (problem) throw new Error(problem)
+  asset.meta.mannequin = true
+  await saveAssetMeta(asset)
+}
+
 type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields'>
 type DirectionDefaults = Pick<StageDefaults, 'view' | 'camera'>
 const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
@@ -99,7 +121,7 @@ const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is D
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | KindStageId | TileKindStageId
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | KindStageId | TileKindStageId
 }
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
@@ -113,7 +135,7 @@ export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
   if (asset.meta.method !== 'pixel') throw new Error('이 방식은 자체 단계 연결을 사용합니다.')
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
-  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
@@ -127,6 +149,8 @@ export interface CharacterRequest {
   partRig?: AssetMeta['partRig']
   /** Draw extra directions in this set (07 방향); left out for none. */
   directionSet?: DirectionSetName
+  /** M10a: put the 모형 stage in (biped and quadruped only). */
+  mannequin?: boolean
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
 }
@@ -197,7 +221,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
   const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig }, defaults, directionSet)
   if (problem) throw new Error(problem)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, mannequin: input.mannequin === true && templateForBody(input.partRig) !== null, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []

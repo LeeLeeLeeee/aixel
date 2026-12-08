@@ -4,10 +4,17 @@ import { isHexColor } from '../../png'
 import type { KindFinish } from '../../../shared/kinds'
 import { parseFinish } from '../../kinds/finishChanges'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
+import type { MannequinFit } from '../../../shared/mannequin'
+import { parseMannequinFit } from './mannequin'
 
 export type { DirectionSet, RigCellMove, RigPose }
 
 export const PIXEL_SCHEMA_VERSION = 3
+/**
+ * M10a: a document holding a 3D model (`RigPartLayer.mannequin`) is saved as schema 4, so an older app refuses it
+ * instead of dropping the model on save. Every other document stays schema 3 and keeps its hash.
+ */
+export const PIXEL_MANNEQUIN_SCHEMA_VERSION = 4
 
 export interface Point {
   x: number
@@ -192,6 +199,8 @@ export interface RigPartLayer extends LayerBase {
   /** M5. Posed cuts whose part anchor, pivot or order changed since they were built: 「자세를 다시 지어야 함」.
    * Rebuilding a cut takes it off. */
   needsRebuild?: string[]
+  /** M10a. 모형 stage only: the 3D model fitted to the 04 picture (schema 4). */
+  mannequin?: MannequinFit
 }
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
@@ -215,7 +224,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -246,7 +255,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -261,7 +270,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: PIXEL_SCHEMA_VERSION,
+    schemaVersion: layers.some((l) => l.kind === 'rig-part' && l.mannequin) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
     palette,
@@ -315,7 +324,7 @@ export function hasSchema3Fields(doc: PixelDocument): boolean {
   if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
     if (layer.kind !== 'rig-part') return false
-    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined) return true
+    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
     const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
     const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
@@ -428,6 +437,7 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
   if (raw.needsRebuild !== undefined && raw.needsRebuild !== null) {
     layer.needsRebuild = asArray(raw.needsRebuild, `${what}.needsRebuild`).map((c, i) => asString(c, `${what}.needsRebuild[${i}]`))
   }
+  if (raw.mannequin !== undefined && raw.mannequin !== null) layer.mannequin = parseMannequinFit(raw.mannequin, `${what}.mannequin`)
   return layer
 }
 

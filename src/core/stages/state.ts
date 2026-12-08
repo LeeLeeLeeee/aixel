@@ -18,7 +18,7 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, mannequinProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
@@ -26,6 +26,8 @@ import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, 
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mannequin'
+import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 
@@ -266,6 +268,7 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
     return pixelDocument(canvas.width, canvas.height, defaults.palette ?? [])
   }
   const document = (await readPinned(ctx.asset, input)).document
+  if (ctx.id === MANNEQUIN_STAGE) return mannequinDraft(ctx, document)
   if (ctx.id !== EFFECT_FRAMES_STAGE) return document
   // 04 프레임 starts from the 02 picture as cut 1, at the time the request asked for (2-1절).
   const request = await readKindRequest(ctx.asset)
@@ -273,8 +276,18 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
   return durationMs ? { ...document, frames: document.frames.map((frame, i) => i === 0 ? { ...frame, durationMs } : frame) } : document
 }
 
+/** M10a 모형: the 04 picture plus one rig-part layer holding the model, fitted to the picture's box from the game's view. */
+async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<PixelDocument> {
+  const template = templateForBody(ctx.asset.meta.partRig)
+  if (!template) throw new Error('두발이나 네발 리그만 모형을 씁니다')
+  const { camera } = await directionDefaults(ctx.asset)
+  const fit = initialFit(template, defaultView(camera, undefined), await body(ctx.asset, touch))
+  const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
+  return { ...touch, layers: [...touch.layers, layer] }
+}
+
 export async function ensureTouch(ctx: StageContext): Promise<void> {
-  if ((ctx.id !== TOUCH && !KIND_DRAFT_FROM_INPUT.includes(ctx.id)) || await readDraft(ctx)) return
+  if ((ctx.id !== TOUCH && ctx.id !== MANNEQUIN_STAGE && !KIND_DRAFT_FROM_INPUT.includes(ctx.id)) || await readDraft(ctx)) return
   await graphLock(ctx.asset, async () => {
     if (await readDraft(ctx)) return
     const inputs = await newestInputs(ctx)
@@ -325,6 +338,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       saved = { checks, proposals }
     }
   }
+  if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
   const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs })
   const checks: StageCheck[] = []
   const frameIndices = new Map(doc.frames.map(({ id }, index) => [id, index]))
@@ -402,6 +416,18 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
+}
+
+/** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */
+async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<StageCheck[]> {
+  const found = mannequinLayer(doc)
+  if (!found) return [rigCheck('mannequin', false, '모형이 없습니다. 04를 다시 확정하거나 모형 단계를 새로 시작해 주세요.', 'block')]
+  const picture = await body(ctx.asset, doc)
+  return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
+    ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),
+    label: { canvas: '캔버스 안', overlap: '04와 겹침', top: '머리 줄', bottom: '발 줄' }[check.id],
+    frameId: doc.frames[0].id
+  }))
 }
 
 /**
@@ -575,7 +601,7 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
-  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked }, stages }
+  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
@@ -680,6 +706,10 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const inputs = origin.inputs.map((input) => input.stageId === inputStageId ? change.latest : input)
     const old = draft?.document ?? version?.document
     let doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), old)
+    // 모형: the fitted model goes on with the new 04; 04에 맞추기 refits it when the picture moved.
+    const oldModel = old && mannequinLayer(old)
+    const newModel = mannequinLayer(doc)
+    if (oldModel && newModel) doc = { ...doc, layers: doc.layers.map((layer, i) => i === newModel.index ? { ...newModel.layer, mannequin: structuredClone(oldModel.layer.mannequin) } : layer) }
     // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
     const panel = ctx.def.kindPanel
     if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }

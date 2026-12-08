@@ -6,6 +6,8 @@ import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
+import { MannequinEditor } from './mannequin/MannequinEditor'
+import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type OpenTarget } from './library/Library'
 import { MotionScreen } from './stage/MotionScreen'
@@ -57,6 +59,8 @@ function Screens(): React.JSX.Element {
 
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
+    if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
+      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />

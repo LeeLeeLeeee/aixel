@@ -9,6 +9,7 @@ import type { AixelCleanupApi } from '../shared/cleanup'
 
 import type { AixelPaintEditorApi } from '../shared/paintEditor'
 import type { AixelSceneApi } from '../shared/sceneEditor'
+import type { AixelMannequinApi } from '../shared/mannequinEditor'
 
 declare global {
   interface Window {
@@ -21,6 +22,7 @@ declare global {
     aixelExport: AixelExportApi
     aixelMotions: AixelMotionsApi
     aixelScene: AixelSceneApi
+    aixelMannequin: AixelMannequinApi
     aixelCleanup: AixelCleanupApi
   }
 }

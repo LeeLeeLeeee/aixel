@@ -1187,6 +1187,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
+        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === exportStage) && p.graph.mannequinAddable ? (
+          <AddMannequin root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
@@ -1406,6 +1409,25 @@ function AddDirections(p: {
       </button>
       {adding ? ' 더하는 중…' : null}
       {why ? <span id="add-directions-why"> {why}</span> : null}
+    </span>
+  )
+}
+
+/** 「모형 단계 더하기」: puts the 모형 stage after 04 for a biped or quadruped part rig. */
+function AddMannequin(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+  const [adding, setAdding] = useState(false)
+  const add = async (): Promise<void> => {
+    setAdding(true)
+    const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId })
+    setAdding(false)
+    if (!r.ok) return p.setMessage(`모형 단계를 더하지 못했습니다: ${r.error}`)
+    p.setMessage('모형 단계를 더했습니다. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.')
+    p.onAdded()
+  }
+  return (
+    <span className="hint">
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>모형 단계 더하기</button>
+      {adding ? ' 더하는 중…' : null}
     </span>
   )
 }
