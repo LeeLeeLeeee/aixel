@@ -107,13 +107,19 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext)
   } catch (error) {
     checks.push(problem('model', explanation(error)))
   }
-  if (ctx.stage && ctx.stage.id !== SCENE_STAGES.render) {
-    if (doc.render) checks.push(problem('render-stage', '렌더 결과는 04 렌더 단계에만 저장할 수 있습니다.'))
+  const stageId = ctx.stage?.id
+  const requiredKind = stageId === SCENE_STAGES.render ? 'still' : stageId === SCENE_STAGES.motion ? 'motion' : null
+  if (stageId && !requiredKind) {
+    if (doc.render) checks.push(problem('render-stage', '렌더 결과는 04 렌더나 05 동작에 저장해 주세요.'))
     return checks
   }
   if (!doc.render) {
-    if (ctx.stage?.id === SCENE_STAGES.render) checks.push(problem('render-missing', '확정할 렌더 세트를 먼저 만들어 주세요.'))
+    if (requiredKind) checks.push(problem('render-missing', '확정할 렌더 세트를 먼저 만들어 주세요.'))
     return checks
+  }
+  const take = doc.takes.find(({ id }) => id === doc.render?.takeId)
+  if (take && requiredKind && take.kind !== requiredKind) {
+    checks.push(problem('render-take-kind', requiredKind === 'still' ? '04에는 정지 계획을 렌더해 주세요.' : '05에는 동작 계획을 렌더해 주세요.'))
   }
   return checks.concat(await checkRender(doc, ctx))
 }
