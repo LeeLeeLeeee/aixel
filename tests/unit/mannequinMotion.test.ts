@@ -119,7 +119,7 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
             expect(Buffer.from(sheet.data.subarray((y * sheet.width + i * one.width) * 4, (y * sheet.width + (i + 1) * one.width) * 4)))
               .toEqual(Buffer.from(one.data.subarray(y * one.width * 4, (y + 1) * one.width * 4)))
           }
-          expect(one.data[(result.json.ground.y * one.width + 0) * 4 + 3]).toBe(255)
+          expect(one.data[(result.json.ground.y * one.width + 0) * 4 + 3]).toBe(view.elevation === 0 ? 255 : 0)
           // Nothing is cut off: the outer ring of cells is empty above the floor row.
           for (let x = 0; x < one.width; x++) expect(one.data[x * 4 + 3]).toBe(0)
         })

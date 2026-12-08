@@ -35,12 +35,15 @@ export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], c
   return { fit: { ...fit, ground: { x: -x0, y: -y0 } }, width: Math.ceil(right) + MARGIN - x0, height: Math.ceil(bottom) + 1 + MARGIN - y0 }
 }
 
-/** One cut's guide: part colours, and with `joints` the joint dots and the floor line (the row under the floor). */
+/**
+ * One cut's guide: part colours, and with `joints` the joint dots and, seen level (내려다보기 0°), the floor line (the
+ * row under the floor). From above the floor is a plane, not a line: a line there would cut through the near feet.
+ */
 export function cutRgba(fit: MannequinFit, pose: MannequinPose, width: number, height: number, joints: boolean): Uint8Array {
   const model = posedModel(fit, pose)
   const rgba = guideRgba(partMask(fit, model, width, height), joints ? projectJoints(fit, model) : null)
   const floor = Math.round(fit.ground.y)
-  if (joints && floor >= 0 && floor < height) {
+  if (joints && fit.view.elevation === 0 && floor >= 0 && floor < height) {
     for (let x = 0; x < width; x++) if (rgba[(floor * width + x) * 4 + 3] === 0) rgba.set(FLOOR, (floor * width + x) * 4)
   }
   return rgba

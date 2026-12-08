@@ -296,10 +296,11 @@ const QUAD_POSES: Record<string, { pose: MannequinPose; note: string }> = {
   '서 있기': { pose: { 'tail_1.raise': 15 }, note: '틀의 0 자세에서 꼬리만 조금 듦' },
   걷기: {
     pose: {
-      'fl_l_up.raise': 20, 'hl_r_thigh.raise': 20, 'fl_r_up.raise': -20, 'hl_l_thigh.raise': -20,
-      'fl_r_foot.bend': 20, 'hl_l_foot.bend': 20, 'tail_1.raise': 10, 'tail_1.swing': 10
+      'hl_l_thigh.raise': 34, 'hl_l_shin.bend': 34, 'fl_l_up.raise': -34, 'fl_l_lo.bend': 80, 'fl_l_foot.bend': 46,
+      'hl_r_thigh.raise': -4, 'hl_r_shin.bend': 34, 'hl_r_foot.bend': 38, 'fl_r_up.raise': -22, 'fl_r_lo.bend': 46, 'fl_r_foot.bend': 24,
+      'tail_1.raise': 10, 'tail_1.swing': 8
     },
-    note: '왼 앞다리와 오른 뒷다리가 앞에 닿음'
+    note: '왼 뒷발이 앞에 닿고 왼 앞발을 듦'
   },
   달리기: {
     pose: {
@@ -343,12 +344,16 @@ const HUMAN_WALK: MannequinPose[] = [
   { 'leg_l_up.raise': -5, 'leg_l_lo.bend': 5, 'leg_r_up.raise': 30, 'leg_r_lo.bend': 60, 'foot_r.bend': 10, 'arm_l_lo.bend': 15, 'arm_r_lo.bend': 15 }
 ]
 
-/** 네발짐승 걷기 4컷: the diagonal pairs swap (왼 앞과 오른 뒤, 오른 앞과 왼 뒤), with a lifted leg between. */
+/**
+ * 네발짐승 걷기 4컷: one foot lands per cut, hind before fore on each side (왼 뒤, 왼 앞, 오른 뒤, 오른 앞), so three feet
+ * stand while one swings. Each leg steps forward, mid, back, then swings; cuts 3 and 4 are cuts 1 and 2 flipped.
+ */
 const QUAD_WALK: MannequinPose[] = [
   QUAD_POSES['걷기'].pose,
   {
-    'fl_l_up.raise': -5, 'hl_r_thigh.raise': -5, 'fl_r_up.raise': 25, 'fl_r_lo.bend': 10, 'fl_r_foot.bend': 90,
-    'hl_l_thigh.raise': 15, 'hl_l_shin.bend': 75, 'hl_l_foot.bend': 60, 'tail_1.raise': 15
+    'hl_l_thigh.raise': 22, 'hl_l_shin.bend': 50, 'hl_l_foot.bend': 28, 'fl_l_up.raise': 8, 'fl_l_lo.bend': 24, 'fl_l_foot.bend': 32,
+    'hl_r_thigh.raise': 40, 'hl_r_shin.bend': 82, 'hl_r_foot.bend': 42, 'fl_r_up.raise': -34, 'fl_r_lo.bend': 34,
+    'tail_1.raise': 12
   }
 ]
 
@@ -392,7 +397,7 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
     {
       id: 'quadruped-walk', name: `${label} 걷기 4컷`, doc: {
         ...base, name: '걷기', loop: true, travel: 0.1,
-        cuts: [cut('c1', '왼 앞·오른 뒤 닿음', 150), cut('c2', '오른 앞 듦', 150), cut('c3', '오른 앞·왼 뒤 닿음', 150), cut('c4', '왼 앞 듦', 150)],
+        cuts: [cut('c1', '왼 뒷발 닿음', 150), cut('c2', '왼 앞발 닿음', 150), cut('c3', '오른 뒷발 닿음', 150), cut('c4', '오른 앞발 닿음', 150)],
         keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose, i === 0 ? '자세: 걷기' : undefined)]))
       }
     }

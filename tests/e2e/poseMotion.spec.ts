@@ -171,8 +171,8 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
         expect([png.width, png.height]).toEqual([json.frameWidth * 6, json.frameHeight])
         const one = decodePng(await readFile(join(out, 'sheets-1', `걷기-${dir}`, '6.png')))
         expect([one.width, one.height]).toEqual([json.frameWidth, json.frameHeight])
-        // The floor line is on the ground row of every cut.
-        for (let i = 0; i < 6; i++) expect(png.data[(json.ground.y * png.width + i * json.frameWidth) * 4 + 3]).toBe(255)
+        // Seen level, the floor line is on the ground row of every cut (from above there is no line).
+        for (let i = 0; i < 6; i++) expect(png.data[(json.ground.y * png.width + i * json.frameWidth) * 4 + 3]).toBe(dir === 'e' ? 255 : 0)
         sheets[dir] = json
         await shot(page, `07-sheet-${dir}`)
       }
