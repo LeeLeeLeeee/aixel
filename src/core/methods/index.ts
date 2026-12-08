@@ -2,6 +2,7 @@ import { listMethods, registerMethod } from '../method'
 import { pixelMethod } from './pixel'
 import { pictureSetMethod } from './pictureSet'
 import { paintMethod } from './paint'
+import { sceneMethod } from './scene'
 
 /** Registers the built-in drawing methods once. */
 export function registerBuiltinMethods(): void {
@@ -9,4 +10,5 @@ export function registerBuiltinMethods(): void {
   registerMethod(pixelMethod)
   registerMethod(pictureSetMethod)
   registerMethod(paintMethod)
+  registerMethod(sceneMethod)
 }
