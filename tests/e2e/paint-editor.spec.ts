@@ -1,11 +1,12 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng, readPaintTile } from '../../src/core/methods/paint/tiles'
-import { blankImage, encodePng } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { confirmStage, openStage } from '../../src/core/stages/state'
@@ -62,6 +63,11 @@ test('paint editor saves and undoes each gesture, compares versions and previews
     const input = { assetId: asset.meta.assetId, stageId: '02-refine', version: 1, hash: refined.documentHash }
     await store('03-remove-background').createDraft(doc, 'human', { inputs: [input], startedFrom: input })
     await store('03-remove-background').commitVersion('human')
+    // A pixel asset in the same library, opened at the end for a side-by-side screenshot of the two editors.
+    const sample = blankImage(24, 16)
+    for (let i = 4; i < 12; i++) setPixel(sample, i, 8, '#14121a')
+    await writeFile(join(temp, '생쥐.png'), encodePng(sample))
+    await importPicture(lib, join(temp, '생쥐.png'), { name: '픽셀 생쥐' })
 
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
@@ -89,6 +95,22 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(page.getByText('마지막 레이어는 삭제할 수 없습니다.')).toBeVisible()
       const workspace = page.locator('.pe-view')
       const originalBox = await workspace.boundingBox()
+      // The header confirms like the pixel editor's, with the reason beside a disabled button.
+      await expect(button('판 확정')).toBeDisabled()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      await expect(page.getByText('고른 레이어: 등불과 빛')).toBeVisible()
+
+      // Choosing any tool (or drawing a selection) moves nothing below the tool settings.
+      const undo = button('되돌리기')
+      const addLayer = button('레이어 추가')
+      const top = async () => [(await undo.boundingBox())!.y, (await addLayer.boundingBox())!.y]
+      const tops = await top()
+      for (const name of ['지우개', '사각형 선택', '자유 선택', '이동·변형', '마스크 붓', '마스크 지움', '화면 이동', '붓']) {
+        await button(name).click()
+        await expect(page.locator('.pe-props h2')).toHaveText(`도구 · ${name}`)
+        expect(await top()).toEqual(tops)
+        expect(await page.locator('.pe-props').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
+      }
       const draft = store('02-refine')
       const hash = async () => documentHash((await draft.readDraft()).document)
 
@@ -121,6 +143,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await label('크기 px').fill('18')
       await label('불투명도 %').fill('64')
       await edit(() => drag([[125, 112], [142, 123], [150, 134]]))
+      await expect(button('판 확정')).toBeEnabled()
       const drawn = (await draft.readDraft()).document
       const tile = await readPaintTile(asset.blobs, drawn.canvas, drawn.layers[0].tiles.find(({ x, y }) => x === 0 && y === 0)!)
       expect([...tile.data.subarray((230 * 256 + 240) * 4, (230 * 256 + 241) * 4)]).toEqual(FAINT)
@@ -128,7 +151,10 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await button('지우개').click()
       await edit(() => drag([[118, 93], [127, 96]]))
       await button('사각형 선택').click()
+      const clearTop = (await button('선택 해제').boundingBox())!.y
       await drag([[105, 80], [204, 180]])
+      expect((await button('선택 해제').boundingBox())!.y).toBe(clearTop)
+      expect(await top()).toEqual(tops)
       await edit(() => button('선택 적용').click())
       await button('자유 선택').click()
       await drag([[123, 100], [185, 102], [197, 158], [150, 173], [123, 100]])
@@ -144,7 +170,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await edit(() => button('변형 적용').click())
       await button('마스크 붓').click()
       await edit(() => drag([[142, 122], [158, 136], [174, 145]]))
-      await button('마스크 지우개').click()
+      await button('마스크 지움').click()
       await label('크기 px').fill('9')
       await edit(() => drag([[143, 124], [148, 129]]))
       await button('AI에게 다시 요청').click()
@@ -165,9 +191,11 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await edit(() => button('뒤로').click())
       await edit(() => label('레이어 보이기').click())
       await edit(() => button('레이어 삭제').click())
+      await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
+      expect(await page.locator('.ed-side').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
       if (shots) await page.screenshot({ path: join(shots, 'paint-editor-1280.png') })
 
-      await button('전후 비교').click()
+      await page.getByRole('button', { name: '전후 비교 끔' }).click()
       await expect(button('전후 비교 선')).toBeVisible()
       await expect(page.locator('.pe-center .pic')).toContainText('확정한 판 v1')
       await button('전후 비교 선').press('ArrowRight')
@@ -187,6 +215,13 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(label('충돌 영역 너비')).toBeVisible()
       await expect(label('광원 Y')).toBeVisible()
       if (shots) await page.screenshot({ path: join(shots, 'paint-layout-1280.png') })
+      if (shots) {
+        await page.getByRole('button', { name: '라이브러리' }).first().click()
+        await button('픽셀 생쥐').click()
+        await button('직접 고치기').click()
+        await expect(page.locator('h1')).toContainText('손질 화면')
+        await page.screenshot({ path: join(shots, 'pixel-editor-1280.png') })
+      }
     } finally {
       await app.close()
     }

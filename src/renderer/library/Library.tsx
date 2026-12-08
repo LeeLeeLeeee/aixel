@@ -359,6 +359,10 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
   const importing = method === '가져온 그림 세트'
   const paintWhy = paintSettingsProblem(kind, other?.settings)
+  // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
+  useEffect(() => {
+    if (painting && paintWhy) setMethod('픽셀')
+  }, [painting, paintWhy])
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)

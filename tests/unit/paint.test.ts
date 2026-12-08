@@ -180,6 +180,14 @@ describe('2D 그림 코어', () => {
       { id: 'paint-clipped', level: 'block', marks: clipped },
       { id: 'paint-size', level: 'block' }
     ])
+    const prop = { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', shadow: false, light: null, exitFrame: false
+    } } as const
+    const tall = await paintDocumentFromPng(encodePng({ width: 16, height: 32, data: new Uint8Array(16 * 32 * 4).fill(200) }), asset.blobs)
+    tall.layout = { kind: 'prop', anchor: [8, 32], collision: { x: 0, y: 8, width: 16, height: 8 }, lightAt: null }
+    expect(await checkPaintDocument(tall, asset.blobs, { stageId: '04-fit', settings: prop })).toContainEqual(expect.objectContaining({
+      id: 'paint-collision', text: '소품 충돌 영역은 위쪽 여유 1칸(16px) 아래에 놓아 주세요.'
+    }))
     await stage.createDraft(doc, 'human')
     await rm(asset.blobs.path(doc.layers[0].tiles[0].png))
     expect(await openStage(target)).toMatchObject({
