@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { SCENE_METHOD } from '../../shared/scene'
+import { openAsset } from '../asset'
 import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
@@ -390,15 +392,33 @@ async function designPng(ctx: StageContext, input: InputRef): Promise<Buffer> {
   return ctx.asset.blobs.get(design.image)
 }
 
-export async function probePixelGrid(target: StageTarget, version: number, options: PrepareStageOptions) {
+/** The 01 version's picked candidate is a picture taken from a 3D asset's render set. */
+async function designFromScene(ctx: StageContext, candidateId: string | undefined): Promise<boolean> {
+  const picked = candidateId === undefined ? undefined : (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+  if (picked?.tool !== 'asset') return false
+  for (const input of picked.inputs ?? []) {
+    if (!isAssetInputRef(input) || input.slot !== 'design') continue
+    const source = await openAsset(ctx.asset.lib, input.assetId).catch(() => null)
+    if (source?.meta.method === SCENE_METHOD) return true
+  }
+  return false
+}
+
+/**
+ * Finds the design's pixel grid. With `onlyFromScene` (02 opening on its own) it checks only a picture from a 3D
+ * render and returns null for any other design.
+ */
+export async function probePixelGrid(target: StageTarget, version: number, options: PrepareStageOptions, onlyFromScene = false) {
   const ctx = await stageContext(target)
   if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 02에서 시안 격자를 검사할 수 있습니다.')
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
   if (!Number.isSafeInteger(version) || !(await design.listVersions()).includes(version)) {
     throw new Error('검사할 01 확정 판을 골라 주세요.')
   }
+  const picked = await design.readVersion(version)
+  if (onlyFromScene && !(await designFromScene(ctx, picked.candidateId))) return null
   const { defaults: { characterHeight } } = await readCharacterSpec(ctx.asset)
-  const png = await designPng(ctx, versionRef(ctx.asset, await design.readVersion(version)))
+  const png = await designPng(ctx, versionRef(ctx.asset, picked))
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
   if (!probe.ok) throw new Error(probe.error)

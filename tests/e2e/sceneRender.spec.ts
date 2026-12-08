@@ -21,6 +21,11 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
     })
     try {
       const page = await app.firstWindow()
+      await app.evaluate(({ app }) => {
+        const seen = globalThis as unknown as { renderWindows: number }
+        seen.renderWindows = 0
+        app.on('browser-window-created', () => { seen.renderWindows++ })
+      })
       for (const [file, scale, clip] of [['Fox.glb', 0.01, 1], ['Kenney-character-a.glb', 1, 2]] as const) {
         const asset = await importScene(library, { file: resolve('tests/fixtures/m9-3d', file), name: file })
         const assetId = asset.meta.assetId
@@ -78,15 +83,28 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
             scope: 'cuts', takeId: 'walk', input, draftHash: documentHash(motion), cuts: [{ direction: set.baseDirection, frame: 1 }]
           }, documentHash(motion))
           expect(rerender.render?.pictureSet).toEqual(set)
+          // The reused window posed a clip last; the rest-pose still must come out as before.
+          const stillAgain = await run(SCENE_STAGES.render, { scope: 'all', takeId: 'still', input }, documentHash(still))
+          expect(stillAgain.render?.pictureSet).toEqual(still.render?.pictureSet)
           const closeUp: SceneDocument = { ...doc, camera: { ...doc.camera, projection: { kind: 'orthographic', span: 0.5 } } }
           await camera.replaceDraft(closeUp, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
           const v2 = await camera.commitVersion('human')
           const nextInput = { ...input, version: v2.version, hash: v2.documentHash }
-          const clipped = await run(SCENE_STAGES.render, { scope: 'all', takeId: 'still', input: nextInput }, documentHash(still))
+          const clipped = await run(SCENE_STAGES.render, { scope: 'all', takeId: 'still', input: nextInput }, documentHash(stillAgain))
           const target = { root: library.root, assetId, stageId: SCENE_STAGES.render }
           const status = await openStage(target)
           expect(status.draft?.documentHash).toBe(documentHash(clipped))
           await expect(confirmStage(target, documentHash(clipped))).rejects.toThrow('투명 여백')
+        } else {
+          // Seven jobs so far shared one hidden window. Crash it while idle: the next job opens a new one and still renders.
+          expect(await app.evaluate(() => (globalThis as unknown as { renderWindows: number }).renderWindows)).toBe(1)
+          await app.evaluate(({ webContents }) => {
+            for (const contents of webContents.getAllWebContents()) if (contents.getURL().includes('sceneRender')) contents.forcefullyCrashRenderer()
+          })
+          await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+          const afterCrash = await run(SCENE_STAGES.render, { scope: 'all', takeId: 'still', input }, documentHash(still))
+          expect(afterCrash.render?.pictureSet).toEqual(still.render?.pictureSet)
+          expect(await app.evaluate(() => (globalThis as unknown as { renderWindows: number }).renderWindows)).toBe(2)
         }
       }
     } finally {
