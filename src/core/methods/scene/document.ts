@@ -2,7 +2,7 @@ import type { PictureSet, PictureSetFrame } from '../../../shared/assetInputs'
 import {
   SCENE_DIRECTIONS, SCENE_STAGES, type SceneCamera, type SceneClipRef, type SceneCutKey, type SceneDirectionId,
   type SceneDocument, type SceneFrame, type SceneLighting, type SceneMaterial, type SceneModel, type ScenePoint,
-  type SceneProjection, type SceneRender, type SceneRendererId, type SceneRenderInputRef, type SceneRenderSettings,
+  type SceneProjection, type SceneRender, type SceneRenderContext, type SceneRendererId, type SceneRenderInputRef, type SceneRenderSettings,
   type SceneTake, type SceneVec3, type SceneView
 } from '../../../shared/scene'
 import { isBlobRef } from '../../blobs'
@@ -220,6 +220,14 @@ export function parseSceneRendererId(value: unknown): SceneRendererId {
   return { name: asString(row.name, '렌더 실행기 이름'), version: asString(row.version, '렌더 실행기 버전') }
 }
 
+export function parseSceneRenderContext(value: unknown): SceneRenderContext {
+  const row = asRecord(value, 'WebGL 렌더 환경')
+  const webglRenderer = asString(row.webglRenderer, 'WebGL 렌더러').trim()
+  if (!webglRenderer || webglRenderer.length > 1024) throw new Error('WebGL 렌더러 이름을 확인해 주세요.')
+  if (row.pixelRatio !== 1) throw new Error('렌더 배율은 1이어야 합니다.')
+  return { webglRenderer, pixelRatio: 1, antialiasSamples: asInt(row.antialiasSamples, '안티에일리어싱 표본 수', 0) }
+}
+
 function renderPictureSet(value: unknown): PictureSet {
   const row = asRecord(value, '렌더 그림 세트')
   if (row.schemaVersion !== 1) throw new Error('렌더 그림 세트 형식 판은 1이어야 합니다.')
@@ -249,6 +257,7 @@ function render(value: unknown): SceneRender | null {
   return {
     takeId: sceneId(row.takeId, '렌더 계획 ID'), input: parseSceneRenderInput(row.input),
     settingsHash: parseSceneHash(row.settingsHash, '렌더 설정 해시'), renderer: parseSceneRendererId(row.renderer),
+    context: parseSceneRenderContext(row.context),
     pictureSet: renderPictureSet(row.pictureSet), pictureSetHash: parseSceneHash(row.pictureSetHash, '그림 세트 해시'),
     cuts: cuts.map((cut) => ({ ...parseSceneCut(cut), projection: parseSceneProjection(asRecord(cut, '렌더 컷').projection) }))
   }
