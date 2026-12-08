@@ -53,14 +53,20 @@
 .sc-line { margin: 0; min-height: calc(2 * 1.45em); }
 .sc-problem { margin-top: auto; }
 .sc-props > p { margin: 0; }
-/* 04/05 on the stage screen: the picture fills the area, the bar under it keeps one height and one set of buttons. */
-.scene-player { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+/* The controls adapt to the width of each player, including in a side-by-side comparison. */
+.scene-player { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; container-type: inline-size; }
 .scene-player > .pic { flex: 1; min-height: 0; }
-.scene-player-bar { flex: none; height: 32px; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font-size: 12px; }
+.scene-player-bar { flex: none; min-height: 32px; display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
+.scene-player-directions, .scene-player-controls { display: flex; align-items: center; gap: 6px; }
 .scene-player-label { color: #8f8f8f; font-size: 11px; }
 .scene-player-dir { min-width: 48px; justify-content: center; }
 .scene-player-onoff { min-width: 84px; }
-.scene-player-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #a3a3a3; }
+.scene-player-why { min-width: 0; line-height: 18px; overflow: hidden; text-overflow: ellipsis; color: #a3a3a3; }
+@container (max-width: 980px) {
+  .scene-player-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .scene-player-directions, .scene-player-controls { min-height: 28px; flex-wrap: wrap; gap: 4px; }
+  .scene-player-dir { min-width: 36px; padding-inline: 4px; }
+}
 .scene-render-fields { display: grid; gap: 6px; }
 
 /* 02/03 AI request and result (SceneAiCards). The value list keeps its height however many values there are. */
@@ -76,3 +82,4 @@
 /* 04/05: a compared version's set beside the shown one, each in a box of the same size. */
 .scene-compare { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .scene-render-cut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.scene-render-cut-why { min-block-size: 1lh; }

@@ -1167,7 +1167,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </>
             ) : (
               <>
-                <div className="seg" style={stripShown ? { visibility: 'hidden' } : undefined}>
+                <div className="seg" style={stripShown || (sceneRenderStage && !(waiting && result?.afterPreview)) ? { visibility: 'hidden' } : undefined}>
                   <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
                     밀어 보기
                   </button>

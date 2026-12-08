@@ -56,6 +56,9 @@ export function SceneRenderCard(p: {
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
   const cut = Math.min(frame, Math.max(0, (row?.frames.length ?? 1) - 1))
   const rerun = !!set
+  const cutWhy = scope === 'all' ? '전체 렌더는 모든 방향과 컷을 그립니다.'
+    : !set ? '작업본에 렌더 세트가 있으면 방향과 컷을 고를 수 있습니다.'
+    : row?.frames.length === 1 ? '이 방향에는 컷이 하나입니다.' : ''
   const why = p.busyWhy ?? (inputs === null ? '03 판 목록을 읽는 중입니다.'
     : error ? `03 판을 읽지 못했습니다. ${error}`
     : !input ? '03 조명과 카메라의 판을 먼저 확정해 주세요.'
@@ -122,6 +125,7 @@ export function SceneRenderCard(p: {
             </select>
           </label>
         </div>
+        <p className="hint scene-render-cut-why">{cutWhy}</p>
         <label className="paint-field">
           까닭
           <input type="text" value={reason} placeholder={rerun || scope === 'cuts' ? '다시 렌더하는 까닭' : '첫 렌더는 비워도 됩니다'}

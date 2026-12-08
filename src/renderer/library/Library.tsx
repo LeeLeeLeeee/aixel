@@ -368,7 +368,8 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const importing = method === '가져온 그림 세트'
   const modeling = method === '3D'
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
-  const glbName = glb ? glb.split(/[\/\\]/).at(-1)!.replace(/\.glb$/i, '') : ''
+  const glbFileName = glb?.split(/[\/\\]/).at(-1) ?? ''
+  const glbName = glbFileName.replace(/\.glb$/i, '')
   const paintWhy = paintSettingsProblem(kind, other?.settings)
   // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
   useEffect(() => {
@@ -466,14 +467,14 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       </div>
       <p className="hint"><span id="new-paint-hint">{paintWhy ?? '2D 그림은 색과 투명도를 자유롭게 씁니다.'}</span>{' '}
         <span id="new-3d-hint">{sceneWhy ?? '3D는 GLB 모델을 방향마다 렌더해 픽셀이나 2D 에셋의 디자인 입력으로 넘깁니다.'}</span></p>
-      {modeling ? <div className="kind-fields">
+      {modeling ? <div className="kind-fields scene-import-fields">
         <label>이름 (비우면 파일 이름)
           <input className="input" value={name} placeholder={glbName || '예: 여우'} onChange={(event) => setName(event.target.value)} />
         </label>
         <div className="pill-row">
           <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
         </div>
-        <p className="hint">{glb ? glb.split(/[\/\\]/).at(-1) : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
+        <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
         <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
         <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
           {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}

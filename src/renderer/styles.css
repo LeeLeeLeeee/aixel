@@ -462,5 +462,7 @@ h1 {
 .profile-hint { min-height: 72px; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; min-height: 330px; }
 .kind-fields .check-line { margin-top: 0; }
+.scene-import-fields .hint { min-block-size: 2lh; }
+.scene-import-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-range { width: auto; height: 30px; }
 .kind-wide { grid-column: span 2; }
