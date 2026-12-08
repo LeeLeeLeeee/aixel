@@ -490,7 +490,7 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null }: {
   stage: StageView
   text: string
   label: string
@@ -500,6 +500,8 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
   onEdit: (() => void) | null
   /** Why 직접 고치기 is off (the stage has no draft of its own yet). */
   editWhy?: string | null
+  /** 흠 14: why the last press was refused (보내기 거절), said as an error under the buttons. */
+  error?: string | null
 }): React.JSX.Element {
   return (
     <section className="card confirm-card">
@@ -515,6 +517,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
         </button>
       </div>
       {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
+      {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
     </section>
   )
 }

@@ -20,7 +20,7 @@ import { wordJosa } from '../../shared/korean'
 import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
-const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
+export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
   item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, effect: 'effect'
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { KindRequestFile } from '../../src/core/kinds/registry'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, createCharacter, listStages, openStage, setFinish, undoFinish } from '../../src/core/stages'
+import { chooseUpstream, confirmStage, createCharacter, listStages, openStage, setFinish, undoFinish } from '../../src/core/stages'
 import { takeRun } from '../../src/core/aiDraft'
 import { applyValueChange } from '../../src/core/edits'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
@@ -91,7 +91,9 @@ describe('M6a 종류 단계', () => {
     expect(opened.kindPanel).toMatchObject({ panel: 'item', finish: null, review: [] })
     expect(opened.checks?.checks.find(({ id }) => id === 'finish-run')).toMatchObject({ ok: false, level: 'block' })
     expect(opened.confirmWhy).toBe('확정을 막는 검사 문제를 고쳐 주세요.')
+    expect(opened.checks?.checks.find(({ id }) => id === 'finish-values')).toMatchObject({ ok: false, level: 'block', amount: '없음' })
 
+    await setFinish(target('05-item'), { kind: 'item', grip: { x: 1, y: 1 } }, opened.draft!.documentHash)
     const ctx = await stageContext(target('05-item'))
     await saveStageArtifacts(ctx, (await new StageStore<PixelDocument>(asset, '05-item').readDraft()).document, {
       checks: [], proposals: [], kind: { suggestedCollision: null, review: [] }
@@ -115,10 +117,46 @@ describe('M6a 종류 단계', () => {
     const finish = new StageStore<PixelDocument>(asset, '05-item')
     const draft = await finish.readDraft()
     await saveStageArtifacts(await stageContext(target('05-item')), draft.document, { checks: [], proposals: [], kind: { suggestedCollision: null, review: [] } })
-    await finish.replaceDraft(pixelDocument(32, 32, [RED, DARK]), 'human', draft.origin!, draft)
+    await finish.replaceDraft({ ...pixelDocument(32, 32, [RED, DARK]), finish: { kind: 'item', grip: null } }, 'human', draft.origin!, draft)
     const changed = await openStage(target('05-item'))
     expect(changed.checks?.checks.find(({ id }) => id === 'finish-run')).toMatchObject({ ok: false, amount: '다시 검사 필요' })
     expect(changed.kindPanel?.firstRun).toBe(false)
+  })
+
+  it('흠 14: 새 04에서 다시 시작한 05는 맞는 마무리 값을 이어받고, 맞지 않으면 실행 전으로 막습니다', async () => {
+    const { asset, target } = await make(effect)
+    const frames = new StageStore<PixelDocument>(asset, '04-frames')
+    const sixCuts = (width: number): PixelDocument => {
+      const doc = pixelDocument(width, 40, [DARK, RED])
+      return { ...doc, frames: Array.from({ length: 6 }, (_, i) => ({ ...doc.frames[0], id: `f${i + 1}`, durationMs: 80 })) }
+    }
+    await frames.createDraft(sixCuts(48), 'human', { inputs: [], startedFrom: null })
+    await frames.commitVersion('human')
+    const opened = await openStage(target('05-effect'))
+    const finish: KindFinish = { kind: 'effect', anchor: { x: 30, y: 20 }, loop: false }
+    const set = await setFinish(target('05-effect'), finish, opened.draft!.documentHash)
+    const store = new StageStore<PixelDocument>(asset, '05-effect')
+    await saveStageArtifacts(await stageContext(target('05-effect')), (await store.readDraft()).document, { checks: [], proposals: [] })
+    await confirmStage(target('05-effect'), set.draft!.documentHash)
+
+    // 04 v2 (시간만 바뀜) → 05 「04 v2에서 다시 시작」: 기준점과 반복이 그대로 갑니다.
+    const timed = sixCuts(48)
+    timed.frames[2].durationMs = 120
+    await frames.replaceDraft(timed, 'human', (await frames.readDraft()).origin!, await frames.readDraft())
+    await frames.commitVersion('human')
+    const restarted = await chooseUpstream(target('05-effect'), '04-frames', 'restart')
+    expect((await store.readDraft()).document.finish).toEqual(finish)
+    expect(restarted.checks?.checks.find(({ id }) => id === 'finish-values')?.ok).toBe(true)
+    expect(restarted.kindPanel?.firstRun).toBe(false)
+
+    // 04 v3 is narrower than the anchor: the values do not fit, so 05 must run again before it can be confirmed.
+    await frames.replaceDraft(sixCuts(24), 'human', (await frames.readDraft()).origin!, await frames.readDraft())
+    await frames.commitVersion('human')
+    const narrow = await chooseUpstream(target('05-effect'), '04-frames', 'restart')
+    expect((await store.readDraft()).document.finish ?? null).toBeNull()
+    expect(narrow.kindPanel?.firstRun).toBe(true)
+    expect(narrow.checks?.checks.find(({ id }) => id === 'finish-values')).toMatchObject({ ok: false, level: 'block' })
+    expect(narrow.confirmWhy).not.toBeNull()
   })
 
   it('이펙트 04 프레임은 02 그림을 요청한 시간의 첫 컷으로 열고, 장 수가 모자라면 확정을 막습니다', async () => {

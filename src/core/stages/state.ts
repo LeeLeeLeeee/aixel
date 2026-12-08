@@ -15,7 +15,7 @@ import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
-import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
@@ -298,6 +298,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
+  checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
@@ -306,6 +307,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * 04 프레임 holding only the copied 02 picture of a several-frame request. A one-frame request is complete as copied.
  */
 async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDocument | null): Promise<boolean> {
+  // 흠 14: a 05 draft without its values (started again from a new 04) needs 05 run again, confirmed versions or not.
+  if (draft && finishValuesCheck(ctx.def, draft.finish, draft.frames[0].id).some(({ ok }) => !ok)) return true
   if (versions > 0) return false
   // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
   if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
@@ -474,7 +477,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       return
     }
     const inputs = origin.inputs.map((input) => input.stageId === inputStageId ? change.latest : input)
-    const doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), draft?.document ?? version?.document)
+    const old = draft?.document ?? version?.document
+    let doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), old)
+    // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
+    const panel = ctx.def.kindPanel
+    if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }
     await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
   })
   return viewStage(ctx)

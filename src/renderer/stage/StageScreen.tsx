@@ -515,13 +515,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const exportStage = graph.exportStage ?? '04-touch'
   const sendable = latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id) : null
+  // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
+  const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
     if (!sendable || sending.current) return
     sending.current = true
     p.setBusy(true)
     try {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
-      p.setMessage(r.ok ? r.message : r.error)
+      setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
+      if (r.ok) p.setMessage(r.message)
     } finally {
       sending.current = false
       p.setBusy(false)
@@ -1024,6 +1027,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onConfirm={() => void sendToGame()}
               onEdit={onEditor}
               editWhy={editWhy}
+              error={sendError?.version === sendable.version ? sendError.text : null}
             />
           ) : (
             <ConfirmCard
