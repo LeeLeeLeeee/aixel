@@ -3,6 +3,10 @@ import { motionForBody, motionMatch } from './bodyMotion'
 import type { ChainSpec, MannequinPose } from './mannequin'
 import { defaultMotions, DEFAULT_POSE_PLANS, flipPose, previewFit, type DefaultMotion, type MotionDoc } from './mannequinMotion'
 import type { BodyPlanItem } from './mannequinLibrary'
+import { gaitCuts } from './gaits'
+
+/** 주먹 짚고 걷기: the forward leans tried, least first. */
+const LEANS = [45, 50, 55]
 
 const beats = (durations: number[]) => durations.map((ms, index) => ({ id: `c${index + 1}`, label: `컷 ${index + 1}`, ms }))
 
@@ -45,11 +49,22 @@ function defaultsFor(ref: BodyPlanRef): DefaultMotion[] {
     return options
   }
   if (['hand_l', 'hand_r', 'foot_l', 'foot_r'].every((id) => body.contacts.includes(id))) {
-    const crouch = { 'torso.bend': 40, 'arm_l_up.raise': -38, 'arm_r_up.raise': -38, 'arm_l_lo.bend': 14, 'arm_r_lo.bend': 14 }
-    return [add('knuckle', '주먹 짚고 걷기', [155, 125, 155, 125], mirror([
-      { ...crouch, 'leg_l_up.raise': 18, 'arm_r_up.raise': -25 },
-      { ...crouch, 'leg_r_up.raise': -10, 'leg_r_lo.bend': 22, 'arm_l_up.raise': -50 }
-    ]), { ground: 'floor', travel: 0.08, requires: ['arm_l', 'arm_r', 'leg_l', 'leg_r'] })]
+    // M12b: hands and feet step like a four-legged walk (왼 발, 왼 손, 오른 발, 오른 손), each standing one held where
+    // it landed while the body goes on by the travel. The body leans forward, arms hanging straight down and knees
+    // bent, as far as lets the standing hands and feet best reach the floor (each body's arms and legs differ). Leaning
+    // further turns an upright drawing on its side, so the lean stays within `LEANS`.
+    const travel = 0.08
+    const fit = previewFit(ref, { azimuth: 270, elevation: 0 })
+    const gait = {
+      legs: [{ chain: 'leg_l', phase: -0.125 }, { chain: 'arm_l', phase: 0.125 }, { chain: 'leg_r', phase: 0.375 }, { chain: 'arm_r', phase: 0.625 }],
+      duty: 0.75, cycle: travel * 4, reach: 0.375, lift: 0.16, toe: 10, crouch: 0
+    }
+    const lean = (deg: number) => gaitCuts(fit, gait, Array.from({ length: 4 }, () => ({ 'torso.bend': deg, 'arm_l_up.raise': deg, 'arm_r_up.raise': deg })))
+    const gap = (cuts: ReturnType<typeof lean>) => Math.max(...cuts.map((c) => c.gap))
+    const steps = LEANS.map(lean).reduce((best, cuts) => (gap(cuts) < gap(best) - 0.005 ? cuts : best))
+    return [add('knuckle', '주먹 짚고 걷기', [155, 125, 155, 125], steps.map((c) => c.pose), {
+      ground: 'floor', travel, requires: ['arm_l', 'arm_r', 'leg_l', 'leg_r']
+    })]
   }
   const swimming = chains.find((chain) => chain.kind === 'segments' && chain.name === 'body')
   if (swimming) {
