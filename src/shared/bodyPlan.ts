@@ -549,10 +549,11 @@ const RIG_PLANS: Record<string, string> = { biped: 'humanoid', quadruped: 'quadr
 
 /**
  * The plan an asset's 모형 is made on (M11b, design v4 8): `meta.bodyPlan` for a `custom` part character (its id and the
- * version it was made with), the newest 사람형 or 네발 for `biped` and `quadruped`, none otherwise.
+ * version it was made with) and for a character without a part rig that chose one with its 모형 (M12c), the newest
+ * 사람형 or 네발 for `biped` and `quadruped`, none otherwise.
  */
 export function assetBodyPlan(meta: { partRig?: string; bodyPlan?: { id: string; version: number } }): BodyPlanRef | null {
-  if (meta.partRig === 'custom') return meta.bodyPlan ? { template: meta.bodyPlan.id, templateVersion: meta.bodyPlan.version } : null
+  if (meta.partRig === 'custom' || !meta.partRig) return meta.bodyPlan ? { template: meta.bodyPlan.id, templateVersion: meta.bodyPlan.version } : null
   const id = meta.partRig ? RIG_PLANS[meta.partRig] : undefined
   const plan = id ? latestBodyPlan(id) : null
   return plan ? { template: plan.id, templateVersion: plan.version } : null
@@ -563,6 +564,17 @@ export function characterPlanProblem(plan: { id: string; version: number }): str
   if (Object.values(RIG_PLANS).includes(plan.id)) return `${plan.id}는 부위 리그 두발이나 네발로 고릅니다`
   if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} v${plan.version}입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
   return null
+}
+
+/** M12c: why a character without a part rig cannot take this plan for its 모형 (사람형 and 네발 included), or null. */
+export function modelPlanProblem(plan: { id: string; version: number }): string | null {
+  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} v${plan.version}입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
+  return null
+}
+
+/** M12c 「부위 리그 더하기」: the part rig a 모형's plan gives, as a new character would take it (사람형 두발, 네발, else 직접 구성). */
+export function rigForPlan(id: string): 'biped' | 'quadruped' | 'custom' {
+  return id === RIG_PLANS.biped ? 'biped' : id === RIG_PLANS.quadruped ? 'quadruped' : 'custom'
 }
 
 // ── 예시 ────────────────────────────────────────────────────

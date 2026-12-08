@@ -3,6 +3,7 @@
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
 import { bodyPlanFor } from './bodyPlan'
+import { fitToBox } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
   type MannequinEdit, type MannequinFit, type Vec3
@@ -21,6 +22,45 @@ export function opaqueBox(picture: { width: number; height: number; data: ArrayL
     }
   }
   return right < 0 ? null : { left, top, right, bottom }
+}
+
+/**
+ * M12c: where the body stands across: the median column of the painted cells in the box's lower half, in cell edges.
+ * A book held out, a sword tip below the feet or a tail to one side is a few columns of thin cells; the legs and the
+ * lower body are most of them, so the median stays on the body. A picture symmetric across gives the box's middle.
+ */
+export function footCenter(picture: { width: number; height: number; data: ArrayLike<number> }, box: { left: number; top: number; right: number; bottom: number }): number {
+  const columns = new Array<number>(box.right - box.left + 1).fill(0)
+  let total = 0
+  for (let y = Math.floor((box.top + box.bottom + 1) / 2); y <= box.bottom; y++) {
+    for (let x = box.left; x <= box.right; x++) {
+      if (picture.data[(y * picture.width + x) * 4 + 3] === 0) continue
+      columns[x - box.left]++
+      total++
+    }
+  }
+  // The cell at a running count (0-based), so an even count averages the two middle cells.
+  const at = (n: number): number => {
+    let seen = 0
+    for (let i = 0; i < columns.length; i++) {
+      seen += columns[i]
+      if (seen > n) return box.left + i
+    }
+    return box.right
+  }
+  return (at(Math.floor((total - 1) / 2)) + at(Math.floor(total / 2))) / 2 + 0.5
+}
+
+/**
+ * 「04에 맞추기」: the scale and floor height over the picture's painted box, and across, the model's middle over the
+ * body's (`footCenter`) instead of the box's. A picture symmetric across fits as before.
+ */
+export function fitToPicture(fit: MannequinFit, picture: { width: number; height: number; data: ArrayLike<number> }): Pick<MannequinFit, 'scale' | 'ground'> | null {
+  const box = opaqueBox(picture)
+  if (!box) return null
+  const placed = fitToBox(fit, box)
+  const across = footCenter(picture, box) - (box.left + box.right + 1) / 2
+  return { ...placed, ground: { ...placed.ground, x: Math.round((placed.ground.x + across) * 1000) / 1000 } }
 }
 
 /**

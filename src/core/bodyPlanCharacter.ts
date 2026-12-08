@@ -19,7 +19,7 @@ import { documentHash, type StageStore } from './stage'
 export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<MannequinPlanView> {
   const latest = latestBodyPlan(fit.template)
   const newer = latest && latest.version > fit.templateVersion ? latest.version : null
-  const copyWhy = asset.meta.partRig !== 'custom' || !asset.meta.bodyPlan
+  const copyWhy = (asset.meta.partRig && asset.meta.partRig !== 'custom') || !asset.meta.bodyPlan
     ? '두발, 네발 부위 리그 캐릭터는 05, 06이 앱의 사람형, 네발 부위로 정해져 있어 몸 틀을 바꾸지 않습니다. 부위를 더하려면 라이브러리에서 몸 틀을 만든 뒤 「직접 구성」으로 새 캐릭터를 만들어 주세요'
     : null
   const document = isBuiltInBodyPlan(fit.template) ? null : await readVersion(asset.lib, fit.template, fit.templateVersion).catch(() => null)

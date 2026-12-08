@@ -12,7 +12,7 @@ import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { findMotions, readMotion } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { basisOf, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
@@ -175,7 +175,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       expect(await libraryVersions(lib, 'motion', motionId)).toEqual([1])
       const saved = await readLibraryVersion(lib, 'motion', motionId, 1) as MotionDoc
       const template = templateById('humanoid-walk')!
-      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: 1, values: { ...defaultValues(template), stride: 1 } })
+      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: TEMPLATE_VERSION, values: { ...defaultValues(template), stride: 1 } })
       // Both directions built from the plans they were started with; the base plan's travel is the longer stride's.
       for (const { stage } of motions) {
         const settings = await readMotion(stage)

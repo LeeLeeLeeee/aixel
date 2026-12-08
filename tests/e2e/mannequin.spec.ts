@@ -111,7 +111,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
       await expect(page.locator('.mq-check').first()).toBeVisible()
       await expect(button('04에 맞추기')).toBeInViewport()
-      await expect(page.locator('#mq-fit-help')).toHaveText('04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.')
+      await expect(page.locator('#mq-fit-help')).toHaveText('04에 맞추기는 배율과 바닥 줄을 04 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
       await shot(page, '02-editor-opened')
 
       // Nothing moves when a part is picked.

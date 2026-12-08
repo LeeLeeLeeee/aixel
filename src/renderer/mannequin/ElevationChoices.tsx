@@ -6,11 +6,16 @@ import type { MannequinFit } from '../../shared/mannequin'
 /** M10f (design 6-3, 12-1의 1): the height angles shown side by side; the game's default is one of them. */
 export const ELEVATION_CHOICES = [20, 30, 40, 50] as const
 
-/** The model at `elevation`, rescaled to the 04 picture's painted box so only the shape differs between choices. */
+/**
+ * The model at `elevation`, rescaled to the 04 picture's painted box so only the shape differs between choices. The ground
+ * stays where it is across (M12c): turning the camera up or down moves nothing sideways, so a hand-moved 모형 keeps its place.
+ */
 export function atElevation(fit: MannequinFit, elevation: number, picture: ImageData | null): MannequinFit {
   const turned = { ...fit, view: { ...fit.view, elevation } }
   const box = picture && opaqueBox(picture)
-  return box ? { ...turned, ...fitToBox(turned, box) } : turned
+  if (!box) return turned
+  const placed = fitToBox(turned, box)
+  return { ...turned, scale: placed.scale, ground: { x: fit.ground.x, y: placed.ground.y } }
 }
 
 function draw(canvas: HTMLCanvasElement, fit: MannequinFit, picture: ImageData | null, width: number, height: number): void {
