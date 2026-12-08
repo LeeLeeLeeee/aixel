@@ -5,8 +5,9 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
+import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
-  DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_TEMPLATES, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
+  DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
@@ -35,10 +36,10 @@ function message(error: unknown): string {
 }
 
 /** 「왼 위팔 앞으로 들기 0° → 30°」, or how many values changed. */
-function poseWords(template: MotionDoc['template'], before: MannequinPose, after: MannequinPose): string {
+function poseWords(ref: BodyPlanRef, before: MannequinPose, after: MannequinPose): string {
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => (before[k] ?? 0) !== (after[k] ?? 0))
   if (changed.length !== 1) return `값 ${changed.length}개`
-  const info = poseKeys(MANNEQUIN_TEMPLATES[template]).find((k) => k.key === changed[0])
+  const info = poseKeys(bodyPlanFor(ref)).find((k) => k.key === changed[0])
   if (!info) return changed[0]
   return `${info.partLabel} ${info.label} ${numberText(before[changed[0]] ?? 0)}${info.unit} → ${numberText(after[changed[0]] ?? 0)}${info.unit}`
 }
@@ -92,7 +93,9 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const motion = doc?.kind === 'motion' ? doc : null
   const poseSet = doc?.kind === 'poses' ? doc : null
   const templateId = doc?.template ?? 'humanoid'
-  const template = MANNEQUIN_TEMPLATES[templateId]
+  const templateVersion = doc?.templateVersion ?? 1
+  const ref: BodyPlanRef = useMemo(() => ({ template: templateId, templateVersion }), [templateId, templateVersion])
+  const template = bodyPlanFor(ref)
   const part: PartDef | null = selected === ROOT ? null : partDef(template, selected) ?? null
   const partLabel = part?.label ?? ROOT_LABEL
   const partAngles = part ? part.angles : rootAngles()
@@ -188,7 +191,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
     const next = withPose(pose)
     if (!next) return setPreview(null)
     if (JSON.stringify(pose) === JSON.stringify(current)) return setPreview(null)
-    edit(next, `${where} · ${words ?? poseWords(templateId, current, pose)}`)
+    edit(next, `${where} · ${words ?? poseWords(ref, current, pose)}`)
   }
   const commitRef = useRef(commitPose)
   commitRef.current = commitPose
@@ -197,7 +200,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   const previewModel = previews.find((p) => p.assetId === previewId && p.fit.template === templateId) ?? null
   const view3d = useMemo(() => ({ azimuth: DIRECTION_AZIMUTH[sheetView.direction] ?? 270, elevation: sheetView.elevation }), [sheetView])
-  const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(templateId, view3d), [previewModel, templateId, view3d])
+  const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(ref, view3d), [previewModel, ref, view3d])
   const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: shown }), [baseFit, shown])
   const model = useMemo(() => posedModel(fit), [fit])
   const latest = useRef(fit)
@@ -222,7 +225,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
     const start = dragStart.current
     const now = latest.current
     if (!start || lockRef.current) return
-    const t = MANNEQUIN_TEMPLATES[now.template]
+    const t = bodyPlanFor(now)
     const pid = selectedRef.current === ROOT ? null : selectedRef.current
     const def = pid ? partDef(t, pid) ?? null : null
     if (modeRef.current === 'rotate') {
@@ -399,13 +402,13 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   // ── 자세 모음 칸 ──
 
-  const otherLabel = part ? otherSideLabel(templateId, part.id) : null
+  const otherLabel = part ? otherSideLabel(ref, part.id) : null
   const flipWhy = editWhy
   const copyWhy = editWhy ?? (!part ? '부위를 고르면 반대쪽으로 복사합니다.' : !otherLabel ? `${part.label}는 가운데 부위라 반대쪽이 없습니다.` : null)
-  const flip = (): void => commitPose(flipPose(templateId, current), '좌우 뒤집기')
+  const flip = (): void => commitPose(flipPose(ref, current), '좌우 뒤집기')
   const copy = (): void => {
     if (!part) return
-    const next = copyToOtherSide(templateId, current, part.id)
+    const next = copyToOtherSide(ref, current, part.id)
     if (next) commitPose(next, `${part.label} 값을 ${otherLabel}에 복사`)
   }
   const chosen = panelDoc?.poses.find((p) => p.id === listPose) ?? null

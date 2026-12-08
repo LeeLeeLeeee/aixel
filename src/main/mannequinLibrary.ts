@@ -54,7 +54,7 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   if (model && model.fit.template !== motion.template) throw new Error('동작과 캐릭터 모형의 틀이 다릅니다.')
   const view3d = { azimuth, elevation: request.elevation }
   // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
-  const fit = model ? { ...model.fit, view: view3d } : previewFit(motion.template, view3d)
+  const fit = model ? { ...model.fit, view: view3d } : previewFit(motion, view3d)
   const result = motionSheet(motion, fit, request.direction, model ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
   let folder = request.folder
   if (!folder) {

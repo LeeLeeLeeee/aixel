@@ -6,7 +6,8 @@
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
-import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
+import { bodyPlanFor } from '../../shared/bodyPlan'
+import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
@@ -64,17 +65,14 @@ export function directionTargets(fit: MannequinFit, base: Direction, directions:
 
 /** 「이 방향에서 카메라에 가까운 쪽: 오른팔」: the nearer of each left/right pair of upper limbs, by the model's depth. */
 export function nearSides(fit: MannequinFit): string[] {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const model = posedModel(fit)
   const camera = cameraFor(fit.view)
   const depth = (id: string): number | null => {
     const m = model.world.get(id)
     return m ? toScreen(fit, camera, new Vector3().setFromMatrixPosition(m)).depth : null
   }
-  const pairs = fit.template === 'humanoid'
-    ? [['arm_l_up', 'arm_r_up', '팔'], ['leg_l_up', 'leg_r_up', '다리']]
-    : [['fl_l_up', 'fl_r_up', '앞다리'], ['hl_l_thigh', 'hl_r_thigh', '뒷다리']]
-  return pairs.flatMap(([left, right, word]) => {
+  return template.sidePairs.flatMap(({ left, right, word }) => {
     const l = depth(left), r = depth(right)
     if (l === null || r === null || Math.abs(l - r) < 0.02) return []
     const near = l > r ? left : right

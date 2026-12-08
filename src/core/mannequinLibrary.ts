@@ -7,7 +7,8 @@
  */
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { MANNEQUIN_TEMPLATES, type MannequinTemplateId } from '../shared/mannequin'
+import { bodyPlanIds, latestBodyPlan } from '../shared/bodyPlan'
+import type { MannequinTemplateId } from '../shared/mannequin'
 import {
   defaultMotions, defaultPoseSet, libraryDocProblem, motionLength,
   type MannequinLibraryDoc, type MotionCut, type MotionDoc, type MotionKey, type PoseEntry, type PoseSetDoc
@@ -58,7 +59,7 @@ function pose(value: unknown, what: string): Record<string, number> {
 }
 
 function template(value: unknown, what: string): MannequinTemplateId {
-  if (value === 'humanoid' || value === 'quadruped') return value
+  if (typeof value === 'string' && latestBodyPlan(value)) return value
   throw new Error(`${what}: 모르는 틀 ${String(value)}`)
 }
 
@@ -134,7 +135,7 @@ async function newDoc(lib: Library, kind: MannequinDocKind, id: string, document
 export async function ensureMannequinDefaults(lib: Library): Promise<void> {
   const dir = join(lib.root, 'mannequin', 'poses')
   if (await exists(dir)) return
-  for (const t of Object.keys(MANNEQUIN_TEMPLATES) as MannequinTemplateId[]) await newDoc(lib, 'poses', `${t}-poses`, defaultPoseSet(t))
+  for (const t of bodyPlanIds()) await newDoc(lib, 'poses', `${t}-poses`, defaultPoseSet(t))
 }
 
 async function ids(lib: Library, kind: MannequinDocKind): Promise<string[]> {
@@ -167,7 +168,7 @@ export async function listMannequinLibrary(lib: Library): Promise<MannequinLibra
 
 /** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
 export async function startMotion(lib: Library, defaultId: string): Promise<string> {
-  const source = (Object.keys(MANNEQUIN_TEMPLATES) as MannequinTemplateId[]).flatMap(defaultMotions).find((m) => m.id === defaultId)
+  const source = bodyPlanIds().flatMap(defaultMotions).find((m) => m.id === defaultId)
   if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
   const used = new Set(await ids(lib, 'motion'))
   let n = 1

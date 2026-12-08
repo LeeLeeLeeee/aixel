@@ -1,0 +1,45 @@
+{
+  "kind": "body",
+  "id": "quadruped",
+  "label": "네발짐승",
+  "version": 1,
+  "geometry": "quadruped-v1",
+  "body": [
+    {"id": "body", "label": "몸길이", "min": 0.6, "max": 3, "value": 1.6},
+    {"id": "leg", "label": "다리 길이", "min": 0.15, "max": 1.2, "value": 0.55},
+    {"id": "neck", "label": "목 길이", "min": 0.05, "max": 0.8, "value": 0.25},
+    {"id": "head", "label": "머리 크기", "min": 0.12, "max": 0.7, "value": 0.3},
+    {"id": "muzzle", "label": "주둥이 길이", "min": 0.02, "max": 0.5, "value": 0.15},
+    {"id": "tail", "label": "꼬리 길이", "min": 0.05, "max": 1.6, "value": 0.6},
+    {"id": "depth", "label": "몸통 두께", "min": 0.15, "max": 0.8, "value": 0.35}
+  ],
+  "parts": [
+    {"id": "spine", "label": "허리", "parent": null, "side": null, "angles": [], "move": 0.05},
+    {"id": "chest", "label": "가슴", "parent": "spine", "side": null, "move": 0.05, "angles": [{"name": "bend", "label": "아래로 숙이기", "axis": "x", "sign": 1, "min": -30, "max": 30}, {"name": "side", "label": "앞쪽을 왼쪽으로", "axis": "y", "sign": 1, "min": -30, "max": 30}, {"name": "twist", "label": "왼쪽으로 비틀기", "axis": "z", "sign": -1, "min": -30, "max": 30}]},
+    {"id": "neck", "label": "목", "parent": "chest", "side": null, "angles": [{"name": "nod", "label": "숙이기", "axis": "x", "sign": 1, "min": -40, "max": 60}, {"name": "tilt", "label": "왼쪽으로 갸웃", "axis": "z", "sign": -1, "min": -40, "max": 40}, {"name": "turn", "label": "왼쪽 보기", "axis": "y", "sign": 1, "min": -80, "max": 80}], "move": 0.05},
+    {"id": "head", "label": "머리", "parent": "neck", "side": null, "angles": [{"name": "nod", "label": "숙이기", "axis": "x", "sign": 1, "min": -40, "max": 60}, {"name": "tilt", "label": "왼쪽으로 갸웃", "axis": "z", "sign": -1, "min": -40, "max": 40}, {"name": "turn", "label": "왼쪽 보기", "axis": "y", "sign": 1, "min": -80, "max": 80}], "move": 0.05},
+    {"id": "muzzle", "label": "주둥이", "parent": "head", "side": null, "angles": [], "move": 0.05},
+    {"id": "tail_1", "label": "꼬리 1", "parent": "spine", "side": null, "angles": [{"name": "raise", "label": "위로 들기", "axis": "x", "sign": 1, "min": -60, "max": 90}, {"name": "swing", "label": "끝을 왼쪽으로", "axis": "y", "sign": -1, "min": -80, "max": 80}], "move": 0.05},
+    {"id": "tail_2", "label": "꼬리 2", "parent": "tail_1", "side": null, "angles": [{"name": "raise", "label": "위로 들기", "axis": "x", "sign": 1, "min": -60, "max": 90}, {"name": "swing", "label": "끝을 왼쪽으로", "axis": "y", "sign": -1, "min": -80, "max": 80}], "move": 0.05},
+    {"id": "tail_3", "label": "꼬리 3", "parent": "tail_2", "side": null, "angles": [{"name": "raise", "label": "위로 들기", "axis": "x", "sign": 1, "min": -60, "max": 90}, {"name": "swing", "label": "끝을 왼쪽으로", "axis": "y", "sign": -1, "min": -80, "max": 80}], "move": 0.05},
+    {"id": "fl_l_up", "label": "왼 앞다리 위", "parent": "chest", "side": "l", "angles": [{"name": "raise", "label": "앞으로 들기", "axis": "x", "sign": -1, "min": -60, "max": 90}, {"name": "spread", "label": "옆으로 벌리기", "axis": "z", "sign": 1, "min": -20, "max": 45}, {"name": "twist", "label": "바깥으로 돌리기", "axis": "y", "sign": 1, "min": -90, "max": 90}], "move": 0.03},
+    {"id": "fl_r_up", "label": "오른 앞다리 위", "parent": "chest", "side": "r", "angles": [{"name": "raise", "label": "앞으로 들기", "axis": "x", "sign": -1, "min": -60, "max": 90}, {"name": "spread", "label": "옆으로 벌리기", "axis": "z", "sign": 1, "min": -20, "max": 45}, {"name": "twist", "label": "바깥으로 돌리기", "axis": "y", "sign": 1, "min": -90, "max": 90}], "move": 0.03},
+    {"id": "fl_l_lo", "label": "왼 앞다리 아래", "parent": "fl_l_up", "side": "l", "angles": [{"name": "bend", "label": "앞으로 접기", "axis": "x", "sign": -1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "fl_r_lo", "label": "오른 앞다리 아래", "parent": "fl_r_up", "side": "r", "angles": [{"name": "bend", "label": "앞으로 접기", "axis": "x", "sign": -1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "fl_l_foot", "label": "왼 앞발", "parent": "fl_l_lo", "side": "l", "angles": [{"name": "bend", "label": "뒤로 접기", "axis": "x", "sign": 1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "fl_r_foot", "label": "오른 앞발", "parent": "fl_r_lo", "side": "r", "angles": [{"name": "bend", "label": "뒤로 접기", "axis": "x", "sign": 1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "hl_l_thigh", "label": "왼 뒷허벅지", "parent": "spine", "side": "l", "angles": [{"name": "raise", "label": "앞으로 들기", "axis": "x", "sign": -1, "min": -60, "max": 90}, {"name": "spread", "label": "옆으로 벌리기", "axis": "z", "sign": 1, "min": -20, "max": 45}, {"name": "twist", "label": "바깥으로 돌리기", "axis": "y", "sign": 1, "min": -90, "max": 90}], "move": 0.03},
+    {"id": "hl_r_thigh", "label": "오른 뒷허벅지", "parent": "spine", "side": "r", "angles": [{"name": "raise", "label": "앞으로 들기", "axis": "x", "sign": -1, "min": -60, "max": 90}, {"name": "spread", "label": "옆으로 벌리기", "axis": "z", "sign": 1, "min": -20, "max": 45}, {"name": "twist", "label": "바깥으로 돌리기", "axis": "y", "sign": 1, "min": -90, "max": 90}], "move": 0.03},
+    {"id": "hl_l_shin", "label": "왼 뒷정강이", "parent": "hl_l_thigh", "side": "l", "angles": [{"name": "bend", "label": "뒤로 접기", "axis": "x", "sign": 1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "hl_r_shin", "label": "오른 뒷정강이", "parent": "hl_r_thigh", "side": "r", "angles": [{"name": "bend", "label": "뒤로 접기", "axis": "x", "sign": 1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "hl_l_foot", "label": "왼 뒷발", "parent": "hl_l_shin", "side": "l", "angles": [{"name": "bend", "label": "앞으로 접기", "axis": "x", "sign": -1, "min": 0, "max": 150}], "move": 0.03},
+    {"id": "hl_r_foot", "label": "오른 뒷발", "parent": "hl_r_shin", "side": "r", "angles": [{"name": "bend", "label": "앞으로 접기", "axis": "x", "sign": -1, "min": 0, "max": 150}], "move": 0.03}
+  ],
+  "chains": {"fl_l": ["fl_l_up", "fl_l_lo"], "fl_r": ["fl_r_up", "fl_r_lo"], "hl_l": ["hl_l_thigh", "hl_l_shin"], "hl_r": ["hl_r_thigh", "hl_r_shin"]},
+  "contacts": ["fl_l_foot", "fl_r_foot", "hl_l_foot", "hl_r_foot"],
+  "slots": {"muzzle": "head"},
+  "sidePairs": [
+    {"left": "fl_l_up", "right": "fl_r_up", "word": "앞다리"},
+    {"left": "hl_l_thigh", "right": "hl_r_thigh", "word": "뒷다리"}
+  ]
+}

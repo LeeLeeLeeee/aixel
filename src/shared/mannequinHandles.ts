@@ -2,8 +2,9 @@
  * M10a: what the 모형 editor's handles and fields turn into. A turned part becomes its angle values (clamped to the
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
+import { bodyPlanFor } from './bodyPlan'
 import {
-  JOINT_SHIFT, MANNEQUIN_TEMPLATES, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
+  JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
   type MannequinEdit, type MannequinFit, type Vec3
 } from './mannequin'
 
@@ -28,7 +29,7 @@ export function opaqueBox(picture: { width: number; height: number; data: ArrayL
  * and `stopped` says why when the range end held it.
  */
 export function ringValue(fit: MannequinFit, part: string | null, name: string, start: number, turnDeg: number, snap: boolean): { rest: MannequinFit['rest']; stopped: string | null } {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const def = part ? partDef(template, part) : null
   const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
   const key = `${part ?? 'root'}.${name}`
@@ -83,7 +84,7 @@ export function fitEdits(from: MannequinFit, to: MannequinFit): MannequinEdit[] 
 
 /** History words for edits: `왼 정강이 굽히기 40°`, `배율 38 외 1개`. */
 export function editWords(fit: MannequinFit, edits: MannequinEdit[]): string {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const one = (edit: MannequinEdit): string => {
     const [group, key] = edit.path
     if (group === 'rest') {

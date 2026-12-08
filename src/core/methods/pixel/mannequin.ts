@@ -6,8 +6,9 @@ import type { ValueChange } from '../../edits'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { canonicalJson } from '../../hash'
+import { bodyPlan, bodyPlanFor, latestBodyPlan } from '../../../shared/bodyPlan'
 import {
-  ELEVATION_RANGE, MANNEQUIN_TEMPLATES, MANNEQUIN_TEMPLATE_VERSION, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
+  ELEVATION_RANGE, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { opaqueBox } from '../../../shared/mannequinHandles'
@@ -27,14 +28,18 @@ function vec3(value: unknown, what: string): Vec3 {
 }
 
 function templateId(value: unknown, what: string): MannequinTemplateId {
-  if (value === 'humanoid' || value === 'quadruped') return value
+  if (typeof value === 'string' && latestBodyPlan(value)) return value
   throw new Error(`${what}: 모르는 틀 ${String(value)}`)
 }
 
 /** Reads `RigPartLayer.mannequin`. Values out of the template's ranges are refused, as every input refuses them. */
 export function parseMannequinFit(value: unknown, what: string): MannequinFit {
   const raw = asRecord(value, what)
-  const template = MANNEQUIN_TEMPLATES[templateId(raw.template, `${what}.template`)]
+  const id = templateId(raw.template, `${what}.template`)
+  const templateVersion = asInt(raw.templateVersion, `${what}.templateVersion`, 1)
+  // The plan of the fit's own version: a character made on v1 keeps reading v1 (design v4 2-9).
+  const template = bodyPlan(id, templateVersion)
+  if (!template) throw new Error(`${what}: ${templateVersion > latestBodyPlan(id)!.version ? '이 앱보다 새' : '이 앱에 없는'} 틀 판 ${templateVersion}입니다`)
   const check = (problem: string | null): void => {
     if (problem) throw new Error(`${what}: ${problem}`)
   }
@@ -67,7 +72,7 @@ export function parseMannequinFit(value: unknown, what: string): MannequinFit {
   const view = asRecord(raw.view, `${what}.view`)
   const fit: MannequinFit = {
     template: template.id,
-    templateVersion: asInt(raw.templateVersion, `${what}.templateVersion`, 1),
+    templateVersion,
     body, joints, extras, rest,
     view: { azimuth: finite(view.azimuth, `${what}.view.azimuth`), elevation: finite(view.elevation, `${what}.view.elevation`) },
     scale: finite(raw.scale, `${what}.scale`),
@@ -77,7 +82,6 @@ export function parseMannequinFit(value: unknown, what: string): MannequinFit {
     })()
   }
   check(viewProblem(fit.view) ?? scaleProblem(fit.scale))
-  if (fit.templateVersion > MANNEQUIN_TEMPLATE_VERSION) throw new Error(`${what}: 이 앱보다 새 틀 판 ${fit.templateVersion}입니다`)
   return fit
 }
 
@@ -113,7 +117,7 @@ function current(fit: MannequinFit, path: MannequinPath): unknown {
 }
 
 function afterProblem(fit: MannequinFit, path: MannequinPath, after: unknown): string | null {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   switch (path[0]) {
     case 'rest': return poseValueProblem(template, path[1], after)
     case 'body': return bodyValueProblem(template, path[1], after)
@@ -162,7 +166,9 @@ export { opaqueBox } from '../../../shared/mannequinHandles'
 
 /** A new model for a picture: the template's defaults, the game view's camera, scaled over the picture's opaque box. */
 export function initialFit(template: MannequinTemplateId, view: MannequinFit['view'], picture: Rgba): MannequinFit {
-  const fit: MannequinFit = { template, templateVersion: MANNEQUIN_TEMPLATE_VERSION, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+  const plan = latestBodyPlan(template)
+  if (!plan) throw new Error(`모르는 틀 ${template}`)
+  const fit: MannequinFit = { template, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
   const box = opaqueBox(picture)
   return box ? { ...fit, ...fitToBox(fit, box) } : fit
 }
