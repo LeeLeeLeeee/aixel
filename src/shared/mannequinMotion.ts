@@ -9,6 +9,7 @@ import {
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { partLowest, posedModel } from './mannequinModel'
+import type { TemplateSource } from './motionTemplates'
 
 export interface PoseEntry {
   /** Never changes (a rename keeps it). */
@@ -60,6 +61,8 @@ export interface MotionDoc {
   /** Forward (+Z) per cut for an in-place loop, 키 단위 (used when the motion becomes a rig motion). */
   travel: number
   hit: { cutId: string; chain: string } | null
+  /** M11d-2: made from a 동작 틀 with these values (design v4 6-3); a hand edit stops following them. */
+  from?: TemplateSource
 }
 
 export type MannequinLibraryDoc = PoseSetDoc | MotionDoc

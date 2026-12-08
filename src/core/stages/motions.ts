@@ -18,6 +18,7 @@ import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts } from './modelMotion'
 import { modelOptions, modelUpdate } from './modelOffer'
+import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -149,7 +150,8 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   }))
   const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick
   const models = asset.meta.partRig ? await modelOptions(asset) : undefined
-  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }) }
+  const pick = await pickInfo(asset)
+  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }) }
 }
 
 export async function openMotion(target: StageTarget): Promise<MotionView> {
@@ -298,7 +300,7 @@ export async function saveMotionPlan(target: StageTarget, plan: MotionPlan): Pro
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    if ((settings.plan.kind === 'rig') !== (plan.kind === 'rig')) throw new Error('리그 동작과 픽셀 동작의 계획을 같은 단계에서 바꿀 수 없습니다')
+    if ((settings.plan.kind === 'rig') !== (plan.kind === 'rig')) throw new Error('리그로 짓는 동작과 픽셀 동작의 계획을 같은 단계에서 바꿀 수 없습니다')
     await writeJsonAtomic(settingsPath(stage), { ...settings, plan: validatePlan(settings, plan) })
   })
   return openMotion(target)

@@ -28,9 +28,9 @@ const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor], ['
 type Screen =
   | { kind: 'library' }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus }
-  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string }
+  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
-  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string }
+  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   | { kind: 'bodyPlan'; id: string }
 
 export function App(): React.JSX.Element {
@@ -82,14 +82,17 @@ function Screens(): React.JSX.Element {
     return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onBack={() => { bodies.reload(); toLibrary() }} onChanged={bodies.reload} />
   }
   if (library && screen.kind === 'mannequinDoc') {
-    return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} onBack={toLibrary} />
+    // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
+    const from = screen.from
+    return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
+      onBack={from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null }) : toLibrary} />
   }
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
-      onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
+      onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
@@ -124,6 +127,8 @@ function Screens(): React.JSX.Element {
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
         onEditor={(stageId, issueCell) => setScreen({ kind: 'editor', assetId, stageId, issueCell })}
+        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
+        onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
       />
     )
   }
@@ -140,8 +145,8 @@ function Screens(): React.JSX.Element {
         todoFocus={screen.todoFocus}
         onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
-        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onEditor={(stageId, method) => setScreen({ kind: 'editor', assetId, stageId, method })}
+        onStage={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null })}
+        onEditor={(stageId, method, note) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}) })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
       />
     )

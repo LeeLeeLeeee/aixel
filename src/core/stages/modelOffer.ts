@@ -24,7 +24,7 @@ export async function characterModel(asset: AssetHandle, rig: { stageId?: string
     (joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined)
   const version = pinned ? await readPinned(asset, pinned) : await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = version && mannequinLayer(version.document)?.layer.mannequin
-  if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 모형 동작은 캐릭터의 모형으로 옮깁니다')
+  if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 옮깁니다')
   const direction = rig.stageId ? partsStageDirection(rig.stageId) : null
   const pictures = rig.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
   const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
@@ -34,7 +34,7 @@ export async function characterModel(asset: AssetHandle, rig: { stageId?: string
 /** Confirmed library motions of the character's 모형 template, or why there are none to offer. */
 export async function modelOptions(asset: AssetHandle): Promise<{ options: ModelMotionOption[]; why: string | null }> {
   const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
-  if (!rig) return { options: [], why: '06 부위를 확정하면 모형 동작에서 만들 수 있습니다' }
+  if (!rig) return { options: [], why: '06 부위를 확정하면 내 동작에서 만들 수 있습니다' }
   let fit: MannequinFit
   try {
     fit = (await characterModel(asset, rig)).fit
@@ -48,7 +48,7 @@ export async function modelOptions(asset: AssetHandle): Promise<{ options: Model
     { id: item.id, name: doc.name, template: fit.template, version: item.version!, cuts: doc.kind === 'motion' ? doc.cuts.length : 0 }
   ))
   const other = confirmed.length - options.length
-  return { options, why: options.length ? null : `확정한 ${bodyPlanName(fit)} 모형 동작이 없습니다${other ? `(다른 판의 동작 ${other}개는 아직 옮기지 않습니다)` : ''}. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
+  return { options, why: options.length ? null : `확정한 ${bodyPlanName(fit)} 내 동작이 없습니다${other ? `(다른 판의 동작 ${other}개는 아직 옮기지 않습니다)` : ''}. 라이브러리의 「몸, 자세, 동작」에서 동작을 판으로 확정해 주세요` }
 }
 
 /** The library motion's newest 판 when it is newer than the one the rig motion was made from. */

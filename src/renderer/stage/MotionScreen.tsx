@@ -11,6 +11,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
+import { MotionPicker } from './MotionPicker'
 import { Single, Slider } from './Picture'
 import { motionConfirmedText } from './words'
 import './stage.css'
@@ -52,10 +53,14 @@ interface Props {
   onBase: () => void
   onOpen: (stageId: string | null) => void
   onEditor: (stageId: string, cell?: RigMotionIssueCell) => void
+  /** M11d-2: a stage of the character (the 준비 상태 of 「동작 고르기」). */
+  onStage: (stageId: string) => void
+  /** M11d-2 「키 편집으로 열기」: a library motion in the key editor, shown on this character's 모형. */
+  onOpenDoc: (id: string) => void
 }
 
 export function MotionScreen(props: Props): React.JSX.Element {
-  const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen } = props
+  const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen, onStage, onOpenDoc } = props
   const runs = useAssetRuns(root, assetId)
   const [list, setList] = useState<MotionList | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -92,10 +97,12 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} onSummaryChange={refresh} />
           ) : list ? (
             <>
-              {list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
-                const created = await window.aixelMotions.fromModel({ root, assetId }, request)
-                onOpen(created.stageId)
-              }} /> : null}
+              {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
+                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
+                : list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
+                  const created = await window.aixelMotions.fromModel({ root, assetId }, request)
+                  onOpen(created.stageId)
+                }} /> : null}
               <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} onCreate={async (request) => {
                 const created = await window.aixelMotions.create({ root, assetId }, request)
                 onOpen(created.stageId)
@@ -169,23 +176,23 @@ function ModelMotion({ models, motions, onCreate }: { models: NonNullable<Motion
     suggestedName = `${baseName.slice(0, 80 - suffix.length)}${suffix}`
   }
   const name = nameOverride ?? suggestedName
-  const why = models.why ?? (busy ? '모형 동작을 컷마다 옮기는 중입니다…' : !name.trim() ? '동작 이름을 적어 주세요.' : null)
+  const why = models.why ?? (busy ? '내 동작을 컷마다 옮기는 중입니다…' : !name.trim() ? '동작 이름을 적어 주세요.' : null)
   return (
-    <form className="motion-card motion-request" aria-label="모형 동작에서" onSubmit={(event) => {
+    <form className="motion-card motion-request" aria-label="내 동작에서" onSubmit={(event) => {
       event.preventDefault()
       if (!chosen) return
       setBusy(true)
       setError(null)
       void onCreate({ motionId: chosen.id, name }).catch((reason: unknown) => setError(messageOf(reason))).finally(() => setBusy(false))
     }}>
-      <h1>모형 동작에서</h1>
-      <p className="hint">라이브러리의 모형 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 그다음은 리그 동작과 같이 다른 모델의 자세 검토, 짓기, 손질, 확정입니다.</p>
+      <h1>내 동작에서</h1>
+      <p className="hint">라이브러리의 내 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 그다음은 다른 캐릭터 동작과 같이 다른 모델의 자세 검토, 짓기, 손질, 확정입니다.</p>
       <fieldset disabled={busy || models.options.length === 0}>
-        <label>모형 동작<select className="input" value={chosen?.id ?? ''} onChange={(e) => { setMotionId(e.target.value); setNameOverride(null) }}>
+        <label>내 동작<select className="input" value={chosen?.id ?? ''} onChange={(e) => { setMotionId(e.target.value); setNameOverride(null) }}>
           {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · v{option.version} · {option.cuts}컷</option>)}
         </select></label>
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
-        <button className="btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">모형 동작으로 계획 만들기</button>
+        <button className="btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
       </fieldset>
       <p id="model-motion-why" className="hint hint-warn why-slot">{why ?? ''}</p>
       <p className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}>{error}</p>
@@ -205,9 +212,9 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
     setConflicts(left)
   }
   return (
-    <div className="motion-banner" role="group" aria-label="모형 동작의 새 판">
+    <div className="motion-banner" role="group" aria-label="내 동작의 새 판">
       <strong>앞이 바뀜</strong>
-      <span>모형 동작 「{latest.name}」 v{latest.version}이 확정됐습니다. 지금 동작은 v{view.model.version}에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
+      <span>내 동작 「{latest.name}」 v{latest.version}이 확정됐습니다. 지금 동작은 v{view.model.version}에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
           <legend>손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.</legend>
@@ -401,7 +408,7 @@ function MotionDetail({
         })
         return left
       }} />
-      {view.model?.notes.length ? <ul className="motion-model-notes" aria-label="모형 동작 알림" data-todo={needsFrames ? undefined : 'plan'} tabIndex={0}>{view.model.notes.map((note) => (
+      {view.model?.notes.length ? <ul className="motion-model-notes" aria-label="동작 알림" data-todo={needsFrames ? undefined : 'plan'} tabIndex={0}>{view.model.notes.map((note) => (
         <li key={note}>{note}</li>
       ))}</ul> : null}
       <div className="motion-layout">
@@ -467,7 +474,7 @@ function MotionDetail({
               <h2>컷 계획</h2>
               <p className="motion-description">{description}</p>
               <fieldset disabled={planWhy !== null}>
-                {view.model ? <p className="hint">모형 동작 v{view.model.version}을 {sourceLabel} v{view.sourceVersion}의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 모형 동작을 따릅니다.</p>
+                {view.model ? <p className="hint">내 동작 v{view.model.version}을 {sourceLabel} v{view.sourceVersion}의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
                   : currentPlan.kind === 'rig' ? <p className="hint">{sourceLabel}의 부위 모양과 뼈대로 컷을 만듭니다.</p> : <label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">틀을 따라 새로 그리기</option>
@@ -477,7 +484,7 @@ function MotionDetail({
                 {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 {view.model?.blocks.length ? (
                   <div>
-                    <p className="hint hint-warn">계획 검사에서 막힌 곳(팔다리가 닿지 않거나 바닥 줄에 서지 않음)입니다. 이 캐릭터의 06이나 모형 동작을 고친 뒤 「새 기준 고르기」나 새 판으로 다시 옮겨 주세요.</p>
+                    <p className="hint hint-warn">계획 검사에서 막힌 곳(팔다리가 닿지 않거나 바닥 줄에 서지 않음)입니다. 이 캐릭터의 06이나 내 동작을 고친 뒤 「새 기준 고르기」나 새 판으로 다시 옮겨 주세요.</p>
                     <ul className="motion-rig-issues" aria-label="계획 검사에서 막힌 곳">{view.model.blocks.map((text) => <li key={text}>{text}</li>)}</ul>
                   </div>
                 ) : null}

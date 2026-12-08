@@ -63,10 +63,12 @@ function registerPlans(view: MannequinEditorView): void {
   if (plans.length) registerBodyPlans(plans)
 }
 
-export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged }: MethodEditorProps & {
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note }: MethodEditorProps & {
   onNextStage: (stageId: string) => void; onMotions: () => void
   /** M11f: open a library body plan (the character's own copy), and read the library's plans again after one is made. */
   onOpenBody?: (id: string) => void; onPlansChanged?: () => void
+  /** M11d-2 (design v4 6-4): why the editor opened by itself after 04 (the fitting check did not pass). */
+  note?: string | null
 }): React.JSX.Element {
   const { root, assetId } = given
   const target = useMemo((): EditorTarget & { stageId: string } => ({ root, assetId, stageId: MANNEQUIN_STAGE }), [root, assetId])
@@ -645,7 +647,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           </div>
         </section>
         <aside className="ed-side">
-          <p id="mq-fit-help" className="dim-text mq-fit-help">{fitWhy ? `04에 맞추기 · ${fitWhy}` : '04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</p>
+          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ? `04에 맞추기 · ${fitWhy}` : '04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</p>
           <section className="ed-side-sec mq-props">
             <h2>{partLabel}</h2>
             <div className="mq-fields">{panel}</div>

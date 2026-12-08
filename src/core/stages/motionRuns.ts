@@ -540,7 +540,7 @@ export async function buildPastPoseReview(
     target, task: { kind: 'stage' }, seenDraftHash: input.seenDraftHash,
     worker: { type: 'cli', choice: { tool: rejection.tool, account: null, model: null, effort: null } }
   }, options)
-  if (prepared.generationKind !== 'rig') throw new Error('리그 동작만 자세 검토를 넘길 수 있습니다.')
+  if (prepared.generationKind !== 'rig') throw new Error('리그로 짓는 캐릭터 동작만 자세 검토를 넘길 수 있습니다.')
   if (rejection.task !== 'stage' || rejection.settingsHash !== hashJson(prepared.settings) ||
       rejection.draftHash !== (prepared.draft ? documentHash(prepared.draft.document) : null)) {
     throw new Error('검토한 뒤에 계획이나 작업본이 바뀌었습니다. 자세 검토를 다시 받아 주세요.')

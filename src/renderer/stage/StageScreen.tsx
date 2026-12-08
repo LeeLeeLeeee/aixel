@@ -54,9 +54,9 @@ export interface StageScreenProps {
   todoFocus?: TodoFocus
   onTodo: (todo: CharacterTodo) => void
   onLibrary: () => void
-  onStage: (stageId: string) => void
+  onStage: (stageId: string, note?: string) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
-  onEditor: (stageId: string, method: string) => void
+  onEditor: (stageId: string, method: string, note?: string) => void
   onMotions: () => void
 }
 
@@ -674,6 +674,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
     const r = await window.aixelRuns.cancelRun(run.runId)
     if (!r.ok) p.setMessage(r.error)
   }
+  /**
+   * M11d-2 (design v4 6-4): after 04 the model is fitted to the picture's painted box at the game's height angle (the
+   * model's first draft). A first fit that passes the fitting check opens the model stage to look and confirm; one
+   * that does not opens the editor to fit the body values by hand.
+   */
+  const fitModel = async (): Promise<void> => {
+    const model = await window.aixelStages.openStage({ ...target, stageId: MANNEQUIN_STAGE })
+    if (!model.ok || model.stage.versions.length || model.stage.state === 'upstream-changed') return
+    const overlap = model.stage.checks?.checks.find(({ id }) => id === 'mannequin-overlap')
+    if (overlap && !overlap.ok) return p.onEditor(MANNEQUIN_STAGE, graph.method, `체형 값을 손으로 맞춰 주세요. ${overlap.text}.`)
+    p.onStage(MANNEQUIN_STAGE, `04를 확정하고 모형을 04 그림에 맞췄습니다${overlap ? ` · ${overlap.text}` : ''}. 겹쳐 보고 확정해 주세요.`)
+  }
   const confirm = async (): Promise<void> => {
     if (!stage.draft) return
     p.setBusy(true)
@@ -684,6 +696,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       if (result.ok) setConfirmReason('')
       // Confirming 07 lists one 08 stage per drawn direction.
       if (result.ok && stage.def.id === DIRECTIONS_STAGE) p.onGraphChanged()
+      if (result.ok && stage.def.id === '04-touch' && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
     }
