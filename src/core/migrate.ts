@@ -687,8 +687,7 @@ export async function confirmMigrationStage(asset: AssetHandle, stageId: string,
 
 export interface MigrationRig {
   files: RigFolderFiles
-  skeleton: SkeletonJson
-  fit: RigFitJson
+  skeleton: ReturnType<typeof skeletonFromJson>
   asepritePath: string
   aseprite: Buffer
 }
@@ -709,11 +708,16 @@ async function readMigrationRig(makeDir: string, registered: string, name: strin
     const id = rigFileName(slot.part)
     parts[id] = await json<RigFolderPart>(join(folder, 'parts', `${id}.json`))
   }
-  const skeleton = await json<SkeletonJson>(join(makeDir, 'skeleton.json'))
-  if (skeleton.body !== rig.body) throw new Error('05 뼈대와 06 리그의 몸 종류가 다릅니다')
-  const fit = await json<RigFitJson>(join(makeDir, JOINTS, 'fit.json'))
+  const skeletonPath = join(makeDir, 'skeleton.json')
+  const fitPath = join(makeDir, JOINTS, 'fit.json')
+  let skeleton = skeletonFromJson(rig)
+  if (await exists(skeletonPath) && await exists(fitPath)) {
+    const source = await json<SkeletonJson>(skeletonPath)
+    if (source.body !== rig.body) throw new Error('05 뼈대와 06 리그의 몸 종류가 다릅니다')
+    skeleton = applyFit(skeletonFromJson({ ...source, slots: source.slots ?? rig.slots }), await json<RigFitJson>(fitPath))
+  }
   const asepritePath = join(folder, `${name}.aseprite`)
-  return { files: { rig, parts }, skeleton, fit, asepritePath, aseprite: await readOriginal(asepritePath, originals) }
+  return { files: { rig, parts }, skeleton, asepritePath, aseprite: await readOriginal(asepritePath, originals) }
 }
 
 async function migrateRigStages(
@@ -769,11 +773,10 @@ async function migrateRigStages(
   }
   if (differences.length) throw new MigrationDeferred(differences, notes)
 
-  const skeleton = applyFit(skeletonFromJson({ ...source.skeleton, slots: source.skeleton.slots ?? source.files.rig.slots }), source.fit)
   const joints = await confirmMigrationStage(asset, JOINTS, {
     ...doc, layers: [
       { id: 'body', kind: 'pixel', name: '04 기준 그림', visible: true, cels: { [frame.id]: { image: baseImage, x: 0, y: 0, z: 0 } } },
-      { ...layer, skeleton, parts: [], shapes: [], frames: {}, moves: [] }
+      { ...layer, skeleton: source.skeleton, parts: [], shapes: [], frames: {}, moves: [] }
     ]
   }, [versionRef(asset, touch)])
   return confirmMigrationStage(asset, PARTS, doc, [versionRef(asset, joints)])

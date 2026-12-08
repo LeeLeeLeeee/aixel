@@ -457,12 +457,6 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
   })
-  const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
-  const blocked = failedChecks.length
-  const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
-  const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
-    (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
-    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = !!ready && latest?.documentHash === hash
@@ -471,6 +465,22 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
   const state = upstream.length ? 'upstream-changed' : sameDocument && !newCandidate && !restart ? 'confirmed' :
     ready || candidates?.length ? 'review' : latest && !draft ? 'confirmed' : 'empty'
+  const migratedFinish = state === 'confirmed' && sameDocument && latest?.version === 1 && ready?.createdBy === 'tool:migrate' &&
+    artifacts.checks.some(({ id, ok }) => !ok && (id === 'finish-run' || id === 'tileFinish'))
+  if (migratedFinish) {
+    artifacts.checks = artifacts.checks.filter(({ id, ok }) => ok || (id !== 'finish-run' && id !== 'tileFinish'))
+    artifacts.checks.push({
+      id: 'migration-finish', label: '등록본에서 옮긴 마무리', level: 'notice', ok: true,
+      text: '이전할 때 등록 자료와 견준 확정판입니다. 작업본을 고치면 다시 검사해 주세요.',
+      amount: '이전 비교', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null
+    })
+  }
+  const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
+  const blocked = failedChecks.length
+  const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
+  const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
+    (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
+    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0
@@ -508,7 +518,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
     },
     checks: subject ? {
-      subject: ready ? { kind: 'draft' } : { kind: 'version', version: latest!.version },
+      subject: ready && !migratedFinish ? { kind: 'draft' } : { kind: 'version', version: latest!.version },
       documentHash: documentHash(subject), checkedAt: new Date().toISOString(), checks: artifacts.checks
     } : null,
     proposals: artifacts.proposals, activeRunId: null,

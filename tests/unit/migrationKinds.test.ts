@@ -7,6 +7,7 @@ import { libraryPaths, type Library } from '../../src/core/library'
 import { parseAsepriteForComparison } from '../../src/core/methods/pixel/aseprite'
 import { compare, prepare, survey } from '../../src/core/migration'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
+import { openStage } from '../../src/core/stages'
 import type { MigrationCommandResult, MigrationEntryRequest, MigrationSurveyResult } from '../../src/shared/migration'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -108,6 +109,42 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
     expect(prepared.heads).toEqual([{ state: 'confirmed', stageId: '04-touch', version: 1 }, { state: 'confirmed', stageId: '05-prop', version: 1 }])
     expect(comparison.results.every(({ result }) => result === 'same')).toBe(true)
     expect(await readJson(join(lib.root, ...`assets/${ID.rock}/migration/bundle/prop.json`.split('/')))).toEqual({ footprint: [1, 1], tileSize: 8, anchor: [4, 16], collision: { x: 1, y: 13, width: 6, height: 3 } })
+  })
+
+  it.skipIf(!pythonPath)('제작 설정 없이 등록한 맵의 시점과 소품·재질·타일셋 자료로 확정판을 복원합니다', async () => {
+    const lib = await tempLibrary()
+    const game = await kindsGame()
+    await Promise.all(['rock', 'stone', 'tiles'].map((name) => rm(join(game, 'art', 'make', name, 'spec.json'))))
+    const reg = join(game, 'assets', 'characters')
+    await writeJsonAtomic(join(reg, 'map', 'map.json'), { view: 'side' })
+    const tiles = join(reg, 'tiles', 'tileset.json')
+    await writeJsonAtomic(tiles, { ...await readJson(tiles) as Record<string, unknown>, materials: { upper: 'asset:stone', lower: 'words:식은 용암' } })
+
+    const material = join(reg, 'stone', 'material.json')
+    const selfSeams = ['left', 'right', 'top', 'bottom'].map((edge) => ({ edge, severity: 'pass' }))
+    const mixedSeams = [[1, 2], [2, 1]].flatMap(([from, to]) => ['horizontal', 'vertical'].map((axis) => ({
+      axis, from, to, difference: 0, inside: 0, threshold: 8, score: 0, ok: true, severity: 'pass',
+      detail: '이음새 차이가 무늬 안의 차이와 비슷합니다'
+    })))
+    const variants = solid(16, 8, STONE)
+    paste(variants, solid(2, 2, '#51586a'), 11, 3)
+    await writeFile(join(reg, 'stone', 'tiles.png'), encodePng(variants))
+    await writeJsonAtomic(join(reg, 'stone', 'asset.json'), { version: 1, kind: 'material', motions: { tiles: { frameWidth: 16, frameHeight: 8, frameCount: 1 } } })
+    await writeJsonAtomic(material, { ...await readJson(material) as Record<string, unknown>, variants: 2, seams: [selfSeams, selfSeams], mixedSeams })
+
+    const entries = await surveyed(lib, game)
+    for (const name of ['rock', 'stone', 'tiles'] as const) {
+      expect(entries.entries.find((entry) => entry.source.name === name)?.status.state).toBe('pending')
+      const { comparison } = await prepareAndCompare(request(lib, game, entries, name, ID[name]))
+      expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
+    }
+    expect(entries.entries.find((entry) => entry.source.name === 'tiles')?.source.references).toEqual([
+      { file: 'assets/characters/tiles/tileset.json', kind: 'asset', value: 'stone' }
+    ])
+    const view = await openStage({ root: lib.root, assetId: ID.rock, stageId: '05-prop' })
+    expect(view.checks?.subject).toEqual({ kind: 'version', version: 1 })
+    expect(view.checks?.checks).toContainEqual(expect.objectContaining({ id: 'migration-finish', level: 'notice', ok: true }))
+    expect(view.checks?.checks).not.toContainEqual(expect.objectContaining({ id: 'finish-run', ok: false }))
   })
 
   it.skipIf(!pythonPath)('재질과 타일셋은 05 확정값으로 옮기고, 타일셋은 먼저 옮긴 재질 에셋에 이어집니다', async () => {
@@ -288,6 +325,7 @@ describe('M7a 아이템, 벽 세트 이전', () => {
   it('벽 세트는 04 기준 틀과 05 조각으로 옮기고, 04에서 자른 조각이 등록과 다르면 등록 그림을 골라야 옮깁니다', async () => {
     const lib = await tempLibrary()
     const game = await itemsWallsGame()
+    await rm(join(game, 'art', 'make', 'stonewall', 'spec.json'))
     const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'stonewall', ITEM_ID.wall))
     expect(prepared.heads.map(({ stageId }) => stageId)).toEqual(['04-touch', '05-wall'])
     expect(comparison.results.filter(({ result }) => result !== 'same')).toEqual([])
