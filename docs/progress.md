@@ -26,6 +26,7 @@
 | M6a | 끝 (2026-12-08) | aixel 합침 9087d30(m6a/fix 05ffac3), gw 합침 6b9d1633(m6a/gw-hold 1447fdd3) | 그림 품질 둘(02가 어두운 회색을 초록·갈색으로, 06 첫 그리기 무기가 1칸 점선), 같은 시각 두 대상 이펙트 줄, 스크립트 05 결과 카드는 앱에서 못 봄 → followups |
 | M6b | 끝 (2026-12-08) | aixel 합침 23ec659(m6b/integrate 0b5f497, m6b/fix e01bd02 포함), gw 합침 8998e10a(m6b/gw-int, 방 재질 판 변경 감지 50af965d 포함) | 01 검토에 고른 벽 시안이 안 넘어감(흠 3), gw main에서 전부터 실패하던 단위 시험 둘 → codex-b가 M7a 흠과 함께 고침 |
 | M7a | 끝 (2026-12-08) | aixel 합침 f1a0caa(m7a/aixel-fix 02a7645), gw 합침 14dedf4f(m7a/gw-fix 3eb566aa + gw 시험 고침 e9f34ac1) | 원본 자료 탓으로 못 옮기는 둘(Pixel Knights knight 시트 크기, Sprite Lab test 기준 그림 없음)과 Part Lab 원본 그림의 부스러기 6개 리그는 사용자 결정. 원본 게임 이전은 M7b 결정과 함께 |
+| M7b | 가지에만 (2026-12-08) | gw m7b/strip 5df861e3(제작 화면과 도구 걷기, main 531983ea까지 합침). 리뷰(claude-a) 높음 0, 중간 4 고침 | gw main에 넣는 것은 사용자 결정(원본 게임 이전 시점, 못 옮긴 knight·test) 뒤. 넣기 전 원본 게임마다 `.workbench/character-edits/*/journal`이 비었는지 확인 |
 | M8 | 끝 (2026-12-08) | aixel 합침 b1a29b9(m8/paint b9bbccc, m8/integrate) | 없음(실제 확인 흠 하나, 03 자동 배경 지우기가 외곽선 밖에 알파를 남기던 것은 b9bbccc로 고침) |
 | M9 | 끝 (2026-12-08) | aixel 합침 5b20c5e(m9/3d 668ad4f core, m9/tools d6e64ac, m9/screen 7ab2251, m9/integrate) | 「설정 같음, 다시 렌더함」은 같은 설정이면 바이트가 같아 새 판이 안 생겨 실제로 못 봄, Kenney에서 조명 방위각 차이가 거의 안 보임 → followups. AI 3D 생성 도구(Hunyuan3D, Meshy)는 사용자 결정 |
 
@@ -102,3 +103,4 @@
 - gw combatEffectEvents: 같은 시각 두 대상이 맞으면 이펙트 줄이 마지막 대상으로 감(M6a 전부터).
 - M9 「설정 같음, 다시 렌더함」을 실제로 못 봄(같은 설정은 바이트가 같아 새 판이 안 생김). 화면 글이 필요한지 다시 볼 것.
 - M9 Kenney에서 주 조명 방위각을 바꿔도 미리보기 차이가 거의 없음(재질이나 조명 세기, 원인 미확인).
+- gw 벽 검사를 Godot 창 모드로 돌리면 인물 가림 6건 실패(W7-B012 검토부터, M7b와 무관).
