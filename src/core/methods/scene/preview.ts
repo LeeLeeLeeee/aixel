@@ -14,7 +14,7 @@ function previewPath(doc: SceneDocument, blobs: BlobStore): string {
 export async function writeScenePreview(doc: SceneDocument, blobs: BlobStore, png: Uint8Array): Promise<string> {
   const bytes = Buffer.from(png)
   const { width, height } = doc.renderSettings.canvas
-  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
       bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) {
     throw new Error(`미리보기는 ${width}×${height}px PNG여야 합니다.`)
   }

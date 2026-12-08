@@ -2,12 +2,13 @@ import { open } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import {
   SCENE_DIRECTIONS, SCENE_METHOD, SCENE_STAGES,
-  type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneView
+  type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneTake, type SceneView
 } from '../../../shared/scene'
 import { createAsset, type AssetHandle } from '../../asset'
 import type { BlobStore } from '../../blobs'
 import { readProfile, type Library } from '../../library'
-import { StageStore } from '../../stage'
+import { documentHash, StageStore } from '../../stage'
+import { sceneModelChange } from './changes'
 import { parseSceneDocument } from './document'
 import { inspectGlb, MAX_GLB_BYTES, type SceneModelInfo } from './glb'
 
@@ -67,20 +68,50 @@ async function readGlbFile(file: string): Promise<Buffer> {
   }
 }
 
+async function readSceneSource(file: string) {
+  try {
+    const bytes = await readGlbFile(file)
+    const info = inspectGlb(bytes, { decodeTextures: true })
+    openScene(info, info.defaultScene)
+    return { bytes, info }
+  } catch (error) {
+    throw new Error(`「${basename(file)}」 가져오기 실패. ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function defaultStill(): SceneTake {
+  return { id: 'still', kind: 'still', clip: null, frames: [{ takenAtMs: null, durationMs: 100 }], loop: false }
+}
+
+export async function replaceSceneModel(asset: AssetHandle, { file, baseHash }: { file: string; baseHash: string }) {
+  if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋의 01 모델을 열어 주세요.')
+  const { bytes, info } = await readSceneSource(file)
+  const stage = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
+  const removedMaterials: number[] = []
+  const removedTakes: string[] = []
+  const result = await stage.saveEdit({
+    author: 'human', baseHash, reason: 'GLB 바꿈',
+    async prepare({ document }) {
+      const { hash } = await asset.blobs.put(bytes, 'glb')
+      if (hash === document.model.blob.hash) return []
+      removedMaterials.push(...document.materials.map(({ materialIndex }) => materialIndex))
+      removedTakes.push(...document.takes.filter(({ clip }) => clip).map(({ id }) => id))
+      const takes = document.takes.filter(({ clip }) => !clip)
+      return [sceneModelChange(document, {
+        model: { ...document.model, blob: { hash, ext: 'glb' }, sceneIndex: info.defaultScene },
+        materials: [], takes: takes.length ? takes : [defaultStill()]
+      })]
+    }
+  })
+  return { documentHash: result ? documentHash(result.document) : baseHash, removedMaterials, removedTakes }
+}
+
 export async function importScene(lib: Library, { file, name, profileId }: SceneImportRequest): Promise<AssetHandle> {
   if (!name.trim()) throw new Error('새 3D 캐릭터의 이름을 적어 주세요.')
   if (profileId !== undefined && !/^[\w-]+$/.test(profileId)) throw new Error('게임 프로필을 다시 골라 주세요.')
   const profile = profileId ? await readProfile(lib, profileId) : null
   const view = profile?.camera ?? (profile?.view === 'side' ? 'side' : 'top-down')
-  let bytes: Buffer
-  let info: SceneModelInfo
-  try {
-    bytes = await readGlbFile(file)
-    info = inspectGlb(bytes, { decodeTextures: true })
-    openScene(info, info.defaultScene)
-  } catch (error) {
-    throw new Error(`「${basename(file)}」 가져오기 실패. ${error instanceof Error ? error.message : String(error)}`)
-  }
+  const { bytes, info } = await readSceneSource(file)
   return createAsset(lib, {
     kind: 'character', method: SCENE_METHOD, name: name.trim(),
     ...(profile && { profile: { gameId: profile.gameId, version: profile.version } })
@@ -99,7 +130,7 @@ export async function importScene(lib: Library, { file, name, profileId }: Scene
         canvas: { width: 128, height: 128 }, margin: { top: 4, right: 4, bottom: 4, left: 4 },
         anchor: { x: 64, y: 100 }, outline: false, toon: false
       },
-      takes: [{ id: 'still', kind: 'still', clip: null, frames: [{ takenAtMs: null, durationMs: 100 }], loop: false }],
+      takes: [defaultStill()],
       render: null
     })
     await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).createDraft(doc, 'tool:import-glb')
