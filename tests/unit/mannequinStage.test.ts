@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { Matrix4 } from 'three'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
-import { guidePng, mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addMannequin, confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../src/shared/mannequin'
-import { clampShift, clampTurn, fitEdits, followTurn, turnValues } from '../../src/shared/mannequinHandles'
-import { angleMatrix } from '../../src/shared/mannequinModel'
+import { clampShift, fitEdits, ringValue } from '../../src/shared/mannequinHandles'
+import { angleFrame, angleMatrix, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
 import type { RigBody } from '../../src/shared/stageSetup'
 import { DARK, RED, tempLibrary } from './helpers'
@@ -127,32 +127,83 @@ describe('모형 단계 (M10a)', () => {
   })
 })
 
+const SIDE: MannequinFit = {
+  template: 'humanoid', templateVersion: 1, body: {}, joints: {}, extras: [], rest: {},
+  view: { azimuth: 270, elevation: 0 }, scale: 40, ground: { x: 32, y: 60 }
+}
+
 describe('모형 손잡이', () => {
-  it('부위를 돌린 회전에서 각도 값을 그대로 읽어 낸다 (왼쪽, 오른쪽)', () => {
-    const template = MANNEQUIN_TEMPLATES.humanoid
-    for (const id of ['arm_l_up', 'arm_r_up', 'torso', 'leg_r_lo']) {
-      const def = template.parts.find((p) => p.id === id)!
-      const values = Object.fromEntries(def.angles.map((a, i) => [a.name, Math.round((a.min + a.max) / 2 + (i + 1) * 7) % Math.max(1, a.max) || 5]))
-      const rotation = angleMatrix(def.angles, def.side, (name) => values[name])
-      const read = turnValues(def.angles, def.side, rotation)
-      for (const a of def.angles) expect(read[a.name]).toBeCloseTo(values[a.name], 6)
+  /**
+   * What the rotate ring does to the part: the stand-in sits on the angle's frame and turns `deg` about the angle's
+   * axis there. The part's frame in its parent's frame after that turn, worked out from the old pose.
+   */
+  function turnedLocal(fit: MannequinFit, id: string, name: string, deg: number): Matrix4 {
+    const model = posedModel(fit)
+    const def = model.template.parts.find((p) => p.id === id)!
+    const axis = def.angles.find((a) => a.name === name)!.axis
+    const frame = angleFrame(fit, model, fit.rest, id, name)
+    const rad = (deg * Math.PI) / 180
+    const turn = axis === 'x' ? new Matrix4().makeRotationX(rad) : axis === 'y' ? new Matrix4().makeRotationY(rad) : new Matrix4().makeRotationZ(rad)
+    const world = frame.clone().multiply(turn).multiply(frame.clone().invert()).multiply(model.world.get(id)!)
+    return parentFrame(fit, model, fit.rest, id).invert().multiply(world)
+  }
+  const localOf = (fit: MannequinFit, id: string): Matrix4 => {
+    const model = posedModel(fit)
+    return parentFrame(fit, model, fit.rest, id).invert().multiply(model.world.get(id)!)
+  }
+  const near = (a: Matrix4, b: Matrix4): void => a.elements.forEach((v, i) => expect(v).toBeCloseTo(b.elements[i], 6))
+
+  it('링은 고른 각도 하나만 바꾸고, 부위는 손잡이가 돈 만큼 돈다 (90°를 넘을 때, 100°에서 시작할 때, 왼쪽과 오른쪽)', () => {
+    for (const id of ['arm_l_up', 'arm_r_up']) {
+      for (const [from, deg] of [[80, 20], [100, 15], [100, -15], [120, 30]]) {
+        const fit = { ...SIDE, rest: { [`${id}.spread`]: from, [`${id}.raise`]: 30, [`${id}.twist`]: -20 } }
+        const angle = MANNEQUIN_TEMPLATES.humanoid.parts.find((p) => p.id === id)!.angles.find((a) => a.name === 'spread')!
+        const mirror = id === 'arm_r_up' ? -1 : 1
+        const turned = angle.sign * mirror * deg
+        const { rest, stopped } = ringValue(fit, id, 'spread', from, turned, false)
+        expect(stopped).toBeNull()
+        expect(rest).toEqual({ ...fit.rest, [`${id}.spread`]: from + deg })
+        // The pose the new value makes is the one the turned handle shows.
+        near(localOf({ ...fit, rest }, id), turnedLocal(fit, id, 'spread', turned))
+      }
+    }
+    // The other angles of a limb turn about their own frames too.
+    for (const [id, name] of [['arm_l_up', 'raise'], ['arm_r_up', 'twist'], ['torso', 'side'], ['leg_r_up', 'twist']]) {
+      const fit = { ...SIDE, rest: { [`${id}.raise`]: 40, [`${id}.spread`]: 60, [`${id}.bend`]: 20 } }
+      const angle = MANNEQUIN_TEMPLATES.humanoid.parts.find((p) => p.id === id)!.angles.find((a) => a.name === name)!
+      const mirror = id.includes('_r_') && angle.axis !== 'x' ? -1 : 1
+      const { rest } = ringValue(fit, id, name, fit.rest[`${id}.${name}`] ?? 0, angle.sign * mirror * 10, false)
+      near(localOf({ ...fit, rest }, id), turnedLocal(fit, id, name, angle.sign * mirror * 10))
     }
   })
 
-  it('범위를 넘은 손잡이 값은 끝에서 멈추고 까닭을 말한다', () => {
-    const fit: MannequinFit = {
-      template: 'humanoid', templateVersion: 1, body: {}, joints: {}, extras: [], rest: {},
-      view: { azimuth: 270, elevation: 0 }, scale: 40, ground: { x: 32, y: 60 }
-    }
-    const { rest, stopped } = clampTurn(fit, 'leg_l_lo', { bend: 170 })
+  it('Shift면 5°씩, 범위를 넘으면 끝에서 멈추고 까닭을 말한다', () => {
+    expect(ringValue(SIDE, 'arm_l_up', 'spread', 100, 12.3, true).rest['arm_l_up.spread']).toBe(110)
+    expect(ringValue(SIDE, 'arm_l_up', 'spread', 100, 12.3, false).rest['arm_l_up.spread']).toBe(112)
+    const { rest, stopped } = ringValue(SIDE, 'leg_l_lo', 'bend', 140, 30, false)
     expect(rest['leg_l_lo.bend']).toBe(150)
     expect(stopped).toContain('0–150°')
+    expect(ringValue(SIDE, null, 'yaw', 170, 30, true).rest['root.yaw']).toBe(180)
     expect(clampShift({ x: 0.3, y: 0, z: -0.01 })).toEqual({ shift: { x: 0.15, y: 0, z: -0.01 }, stopped: true })
-    const edits = fitEdits(fit, { ...fit, rest, scale: 41 })
+    const edits = fitEdits(SIDE, { ...SIDE, rest, scale: 41 })
     expect(edits.map(({ path }) => path.join('.'))).toEqual(['rest.leg_l_lo.bend', 'scale'])
     expect(new Matrix4().identity().equals(angleMatrix([], null, () => 0))).toBe(true)
-    // Pulled on past 150°, the rotation reads −150° (210° round); followed from 170° it stays past the end.
-    expect(followTurn({ bend: -150 }, { bend: 170 })).toEqual({ bend: 210 })
-    expect(clampTurn(fit, 'leg_l_lo', followTurn({ bend: -150 }, { bend: 170 })).rest['leg_l_lo.bend']).toBe(150)
+  })
+})
+
+describe('모형 검사', () => {
+  const picture = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }
+  const canvas = (fit: MannequinFit) => mannequinChecks(fit, picture).find(({ id }) => id === 'canvas')!
+
+  it('캔버스 안, 일부 밖, 전부 밖을 모형이 그려지는 자리로 가린다', () => {
+    expect(canvas(SIDE)).toMatchObject({ ok: true, level: 'block', text: '모형이 캔버스 안에 있습니다' })
+    const partly = canvas({ ...SIDE, ground: { x: 0, y: 60 } })
+    expect(partly.ok).toBe(false)
+    expect(partly.text).toMatch(/^모형이 캔버스 밖으로 \d+칸 나갑니다/)
+    // The review's case: moved 2 heights forward, the whole figure is off the 64×64 canvas.
+    const gone = canvas({ ...SIDE, rest: { 'root.z': 2 } })
+    expect(gone.ok).toBe(false)
+    expect(gone.text).toContain('모형 전체가 캔버스 밖에 있습니다')
+    expect(canvas({ ...SIDE, rest: { 'root.y': 2 } }).text).toContain('모형 전체가 캔버스 밖에 있습니다')
   })
 })

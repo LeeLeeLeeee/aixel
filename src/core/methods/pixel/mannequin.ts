@@ -11,7 +11,7 @@ import {
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { opaqueBox } from '../../../shared/mannequinHandles'
-import { fitToBox, guideRgba, partMask, posedModel, projectJoints, type PartMask } from '../../../shared/mannequinModel'
+import { fitToBox, guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 
 function finite(value: unknown, what: string): number {
@@ -172,48 +172,73 @@ export interface MannequinCheck {
   text: string
 }
 
+/** Above this many cells the outside count comes from the projected box alone (a model far bigger than any canvas). */
+const MASK_LIMIT = 4_000_000
+
 /**
  * How the rest pose lies over the 04 picture (알림), and the one check that stops confirming: the model leaves the
- * canvas.
+ * canvas. The mask is drawn over the canvas and the model's projected box together, so a model wholly off the canvas
+ * still counts every cell.
  */
 export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
   const model = posedModel(fit)
-  const pad = 64
-  // Drawn on a wider canvas so cells past the edge are seen.
-  const wide = partMask({ ...fit, ground: { x: fit.ground.x + pad, y: fit.ground.y + pad } }, model, picture.width + pad * 2, picture.height + pad * 2)
-  let outside = 0
-  let both = 0
-  let either = 0
+  const bounds = screenBounds(fit, model)
+  // Cells whose centres the box reaches (the mask draws a cell when the model covers its centre).
+  const box0 = { left: Math.ceil(bounds.left - 0.5), right: Math.floor(bounds.right - 0.5), top: Math.ceil(bounds.top - 0.5), bottom: Math.floor(bounds.bottom - 0.5) }
+  const left = Math.min(0, box0.left), top = Math.min(0, box0.top)
+  const width = Math.max(picture.width - 1, box0.right) - left + 1
+  const height = Math.max(picture.height - 1, box0.bottom) - top + 1
+  const canvasText = (outside: number, inside: number): MannequinCheck => ({
+    id: 'canvas', level: 'block', ok: outside === 0,
+    text: outside === 0 ? '모형이 캔버스 안에 있습니다'
+      : inside === 0 ? '모형 전체가 캔버스 밖에 있습니다. 몸 전체 옮기기, 배율, 바닥 기준점을 고쳐 주세요'
+        : `모형이 캔버스 밖으로 ${outside}칸 나갑니다. 배율이나 바닥 기준점을 고쳐 주세요`
+  })
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width * height > MASK_LIMIT) {
+    const inside = box0.right >= 0 && box0.bottom >= 0 && box0.left < picture.width && box0.top < picture.height ? 1 : 0
+    return [canvasText(1, inside)]
+  }
+  const mask = partMask({ ...fit, ground: { x: fit.ground.x - left, y: fit.ground.y - top } }, model, width, height)
+  let outside = 0, inside = 0, onPicture = 0
   let mTop = Infinity, mBottom = -1
-  for (let y = 0; y < wide.height; y++) {
-    for (let x = 0; x < wide.width; x++) {
-      const m = wide.cells[y * wide.width + x] > 0
-      const px = x - pad, py = y - pad
-      const inside = px >= 0 && py >= 0 && px < picture.width && py < picture.height
-      if (m && !inside) outside++
-      if (m) {
-        mTop = Math.min(mTop, py)
-        mBottom = Math.max(mBottom, py)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!mask.cells[y * width + x]) continue
+      const px = x + left, py = y + top
+      if (px < 0 || py < 0 || px >= picture.width || py >= picture.height) {
+        outside++
+        continue
       }
-      const p = inside && picture.data[(py * picture.width + px) * 4 + 3] > 0
-      if (m && p) both++
-      if (m || p) either++
+      inside++
+      mTop = Math.min(mTop, py)
+      mBottom = Math.max(mBottom, py)
+      if (picture.data[(py * picture.width + px) * 4 + 3] > 0) onPicture++
     }
   }
+  const checks: MannequinCheck[] = [canvasText(outside, inside)]
+  // How much of the model lies on painted cells. The model is a thin figure under the clothes, hair and tools, so the
+  // share of the picture it covers says little; the share of the model off the picture shows a wrong view or joint.
+  const share = inside ? Math.round((onPicture / inside) * 100) : 0
+  checks.push({ id: 'overlap', level: 'warn', ok: share >= ON_PICTURE_MIN,
+    text: share >= ON_PICTURE_MIN ? `모형 칸의 ${share}%가 04 그림 위에 있습니다`
+      : `모형 칸의 ${share}%만 04 그림 위에 있습니다. 보는 방향, 배율, 관절 위치를 확인해 주세요` })
   const box = opaqueBox(picture)
-  const checks: MannequinCheck[] = [{
-    id: 'canvas', level: 'block', ok: outside === 0,
-    text: outside === 0 ? '모형이 캔버스 안에 있습니다' : `모형이 캔버스 밖으로 ${outside}칸 나갑니다. 배율이나 바닥 기준점을 고쳐 주세요`
-  }]
-  checks.push({ id: 'overlap', level: 'warn', ok: true, text: `04 그림과 겹침 ${either ? Math.round((both / either) * 100) : 0}%` })
   if (box && mBottom >= 0) {
-    const top = mTop - box.top
-    const bottom = mBottom - box.bottom
-    checks.push({ id: 'top', level: 'warn', ok: Math.abs(top) <= 1, text: top === 0 ? '머리 꼭대기가 04와 같은 줄' : `머리 꼭대기가 04보다 ${Math.abs(top)}칸 ${top < 0 ? '위' : '아래'}` })
-    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottom) <= 1, text: bottom === 0 ? '발 줄이 04와 같은 줄' : `발 줄이 04보다 ${Math.abs(bottom)}칸 ${bottom < 0 ? '위' : '아래'}` })
+    const topDiff = mTop - box.top
+    const bottomDiff = mBottom - box.bottom
+    checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 04와 같은 줄' : `머리 꼭대기가 04보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
+    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? '발 줄이 04와 같은 줄' : `발 줄이 04보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
   }
   return checks
 }
+
+/**
+ * 그림 위 모형: below this share of model cells on painted cells the check reads as a notice to look at. It measures
+ * the model on the picture, not the overlap both ways: the model is a thin figure under drawn clothes, hair and tools,
+ * so even a fitted model covers only about a third of the painted cells (wick 27%, mouse 36% overlap) while 75–82% of
+ * its own cells lie on paint.
+ */
+export const ON_PICTURE_MIN = 70
 
 export interface GuideOptions {
   joints: boolean

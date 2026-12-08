@@ -425,7 +425,7 @@ async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<Stage
   const picture = await body(ctx.asset, doc)
   return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
     ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),
-    label: { canvas: '캔버스 안', overlap: '04와 겹침', top: '머리 줄', bottom: '발 줄' }[check.id],
+    label: { canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄' }[check.id],
     frameId: doc.frames[0].id
   }))
 }

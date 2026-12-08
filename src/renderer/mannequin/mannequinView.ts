@@ -1,6 +1,7 @@
 /**
  * M10a 모형 편집기의 3D 보기: the posed model as plain meshes, an orthographic camera that orbits it, and one
  * TransformControls on a stand-in object for the chosen part. The editor turns the stand-in into clamped values.
+ * A rotate handle shows one ring for one angle; the editor reads how far it turned.
  */
 import {
   AmbientLight, BoxGeometry, CapsuleGeometry, Color, DirectionalLight, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
@@ -19,13 +20,20 @@ export interface Gizmo {
   mode: 'rotate' | 'translate'
   /** Where the stand-in sits (the part's frame, or the root's). */
   world: Matrix4
-  /** Rotate rings shown: only the axes the part turns about. */
+  /** Rotate rings shown: the one axis the chosen angle turns about. */
   axes: { x: boolean; y: boolean; z: boolean }
+}
+
+/** How far the rotate ring turned since the drag began, about which local axis, and whether Shift is held. */
+export interface RingTurn {
+  axis: 'x' | 'y' | 'z' | null
+  degrees: number
+  snap: boolean
 }
 
 export interface ViewEvents {
   dragStart(): void
-  drag(standIn: Object3D): void
+  drag(standIn: Object3D, turn: RingTurn): void
   dragEnd(): void
 }
 
@@ -78,7 +86,16 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
     if (dragging) events.dragStart()
     else events.dragEnd()
   })
-  controls.addEventListener('objectChange', () => events.drag(standIn))
+  // Shift is read before the handle's own pointer listener runs (capture on window), so the step applies to this move.
+  let shift = false
+  const readShift = (event: PointerEvent | KeyboardEvent): void => { shift = event.shiftKey }
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'keyup'] as const) window.addEventListener(type, readShift, true)
+  controls.addEventListener('objectChange', () => {
+    const axis = controls.axis === 'X' || controls.axis === 'Y' || controls.axis === 'Z' ? controls.axis.toLowerCase() as 'x' | 'y' | 'z' : null
+    // rotationAngle is set on the controls during a drag but missing from three's types: read through unknown.
+    const radians = (controls as unknown as { rotationAngle: number }).rotationAngle
+    events.drag(standIn, { axis, degrees: (radians * 180) / Math.PI, snap: shift })
+  })
   controls.addEventListener('change', () => render())
 
   let size = { width: 1, height: 1 }
@@ -163,10 +180,11 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
       controls.showZ = gizmo.mode === 'translate' || gizmo.axes.z
       render()
     },
-    /** Sets the stand-in to the clamped place, so the handle stops at the range end. */
-    holdStandIn(world: Matrix4): void {
-      world.decompose(standIn.position, standIn.quaternion, new Vector3())
-      standIn.updateMatrixWorld(true)
+    /** Where a model point shows on the canvas, in CSS pixels from its top left. */
+    project(point: Vector3): { x: number; y: number } {
+      camera.updateMatrixWorld()
+      const p = point.clone().project(camera)
+      return { x: ((p.x + 1) / 2) * size.width, y: ((1 - p.y) / 2) * size.height }
     },
     /** The part under a click, or null. */
     pick(clientX: number, clientY: number): string | null {
@@ -187,6 +205,7 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
       render()
     },
     dispose(): void {
+      for (const type of ['pointerdown', 'pointermove', 'keydown', 'keyup'] as const) window.removeEventListener(type, readShift, true)
       controls.detach()
       controls.dispose()
       renderer.dispose()

@@ -29,3 +29,18 @@
 .mq-range { font-size: 11px; text-align: end; white-space: nowrap; }
 .mq-problem { flex: none; }
 .mq-check { margin: 0; font-size: 12px; padding: 4px 10px; }
+.mq-rings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 4px 4px; }
+.mq-rings > .dim-text { font-size: 11px; margin-right: 2px; }
+.mq-ring-label {
+  position: absolute; pointer-events: none; padding: 2px 6px; border-radius: 4px; white-space: nowrap;
+  background: rgba(20, 22, 27, 0.85); color: #ffffff; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+/* Narrow windows (down to the 900px minimum): every column shrinks so the fields and 판 확정 stay on screen. */
+.ed-app.mq-app { min-width: 0; }
+@media (max-width: 1279px) {
+  .mq-body { grid-template-columns: 150px minmax(0, 1fr) 280px; }
+  .mq-center { grid-template-rows: minmax(0, 1fr) 220px 39px 39px 32px; }
+  .mq-overlay { gap: 10px; padding: 8px; }
+  .mq-app .ed-head-right { min-width: 0; }
+  .mq-app .ed-state { width: auto; min-width: 0; flex: 1 1 auto; }
+}

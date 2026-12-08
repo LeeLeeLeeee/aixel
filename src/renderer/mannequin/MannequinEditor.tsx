@@ -5,22 +5,35 @@ import {
   DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
-import { clampRootMove, clampShift, clampTurn, editWords, fitEdits, followTurn, opaqueBox, turnValues } from '../../shared/mannequinHandles'
-import { fitToBox, guideRgba, jointPosition, parentFrame, partLocal, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
+import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
+import { angleFrame, fitToBox, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import type { StageView } from '../../shared/stages'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
-import { createMannequinView, type MannequinView, type Orbit } from './mannequinView'
+import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 
 const ROOT = 'root'
-/** The zoomed overlay box keeps this size whatever the canvas size: nothing around it moves. */
+/** The zoomed overlay box keeps this size whatever the canvas size (smaller in a narrow window): nothing around it moves. */
 const ZOOM_BOX = 256
+const ZOOM_BOX_NARROW = 160
+const NARROW = '(max-width: 1279px)'
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches)
+  useEffect(() => {
+    const query = window.matchMedia(NARROW)
+    const change = (): void => setNarrow(query.matches)
+    query.addEventListener('change', change)
+    return () => query.removeEventListener('change', change)
+  }, [])
+  return narrow
+}
 const DIRECTION_WORDS: Record<string, string> = { s: '앞', sw: '왼앞', w: '왼옆', nw: '왼뒤', n: '뒤', ne: '오른뒤', e: '오른옆', se: '오른앞' }
 
 function message(error: unknown): string {
@@ -32,8 +45,6 @@ interface DragStart {
   parent: Matrix4
   at: Vector3
   standIn: Vector3
-  /** The handle's angles as pulled so far, not clamped (whole turns followed). */
-  turn: Record<string, number>
 }
 
 export function MannequinEditor({ target: given, onBack, onStage }: MethodEditorProps): React.JSX.Element {
@@ -48,6 +59,9 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   const [preview, setPreview] = useState<MannequinFit | null>(null)
   const [selected, setSelected] = useState<string>(ROOT)
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
+  /** The angle the rotate ring turns (one ring per angle); null means the part's first angle. */
+  const [ring, setRing] = useState<string | null>(null)
+  const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
   const [overPicture, setOverPicture] = useState(true)
   const [showJoints, setShowJoints] = useState(true)
@@ -63,6 +77,8 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   const latest = useRef<MannequinFit | null>(null)
   const reading = useRef(0)
   const focus = useFocusCount()
+  const narrow = useNarrow()
+  const zoomBox = narrow ? ZOOM_BOX_NARROW : ZOOM_BOX
 
   const fit = preview ?? view?.fit ?? null
   latest.current = fit
@@ -70,6 +86,8 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   const model = useMemo(() => fit ? posedModel(fit) : null, [fit])
   const part: PartDef | null = template && selected !== ROOT ? template.parts.find(({ id }) => id === selected) ?? null : null
   const partLabel = part?.label ?? ROOT_LABEL
+  const partAngles = template ? part ? part.angles : rootAngles() : []
+  const ringAngle = partAngles.find((a) => a.name === ring) ?? partAngles[0] ?? null
 
   const publish = useCallback(async (snapshot?: MannequinEditorView): Promise<void> => {
     const read = ++reading.current
@@ -172,7 +190,10 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   const modeRef = useRef(mode)
   modeRef.current = mode
 
-  const onDrag = useCallback((standIn: Object3D): void => {
+  const ringRef = useRef(ringAngle?.name ?? null)
+  ringRef.current = ringAngle?.name ?? null
+
+  const onDrag = useCallback((standIn: Object3D, turned: RingTurn): void => {
     const start = dragStart.current
     const now = latest.current
     if (!start || !now) return
@@ -182,18 +203,13 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
     standIn.updateMatrixWorld(true)
     const local = start.parent.clone().invert().multiply(standIn.matrixWorld)
     if (modeRef.current === 'rotate') {
-      const raw = followTurn(turnValues(def ? def.angles : rootAngles(), def ? def.side : null, local), start.turn)
-      start.turn = raw
-      const { rest, stopped } = clampTurn(now, id, raw)
-      const next = { ...now, rest }
-      setPreview(next)
+      // The ring turns one angle about its own axis: only that value moves, from where it was when the drag began.
+      const name = ringRef.current
+      const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
+      if (!name || !angle || turned.axis !== angle.axis) return
+      const { rest, stopped } = ringValue(now, id, name, start.fit.rest[`${id ?? ROOT}.${name}`] ?? 0, turned.degrees, turned.snap)
+      setPreview({ ...now, rest })
       setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
-      // The handle stays at the range end.
-      const nextModel = posedModel(next)
-      const geometry = def ? nextModel.parts.find((p) => p.id === def.id) : null
-      const world = def && geometry ? start.parent.clone().multiply(partLocal(def, geometry, next.rest, next.joints)) : parentFrame(next, nextModel, next.rest, null)
-      const turned = new Matrix4().extractRotation(world)
-      viewer.current?.holdStandIn(new Matrix4().makeTranslation(standIn.position.x, standIn.position.y, standIn.position.z).multiply(turned))
       return
     }
     const moved = new Vector3().setFromMatrixPosition(standIn.matrixWorld)
@@ -227,11 +243,9 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
         const geometry = id ? posed.parts.find((p) => p.id === id) : undefined
         const at = def && geometry ? jointPosition(def, geometry, now.rest, now.joints) : new Vector3()
         const standIn = new Vector3().setFromMatrixPosition(def && geometry ? posed.world.get(def.id) ?? new Matrix4() : parent)
-        const prefix = id ?? ROOT
-        const turn = Object.fromEntries((def ? def.angles : rootAngles()).map((a) => [a.name, now.rest[`${prefix}.${a.name}`] ?? 0]))
-        dragStart.current = { fit: now, parent, at, standIn, turn }
+        dragStart.current = { fit: now, parent, at, standIn }
       },
-      drag: (standIn) => onDrag(standIn),
+      drag: (standIn, turned) => onDrag(standIn, turned),
       dragEnd: () => {
         dragStart.current = null
         const now = latest.current
@@ -239,7 +253,10 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
       }
     })
     viewer.current = created
-    const resize = (): void => created.resize(box.clientWidth, box.clientHeight)
+    const resize = (): void => {
+      created.resize(box.clientWidth, box.clientHeight)
+      setViewSize({ width: box.clientWidth, height: box.clientHeight })
+    }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(box)
@@ -257,12 +274,21 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   useEffect(() => {
     const v = viewer.current
     if (!v || !fit || !model) return
-    v.setGizmo(gizmoFor(fit, model, selected, mode, busy))
-  }, [fit, model, selected, mode, busy])
+    v.setGizmo(gizmoFor(fit, model, selected, mode, busy, ringAngle?.name ?? null))
+  }, [fit, model, selected, mode, busy, ringAngle])
+
+  // The chosen angle's name and value beside its ring, moving with the drag.
+  const [ringLabel, setRingLabel] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const v = viewer.current
+    if (!v || !fit || !model || mode !== 'rotate' || !ringAngle || busy) return setRingLabel(null)
+    const at = new Vector3().setFromMatrixPosition(angleFrame(fit, model, fit.rest, selected === ROOT ? null : selected, ringAngle.name))
+    setRingLabel(v.project(at))
+  }, [fit, model, selected, mode, busy, ringAngle, orbit, viewSize])
 
   // ── 04 겹쳐 보기 ──
 
-  const zoom = view ? Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(view.canvas.width, view.canvas.height)))) : 4
+  const zoom = view ? Math.max(1, Math.min(4, Math.floor(zoomBox / Math.max(view.canvas.width, view.canvas.height)))) : 4
   useEffect(() => {
     if (!view || !fit || !model) return
     const { width, height } = view.canvas
@@ -331,6 +357,14 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
     <>
       {angleKeys.length ? <div className="mq-group">
         <span className="mq-group-label">돌리기 · 4-6 범위</span>
+        <div className="mq-rings" role="group" aria-label="손잡이로 돌릴 각도">
+          <span className="dim-text">손잡이</span>
+          {partAngles.map((a) => (
+            <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={a.name === ringAngle?.name}
+              style={{ background: a.name === ringAngle?.name ? '#404040' : 'transparent', color: a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
+              onClick={() => { setRing(a.name); setMode('rotate') }}>{a.label}</button>
+          ))}
+        </div>
         {angleKeys.map((k) => (
           <div key={k.key} className="mq-row">
             <NumberField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} unit="°" {...fieldProps}
@@ -453,7 +487,7 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   const depth = (def: PartDef): number => def.parent && template ? 1 + depth(template.parts.find((p) => p.id === def.parent) ?? { ...def, parent: null }) : 1
 
   return (
-    <div className="app ed-app sc-app" onKeyDown={key}>
+    <div className="app ed-app sc-app mq-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={onBack}>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 보기</button>}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
@@ -463,7 +497,7 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
         <nav className="mq-parts" aria-label="부위">
           <span className="mq-group-label">부위 · {template?.label ?? ''}</span>
           {[{ id: ROOT, label: ROOT_LABEL, level: 0 }, ...(template?.parts ?? []).map((def) => ({ id: def.id, label: def.label, level: depth(def) }))].map((row) => (
-            <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} style={{ paddingLeft: 8 + row.level * 10,
+            <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} style={{ paddingLeft: 8 + row.level * (narrow ? 4 : 10),
               background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
               onClick={() => { setSelected(row.id); setProblem(null) }}>
               <span>{row.label}</span>
@@ -498,8 +532,11 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
               }}
               onPointerCancel={() => { turn.current = null }}
               onWheel={(e) => setOrbit((o) => ({ ...o, zoom: Math.max(0.3, Math.min(8, o.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }))} />
-            <span className="sc-view-label">{partLabel} · {mode === 'rotate' ? '돌리기' : part ? '관절 옮기기' : '몸 옮기기'}</span>
-            <span className="sc-view-note">빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 손잡이를 끌면 범위 끝에서 멈춥니다.</span>
+            {ringLabel && ringAngle && fit ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ringLabel.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ringLabel.y - 26)) }}>
+              {ringAngle.label} {numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°
+            </span> : null}
+            <span className="sc-view-label">{partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : part ? '관절 옮기기' : '몸 옮기기'}</span>
+            <span className="sc-view-note">빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 손잡이는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다.</span>
           </div>
           <div className="mq-overlay">
             <div className="mq-overlay-one">
@@ -509,7 +546,7 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
               <span className="dim-text">1배</span>
             </div>
             <div className="mq-overlay-one">
-              <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}>
+              <div className="mq-box" style={{ width: zoomBox, height: zoomBox }}>
                 <canvas ref={zoomed} className="mq-pixel" aria-label={`04 그림과 모형 ${zoom}배`} />
               </div>
               <span className="dim-text">{zoom}배 · 04 그림 위에 부위 색, 관절은 검은 점</span>
@@ -570,14 +607,17 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
   )
 }
 
-/** Where the handle goes: the chosen part's frame (or the root's), with only the axes it turns about. */
-function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 'rotate' | 'translate', busy: boolean) {
+/** Where the handle goes: for rotate, the chosen angle's own frame with only its ring; for move, the part's frame. */
+function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 'rotate' | 'translate', busy: boolean, ring: string | null) {
   if (busy) return null
   const def = selected === ROOT ? null : model.template.parts.find((p) => p.id === selected) ?? null
-  const angles = def ? def.angles : rootAngles()
-  if (mode === 'rotate' && angles.length === 0) return null
+  const angle = (def ? def.angles : rootAngles()).find((a) => a.name === ring)
+  if (mode === 'rotate') {
+    if (!angle) return null
+    const world = angleFrame(fit, model, fit.rest, def?.id ?? null, angle.name)
+    return { mode, world, axes: { x: angle.axis === 'x', y: angle.axis === 'y', z: angle.axis === 'z' } }
+  }
   const world = def ? model.world.get(def.id) ?? null : parentFrame(fit, model, fit.rest, null)
   if (!world) return null
-  const axes = { x: angles.some((a) => a.axis === 'x'), y: angles.some((a) => a.axis === 'y'), z: angles.some((a) => a.axis === 'z') }
-  return { mode, world, axes }
+  return { mode, world, axes: { x: true, y: true, z: true } }
 }

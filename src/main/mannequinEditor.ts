@@ -12,7 +12,7 @@ import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
 import { notifyStageChanged } from './stages'
 
-const CHECK_LABELS: Record<string, string> = { canvas: '캔버스 안', overlap: '04와 겹침', top: '머리 줄', bottom: '발 줄' }
+const CHECK_LABELS: Record<string, string> = { canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄' }
 
 async function store(target: EditorTarget): Promise<StageStore<PixelDocument>> {
   if (target.stageId !== MANNEQUIN_STAGE) throw new Error('모형 편집기는 모형 단계에서 엽니다.')

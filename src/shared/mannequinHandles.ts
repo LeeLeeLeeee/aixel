@@ -2,10 +2,9 @@
  * M10a: what the 모형 editor's handles and fields turn into. A turned part becomes its angle values (clamped to the
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
-import { Euler, Matrix4 } from 'three'
 import {
-  JOINT_SHIFT, MANNEQUIN_TEMPLATES, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem,
-  type AngleDef, type MannequinEdit, type MannequinFit, type PartDef, type Vec3
+  JOINT_SHIFT, MANNEQUIN_TEMPLATES, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
+  type MannequinEdit, type MannequinFit, type Vec3
 } from './mannequin'
 
 /** The opaque cells' box of a picture, or null for an empty one. */
@@ -24,50 +23,21 @@ export function opaqueBox(picture: { width: number; height: number; data: ArrayL
 }
 
 /**
- * The angle values a rotation means for a part (`angleMatrix` read backwards): the rotation is split in the order the
- * angles apply, an axis the part does not turn about is dropped. Not clamped.
+ * The value a ring drag gives: the ring turns one angle about its own axis by `turnDeg` (the handle's total turn since
+ * the drag began), so only that value changes. With `snap` (Shift) it lands on whole 5°; it always stays in range,
+ * and `stopped` says why when the range end held it.
  */
-export function turnValues(angles: readonly AngleDef[], side: PartDef['side'], rotation: Matrix4): Record<string, number> {
-  const axes = angles.map(({ axis }) => axis)
-  const order = [...axes, ...(['x', 'y', 'z'] as const).filter((axis) => !axes.includes(axis))].join('').toUpperCase()
-  const euler = new Euler().setFromRotationMatrix(new Matrix4().extractRotation(rotation), order as 'XYZ')
-  const out: Record<string, number> = {}
-  for (const angle of angles) {
-    const mirror = side === 'r' && angle.axis !== 'x' ? -1 : 1
-    out[angle.name] = (euler[angle.axis] * 180) / Math.PI / (angle.sign * mirror)
-  }
-  return out
-}
-
-/**
- * Each angle moved by whole turns to lie within 180° of where the drag had it, so a handle pulled past a range end
- * stays at that end instead of coming round to the other side.
- */
-export function followTurn(raw: Record<string, number>, previous: Record<string, number>): Record<string, number> {
-  const out: Record<string, number> = {}
-  for (const [name, value] of Object.entries(raw)) {
-    const last = previous[name]
-    out[name] = last === undefined ? value : value + 360 * Math.round((last - value) / 360)
-  }
-  return out
-}
-
-/** A handle's values put into their ranges, with the first refusal text when one stopped at the end. */
-export function clampTurn(fit: MannequinFit, part: string | null, raw: Record<string, number>): { rest: MannequinFit['rest']; stopped: string | null } {
+export function ringValue(fit: MannequinFit, part: string | null, name: string, start: number, turnDeg: number, snap: boolean): { rest: MannequinFit['rest']; stopped: string | null } {
   const template = MANNEQUIN_TEMPLATES[fit.template]
-  const prefix = part ?? 'root'
-  const rest = { ...fit.rest }
-  let stopped: string | null = null
-  for (const [name, value] of Object.entries(raw)) {
-    const key = `${prefix}.${name}`
-    const info = poseKeys(template).find((k) => k.key === key)
-    if (!info) continue
-    const rounded = Math.round(value)
-    const clamped = Math.min(info.max, Math.max(info.min, rounded))
-    if (clamped !== rounded && !stopped) stopped = poseValueProblem(template, key, rounded)
-    rest[key] = clamped
-  }
-  return { rest, stopped }
+  const def = part ? partDef(template, part) : null
+  const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
+  const key = `${part ?? 'root'}.${name}`
+  if (!angle) return { rest: fit.rest, stopped: null }
+  const mirror = def?.side === 'r' && angle.axis !== 'x' ? -1 : 1
+  const raw = start + turnDeg / (angle.sign * mirror)
+  const stepped = snap ? Math.round(raw / 5) * 5 : Math.round(raw)
+  const value = Math.min(angle.max, Math.max(angle.min, stepped))
+  return { rest: { ...fit.rest, [key]: value }, stopped: value !== stepped ? poseValueProblem(template, key, stepped) : null }
 }
 
 const round3 = (n: number): number => Math.round(n * 1000) / 1000

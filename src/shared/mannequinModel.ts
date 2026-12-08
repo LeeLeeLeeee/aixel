@@ -234,6 +234,28 @@ export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest): P
   return { template, parts, world }
 }
 
+/**
+ * The frame one angle turns in: the part's joint (or the root) with the angles listed before it applied. That angle
+ * turns about this frame's own axis, so a ring here moves that one value and no other.
+ */
+export function angleFrame(fit: MannequinFit, model: PosedModel, pose: MannequinPose, id: string | null, name: string): Matrix4 {
+  const values = (key: string) => (angle: string): number => pose[`${key}.${angle}`] ?? 0
+  if (!id) {
+    const angles = rootAngles()
+    const world = parentFrame(fit, model, pose, null)
+    const base = world.clone().multiply(angleMatrix(angles, null, values('root')).invert())
+    const i = Math.max(0, angles.findIndex((a) => a.name === name))
+    return base.multiply(angleMatrix(angles.slice(0, i), null, values('root')))
+  }
+  const def = model.template.parts.find((p) => p.id === id)
+  const part = model.parts.find((p) => p.id === id)
+  if (!def || !part) return new Matrix4()
+  const at = jointPosition(def, part, pose, fit.joints)
+  const i = Math.max(0, def.angles.findIndex((a) => a.name === name))
+  return parentFrame(fit, model, pose, id).multiply(new Matrix4().makeTranslation(at.x, at.y, at.z))
+    .multiply(angleMatrix(def.angles.slice(0, i), def.side, values(id)))
+}
+
 // ── 투영 ────────────────────────────────────────────────────
 
 export interface Camera {

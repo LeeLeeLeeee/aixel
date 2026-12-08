@@ -1,4 +1,5 @@
 import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
 import { wordJosa } from '../../shared/korean'
 import { Crop } from './Picture'
@@ -291,7 +292,11 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
         <span className="strong">
           {inputLabel} v{change.latest.version}에서 다시 시작
         </span>
-        <span className="hint">새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다. {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.</span>
+        <span className="hint">
+          {stage.def.id === MANNEQUIN_STAGE
+            ? `${inputLabel} v${change.latest.version} 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「04에 맞추기」로 다시 맞춥니다.`
+            : '새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다.'} {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.
+        </span>
       </button>
       <p className="hint">{stage.heldWhy ?? '둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.'}</p>
     </section>

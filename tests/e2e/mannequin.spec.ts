@@ -13,15 +13,15 @@ import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
-import { cameraFor, posedModel } from '../../src/shared/mannequinModel'
+import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 const ORBIT = { azimuth: 315, elevation: 15 }
 
-/** A plain standing figure for a new biped when no library copy is given. */
-function figure(): Buffer {
+/** A plain standing figure for a new biped when no library copy is given (`move` cells to the right). */
+function figure(move = 0): Buffer {
   const image = blankImage(64, 64)
-  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, x === 26 ? '#14121a' : '#c0602e')
+  for (let y = 8; y < 60; y++) for (let x = 26 + move; x < 38 + move; x++) setPixel(image, x, y, x === 26 + move ? '#14121a' : '#c0602e')
   return encodePng(image)
 }
 
@@ -71,6 +71,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       biped = basename(source)
     } else biped = await withTouch(lib, '두발 시험', 'biped', false, figure())
     const quad = await withTouch(lib, '생쥐 그림 네발', 'quadruped', true, await readFile(MOUSE))
+    const side = await withTouch(lib, '옆모습 64', 'biped', true, figure())
 
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -191,6 +192,62 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await still()
       await shot(page, '07-undo')
 
+      // 위팔 고리 (리뷰 재현): 기본 보기에서 옆으로 벌리기 100°, 나머지 0°로 두고 벌리기 고리를 15px 끌면 벌리기만 바뀐다.
+      await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
+      const spreadField = page.locator('.mq-row', { hasText: '옆으로 벌리기' }).locator('input')
+      await spreadField.fill('100')
+      await spreadField.press('Enter')
+      await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).toBe(100)
+      await button('옆으로 벌리기').click()
+      await expect(page.locator('.mq-ring-label')).toHaveText('옆으로 벌리기 100°')
+      await shot(page, '07a-arm-100-before')
+      fit = await savedFit(lib, biped)
+      model = posedModel(fit)
+      const frame = angleFrame(fit, model, fit.rest, 'arm_l_up', 'spread')
+      const onRing = (t: number): Vector3 => new Vector3(Math.cos((t * Math.PI) / 180) * 0.16, Math.sin((t * Math.PI) / 180) * 0.16, 0).applyMatrix4(frame)
+      // The ring point whose tangent shows longest on screen (the ring is not seen edge-on there).
+      let best = 0
+      let bestLen = -1
+      for (let t = 0; t < 360; t += 15) {
+        const a = await screenOf(page, onRing(t))
+        const b = await screenOf(page, onRing(t + 5))
+        const len = Math.hypot(b.x - a.x, b.y - a.y)
+        if (len > bestLen) [best, bestLen] = [t, len]
+      }
+      const ringDrag = async (px: number, shiftKey: boolean, during: string): Promise<void> => {
+        const a = await screenOf(page, onRing(best))
+        const b = await screenOf(page, onRing(best + 5))
+        const dir = { x: (b.x - a.x) / bestLen, y: (b.y - a.y) / bestLen }
+        await page.mouse.move(a.x, a.y)
+        await page.mouse.move(a.x + 1, a.y)
+        if (shiftKey) await page.keyboard.down('Shift')
+        await page.mouse.down()
+        await page.mouse.move(a.x + dir.x * px, a.y + dir.y * px, { steps: 5 })
+        await expect(page.locator('.mq-ring-label')).toContainText('옆으로 벌리기')
+        await shot(page, during)
+        await page.mouse.up()
+        if (shiftKey) await page.keyboard.up('Shift')
+      }
+      await ringDrag(15, false, '07b-arm-ring-dragging')
+      await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).not.toBe(100)
+      const dragged = (await savedFit(lib, biped)).rest
+      expect(dragged['arm_l_up.raise'] ?? 0).toBe(0)
+      expect(dragged['arm_l_up.twist'] ?? 0).toBe(0)
+      expect(Math.abs(dragged['arm_l_up.spread'] - 100)).toBeLessThan(30)
+      await expect(page.locator('.mq-ring-label')).toHaveText(`옆으로 벌리기 ${dragged['arm_l_up.spread']}°`)
+      await shot(page, '07c-arm-ring-after')
+      // Shift: the value lands on whole 5°.
+      await ringDrag(25, true, '07d-arm-ring-shift')
+      await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).not.toBe(dragged['arm_l_up.spread'])
+      const snapped = (await savedFit(lib, biped)).rest
+      expect(snapped['arm_l_up.spread'] % 5).toBe(0)
+      expect([snapped['arm_l_up.raise'] ?? 0, snapped['arm_l_up.twist'] ?? 0]).toEqual([0, 0])
+      // Each drag is one undo step.
+      for (const back of [dragged['arm_l_up.spread'], 100, undefined]) {
+        await button('되돌리기').click()
+        await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).toBe(back)
+      }
+
       // 몸 전체: 04에 맞추기, 04 방향, then confirm and read back.
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       await button('04에 맞추기').click()
@@ -209,6 +266,20 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       const version = await new StageStore<PixelDocument>(await openAsset(lib, biped), MANNEQUIN_STAGE).latestVersion()
       expect(mannequinLayer(version!.document)!.layer.mannequin).toEqual(kept)
       await shot(page, '09-reopened')
+
+      // 900px 창: no sideways scroll, the fields and 판 확정 stay on screen.
+      await page.setViewportSize({ width: 900, height: 720 })
+      await expect.poll(() => page.evaluate(() => {
+        // The page's root element; the node tsconfig has no DOM types.
+        const root = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement
+        return root.scrollWidth - root.clientWidth
+      })).toBeLessThanOrEqual(0)
+      for (const box of [await button('판 확정').boundingBox(), await page.locator('.mq-row', { hasText: '굽히기' }).locator('input').boundingBox()]) {
+        expect(box).not.toBeNull()
+        expect(box!.x + box!.width).toBeLessThanOrEqual(900)
+      }
+      await shot(page, '09b-narrow-900')
+      await page.setViewportSize({ width: 1440, height: 900 })
 
       // 네발: the mouse picture with the stage chosen at creation.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
@@ -232,6 +303,50 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
 
       await savePngs('mouse')
       expect((await savedFit(lib, quad)).template).toBe('quadruped')
+
+      // 캔버스 검사 (리뷰 재현): 64×64 옆모습에서 몸 전체를 앞으로 2 키 옮기면 모형 전체가 캔버스 밖이라 확정을 막는다.
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await button('옆모습 64').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('직접 고치기').click()
+      await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+      await page.locator('.sc-field', { hasText: '바라보는 쪽' }).locator('select').selectOption('e')
+      await expect.poll(async () => (await savedFit(lib, side)).view.azimuth).toBe(270)
+      const canvasCheck = page.locator('.mq-check', { hasText: '캔버스 안' })
+      const forward = page.locator('.mq-row', { hasText: '앞으로 옮기기' }).locator('input')
+      await forward.fill('2')
+      await forward.press('Enter')
+      await expect(canvasCheck).toContainText('막음')
+      await expect(canvasCheck).toContainText('모형 전체가 캔버스 밖에 있습니다')
+      await expect(button('판 확정')).toBeDisabled()
+      await shot(page, '12-off-canvas-blocked')
+      await button('되돌리기').click()
+      await expect(canvasCheck).toContainText('통과')
+      await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      const before = await savedFit(lib, side)
+
+      // 04 v2 (the figure 4 cells to the right): 다시 시작 says what really happens and keeps the fitted values.
+      const sideAsset = await openAsset(lib, side)
+      const touch = new StageStore<PixelDocument>(sideAsset, '04-touch')
+      const doc = pixelDocument(64, 64, ['#c0602e', '#14121a'], await sideAsset.blobs.put(figure(4), 'png'))
+      const current = await touch.readDraft().catch(() => null)
+      if (current) await touch.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, current)
+      else await touch.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+      await touch.commitVersion('human')
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await button('옆모습 64').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      const restart = page.locator('.choice', { hasText: '다시 시작' })
+      await expect(restart).toContainText('맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다')
+      await expect(restart).toContainText('「04에 맞추기」로 다시 맞춥니다')
+      await shot(page, '13-restart-offered')
+      await restart.click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.mq-check').first()).toBeVisible()
+      expect(await savedFit(lib, side)).toEqual(before)
+      await shot(page, '14-restart-opened')
     } finally {
       await app.close()
     }
