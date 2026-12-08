@@ -67,8 +67,9 @@ type TileDocument = NonNullable<Awaited<ReturnType<typeof readDraft>>>['document
 
 async function orientedTile(ctx: Context, doc: TileDocument, transform: TileTransform) {
   const { cut, rotate, flipX, flipY } = transform
-  if (doc.finish?.kind !== 'tileset' || ![...doc.finish.tiles, doc.finish.lower].includes(cut)) {
-    throw new Error('시트의 타일을 골라 주세요.')
+  // Only the mask tiles: the lower fill and the variants have no mask to check against.
+  if (doc.finish?.kind !== 'tileset' || !doc.finish.tiles.includes(cut)) {
+    throw new Error('시트의 경계 타일을 골라 주세요. 아래 바탕과 변형은 돌리거나 뒤집지 않습니다.')
   }
   const settings = (await readTileRequest(ctx.asset))?.settings
   if (settings?.kind !== 'tileset' || ![0, 90, 180, 270].includes(rotate) ||

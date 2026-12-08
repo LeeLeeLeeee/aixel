@@ -62,7 +62,8 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
   return <div className="kind-fields">
     <label>한 칸 크기 (px)<input className="input" min={8} max={64} type="number" placeholder={String(defaultSize(profile))}
       value={form.size} onChange={(e) => onChange({ ...form, size: e.target.value })} /></label>
-    {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰' : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
+    {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰'
+      : profile?.gameId ? `게임 프로필의 시점(${profile.view === 'top' ? '탑다운' : '옆모습'})과 다릅니다. 벽 세트는 쿼터뷰로 만듭니다.` : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
       <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
         <option value="">게임 시점 따르기</option>
         {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
