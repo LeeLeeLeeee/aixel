@@ -43,6 +43,7 @@ function MaterialCard({ view, checks, selected, startWhy, onSelect, onEdge, onFo
       <div className="seg">
         {edges.map((edge) => <button key={edge} type="button" onClick={() => onEdge(current.id, edge, tileSize)}>{MATERIAL_EDGE_LABELS[edge]}</button>)}
       </div>
+      <p className="hint">가장자리를 누르면 그 띠를 칠한 곳으로 고릅니다. 다시 요청은 모든 변형의 같은 칸을 함께 고칩니다.</p>
     </> : null}
     {checks.filter(({ id }) => /seams/i.test(id)).map(({ id, text }) => <p key={id} className="hint">{text}</p>)}
     {found ? <>
@@ -52,10 +53,14 @@ function MaterialCard({ view, checks, selected, startWhy, onSelect, onEdge, onFo
   </>
 }
 
-function TileOrientation({ props, cut, canRotate }: { props: Props; cut: string; canRotate: boolean }) {
+/** Always on screen in the sheet view so picking a tile never pushes the rest down; the preview keeps its own fixed box. */
+function TileOrientation({ props, cut, label, notWhy, canRotate }: {
+  props: Props; cut: string | null; label: string | null; notWhy: string | null; canRotate: boolean
+}) {
   const [preview, setPreview] = useState<{ transform: TileTransform; result: TilePreviewResult }>()
   const [busy, setBusy] = useState(false)
   async function show(rotate: TileTransform['rotate'], flipX: boolean, flipY: boolean) {
+    if (!cut) return
     const transform = { cut, rotate, flipX, flipY }
     setBusy(true)
     try {
@@ -66,19 +71,30 @@ function TileOrientation({ props, cut, canRotate }: { props: Props; cut: string;
   }
   const result = preview?.result
   const wrong = result?.ok ? result.runs.reduce((total, [, from, to]) => total + to - from, 0) : 0
-  return <>
+  const why = busy ? '바꾼 타일을 검사하고 있습니다.' : props.why ?? notWhy
+  const rotateWhy = why ?? (!canRotate ? '쿼터뷰 타일은 뒤집기만 할 수 있습니다.' : null)
+  const applyWhy = (busy ? '바꾼 타일을 검사하고 있습니다.' : props.why) ?? (result?.ok ? null : '먼저 돌리거나 뒤집어 바꾼 모습을 보세요.')
+  const text = !result ? '단추를 누르면 바꾼 모습과 재질 자리 검사를 여기에 보입니다.'
+    : !result.ok ? result.error
+      : result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸` : '바꾼 뒤 재질 자리가 맞습니다.'
+        : '위·아래 재질의 색을 구별할 수 없어 자리를 검사하지 못했습니다.'
+  return <div className="tile-orient-box">
+    <p>돌리기와 뒤집기 · {label ? `${label} 고름` : '고른 타일 없음'}</p>
     <div className="run-actions">
-      <button className="btn btn-sm" type="button" disabled={busy || !!props.why || !canRotate} onClick={() => void show(90, false, false)}>시계 방향 90°</button>
-      <button className="btn btn-sm" type="button" disabled={busy || !!props.why} onClick={() => void show(0, true, false)}>좌우 뒤집기</button>
-      <button className="btn btn-sm" type="button" disabled={busy || !!props.why} onClick={() => void show(0, false, true)}>위아래 뒤집기</button>
+      <button className="btn btn-sm" type="button" disabled={!!rotateWhy} onClick={() => void show(90, false, false)}>시계 방향 90°</button>
+      <button className="btn btn-sm" type="button" disabled={!!why} onClick={() => void show(0, true, false)}>좌우 뒤집기</button>
+      <button className="btn btn-sm" type="button" disabled={!!why} onClick={() => void show(0, false, true)}>위아래 뒤집기</button>
     </div>
-    <p className="hint why-slot">{busy ? '바꾼 타일을 검사하고 있습니다.' : props.why ?? (!canRotate ? '쿼터뷰 타일은 뒤집기만 할 수 있습니다.' : '')}</p>
-    {result?.ok && preview ? <div className="tile-orientation">
-      <img src={result.image} alt="바꾼 타일" />
-      <p className="hint">{result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸` : '바꾼 뒤 재질 자리가 맞습니다.' : '위·아래 재질의 색을 구별할 수 없어 자리를 검사하지 못했습니다.'}</p>
-      <button type="button" className="btn btn-sm" disabled={busy || !!props.why} onClick={() => props.onTransform(preview.transform)}>바꾼 타일 적용</button>
-    </div> : result && !result.ok ? <p className="hint hint-warn">{result.error}</p> : null}
-  </>
+    <p className="hint why-slot">{rotateWhy ?? ''}</p>
+    <div className="tile-orientation">
+      {result?.ok ? <img src={result.image} alt="바꾼 타일" /> : <span className="tile-orientation-empty" aria-hidden="true" />}
+      <div>
+        <p className={`hint${result && !result.ok ? ' hint-warn' : ''}`}>{text}</p>
+        <button type="button" className="btn btn-sm" disabled={!!applyWhy} onClick={() => preview && props.onTransform(preview.transform)}>바꾼 타일 적용</button>
+        <p className="hint why-slot">{applyWhy ?? ''}</p>
+      </div>
+    </div>
+  </div>
 }
 
 function VariantWeights({ finish, why, onSave }: Pick<Props, 'why' | 'onSave'> & { finish: TilesetFinish }) {
@@ -113,7 +129,10 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
   const image = (id: string) => view.tileCuts?.find((cut) => cut.id === id)?.preview
   const cutButton = (id: string, label: string) => <button key={id} type="button" className="btn btn-sm tile-cut"
     aria-pressed={selected === id} onClick={() => onSelect(id)}><img src={image(id)} alt="" />{label}</button>
-  const canOrient = !!selected && [...finish.tiles, finish.lower].includes(selected)
+  const tileIndex = selected ? finish.tiles.indexOf(selected) : -1
+  const orientCut = tileIndex >= 0 ? selected! : null
+  const orientWhy = orientCut ? null : selected ? '아래 바탕과 변형은 돌리거나 뒤집지 않습니다. 시트의 경계 타일을 골라 주세요.'
+    : '돌리거나 뒤집을 타일을 시트에서 골라 주세요.'
   return <>
     <div className="seg">
       <button type="button" aria-pressed={!sheet} onClick={() => setSheet(false)}>이어 붙인 섬</button>
@@ -125,7 +144,8 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
         {finish.lower ? cutButton(finish.lower, '아래 바탕') : null}
       </> : island ? <img className="tile-island" src={island.image} alt={island.label} /> : <p className="hint">다시 검사하면 이어 붙인 섬을 볼 수 있습니다.</p>}
     </div>
-    {sheet && canOrient ? <TileOrientation key={`${selected}/${props.draftHash}`} props={props} cut={selected}
+    {sheet ? <TileOrientation key={`${orientCut}/${props.draftHash}`} props={props} cut={orientCut}
+      label={orientCut ? `타일 ${tileIndex}` : selected === finish.lower ? '아래 바탕' : selected ? '변형' : null} notWhy={orientWhy}
       canRotate={view.tileSettings?.kind === 'tileset' && view.tileSettings.tileset.view !== 'quarter'} /> : null}
     {(['upper', 'lower'] as const).map((side) => {
       const variants = finish.variants[side]

@@ -341,7 +341,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const partsStage = stage.def.id === RIG_STAGES[1]
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && ordinaryTask.kind !== 'check' ? { ...ordinaryTask, directions }
-    : ordinaryTask.kind === 'redo' && activeTile ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
+    : ordinaryTask.kind === 'redo' && activeTile && stage.kindPanel?.panel === 'tileset' ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice } : workerFor(stage.def, pickedWorker.choice)
   const pickInput = takesInputVersion(stage, task)

@@ -4,7 +4,7 @@
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError? }
 import { strictEqual } from 'node:assert'
-import { copyFile } from 'node:fs/promises'
+import { copyFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -29,6 +29,10 @@ const standalone = codex ? args.includes('--ignore-user-config') : !JSON.parse(a
 if (standalone) {
   // A Claude picture-only review opens each picture it may read (Read(/<path>) rules), unless FAKE_PLAN.skipRead.
   const reads = codex || plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))
+  if (plan.expectedImage) {
+    const file = codex ? args[args.indexOf('-i') + 1] : reads[0]
+    strictEqual(await realpath(file), await realpath(join(process.cwd(), plan.expectedImage)))
+  }
   for (const [i, file] of reads.entries()) {
     out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `read-${i}`, name: 'Read', input: { file_path: file } }] } })
     // FAKE_PLAN.readError: every Read fails with this text, then Claude runs out of turns.
