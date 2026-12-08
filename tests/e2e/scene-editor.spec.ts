@@ -92,6 +92,8 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       // One typed value is one edit; undo and redo keep their place.
       await expect(page.locator('.sc-history-why')).toHaveText('되돌릴 편집이 없습니다. · 다시 할 편집이 없습니다.')
       const scale = page.getByLabel('배율', { exact: true })
+      // The import fits the model to the default camera, so the starting scale is whatever that gave.
+      const imported = await scale.inputValue()
       await scale.fill('1.5')
       await expect(page.locator('.sc-status')).toContainText('모델 값을 미리 보는 중')
       await expect(page.locator('.ed-state')).toHaveText('고치던 값을 저장하거나 Esc로 되돌려 주세요.')
@@ -99,7 +101,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.sc-history-why')).toHaveText('다시 할 편집이 없습니다.')
       await still()
       await button('되돌리기').click()
-      await expect(scale).toHaveValue('1')
+      await expect(scale).toHaveValue(imported)
       await button('다시 하기').click()
       await expect(scale).toHaveValue('1.5')
       await scale.fill('0')
@@ -107,7 +109,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await scale.press('Escape')
       await expect(page.locator('.sc-problem')).toHaveText('')
       await button('되돌리기').click()
-      await expect(scale).toHaveValue('1')
+      await expect(scale).toHaveValue(imported)
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-01-1280.png') })
 
@@ -189,10 +191,10 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
     const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
     const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
       frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
-    // 03 v1 keeps the default camera, whose PNG cuts the head (a margin check that names its cut); v2 fits the model.
-    await camera.createDraft({ ...model, takes: [...model.takes, walk] }, 'human')
+    // 03 v1 draws the model at scale 1, which cuts the head (a margin check that names its cut); v2 keeps the fitted import scale.
+    await camera.createDraft({ ...model, model: { ...model.model, scale: 1 }, takes: [...model.takes, walk] }, 'human')
     await camera.commitVersion('human')
-    await camera.replaceDraft({ ...model, model: { ...model.model, scale: 0.6 }, takes: [...model.takes, walk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
+    await camera.replaceDraft({ ...model, takes: [...model.takes, walk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
     await camera.commitVersion('human')
 
     const app = await electron.launch({

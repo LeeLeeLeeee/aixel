@@ -20,8 +20,8 @@ export const scenePngUrl = (png: Buffer): string => `data:image/png;base64,${png
 export async function renderOne(doc: SceneDocument, take: SceneTake, cut: SceneCutKey, blobs: BlobStore, signal: AbortSignal) {
   const directory = await mkdtemp(join(tmpdir(), 'aixel-scene-'))
   try {
-    const { cuts } = await renderSceneJob(doc, take, [cut], blobs, { directory, signal, progress() {} })
-    return { png: cuts[0].bytes, checks: cuts[0].checks, projection: cuts[0].projection }
+    const { cuts, renderer, context } = await renderSceneJob(doc, take, [cut], blobs, { directory, signal, progress() {} })
+    return { png: cuts[0].bytes, checks: cuts[0].checks, projection: cuts[0].projection, renderer, context }
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

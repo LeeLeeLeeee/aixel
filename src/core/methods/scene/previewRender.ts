@@ -39,9 +39,9 @@ export async function renderScenePreview(asset: AssetHandle, doc: SceneDocument,
   const cached = await readScenePreview(doc, asset.blobs)
   const known = cached && await cachedChecks(asset, doc, cut, cached)
   if (cached && known) return { hash: sha256(cached), checks: known }
-  const { png, checks, projection } = await renderOne(doc, take, cut, asset.blobs, signal)
+  const { png, checks, projection, renderer, context } = await renderOne(doc, take, cut, asset.blobs, signal)
   signal.throwIfAborted()
-  const hash = await writeScenePreview(doc, asset.blobs, png)
+  const hash = await writeScenePreview(doc, asset.blobs, png, { renderer, context })
   await writeJsonAtomic(factsPath(asset, doc), { png: hash, projection })
   return { hash, checks }
 }
