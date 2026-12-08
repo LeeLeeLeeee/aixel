@@ -32,7 +32,7 @@ test('plans and accepts a motion, then opens the cut-specific request from the e
     await stage.commitVersion('human')
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const reviewCalls = join(temp, 'review-calls.txt')
     const reviewLoggedOut = join(temp, 'review-logged-out')
     const account = join(temp, 'claude-config')

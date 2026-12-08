@@ -37,6 +37,18 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
   return mine.find((run) => !isEnded(run) || (run.state === 'done' && run.decision === 'waiting')) ?? null
 }
 
+/**
+ * M12e: the newest 01 시안 request that asked two AIs (Codex and agy 둘 다): its first run, then the agy run started
+ * with it. Empty when the newest request asked one AI.
+ */
+export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
+  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]
+  if (!newest) return []
+  const main = newest.companionOf ? runs.find((run) => run.runId === newest.companionOf) ?? newest : newest
+  const batch = [main, ...runs.filter((run) => run.companionOf === main.runId)].sort((a, b) => a.number - b.number)
+  return batch.length > 1 ? batch : []
+}
+
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
   const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]

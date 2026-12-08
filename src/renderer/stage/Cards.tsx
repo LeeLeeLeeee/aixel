@@ -1,4 +1,4 @@
-import type { OverlapCell, RunLog, RunResult, RunView } from '../../shared/runs'
+import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
 import { wordJosa } from '../../shared/korean'
@@ -524,6 +524,36 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
 }
 
 /** A failed run: why it stopped. A canceled run is told in the message line above the picture only. */
+/** M12e: one 시안 받기 asked Codex and agy. Each AI's run in words; a failure says why, beside the other's 시안. */
+export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Element {
+  const state = (run: RunView): string => {
+    if (run.state === 'queued') return '기다리는 중'
+    if (run.state === 'running') return `그리는 중 · ${run.progress.lastLine}`
+    if (run.state === 'done') return `끝남 · 시안 ${run.progress.done ?? 0}장 받음`
+    return run.state === 'failed' ? '실패' : '취소함'
+  }
+  return (
+    <section className="card" aria-label="시안 요청">
+      <h3>시안 요청 · {runs.map((run) => run.worker.type === 'cli' ? RUN_TOOL_LABELS[run.worker.choice.tool] : run.worker.name).join('와 ')}</h3>
+      <ul className="design-batch">
+        {runs.map((run) => (
+          <li key={run.runId}>
+            <p className="design-batch-line" role="status">
+              <strong>{run.worker.type === 'cli' ? RUN_TOOL_LABELS[run.worker.choice.tool] : run.worker.name}</strong> · 실행 {run.number} · {state(run)}
+            </p>
+            {run.state === 'failed' ? (
+              <>
+                <p className="hint" tabIndex={0}>이유: {run.failure?.reason ?? '까닭을 남기지 않았습니다.'}{run.failure?.detail ? ` (${run.failure.detail})` : ''}</p>
+                <RunLoginHelp key={run.runId} run={run} />
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function StoppedCard({ run, scope }: { run: RunView; scope: string }): React.JSX.Element {
   return (
     <section className="card">

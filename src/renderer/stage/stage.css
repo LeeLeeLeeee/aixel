@@ -547,6 +547,18 @@
 .quote {
   color: #d4d4d4;
 }
+.design-batch {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.design-batch-line {
+  margin: 0;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .run-log {
   margin: 4px 0 0;
   padding: 0;

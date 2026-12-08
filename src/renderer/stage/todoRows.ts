@@ -12,7 +12,9 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     if (!stage) return []
     const task = run.task
     const job = task.kind === 'stage' ? task.rig?.job : undefined
-    const key = `${stageId}:${job ?? (task.kind === 'redo' ? 'stage' : task.kind)}`
+    // M12e: 01 asks Codex and agy side by side; each AI's last stop is its own row.
+    const drawer = stageId === '01-design' && run.worker.type === 'cli' ? `:${run.worker.choice.tool}` : ''
+    const key = `${stageId}:${job ?? (task.kind === 'redo' ? 'stage' : task.kind)}${drawer}`
     if (seen.has(key)) return []
     seen.add(key)
     if (run.state !== 'failed' || run.worker.type !== 'cli' || view.poseReviewRuns.includes(run.runId)) return []

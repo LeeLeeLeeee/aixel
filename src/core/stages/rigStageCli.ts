@@ -6,6 +6,7 @@ import { parsePixelDocument, type PixelDocument } from '../methods/pixel/documen
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash } from '../stage'
+import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
@@ -117,7 +118,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
   await writeFile(join(dir, 'prompt.txt'), prompt)
-  return { prompt, write: true, images,
+  if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
+    return { prompt: `${prompt}\n\n${agyDrawSteps(selected.length, images)}`, write: true, draws: selected.length }
+  }
+  return { prompt, write: true, images, draws: selected.length,
     command: [join(resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(selected.length)] }
 }
 

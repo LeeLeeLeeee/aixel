@@ -84,6 +84,8 @@ export interface RunStartRequest {
   /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
    * it shows up as an overlap or a plain human change when the result comes back). */
   seenDraftHash: string | null
+  /** 01 디자인 「Codex와 agy 둘 다」: the runner starts an agy run beside this one (`RunView.companionOf`). */
+  withAgy?: boolean
 }
 
 // ── 실행 상태 ──────────────────────────────────────────────
@@ -149,6 +151,8 @@ export interface RunView {
   lateResultRefused: boolean
   /** Input versions the run was pinned to at start (처음부터 다시에서 고른 앞 판). Records from before M2 fixes have none. */
   inputs?: { stageId: string; version: number }[]
+  /** 01 디자인: the run this agy run was started with (one 시안 받기 asks the picked AI and agy together). */
+  companionOf?: string
 }
 
 // ── 결과 ───────────────────────────────────────────────────
@@ -258,7 +262,7 @@ export interface RunLog {
 
 export function runNeedsLogin(run: RunView | null | undefined): boolean {
   return run?.state === 'failed' && run.worker.type === 'cli' &&
-    /not logged in|please run \/login|login required|not authenticated|authentication required|run `?codex login/i.test(
+    /not logged in|please run \/login|login required|not authenticated|authentication required|authentication failed|run `?codex login/i.test(
       [run.failure?.reason, run.failure?.detail].join(' ')
     )
 }

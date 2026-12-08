@@ -117,7 +117,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('깃털을 더 크게 그려 주세요')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.locator('.cand')).toHaveCount(4, { timeout: 60_000 })
-    await expect(page.locator('.cand').nth(3)).toContainText('다시 요청 · codex')
+    await expect(page.locator('.cand').nth(3)).toContainText('다시 요청 · Codex')
     await expect(page.locator('.cand').nth(3)).toContainText('요청 이유 「깃털을 더 크게 그려 주세요」')
     await expect(page.locator('.pic-summary')).toHaveText('시안 4장 · 첫 요청 3장, 다시 요청 1장')
     await page.locator('.cand').nth(1).click()

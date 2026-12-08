@@ -1,0 +1,77 @@
+// agy (Antigravity CLI) for 01 디자인 only. agy 1.5.25 draws with its image-generator subagent and keeps the
+// pictures in its own conversation folder (`~/.gemini/antigravity-cli/brain/<대화 ID>/`), as transparent PNGs. It
+// cannot copy them out without a shell, so the run reads only, and the app copies the conversation's new PNGs into
+// the run's out/ when agy has ended. The login and the account folder are agy's own; the app only uses them.
+import { copyFile, lstat, readdir } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { extname, join } from 'node:path'
+import type { LaunchSpec } from './launch'
+
+/** The model the earlier workbench drew with; a model typed in the run choice wins. */
+export const AGY_DESIGN_MODEL = 'gemini-4-neon-high'
+/** Three candidates take agy a few minutes; agy ends its own turn after this. */
+const PRINT_TIMEOUT = '900s'
+const CONVERSATION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const PICTURES = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+
+const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 01 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.'
+
+/** `agy -p`: edits only inside the run folder (accept-edits), no shell; the stream is read by `createLineReader('agy')`. */
+export function agyArgs(spec: LaunchSpec): string[] {
+  const { model, effort } = spec.choice
+  return [
+    '-p', `${AGY_DESIGN_PROMPT}\n\n${spec.prompt}`,
+    '--output-format', 'stream-json',
+    '--mode', 'accept-edits',
+    '--disable-slash-commands',
+    '--print-timeout', PRINT_TIMEOUT,
+    '--model', model ?? AGY_DESIGN_MODEL,
+    ...(effort ? ['--effort', effort] : [])
+  ]
+}
+
+/** Where agy keeps each conversation's files. AIXEL_AGY_BRAIN: a stand-in folder for the tests' fake agy. */
+export function agyBrain(env: NodeJS.ProcessEnv): string {
+  return env.AIXEL_AGY_BRAIN || join(env.HOME || homedir(), '.gemini', 'antigravity-cli', 'brain')
+}
+
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+async function newPictures(brain: string, sessions: Iterable<string>, since: number): Promise<{ file: string; at: number; size: number }[]> {
+  const found: { file: string; at: number; size: number }[] = []
+  for (const session of new Set(sessions)) {
+    if (!CONVERSATION.test(session)) continue
+    const folder = join(brain, session)
+    const names = await readdir(folder).catch(() => [] as string[])
+    for (const name of names) {
+      if (!PICTURES.has(extname(name).toLowerCase())) continue
+      const info = await lstat(join(folder, name)).catch(() => null)
+      if (info?.isFile() && info.mtimeMs >= since) found.push({ file: join(folder, name), at: info.mtimeMs, size: info.size })
+    }
+  }
+  return found.sort((a, b) => a.at - b.at || a.file.localeCompare(b.file))
+}
+
+/**
+ * Copies the PNGs agy made in this run's conversations (written after `since`) to out/candidate-1.png …, oldest
+ * first, at most `count`. Waits until two looks a second apart see the same files and sizes (a picture may still be
+ * being written when agy ends). Returns how many it copied; a JPG or WebP without any PNG is refused with why.
+ */
+export async function collectAgyPictures(brain: string, sessions: Iterable<string>, since: number, out: string, count: number): Promise<number> {
+  const ids = [...sessions]
+  let pictures = await newPictures(brain, ids, since)
+  for (let look = 0; look < 10; look++) {
+    await wait(1000)
+    const again = await newPictures(brain, ids, since)
+    const same = again.length === pictures.length && again.every((p, i) => p.file === pictures[i].file && p.size === pictures[i].size)
+    pictures = again
+    if (same) break
+  }
+  const pngs = pictures.filter(({ file }) => extname(file).toLowerCase() === '.png')
+  if (pngs.length === 0 && pictures.length > 0) {
+    throw new Error(`agy가 PNG가 아닌 그림(${extname(pictures[0].file)})만 냈습니다. 시안은 투명 배경 PNG여야 해서 받지 않았습니다.`)
+  }
+  const taken = pngs.slice(0, count)
+  for (const [i, { file }] of taken.entries()) await copyFile(file, join(out, `candidate-${i + 1}.png`))
+  return taken.length
+}

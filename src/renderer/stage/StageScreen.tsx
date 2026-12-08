@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
-import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
+import { PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -11,7 +11,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RigQualityCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, ConfirmCard, confirmLabel, DesignBatchCard, numberChecks, RedoCard, ResultCard, RigQualityCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
@@ -37,7 +37,7 @@ import { StateChip } from './StateChip'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, designBatch, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
@@ -213,7 +213,9 @@ interface BodyProps extends StageScreenProps {
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
-  const run = stageRun(stage, runs)
+  // M12e: a 시안 request to Codex and agy shows both runs; the run card follows the first still going.
+  const batch = stage.def.candidates ? designBatch(stage, runs) : []
+  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
   const scriptWaiting = waiting && run.worker.type === 'app'
@@ -235,7 +237,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
     }
   }
-  const stopped = run ? null : lastStoppedRun(stage, runs)
+  const stopped = run || batch.length ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
@@ -249,10 +251,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [passReason, setPassReason] = useState('')
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
   const lastChoice = [...runs].sort((a, b) => b.number - a.number)
-    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId)
+    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId && !item.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign, lastChoice)
+  // M12e: agy draws new pictures only: 01 시안 (with 둘 다), 07 방향, and a kind's frame or pose sheet.
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
+    : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   // Pixel 02: 나란히 at 1×, the 01 picture (a 3D render, say) beside the pixel result as the game shows them.
@@ -489,10 +493,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
     sending.current = true
     p.setBusy(true)
     try {
-      if (worker.type === 'cli') saveTool(worker.choice.tool)
+      if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
+        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' ? { withAgy: true } : {}),
         ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
@@ -671,8 +676,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   const cancel = async (): Promise<void> => {
     if (!run) return
-    const r = await window.aixelRuns.cancelRun(run.runId)
-    if (!r.ok) p.setMessage(r.error)
+    // 둘 다: one 실행 취소 stops both AIs of the request.
+    for (const item of batch.length ? batch.filter((b) => !isEnded(b)) : [run]) {
+      const r = await window.aixelRuns.cancelRun(item.runId)
+      if (!r.ok) p.setMessage(r.error)
+    }
   }
   /**
    * M11d-2 (design v4 6-4): after 04 the model is fitted to the picture's painted box at the game's height angle (the
@@ -1389,6 +1397,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}
           {pictureSet ? (
             <section className="card">
@@ -1679,7 +1688,7 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
               {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
             </span>
             <span className="ver-line">
-              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '디자인 입력' : c.tool} · {formatDay(c.createdAt)}
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '디자인 입력' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
             </span>
             {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} v{version}</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}

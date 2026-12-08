@@ -130,7 +130,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const env = { ...process.env }
     delete env.CLAUDE_CONFIG_DIR
     const app = await electron.launch({
