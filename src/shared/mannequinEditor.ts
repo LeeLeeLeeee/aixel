@@ -27,11 +27,28 @@ export interface MannequinEditorView {
   directionSet: 'top-down' | 'quarter' | null
   /** M10f: the 「기본」 height angle: the one last picked for this game's characters, else the direction set's. */
   defaultElevation: number
+  /** M11f: the body plan the model reads, a newer confirmed version, and the character's own copy. */
+  plan: MannequinPlanView
+}
+
+export interface MannequinPlanView {
+  /** 「용 v1」. */
+  name: string
+  id: string
+  version: number
+  /** The plan's newest confirmed version when newer than the model's (「몸 틀 v2가 있음」), else null. */
+  newer: number | null
+  /** Why 「이 캐릭터용 몸 틀 만들기」 is off, or null. */
+  copyWhy: string | null
+  /** The library plan documents of that version and the newer one, for the window to read the model with. */
+  documents: unknown[]
 }
 
 export type MannequinEditorAction =
   | { type: 'edit'; hash: string; reason: string; edits: MannequinEdit[] }
   | { type: 'undo' | 'redo'; hash: string; id: string }
+  /** M11f: 「새 판 받기」, 「이 캐릭터용 몸 틀 만들기」. */
+  | { type: 'takePlan' | 'copyPlan'; hash: string }
 
 /** 「자세 PNG 저장」: the guide of one pose (part colours, joint dots), 1x or 4x, alone or over the 04 picture. */
 export interface MannequinPngRequest {

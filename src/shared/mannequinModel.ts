@@ -4,7 +4,7 @@
  */
 import { Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
-import { BODY_GEOMETRIES, ROOT_LABEL, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
+import { BODY_GEOMETRIES, ROOT_LABEL, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
 /** A half-space `n · p <= d` (a 납작 모양's faces). */
 export interface Plane {
@@ -217,6 +217,16 @@ function sizedParts(template: MannequinTemplate, raw: Record<string, RawPart>): 
   return out
 }
 
+/**
+ * M11f: each part's joint, tip and shapes at these body values as the plan's own code sizes them, before 치수 and before
+ * the whole body is scaled to height 1 (the numbers a plan written as parts would hold).
+ */
+export function rawGeometry(template: MannequinTemplate, body: Record<string, number>): Record<string, Omit<PartGeometry, 'id'>> {
+  const sized = RAW[template.geometry as (typeof BODY_GEOMETRIES)[number]] as (typeof RAW)[keyof typeof RAW] | undefined
+  if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
+  return sized(body, template)
+}
+
 /** The body values with the template's defaults filled in. */
 export function bodyValues(template: MannequinTemplate, body: Record<string, number>): Record<string, number> {
   return Object.fromEntries(template.body.map((def) => [def.id, body[def.id] ?? def.value]))
@@ -290,7 +300,7 @@ export function parentFrame(fit: MannequinFit, model: PosedModel, pose: Mannequi
   const part = model.parts.find((p) => p.id === def.id)
   const world = model.world.get(def.id)
   if (!part || !world) return new Matrix4()
-  return world.clone().multiply(partLocal(def, part, pose, fit.joints).invert())
+  return world.clone().multiply(partLocal(def, part, resolvePose(model.template, pose), fit.joints).invert())
 }
 
 /** Points that bound a primitive (box corners, capsule and sphere ends ± radius along each axis). */
@@ -346,7 +356,8 @@ export interface PosedModel {
 export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest): PosedModel {
   const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
-  const world = worldMatrices(template, parts, pose, fit.joints)
+  // M11f: 조절값 turn their angles first (design 2-6), so every reader of the model sees them.
+  const world = worldMatrices(template, parts, resolvePose(template, pose), fit.joints)
   const lift = -yRange(parts, world).min + (pose['root.y'] ?? 0)
   const up = new Matrix4().makeTranslation(0, lift, 0)
   for (const [id, m] of world) world.set(id, up.clone().multiply(m))
@@ -357,7 +368,8 @@ export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest): P
  * The frame one angle turns in: the part's joint (or the root) with the angles listed before it applied. That angle
  * turns about this frame's own axis, so a ring here moves that one value and no other.
  */
-export function angleFrame(fit: MannequinFit, model: PosedModel, pose: MannequinPose, id: string | null, name: string): Matrix4 {
+export function angleFrame(fit: MannequinFit, model: PosedModel, given: MannequinPose, id: string | null, name: string): Matrix4 {
+  const pose = resolvePose(model.template, given)
   const values = (key: string) => (angle: string): number => pose[`${key}.${angle}`] ?? 0
   if (!id) {
     const angles = rootAngles()

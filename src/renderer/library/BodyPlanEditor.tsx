@@ -1,17 +1,74 @@
-import { useEffect, useState } from 'react'
-import { bodyPlanName } from '../../shared/bodyPlan'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { bodyPlanName, readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
+import {
+  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, testPoses, writtenChildren,
+  type NewChain, type NewPart, type Reach
+} from '../../shared/bodyPlanEdit'
+import {
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, rangeText,
+  type ContactWay, type MannequinFit, type MannequinPose, type MannequinTemplate
+} from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
+import { fitWithin, guideRgba, partMask, posedModel, projectJoints } from '../../shared/mannequinModel'
 import { EditorHeader } from '../editor/Editor'
+import { NumberField } from '../scene/SceneFields'
+
+type Raw = Record<string, unknown>
+
+/** The guide canvas: 96 cells, shown at 1× and 4×. */
+const SIZE = 96
+const VIEWS = { side: { label: '옆', view: defaultView('side', 'e') }, quarter: { label: '쿼터뷰', view: defaultView('quarter', 'se') } } as const
+
+/** The draft read in this window under its own id, so it never reads as a confirmed version of the plan. */
+function draftPlan(view: BodyPlanView): MannequinTemplate {
+  return readBodyPlan({ ...view.document, id: `~draft-${view.id}`, version: 1 }, '작업본')
+}
+
+function drawGuide(canvas: HTMLCanvasElement | null, plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): void {
+  if (!canvas) return
+  // Registered again before each drawing: reading the library's plans again replaces the window's list.
+  registerBodyPlans([plan])
+  const fit: MannequinFit = { template: plan.id, templateVersion: 1, body: {}, joints: {}, extras: [], rest: pose, view, scale: 40, ground: { x: 48, y: 90 } }
+  const placed = { ...fit, ...fitWithin(fit, { left: 6, top: 6, right: SIZE - 7, bottom: SIZE - 7 }) }
+  const model = posedModel(placed, pose)
+  const rgba = guideRgba(partMask(placed, model, SIZE, SIZE), projectJoints(placed, model))
+  const image = new ImageData(SIZE, SIZE)
+  image.data.set(rgba)
+  canvas.getContext('2d')?.putImageData(image, 0, 0)
+}
+
+/** The tree lists the written parts (a 좌우 짝 once), parents first. */
+function treeRows(document: Raw): { id: string; label: string; pair: boolean; depth: number }[] {
+  const parts = (document.parts as Raw[] | undefined) ?? []
+  const depth = (id: unknown, n = 0): number => {
+    const p = parts.find((q) => q.id === id)
+    return p && p.parent ? depth(p.parent, n + 1) : n
+  }
+  return parts.map((p) => ({ id: String(p.id), label: String(p.label), pair: p.pair === true, depth: depth(p.id) }))
+}
+
+const EMPTY_PART: Omit<NewPart, 'parent'> = { id: '', label: '', shape: 'capsule', kind: 'bend', length: 0.3, thick: 0.08, way: 'down', attach: 1, pair: false, bind: null }
+const EMPTY_CHAIN: NewChain = { kind: 'segments', name: '', parts: [], web: [], spread: 'even', pair: false }
 
 /**
- * M11b 몸 틀 화면: a user plan's 이름, 체형 값 (범위와 기본값) and 부위 치수, two fixed-size previews, and 확정.
- * Each field writes when it is left or Enter is pressed; the reply is the plan read again. Parts, chains and
- * controls are not edited here (M11f).
+ * M11b 몸 틀 화면, M11f 직접 편집 (design v4 2-8): the part tree, the chosen part (치수, 닿는 곳, 빼기), adding a part
+ * under it, chains, controls made from the pose shown, and the guide of a test pose at 1× and 4× in a fixed place.
+ * Each change is one step of the draft's 편집 기록; 확정 makes a version and leaves the characters on the one they read.
  */
 export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; id: string; onBack: () => void; onChanged: () => void }): React.JSX.Element {
   const [view, setView] = useState<BodyPlanView | null>(null)
   const [error, setError] = useState('')
+  const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [poseId, setPoseId] = useState('stand')
+  const [custom, setCustom] = useState<MannequinPose | null>(null)
+  const [side, setSide] = useState<keyof typeof VIEWS>('quarter')
+  const [newPart, setNewPart] = useState(EMPTY_PART)
+  const [chain, setChain] = useState<NewChain>(EMPTY_CHAIN)
+  const [control, setControl] = useState({ id: '', label: '', pair: false })
+  const one = useRef<HTMLCanvasElement>(null)
+  const four = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     let active = true
@@ -23,52 +80,233 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
     return () => { active = false }
   }, [root, id])
 
-  const send = (action: { type: 'edit'; edit: BodyPlanEdit } | { type: 'confirm' }): void => {
+  const plan = useMemo(() => {
+    if (!view) return null
+    try {
+      return draftPlan(view)
+    } catch {
+      return null
+    }
+  }, [view])
+  const tests = useMemo(() => (plan ? testPoses(plan) : []), [plan])
+  const pose = useMemo((): MannequinPose => custom ?? tests.find((t) => t.id === poseId)?.pose ?? {}, [custom, tests, poseId])
+
+  useEffect(() => {
+    if (!plan) return
+    try {
+      drawGuide(one.current, plan, pose, VIEWS[side].view)
+      drawGuide(four.current, plan, pose, VIEWS[side].view)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [plan, pose, side])
+
+  const send = (action: { type: 'edit'; edit: BodyPlanEdit } | { type: 'confirm' | 'undo' | 'redo' }, after?: () => void): void => {
     if (!view || busy) return
     setBusy(true)
-    void window.aixelMannequinLibrary.actBody(root, id, { ...action, hash: view.hash }).then((r) => {
+    const request = action.type === 'edit' ? { ...action, hash: view.hash } : { type: action.type, hash: view.hash }
+    void window.aixelMannequinLibrary.actBody(root, id, request).then((r) => {
       setBusy(false)
-      if (!r.ok) return setError(r.error)
+      if (!r.ok) {
+        setNote('')
+        return setError(r.error)
+      }
       setError('')
+      setNote(action.type === 'edit' ? `고침: ${r.value.undoReason ?? ''}`
+        : action.type === 'undo' ? `되돌림: ${view.undoReason ?? ''}`
+          : action.type === 'redo' ? `다시 함: ${view.redoReason ?? ''}` : `v${view.next}로 확정했습니다.`)
       setView(r.value)
+      after?.()
       if (action.type === 'confirm') onChanged()
     })
   }
-  const edit = (e: BodyPlanEdit): void => send({ type: 'edit', edit: e })
+  const edit = (e: BodyPlanEdit, after?: () => void): void => send({ type: 'edit', edit: e }, after)
 
   if (!view) {
     return (
-      <div className="app ed-app">
+      <div className="app ed-app bp-app">
         <EditorHeader name={id} stage="몸 틀" onBack={onBack} />
         <p className="hint bp-note">{error || '몸 틀을 읽는 중입니다…'}</p>
       </div>
     )
   }
-  const { draft } = view
-  const state = view.confirmWhy ?? (view.version ? `확정한 판 v${view.version} · 작업본을 v${view.next}로 확정할 수 있습니다` : `확정한 판 없음 · v${view.next}로 확정할 수 있습니다`)
+  const { draft, document } = view
+  const rows = treeRows(document)
+  const written = (document.parts as Raw[] | undefined) ?? []
+  const chosen = written.find((p) => p.id === selected) ?? null
+  const chosenSize = draft.parts.find((p) => p.id === selected) ?? null
+  const children = chosen ? writtenChildren(document, String(chosen.id)) : []
+  const contacts = (document.contacts as unknown[] | undefined) ?? []
+  const contactOf = (part: string): ContactWay | '' => {
+    // A plan sized by v1 code lists its 디딤 parts by id.
+    if (contacts.includes(part)) return 'plant'
+    const c = contacts.find((x) => x && typeof x === 'object' && (x as Raw).part === part) as Raw | undefined
+    return c ? c.way as ContactWay : ''
+  }
+  const chains: Raw[] = Array.isArray(document.chains) ? document.chains as Raw[]
+    : Object.entries((document.chains as Record<string, string[]> | undefined) ?? {}).map(([name, parts]) => ({ kind: 'limb', name, parts }))
+  const controls = (document.controls as Raw[] | undefined) ?? []
+  const part = plan && chosen ? plan.parts.find((p) => p.id === chosen.id) ?? null : null
+  const state = busy ? '쓰는 중입니다…' : view.confirmWhy ?? (view.version ? `확정한 판 v${view.version} · 작업본을 v${view.next}로 확정할 수 있습니다` : `확정한 판 없음 · v${view.next}로 확정할 수 있습니다`)
   const users = view.users.length === 0
     ? '이 틀을 쓰는 캐릭터가 없습니다.'
     : `이 틀을 쓰는 캐릭터 ${view.users.length}개는 확정해도 지금 읽는 판 그대로입니다: ${view.users.map((u) => `${u.name} v${u.version}`).join(', ')}`
-  // Fields remount on each reply (key on the hash), so a rejected value goes back to the saved one.
+  // Fields remount on each reply (key on the hash), so a refused value goes back to the saved one.
   const num = (label: string, value: number, put: (n: number) => void): React.JSX.Element => (
     <input key={`${view.hash}-${label}`} className="input bp-num" type="number" step="0.05" defaultValue={value} aria-label={label} disabled={busy}
       onBlur={(e) => { const n = Number(e.target.value); if (n !== value) put(n) }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
   )
+  const setPoseValue = (key: string, value: number | null): void => {
+    if (value === null) return
+    const next = { ...pose }
+    if (value === 0) delete next[key]
+    else next[key] = value
+    setCustom(next)
+  }
+  const partWhy = !chosen ? '나무에서 부모 부위를 고르면 그 아래에 더합니다.' : null
+  const writtenIds = rows.map((r) => r.id)
+  /** Picked parts stay in tree order (parents first), the order chains list them. */
+  const toggle = (list: string[], pid: string): string[] => (list.includes(pid) ? list.filter((x) => x !== pid) : writtenIds.filter((x) => x === pid || list.includes(x)))
+  const nextId = (stem: string, used: string[]): string => {
+    for (let n = 1; ; n++) if (!used.some((u) => u === `${stem}_${n}` || u.startsWith(`${stem}_${n}_`))) return `${stem}_${n}`
+  }
+  const chainNames = chains.map((c) => String(c.name))
+  const controlIds = controls.map((c) => String(c.id))
 
   return (
-    <div className="app ed-app">
+    <div className="app ed-app bp-app">
       <EditorHeader name={draft.label} stage="몸 틀" onBack={onBack}>
-        <span className="ed-state">{busy ? '쓰는 중입니다…' : state}</span>
+        <button type="button" className="ed-btn-sm" disabled={busy || !view.undoReason} title={view.undoReason ? `되돌리기: ${view.undoReason}` : '되돌릴 편집이 없습니다.'} onClick={() => send({ type: 'undo' })}>되돌리기</button>
+        <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : '다시 할 편집이 없습니다.'} onClick={() => send({ type: 'redo' })}>다시 하기</button>
+        <span className="ed-state">{state}</span>
         <button type="button" className="ed-commit" disabled={busy || view.confirmWhy !== null} onClick={() => send({ type: 'confirm' })}>판 확정</button>
       </EditorHeader>
       <div className="bp-body">
-        <section className="bp-fields">
-          <p className="hint">{error || (view.from ? `시작한 틀: ${bodyPlanName({ template: view.from.id, templateVersion: view.from.version })}` : '')}</p>
+        <nav className="bp-tree" aria-label="부위 나무">
+          <span className="field-label">부위 {rows.length}개{plan ? ` · 좌우 합쳐 ${plan.parts.length}개` : ''}</span>
+          {rows.map((r) => (
+            <button key={r.id} type="button" className="mq-part" aria-pressed={r.id === selected} style={{ paddingLeft: 6 + r.depth * 10 }}
+              onClick={() => setSelected(r.id)}>
+              <span>{r.label}{r.pair ? ' (좌우)' : ''}</span>
+              <span className="mq-part-state">{r.id === selected ? '고름' : ''}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="bp-fields" aria-label="몸 틀 값">
           <label className="field-label" htmlFor="bp-label">이름</label>
           <input key={`${view.hash}-label`} id="bp-label" className="input" defaultValue={draft.label} disabled={busy}
             onBlur={(e) => { if (e.target.value !== draft.label) edit({ type: 'label', label: e.target.value }) }}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+          <p className="hint">
+            {view.from ? `시작한 틀: ${bodyPlanName({ template: view.from.id, templateVersion: view.from.version })}` : ' '}
+            {document.geometry !== 'parts' ? ' · 앱의 계산으로 그리는 틀입니다. 부위, 사슬, 닿는 곳을 처음 고칠 때 부위 식으로 펼쳐 적습니다(모양은 그대로).' : ''}
+          </p>
+
+          <h3>고른 부위</h3>
+          {chosen && chosenSize ? (
+            <div className="bp-group" role="group" aria-label="고른 부위">
+              <p className="hint">
+                {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
+              </p>
+              <table className="bp-table">
+                <thead><tr><th>치수 배율</th><th>길이</th><th>굵기</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td>1이 처음 크기</td>
+                    <td>{num(`${chosenSize.label} 길이`, chosenSize.size.length, (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }))}</td>
+                    <td>{num(`${chosenSize.label} 굵기`, chosenSize.size.thick, (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }))}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <label className="bp-line">닿는 곳
+                <select aria-label="닿는 곳" value={contactOf(String(chosen.id))} disabled={busy}
+                  onChange={(e) => edit({ type: 'contact', part: String(chosen.id), way: (e.target.value || null) as ContactWay | null })}>
+                  <option value="">없음</option>
+                  {CONTACT_WAYS.map((w) => <option key={w} value={w}>{CONTACT_WORDS[w]}</option>)}
+                </select>
+              </label>
+              <p className="hint">{children.length ? `자식 ${children.length}개(${children.map((c) => String(written.find((p) => p.id === c)?.label ?? c)).join(', ')})도 함께 뺄까요?` : '빼면 이 부위를 쓰는 사슬, 닿는 곳, 조절값도 함께 고칩니다.'}</p>
+              <div className="bp-line">
+                <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: true }, () => setSelected(null))}>{children.length ? '자식까지 함께 빼기' : '부위 빼기'}</button>
+                <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent || !children.length} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: false }, () => setSelected(null))}>이 부위만 빼기(자식은 위 부위에)</button>
+              </div>
+            </div>
+          ) : <p className="hint">나무에서 부위를 고르면 치수, 닿는 곳, 빼기가 나옵니다.</p>}
+
+          <h3>부위 더하기</h3>
+          <div className="bp-group" role="group" aria-label="부위 더하기">
+            <p className="hint">{partWhy ?? `붙일 부모: ${String(chosen?.label)}`}</p>
+            <div className="bp-grid">
+              <label>id<input className="input" aria-label="새 부위 id" value={newPart.id} placeholder={nextId('part', writtenIds)} onChange={(e) => setNewPart({ ...newPart, id: e.target.value })} /></label>
+              <label>이름<input className="input" aria-label="새 부위 이름" value={newPart.label} onChange={(e) => setNewPart({ ...newPart, label: e.target.value })} /></label>
+              <label>모양<select aria-label="새 부위 모양" value={newPart.shape} onChange={(e) => setNewPart({ ...newPart, shape: e.target.value as NewPart['shape'] })}>{PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}</select></label>
+              <label>관절<select aria-label="새 부위 관절 종류" value={newPart.kind} onChange={(e) => setNewPart({ ...newPart, kind: e.target.value as NewPart['kind'] })}>{JOINT_KINDS.map((k) => <option key={k} value={k}>{JOINT_WORDS[k]}</option>)}</select></label>
+              <label>길이<input className="input" type="number" step="0.05" aria-label="새 부위 길이" value={newPart.length} onChange={(e) => setNewPart({ ...newPart, length: Number(e.target.value) })} /></label>
+              <label>굵기<input className="input" type="number" step="0.01" aria-label="새 부위 굵기" value={newPart.thick} onChange={(e) => setNewPart({ ...newPart, thick: Number(e.target.value) })} /></label>
+              <label>뻗는 방향<select aria-label="새 부위 뻗는 방향" value={newPart.way} onChange={(e) => setNewPart({ ...newPart, way: e.target.value as Reach })}>{(Object.keys(REACH_WORDS) as Reach[]).map((w) => <option key={w} value={w}>{REACH_WORDS[w]}</option>)}</select></label>
+              <label>붙는 자리(0–1)<input className="input" type="number" step="0.1" min="0" max="1" aria-label="새 부위 붙는 자리" value={newPart.attach} onChange={(e) => setNewPart({ ...newPart, attach: Number(e.target.value) })} /></label>
+              <label>길이를 묶을 체형 값<select aria-label="새 부위 길이 묶기" value={newPart.bind ?? ''} onChange={(e) => setNewPart({ ...newPart, bind: e.target.value || null })}>
+                <option value="">묶지 않음</option>
+                {draft.body.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+              </select></label>
+              <label className="bp-check"><input type="checkbox" aria-label="새 부위 좌우 짝" checked={newPart.pair} onChange={(e) => setNewPart({ ...newPart, pair: e.target.checked })} />좌우 짝</label>
+            </div>
+            <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
+              onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
+          </div>
+
+          <h3>사슬</h3>
+          <div className="bp-group" role="group" aria-label="사슬">
+            {chains.length ? chains.map((c) => (
+              <div key={String(c.name)} className="bp-line">
+                <span>{CHAIN_WORDS[c.kind as keyof typeof CHAIN_WORDS]} {String(c.name)}{c.pair === true ? ' (좌우)' : ''}: {[...((c.parts as string[] | undefined) ?? []), ...(typeof c.part === 'string' ? [c.part] : [])].join(', ')}{Array.isArray(c.web) ? ` · 막 ${(c.web as string[]).join(', ')}` : ''}</span>
+                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${String(c.name)} 빼기`} onClick={() => edit({ type: 'removeChain', name: String(c.name) })}>빼기</button>
+              </div>
+            )) : <p className="hint">사슬이 없습니다.</p>}
+            <div className="bp-grid">
+              <label>종류<select aria-label="사슬 종류" value={chain.kind} onChange={(e) => setChain({ ...chain, kind: e.target.value as NewChain['kind'] })}>{CHAIN_KINDS.map((k) => <option key={k} value={k}>{CHAIN_WORDS[k]}</option>)}</select></label>
+              <label>이름<input className="input" aria-label="사슬 이름" value={chain.name} placeholder={nextId('chain', chainNames)} onChange={(e) => setChain({ ...chain, name: e.target.value })} /></label>
+              <label>나누기<select aria-label="사슬 나누기" value={chain.spread} disabled={chain.kind !== 'segments'} onChange={(e) => setChain({ ...chain, spread: e.target.value as NewChain['spread'] })}><option value="even">고르게</option><option value="tip">끝으로 갈수록 크게</option></select></label>
+              <label className="bp-check"><input type="checkbox" aria-label="사슬 좌우 짝" checked={chain.pair} onChange={(e) => setChain({ ...chain, pair: e.target.checked })} />좌우 짝</label>
+            </div>
+            <fieldset className="bp-pick" aria-label="사슬 부위">
+              <legend className="hint">부위 (나무 순서로 들어갑니다)</legend>
+              {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`사슬 부위 ${r.label}`} checked={chain.parts.includes(r.id)} onChange={() => setChain({ ...chain, parts: toggle(chain.parts, r.id) })} />{r.label}</label>)}
+            </fieldset>
+            <fieldset className="bp-pick" aria-label="날개 막" disabled={chain.kind !== 'wing'}>
+              <legend className="hint">날개 막 (날개 사슬만)</legend>
+              {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`날개 막 ${r.label}`} checked={chain.web.includes(r.id)} onChange={() => setChain({ ...chain, web: toggle(chain.web, r.id) })} />{r.label}</label>)}
+            </fieldset>
+            <button type="button" className="ed-btn-sm" disabled={busy}
+              onClick={() => edit({ type: 'chain', chain: { ...chain, name: chain.name || nextId('chain', chainNames) } }, () => setChain(EMPTY_CHAIN))}>사슬 만들기</button>
+          </div>
+
+          <h3>조절값</h3>
+          <div className="bp-group" role="group" aria-label="조절값">
+            {controls.length ? controls.map((c) => (
+              <div key={String(c.id)} className="bp-line">
+                <span>{String(c.label)}{c.pair === true ? ' (좌우)' : ''} · {Object.entries(c.at as Record<string, number>).map(([k, d]) => `${k} ${d}°`).join(', ')}</span>
+                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`조절값 ${String(c.label)} 빼기`} onClick={() => edit({ type: 'removeControl', id: String(c.id) })}>빼기</button>
+              </div>
+            )) : <p className="hint">조절값이 없습니다. 부위를 골라 각도를 돌린 뒤 「지금 자세를 조절값으로」를 누르면 그 자세가 값 1이 됩니다.</p>}
+            <p className="hint">{part ? `${part.label}의 각도 · 미리보기 자세를 고칩니다` : '나무에서 부위를 고르면 그 부위의 각도를 돌립니다.'}</p>
+            {part?.angles.map((a) => (
+              <div key={a.name} className="mq-row">
+                <NumberField label={a.label} value={pose[`${part.id}.${a.name}`] ?? 0} min={a.min} max={a.max} unit="°" onProblem={(t) => setError(t ?? '')}
+                  onPreview={(n) => setPoseValue(`${part.id}.${a.name}`, n)} onCommit={(n) => setPoseValue(`${part.id}.${a.name}`, n)} />
+                <span className="dim-text mq-range">{rangeText({ min: a.min, max: a.max, unit: '°' })}</span>
+              </div>
+            ))}
+            <div className="bp-grid">
+              <label>id<input className="input" aria-label="조절값 id" value={control.id} placeholder={nextId('ctl', controlIds)} onChange={(e) => setControl({ ...control, id: e.target.value })} /></label>
+              <label>이름<input className="input" aria-label="조절값 이름" value={control.label} onChange={(e) => setControl({ ...control, label: e.target.value })} /></label>
+              <label className="bp-check"><input type="checkbox" aria-label="조절값 좌우 짝" checked={control.pair} onChange={(e) => setControl({ ...control, pair: e.target.checked })} />좌우 짝(왼쪽 자세로)</label>
+            </div>
+            <button type="button" className="ed-btn-sm" disabled={busy}
+              onClick={() => edit({ type: 'control', id: control.id || nextId('ctl', controlIds), label: control.label, pair: control.pair, pose }, () => { setControl({ id: '', label: '', pair: false }); setCustom(null) })}>지금 자세를 조절값으로</button>
+          </div>
+
           <h3>체형 값</h3>
           <table className="bp-table">
             <thead><tr><th>값</th><th>최소</th><th>기본</th><th>최대</th></tr></thead>
@@ -83,30 +321,28 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
               ))}
             </tbody>
           </table>
-          <h3>부위 치수</h3>
-          <p className="hint">길이와 굵기 배율입니다(1이 처음 크기). 좌우 짝은 한 줄로 양쪽이 같이 바뀝니다.</p>
-          <table className="bp-table">
-            <thead><tr><th>부위</th><th>길이</th><th>굵기</th></tr></thead>
-            <tbody>
-              {draft.parts.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.label}{p.pair ? ' (좌우)' : ''}</td>
-                  <td>{num(`${p.label} 길이`, p.size.length, (n) => edit({ type: 'size', part: p.id, length: n, thick: p.size.thick }))}</td>
-                  <td>{num(`${p.label} 굵기`, p.size.thick, (n) => edit({ type: 'size', part: p.id, length: p.size.length, thick: n }))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </section>
         <section className="bp-previews" aria-label="미리보기">
+          <p className={error ? 'hint hint-warn bp-message' : 'hint bp-message'} role="status">{error || note || ' '}</p>
+          <div className="bp-line">
+            <label>시험 자세
+              <select aria-label="시험 자세" value={custom ? 'custom' : poseId} onChange={(e) => { if (e.target.value !== 'custom') { setPoseId(e.target.value); setCustom(null) } }}>
+                {tests.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                <option value="custom" disabled={!custom}>직접 잡은 자세</option>
+              </select>
+            </label>
+            <label>보는 쪽
+              <select aria-label="보는 쪽" value={side} onChange={(e) => setSide(e.target.value as keyof typeof VIEWS)}>
+                {Object.entries(VIEWS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <figure className="bp-preview">
+            <canvas ref={four} className="bp-four" width={SIZE} height={SIZE} aria-label="가이드 4배" />
+            <canvas ref={one} className="bp-one" width={SIZE} height={SIZE} aria-label="가이드 1배" />
+            <figcaption className="hint">{VIEWS[side].label} · 기본 체형 · 4배와 1배</figcaption>
+          </figure>
           <p className="hint">{users}</p>
-          {view.previews.map((p) => (
-            <figure key={p.label} className="bp-preview">
-              <img className="bp-four" src={p.four} width={384} height={384} alt={`${p.label} 4배`} />
-              <img className="bp-one" src={p.one} width={96} height={96} alt={`${p.label} 1배`} />
-              <figcaption className="hint">{p.label} · 기본 체형</figcaption>
-            </figure>
-          ))}
         </section>
       </div>
     </div>

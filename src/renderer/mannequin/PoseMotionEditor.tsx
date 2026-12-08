@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
-  DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
+  CONTROL_PART, DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
@@ -367,6 +367,8 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   const fieldWhy = editWhy
   const keys = poseKeys(template).filter((k) => k.part === (part?.id ?? ROOT))
+  const controls = poseKeys(template).filter((k) => k.part === CONTROL_PART)
+  const stops = controls.length ? controlStops(template, shown) : []
   const previewValue = (key: string, value: number | null): void => {
     if (value === null) return setPreview(null)
     setPreview({ ...shown, [key]: value })
@@ -401,6 +403,20 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
           ))}
         </div>
       ) : <p key={group.title} className="dim-text">{partLabel}는 돌리지 않습니다. 옮기기나 아래 부위를 씁니다.</p>)}
+      {!part && controls.length ? (
+        // M11f: the body plan's 조절값, keyed like angles (a key without one blends from 0).
+        <div className="mq-group" role="group" aria-label="조절값">
+          <span className="mq-group-label">조절값 · 값 1이 저장한 자세</span>
+          {controls.map((k) => (
+            <div key={k.key} className="mq-row">
+              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={0.05} unit=""
+                disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
+              <span className="dim-text mq-range">{rangeText(k)}</span>
+            </div>
+          ))}
+          <p className="dim-text pm-why">{stops.length ? `범위 끝: ${stops.join(', ')}` : '\u00a0'}</p>
+        </div>
+      ) : null}
       <div className="mq-group">
         <span className="mq-group-label">크기와 관절 자리</span>
         <p className="dim-text pm-why">길이, 굵기, 관절 자리는 캐릭터의 모형 단계에서 고칩니다.</p>

@@ -5,7 +5,7 @@
  */
 import { bodyPlanFor, bodyPlanProblem, type BodyPlanRef } from './bodyPlan'
 import {
-  ROOT_LABEL, partDef, poseValueProblem,
+  ACROSS, ROOT_LABEL, partDef, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { partLowest, posedModel } from './mannequinModel'
@@ -71,9 +71,6 @@ export const FLOOR_TOLERANCE = 0.02
 
 // ── 좌우 뒤집기 ─────────────────────────────────────────────
 
-/** Turns and moves across the body: their sign changes when a middle part or the root is mirrored. */
-const ACROSS = new Set(['twist', 'side', 'turn', 'tilt', 'swing', 'yaw', 'roll', 'x'])
-
 function otherSide(template: MannequinTemplate, id: string): string | null {
   const def = partDef(template, id)
   if (!def?.side) return null
@@ -91,6 +88,12 @@ export function flipPose(ref: BodyPlanRef, pose: MannequinPose): MannequinPose {
   const template = bodyPlanFor(ref)
   const out: MannequinPose = {}
   for (const [key, value] of Object.entries(pose)) {
+    if (key.startsWith('@')) {
+      // M11f: a control goes to its 짝 (`ControlSpec.mirror`); one without a 짝 keeps its value.
+      const mirror = template.controls?.find((c) => `@${c.id}` === key)?.mirror
+      out[mirror ? `@${mirror}` : key] = value
+      continue
+    }
     const dot = key.lastIndexOf('.')
     const part = key.slice(0, dot)
     const name = key.slice(dot + 1)

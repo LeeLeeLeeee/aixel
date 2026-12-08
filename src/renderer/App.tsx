@@ -89,7 +89,8 @@ function Screens(): React.JSX.Element {
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
-      onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} />
+      onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
+      onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />

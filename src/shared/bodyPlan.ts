@@ -17,8 +17,8 @@ import gorillaExample from './bodies/examples/gorilla.json'
 import whaleExample from './bodies/examples/whale.json'
 import sealExample from './bodies/examples/seal.json'
 import {
-  BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
-  type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type Expr, type JointKind,
+  ACROSS, BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
+  type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type ControlSpec, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
 
@@ -106,8 +106,9 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     for (const [i, item] of list(plan.parts, 'parts').entries()) {
       const at = `parts[${i}]`
       const p = record(item, at)
-      const kind = p.kind as JointKind
-      if (!JOINT_KINDS.includes(kind)) fail(`${at}: 모르는 관절 종류 ${String(p.kind)}`)
+      // M11f: a part without a kind writes its angles out in full (a part moved from a built-in v1 plan keeps them).
+      const kind = p.kind === undefined ? null : p.kind as JointKind
+      if (kind !== null && !JOINT_KINDS.includes(kind)) fail(`${at}: 모르는 관절 종류 ${String(p.kind)}`)
       const shapes = list(p.shapes, `${at}.shapes`).map((s, j) => shape(record(s, `${at}.shapes[${j}]`), `${at}.shapes[${j}]`, vec, expr, fail))
       if (!shapes.length) fail(`${at}: 모양이 없습니다`)
       const build: PartBuild = { joint: vec(p.joint, `${at}.joint`), tip: vec(p.tip, `${at}.tip`), shapes }
@@ -117,12 +118,13 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
       const label = text(p.label, `${at}.label`)
       const move = p.move === undefined ? (pair ? 0.03 : 0.05) : num(p.move, `${at}.move`)
       const overrides = p.angles === undefined ? [] : list(p.angles, `${at}.angles`).map((a, j) => record(a, `${at}.angles[${j}]`))
-      const angles = kindAngles(kind, build).map((a) => {
+      const angles = kind === null ? overrides.map((a, j) => angle(a, `${at}.angles[${j}]`)) : kindAngles(kind, build).map((a) => {
         const o = overrides.find((x) => x.name === a.name)
         return o ? angle({ ...a, ...o }, `${at}.angles.${a.name}`) : a
       })
       const unknown = overrides.find((o) => !angles.some((a) => a.name === o.name))
       if (unknown) fail(`${at}: ${String(unknown.name)}는 ${kind} 관절의 각도가 아닙니다`)
+      if (new Set(angles.map((a) => a.name)).size !== angles.length) fail(`${at}: 각도 이름이 겹칩니다`)
       const parent = p.parent === null || p.parent === undefined ? null : text(p.parent, `${at}.parent`)
       const sz = size(p.size, `${at}.size`)
       const slot = p.slot === undefined ? null : text(p.slot, `${at}.slot`)
@@ -132,7 +134,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
       for (const [side, name, sideLabel] of sides) {
         parts.push({
           id: name(pid), label: sideLabel, parent: parent && side === 'r' && parts.some((q) => q.id === name(parent)) ? name(parent) : parent,
-          side, angles, move, kind, build, ...(sz ? { size: sz } : {})
+          side, angles, move, ...(kind ? { kind } : {}), build, ...(sz ? { size: sz } : {})
         })
         if (slot) slots[name(pid)] = side === 'r' ? name(slot) : slot
       }
@@ -192,6 +194,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   for (const c of chainKinds) chainProblem(c, parts, fail)
   if (new Set(chainKinds.map((c) => c.name)).size !== chainKinds.length) fail('사슬 이름이 겹칩니다')
   const chains = Object.fromEntries(chainKinds.flatMap((c) => (c.kind === 'limb' ? [[c.name, c.parts]] : []))) as Record<string, [string, string]>
+  const controls = plan.controls === undefined ? [] : readControls(list(plan.controls, 'controls'), parts, record, text, num, fail)
   const from = plan.from === undefined || plan.from === null ? null : (() => {
     const f = record(plan.from, 'from')
     return { id: text(f.id, 'from.id'), version: num(f.version, 'from.version') }
@@ -202,12 +205,76 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     ...(geometry === 'parts' ? { chainKinds } : {}),
     ...(contactWays ? { contactWays } : {}),
     ...(ground ? { ground } : {}),
-    ...(plan.from !== undefined ? { from } : {})
+    ...(plan.from !== undefined ? { from } : {}),
+    ...(controls.length ? { controls } : {})
   }
 }
 
+/** A control or part id: small letters, digits and `_`. */
+const CONTROL_ID = /^[a-z][a-z0-9_]{0,39}$/
+
+/**
+ * M11f 조절값 (design 2-6, 리뷰 3): each control's range holds 0 (a key without it), its `at` names part angles, a
+ * 좌우 짝 written once (`pair`) gets its right twin with the angles moved to the right parts, and `mirror` points both ways.
+ */
+function readControls(
+  items: unknown[], parts: readonly PartDef[], record: (v: unknown, at: string) => Raw, text: (v: unknown, at: string) => string,
+  num: (v: unknown, at: string) => number, fail: Fail
+): ControlSpec[] {
+  const angleOf = (key: string): AngleDef | undefined => {
+    const dot = key.lastIndexOf('.')
+    return parts.find((p) => p.id === key.slice(0, dot))?.angles.find((a) => a.name === key.slice(dot + 1))
+  }
+  const out: ControlSpec[] = []
+  for (const [i, item] of items.entries()) {
+    const at = `controls[${i}]`
+    const c = record(item, at)
+    const id = text(c.id, `${at}.id`)
+    if (!CONTROL_ID.test(id)) fail(`${at}: 조절값 id는 영문 소문자, 숫자, _입니다`)
+    const label = text(c.label, `${at}.label`)
+    const min = num(c.min, `${at}.min`)
+    const max = num(c.max, `${at}.max`)
+    if (!(min <= 0 && 0 <= max && min < max)) fail(`조절값 ${label}: 범위는 0을 품습니다(최소 ≤ 0 ≤ 최대)`)
+    const angles = Object.entries(record(c.at, `${at}.at`)).map(([key, deg]) => [key, num(deg, `${at}.at.${key}`)] as const)
+    if (!angles.length) fail(`조절값 ${label}: 움직이는 각도가 없습니다`)
+    const missing = angles.find(([key]) => !angleOf(key))
+    if (missing) fail(`조절값 ${label}: 없는 관절 각도 ${missing[0]}`)
+    const spec: ControlSpec = { id, label, min, max, at: Object.fromEntries(angles) }
+    if (c.pair === true) {
+      if (!/_l(?=_|$)/.test(id)) fail(`${at}: 좌우 짝 조절값 id에는 _l이 들어갑니다`)
+      // Written once like a paired part: 「날개 접기」 → 「왼 날개 접기」 and 「오른 날개 접기」.
+      const right = rightName(id)
+      const word = label.replace(/^왼 /, '')
+      out.push({ ...spec, label: `왼 ${word}`, mirror: right })
+      out.push({ id: right, label: `오른 ${word}`, min, max, at: Object.fromEntries(angles.map(([key, deg]) => mirrorAngleKey(parts, key, deg))), mirror: id })
+    } else {
+      if (c.mirror !== undefined) spec.mirror = text(c.mirror, `${at}.mirror`)
+      out.push(spec)
+    }
+  }
+  const ids = new Set(out.map((c) => c.id))
+  if (ids.size !== out.length) fail('조절값 id가 겹칩니다')
+  for (const c of out) {
+    if (c.mirror === undefined) continue
+    const other = out.find((o) => o.id === c.mirror)
+    if (!other || other.mirror !== c.id) fail(`조절값 ${c.label}: 짝 ${c.mirror}가 이 조절값을 짝으로 두지 않습니다`)
+  }
+  return out
+}
+
+/** `wing_l_2.bend` → `wing_r_2.bend`; a middle part's turn across the body changes sign (the flip's rule). */
+export function mirrorAngleKey(parts: readonly PartDef[], key: string, deg: number): [string, number] {
+  const dot = key.lastIndexOf('.')
+  const part = key.slice(0, dot)
+  const name = key.slice(dot + 1)
+  const def = parts.find((p) => p.id === part)
+  if (def?.side === 'l' && parts.some((p) => p.id === rightName(part))) return [`${rightName(part)}.${name}`, deg]
+  if (def?.side === 'r') return [`${part.replace(/_r(?=_|$)/, '_l')}.${name}`, deg]
+  return [key, ACROSS.has(name) && deg !== 0 ? -deg : deg]
+}
+
 /** `wing_l_1` → `wing_r_1`, `fin_l` → `fin_r`. */
-function rightName(id: string): string {
+export function rightName(id: string): string {
   return id.replace(/_l(?=_|$)/, '_r')
 }
 

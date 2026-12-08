@@ -1,5 +1,6 @@
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MannequinLibraryDoc } from './mannequinMotion'
+import type { BodyPlanStructureEdit } from './bodyPlanEdit'
 
 /** M10b: 자세 모음 (`poses`) or 모형 동작 (`motion`) in the library's `mannequin/` folder. */
 export type MannequinDocKind = 'poses' | 'motion'
@@ -135,7 +136,12 @@ export interface BodyPlanDraft {
 export interface BodyPlanView {
   id: string
   draft: BodyPlanDraft
+  /** M11f: the draft plan document as written (the window reads it as `~draft-<id>` to draw and pose it). */
+  document: Record<string, unknown>
   hash: string
+  /** M11f 편집 기록: the words of the step 되돌리기 and 다시 하기 would take back, or null. */
+  undoReason: string | null
+  redoReason: string | null
   /** Newest confirmed version, or null. */
   version: number | null
   /** The version 확정 makes. */
@@ -144,16 +150,15 @@ export interface BodyPlanView {
   from: { id: string; version: number } | null
   /** Characters on this plan, by the version each reads. */
   users: { assetId: string; name: string; version: number }[]
-  /** The draft at rest from two views, 1× and 4× (PNG data URLs). */
-  previews: { label: string; one: string; four: string }[]
 }
 
 export type BodyPlanEdit =
   | { type: 'label'; label: string }
   | { type: 'body'; id: string; min: number; max: number; value: number }
   | { type: 'size'; part: string; length: number; thick: number }
+  | BodyPlanStructureEdit
 
-export type BodyPlanAction = { type: 'edit'; hash: string; edit: BodyPlanEdit } | { type: 'confirm'; hash: string }
+export type BodyPlanAction = { type: 'edit'; hash: string; edit: BodyPlanEdit } | { type: 'confirm'; hash: string } | { type: 'undo'; hash: string } | { type: 'redo'; hash: string }
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 

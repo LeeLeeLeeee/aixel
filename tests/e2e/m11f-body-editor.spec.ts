@@ -1,0 +1,241 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLibrary, openLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, encodePng } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createCharacter, openStage } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { fitWithin } from '../../src/shared/mannequinModel'
+
+// M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
+// 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을
+// 앱에서 확정하고, 몸 틀 v2를 확정하면 모형 단계에 「몸 틀 v2가 있음」과 「새 판 받기」가 나오며, 「이 캐릭터용 몸 틀
+// 만들기」로 사본에 옮긴다. 고르기와 편집 중 미리보기 자리는 1440과 900 창에서 그대로다. 라이브러리는 임시 폴더.
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+
+test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, 캐릭터용 사본', async () => {
+  test.setTimeout(900_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m11f-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `m11f-${name}.png`) })
+  }
+  try {
+    const root = join(temp, 'lib')
+    await createLibrary(root, 'M11f 시험')
+    await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', 'q.json'), {
+      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+      palette: null, style: null, characters: [], items: []
+    }))
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const status = page.locator('.bp-message')
+      const tree = (label: string) => page.locator('.bp-tree .mq-part', { hasText: label }).first()
+      const preview = page.locator('.bp-preview')
+      let box: Awaited<ReturnType<typeof preview.boundingBox>> = null
+      /** The previews never move while picking or editing (사용자 방침). */
+      const still = async (): Promise<void> => expect(await preview.boundingBox()).toEqual(box)
+
+      // 새 몸 틀 from the app's 네발.
+      const card = page.locator('.mannequin-card')
+      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
+      await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await page.locator('#bp-label').fill('용')
+      await page.locator('#bp-label').press('Enter')
+      await expect(status).toHaveText('고침: 이름: 용')
+      box = await preview.boundingBox()
+
+      const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
+        await tree(parent).click()
+        await still()
+        const form = page.getByRole('group', { name: '부위 더하기' })
+        await form.getByLabel('새 부위 id', { exact: true }).fill(p.id)
+        await form.getByLabel('새 부위 이름', { exact: true }).fill(p.label)
+        await form.getByLabel('새 부위 모양', { exact: true }).selectOption({ label: p.shape ?? '캡슐' })
+        await form.getByLabel('새 부위 관절 종류', { exact: true }).selectOption({ label: p.kind })
+        await form.getByLabel('새 부위 길이', { exact: true }).fill(p.length)
+        await form.getByLabel('새 부위 굵기', { exact: true }).fill(p.thick)
+        await form.getByLabel('새 부위 뻗는 방향', { exact: true }).selectOption({ label: p.way })
+        await form.getByLabel('새 부위 붙는 자리', { exact: true }).fill(p.attach)
+        await form.getByLabel('새 부위 길이 묶기', { exact: true }).selectOption({ label: p.bind ?? '묶지 않음' })
+        await form.getByLabel('새 부위 좌우 짝', { exact: true }).setChecked(p.pair === true)
+        await form.getByRole('button', { name: '부위 더하기' }).click()
+        await expect(status).toHaveText(`고침: 부위 더하기: ${p.label}${p.pair ? ' (좌우)' : ''}`)
+        await still()
+      }
+      const makeChain = async (c: { kind: string; name: string; parts: string[]; web?: string[]; spread?: string; pair?: boolean }): Promise<void> => {
+        const form = page.getByRole('group', { name: '사슬', exact: true })
+        await form.getByLabel('사슬 종류', { exact: true }).selectOption({ label: c.kind })
+        await form.getByLabel('사슬 이름', { exact: true }).fill(c.name)
+        if (c.spread) await form.getByLabel('사슬 나누기', { exact: true }).selectOption({ label: c.spread })
+        await form.getByLabel('사슬 좌우 짝', { exact: true }).setChecked(c.pair === true)
+        for (const part of c.parts) await form.getByLabel(`사슬 부위 ${part}`, { exact: true }).check()
+        for (const part of c.web ?? []) await form.getByLabel(`날개 막 ${part}`, { exact: true }).check()
+        await form.getByRole('button', { name: '사슬 만들기' }).click()
+      }
+
+      // 꼬리 마디 둘, 꼬리 사슬. The first change writes the app's 네발 out as parts.
+      await addPart('꼬리 3', { id: 'tail_4', label: '꼬리 4', kind: '척추', length: '0.2', thick: '0.05', way: '뒤', attach: '1', bind: '꼬리 길이' })
+      await addPart('꼬리 4', { id: 'tail_5', label: '꼬리 5', kind: '척추', length: '0.18', thick: '0.04', way: '뒤', attach: '1', bind: '꼬리 길이' })
+      // 잘못된 사슬: refused in words, nothing changes.
+      await makeChain({ kind: '두 마디 다리', name: 'bad', parts: ['가슴', '꼬리 1'] })
+      await expect(status).toHaveText('사슬을 만들 수 없습니다: 두 마디 다리 bad는 부모와 자식인 두 부위입니다')
+      await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 가슴', { exact: true }).uncheck()
+      await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 꼬리 1', { exact: true }).uncheck()
+      await makeChain({ kind: '여러 마디', name: 'tail', parts: [], spread: '고르게' })
+      await expect(status).toHaveText('사슬을 만들 수 없습니다: 여러 마디 사슬에 넣을 부위를 골라 주세요')
+      await makeChain({ kind: '여러 마디', name: 'tail', parts: ['꼬리 1', '꼬리 2', '꼬리 3', '꼬리 4', '꼬리 5'], spread: '끝으로 갈수록 크게' })
+      await expect(status).toHaveText('고침: 사슬 만들기: 여러 마디 tail')
+
+      // 날개: two segments and a web on each side, one wing chain for both.
+      await addPart('가슴', { id: 'wing_l_1', label: '날개 1', kind: '날개 뿌리', length: '0.45', thick: '0.06', way: '옆', attach: '0.6', pair: true })
+      await addPart('날개 1', { id: 'wing_l_2', label: '날개 2', kind: '굽힘', length: '0.5', thick: '0.05', way: '옆', attach: '1', pair: true })
+      await addPart('날개 1', { id: 'wing_l_web', label: '날개 막', shape: '납작 모양', kind: '고정', length: '0.8', thick: '0.4', way: '옆', attach: '0.2', pair: true })
+      await makeChain({ kind: '날개', name: 'wing_l', parts: ['날개 1', '날개 2'], web: ['날개 막'], pair: true })
+      await expect(status).toHaveText('고침: 사슬 만들기: 날개 wing_l')
+
+      // 조절값: the pose shown (날개 1 젖히기, 날개 2 접기) saved as 1, both sides.
+      await tree('날개 1').click()
+      const angle = (name: RegExp) => page.getByRole('group', { name: '조절값' }).getByRole('spinbutton', { name })
+      await angle(/^앞으로 젖히기/).fill('-40')
+      await angle(/^앞으로 젖히기/).press('Enter')
+      await tree('날개 2').click()
+      await angle(/^접기/).fill('120')
+      await angle(/^접기/).press('Enter')
+      await expect(page.getByLabel('시험 자세')).toHaveValue('custom')
+      await still()
+      await shot(page, '01-pose-1440')
+      const controls = page.getByRole('group', { name: '조절값' })
+      await controls.getByLabel('조절값 id', { exact: true }).fill('wing_fold')
+      await controls.getByLabel('조절값 이름', { exact: true }).fill('날개 접기')
+      await controls.getByLabel('조절값 좌우 짝', { exact: true }).check()
+      await controls.getByRole('button', { name: '지금 자세를 조절값으로' }).click()
+      await expect(status).toHaveText('고침: 조절값 만들기: 날개 접기 (2각도, 좌우)')
+      await expect(controls).toContainText('날개 접기 (좌우) · wing_l_1.sweep -40°, wing_l_2.bend 120°')
+
+      // 되돌리기, 다시 하기: one step each, in words.
+      await button('되돌리기').click()
+      await expect(status).toHaveText('되돌림: 조절값 만들기: 날개 접기 (2각도, 좌우)')
+      await expect(controls).not.toContainText('wing_l_1.sweep')
+      await button('다시 하기').click()
+      await expect(status).toHaveText('다시 함: 조절값 만들기: 날개 접기 (2각도, 좌우)')
+
+      // 시험 자세: 서기, every chain bent all the way, each control at 1; 1× and 4× in the same place.
+      const tests = page.getByLabel('시험 자세')
+      await expect(tests.locator('option')).toHaveText(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', '직접 잡은 자세'])
+      for (const label of ['서기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', '왼 날개 접기 1']) {
+        await tests.selectOption({ label })
+        await still()
+        await shot(page, `02-test-${label.replace(/ /g, '-')}`)
+      }
+      await expect(page.locator('.bp-tree')).toContainText('부위 19개 · 좌우 합쳐 28개')
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      await expect(status).toHaveText('v1로 확정했습니다.')
+      await shot(page, '03-confirmed-1440')
+      await page.setViewportSize({ width: 900, height: 700 })
+      box = await preview.boundingBox()
+      for (const label of ['가슴', '날개 막', '꼬리 5']) {
+        await tree(label).click()
+        await still()
+      }
+      await tests.selectOption({ label: 'wing_l 끝까지 굽히기' })
+      await still()
+      await shot(page, '04-editor-900')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.locator('.ed-crumb-link').click()
+
+      // 그 틀로 캐릭터: 04 = the model's own guide (quality not judged), the 모형 fitted; 확정, 05, 06 in the app.
+      const lib = await openLibrary(root)
+      const planId = (await readdir(join(root, 'mannequin', 'bodies')))[0]
+      const ref = { template: planId, templateVersion: 1 }
+      const { asset } = await createCharacter(root, { name: '용 시험', request: '용', gameId: 'q', partRig: 'custom', bodyPlan: { id: planId, version: 1 }, mannequin: true, directionSet: 'quarter' })
+      const SIZE = 128
+      const base = { ...initialFit(ref, { azimuth: 315, elevation: 30 }, blankImage(SIZE, SIZE)), rest: { 'wing_l_1.flap': 60, 'wing_r_1.flap': 60 } }
+      const fit = { ...base, ...fitWithin(base, { left: 10, top: 14, right: SIZE - 11, bottom: SIZE - 9 }) }
+      const picture = guideImage(fit, fit.rest, SIZE, SIZE, { joints: false })
+      const colors = new Set<string>()
+      for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => picture.data[i + c].toString(16).padStart(2, '0')).join('')}`)
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(pixelDocument(SIZE, SIZE, [...colors], await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
+      await touch.commitVersion('human')
+      await openStage({ root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+      const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+      const draft = await model.readDraft()
+      const found = mannequinLayer(draft.document)!
+      await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      void lib
+
+      await page.reload()
+      await button('용 시험').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('모형 맞추기').click()
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
+      await expect(page.getByRole('group', { name: '몸 틀' })).toContainText('용 v1 · 이 틀의 최신 판')
+      await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      await button('단계 보기').click()
+      for (const title of ['05 관절', '06 부위']) {
+        await page.locator(`.strip-box[title="${title}"]`).click()
+        await expect(page.locator('.stage-title h1')).toHaveText(title)
+        await button('실행').click()
+        await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
+        await button('받아들이기').click()
+        await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+        await shot(page, `05-${title.replace(' ', '-')}`)
+        await button('v1로 확정').click()
+        await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('v1 확정')
+      }
+
+      // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
+      await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
+      await tree('꼬리 5').click()
+      await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
+      await expect(status).toHaveText('고침: 닿는 곳: 꼬리 5 미끄러짐')
+      await button('판 확정').click()
+      await expect(status).toHaveText('v2로 확정했습니다.')
+      await page.locator('.ed-crumb-link').click()
+      await button('용 시험').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('모형 맞추기').click()
+      const planGroup = page.getByRole('group', { name: '몸 틀' })
+      await expect(planGroup).toContainText('용 v1 · 몸 틀 v2가 있음')
+      await shot(page, '06-model-newer')
+      await planGroup.getByRole('button', { name: '새 판 받기' }).click()
+      await expect(planGroup).toContainText('용 v1에서 용 v2로 바꿨습니다.')
+      await expect(planGroup).toContainText('용 v2 · 이 틀의 최신 판')
+      await planGroup.getByRole('button', { name: '이 캐릭터용 몸 틀 만들기' }).click()
+      await expect(planGroup).toContainText('이 캐릭터용 몸 틀 용 시험 몸 v1을 만들고 모형을 옮겼습니다.')
+      await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
+      await shot(page, '07-model-own-plan')
+      await planGroup.getByRole('button', { name: '몸 틀 열기' }).click()
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

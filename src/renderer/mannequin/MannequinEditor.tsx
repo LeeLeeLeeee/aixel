@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
-import { bodyPlanFor } from '../../shared/bodyPlan'
+import { bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
 import type { EditorTarget } from '../../shared/editor'
 import {
   DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
@@ -51,8 +51,22 @@ interface DragStart {
   standIn: Vector3
 }
 
-export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions }: MethodEditorProps & {
+/** M11f: the library plan versions the model reads (and the newer one), read in this window before the model is drawn. */
+function registerPlans(view: MannequinEditorView): void {
+  const plans = view.plan.documents.flatMap((doc) => {
+    try {
+      return [readBodyPlan(doc, '몸 틀')]
+    } catch {
+      return []
+    }
+  })
+  if (plans.length) registerBodyPlans(plans)
+}
+
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged }: MethodEditorProps & {
   onNextStage: (stageId: string) => void; onMotions: () => void
+  /** M11f: open a library body plan (the character's own copy), and read the library's plans again after one is made. */
+  onOpenBody?: (id: string) => void; onPlansChanged?: () => void
 }): React.JSX.Element {
   const { root, assetId } = given
   const target = useMemo((): EditorTarget & { stageId: string } => ({ root, assetId, stageId: MANNEQUIN_STAGE }), [root, assetId])
@@ -73,6 +87,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [overPicture, setOverPicture] = useState(true)
   const [showJoints, setShowJoints] = useState(true)
   const [saved, setSaved] = useState<string | null>(null)
+  const [planNote, setPlanNote] = useState<string | null>(null)
   const [picture, setPicture] = useState<ImageData | null>(null)
   const live = useRef<HTMLCanvasElement>(null)
   const liveBox = useRef<HTMLDivElement>(null)
@@ -101,6 +116,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const answer = snapshot ? { ok: true as const, value: snapshot } : await window.aixelMannequin.open(target)
     if (read !== reading.current) return
     if (!answer.ok) throw new Error(answer.error)
+    registerPlans(answer.value)
     setView(answer.value)
   }, [target])
   const refresh = useCallback(() => {
@@ -338,6 +354,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   // ── 값 칸 ──
 
   const editWhy = busy ? '작업본 저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : null
+  const plan = view?.plan ?? null
   const fieldProps = { disabledWhy: editWhy, onProblem: setProblem }
   const setRest = (key: string, value: number | null): MannequinFit | null => {
     if (!fit) return null
@@ -411,6 +428,16 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         ))}
       </div> : null}
       {!part ? <>
+        {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
+          <span className="mq-group-label">몸 틀</span>
+          <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 v${plan.newer}가 있음` : '이 틀의 최신 판'}</p>
+          <div className="sc-actions">
+            <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} title={plan.newer ? undefined : '받을 새 판이 없습니다.'} onClick={() => planAct('takePlan')}>새 판 받기</button>
+            <button type="button" className="ed-btn-sm" disabled={!!editWhy || !!plan.copyWhy} title={plan.copyWhy ?? undefined} onClick={() => planAct('copyPlan')}>이 캐릭터용 몸 틀 만들기</button>
+            {onOpenBody && !plan.copyWhy ? <button type="button" className="ed-btn-sm" onClick={() => onOpenBody(plan.id)}>몸 틀 열기</button> : null}
+          </div>
+          <p className="dim-text pm-why">{planNote ?? (plan.copyWhy ? plan.copyWhy : '몸 틀은 라이브러리에서 고칩니다. 새 판은 「새 판 받기」를 눌러야 이 캐릭터에 들어옵니다.')}</p>
+        </div> : null}
         <div className="mq-group">
           <span className="mq-group-label">체형 · 바꾸면 키 1로 다시 맞춤</span>
           {template.body.map((b) => (
@@ -472,6 +499,20 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       if (result.stage) setStage(result.stage)
       if (!result.ok) throw new Error(result.error)
       await publish()
+    })
+  }
+  /** M11f: 「새 판 받기」 and 「이 캐릭터용 몸 틀 만들기」, each one step of the 모형 draft. */
+  const planAct = (type: 'takePlan' | 'copyPlan'): void => {
+    if (!view) return
+    const from = view.plan.name
+    void perform(async () => {
+      const result = await window.aixelMannequin.act(target, { type, hash: view.hash })
+      if (!result.ok) throw new Error(result.error)
+      await publish(result.value)
+      setPlanNote(type === 'takePlan'
+        ? `${from}에서 ${result.value.plan.name}로 바꿨습니다. 확정하면 05부터 앞 단계가 바뀐 것으로 봅니다.`
+        : `이 캐릭터용 몸 틀 ${result.value.plan.name}을 만들고 모형을 옮겼습니다. 「몸 틀 열기」에서 고쳐 확정한 뒤 「새 판 받기」를 누릅니다.`)
+      onPlansChanged?.()
     })
   }
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoId ? '되돌릴 편집이 없습니다.' : null

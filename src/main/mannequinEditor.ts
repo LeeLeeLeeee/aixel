@@ -12,6 +12,7 @@ import { encodePng } from '../core/png'
 import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
 import { notifyStageChanged } from './stages'
+import { copyPlanForCharacter, planView, takeNewerPlan } from '../core/bodyPlanCharacter'
 
 const CHECK_LABELS: Record<string, string> = { canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄' }
 
@@ -47,7 +48,8 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
     directionSet: stage.asset.meta.directionSet ?? null,
-    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(stage.asset.meta.directionSet ?? 'quarter', undefined).elevation
+    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(stage.asset.meta.directionSet ?? 'quarter', undefined).elevation,
+    plan: await planView(stage.asset, fit)
   }
 }
 
@@ -65,6 +67,8 @@ async function act(target: EditorTarget, action: MannequinEditorAction): Promise
       break
     }
     case 'redo': await stage.redo({ id: action.id, baseHash: action.hash }); break
+    case 'takePlan': await takeNewerPlan(stage, action.hash); break
+    case 'copyPlan': await copyPlanForCharacter(stage, action.hash); break
   }
   notifyStageChanged(target)
   return view(stage)

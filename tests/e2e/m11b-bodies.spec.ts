@@ -136,7 +136,9 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
       await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
-      await expect(page.locator('.bp-preview img')).toHaveCount(4)
+      await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
+      // M11f: 치수 are the chosen part's.
+      await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
       const length = page.getByLabel('목 1 길이')
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.fill('1.4')

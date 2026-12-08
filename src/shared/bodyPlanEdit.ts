@@ -1,0 +1,442 @@
+/**
+ * M11f 몸 틀 직접 편집 (design v4 2-8): the structural edits of a user plan's draft, on the plan document as written
+ * (a 좌우 짝 once, for both sides). Each answers the changed document and the words its undo step shows; the plan's
+ * own checks (`readBodyPlan`, the same chain rules as reading a plan) run on the result and refuse it in words.
+ *
+ * A plan sized by the app's v1 code (`humanoid-v1`, `quadruped-v1`) is first written out as parts (`toParts`): every
+ * joint, tip and shape as a sum of body values, angles as they were, so the body looks the same and parts can be added.
+ */
+import { readBodyPlan, rightName } from './bodyPlan'
+import {
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, controlKey, partDef,
+  type ChainSpec, type ContactWay, type Expr, type JointKind, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
+} from './mannequin'
+import { rawGeometry, type Prim } from './mannequinModel'
+import type { Vector3 } from 'three'
+
+type Raw = Record<string, unknown>
+
+export type PartShape = 'box' | 'capsule' | 'sphere' | 'cylinder' | 'flat'
+export const PART_SHAPES: readonly PartShape[] = ['capsule', 'box', 'sphere', 'cylinder', 'flat']
+export const SHAPE_WORDS: Record<PartShape, string> = { capsule: '캡슐', box: '상자', sphere: '공', cylinder: '원통', flat: '납작 모양' }
+export const JOINT_WORDS: Record<JointKind, string> = { bend: '굽힘', ball: '공 관절', head: '머리', spine: '척추', fixed: '고정', wheel: '바퀴', wing: '날개 뿌리' }
+export const CHAIN_WORDS: Record<ChainSpec['kind'], string> = { limb: '두 마디 다리', segments: '여러 마디', wing: '날개', fin: '지느러미', wheel: '바퀴', rigid: '단단한 부품' }
+export const CONTACT_WORDS: Record<ContactWay, string> = { plant: '디딤', slide: '미끄러짐', roll: '구름' }
+export type Reach = 'down' | 'forward' | 'back' | 'out' | 'up'
+export const REACH_WORDS: Record<Reach, string> = { down: '아래', forward: '앞', back: '뒤', out: '옆', up: '위' }
+
+export interface NewPart {
+  parent: string
+  id: string
+  label: string
+  shape: PartShape
+  kind: JointKind
+  /** 키 단위 at the plan's default body values (before the body is scaled to height 1). */
+  length: number
+  thick: number
+  way: Reach
+  /** Where on the parent, from its joint (0) to its tip (1). */
+  attach: number
+  pair: boolean
+  /** A body value the length follows (「팔 길이」에 묶기), or null for a fixed length. */
+  bind: string | null
+}
+
+export interface NewChain {
+  kind: ChainSpec['kind']
+  name: string
+  /** Parts in order, the first nearest the body (one for 바퀴 and 단단한 부품). */
+  parts: string[]
+  /** 날개 막. */
+  web: string[]
+  spread: 'even' | 'tip'
+  pair: boolean
+}
+
+export type BodyPlanStructureEdit =
+  | { type: 'addPart'; part: NewPart }
+  | { type: 'removePart'; part: string; children: boolean }
+  | { type: 'chain'; chain: NewChain }
+  | { type: 'removeChain'; name: string }
+  | { type: 'contact'; part: string; way: ContactWay | null }
+  | { type: 'control'; id: string; label: string; pair: boolean; pose: MannequinPose }
+  | { type: 'removeControl'; id: string }
+
+export interface Edited {
+  document: Raw
+  /** The undo step's words: 「부위 더하기: 날개 1」. */
+  reason: string
+}
+
+const ID = /^[a-z][a-z0-9_]{0,39}$/
+const round = (n: number): number => Math.round(n * 1e9) / 1e9
+const clone = <T>(v: T): T => structuredClone(v)
+
+// ── 식 ──────────────────────────────────────────────────────
+
+function terms(e: Expr): Record<string, number> {
+  return typeof e === 'number' ? (e === 0 ? {} : { 1: e }) : { ...e }
+}
+
+function tidy(t: Record<string, number>): Expr {
+  const out: Record<string, number> = {}
+  for (const [k, n] of Object.entries(t)) if (round(n) !== 0) out[k] = round(n)
+  const keys = Object.keys(out)
+  if (!keys.length) return 0
+  if (keys.length === 1 && keys[0] === '1') return out['1']
+  return out
+}
+
+export function addExpr(a: Expr, b: Expr): Expr {
+  const out = terms(a)
+  for (const [k, n] of Object.entries(terms(b))) out[k] = (out[k] ?? 0) + n
+  return tidy(out)
+}
+
+export function scaleExpr(a: Expr, k: number): Expr {
+  return tidy(Object.fromEntries(Object.entries(terms(a)).map(([id, n]) => [id, n * k])))
+}
+
+const addVec = (a: Vec3Expr, b: Vec3Expr): Vec3Expr => ({ x: addExpr(a.x, b.x), y: addExpr(a.y, b.y), z: addExpr(a.z, b.z) })
+const scaleVec = (a: Vec3Expr, k: number): Vec3Expr => ({ x: scaleExpr(a.x, k), y: scaleExpr(a.y, k), z: scaleExpr(a.z, k) })
+
+// ── 부위 식으로 펼치기 ──────────────────────────────────────
+
+/**
+ * A plan document sized by v1 code written out as parts. The v1 math is a sum of body values times numbers plus a
+ * number (design 2-2), so each coordinate is read back by sizing once with every body value 0 and once per value at 1.
+ * The right side of a pair is the left mirrored, as `readBodyPlan` makes it.
+ */
+export function toParts(document: Raw): Raw {
+  if (document.geometry === 'parts') return document
+  const plan = readBodyPlan(document, '몸 틀')
+  const ids = plan.body.map((b) => b.id)
+  const zero = Object.fromEntries(ids.map((id) => [id, 0]))
+  const base = rawGeometry(plan, zero)
+  const unit = ids.map((id) => rawGeometry(plan, { ...zero, [id]: 1 }))
+  const expr = (part: string, read: (g: ReturnType<typeof rawGeometry>[string]) => number): Expr => {
+    const c = read(base[part])
+    const t: Record<string, number> = { 1: c }
+    ids.forEach((id, i) => { t[id] = read(unit[i][part]) - c })
+    return tidy(t)
+  }
+  const vec = (part: string, read: (g: ReturnType<typeof rawGeometry>[string]) => Vector3): Vec3Expr => ({
+    x: expr(part, (g) => read(g).x), y: expr(part, (g) => read(g).y), z: expr(part, (g) => read(g).z)
+  })
+  const shapes = (part: string): ShapeSpec[] => base[part].prims.map((prim, i) => {
+    type G = ReturnType<typeof rawGeometry>[string]
+    const box = (g: G) => g.prims[i] as Extract<Prim, { kind: 'box' }>
+    const round2 = (g: G) => g.prims[i] as Extract<Prim, { kind: 'capsule' | 'cylinder' }>
+    const ball = (g: G) => g.prims[i] as Extract<Prim, { kind: 'sphere' }>
+    const flat = (g: G) => g.prims[i] as Extract<Prim, { kind: 'flat' }>
+    const mark = prim.mark ? { mark: true } : {}
+    switch (prim.kind) {
+      case 'box': return { kind: 'box', center: vec(part, (g) => box(g).center), size: scaleVec(vec(part, (g) => box(g).half), 2), ...mark }
+      case 'capsule': return { kind: 'capsule', a: vec(part, (g) => round2(g).a), b: vec(part, (g) => round2(g).b), r: expr(part, (g) => round2(g).r) }
+      case 'cylinder': return { kind: 'cylinder', a: vec(part, (g) => round2(g).a), b: vec(part, (g) => round2(g).b), r: expr(part, (g) => round2(g).r), ...mark }
+      case 'sphere': return { kind: 'sphere', center: vec(part, (g) => ball(g).center), r: expr(part, (g) => ball(g).r), ...mark }
+      case 'flat': return { kind: 'flat', points: prim.points.map((_, j) => vec(part, (g) => flat(g).points[j])), thick: expr(part, (g) => flat(g).thick), ...mark }
+    }
+  })
+  const raw = (document.parts as Raw[])
+  const parts: Raw[] = []
+  for (const def of plan.parts) {
+    if (def.side === 'r' && partDef(plan, def.id.replace(/_r(?=_|$)/, '_l'))) continue
+    const pair = def.side === 'l' && partDef(plan, rightName(def.id)) !== undefined
+    const size = raw.find((p) => p.id === def.id)?.size
+    parts.push({
+      id: def.id, label: pair ? def.label.replace(/^왼 ?/, '') : def.label, parent: def.parent, ...(pair ? { pair: true } : {}),
+      joint: vec(def.id, (g) => g.joint), tip: vec(def.id, (g) => g.tip), shapes: shapes(def.id),
+      angles: def.angles.map((a) => ({ ...a })), move: def.move,
+      ...(plan.slots[def.id] ? { slot: plan.slots[def.id] } : {}), ...(size ? { size } : {})
+    })
+  }
+  const paired = (id: string, list: readonly string[]): boolean => /_l(?=_|$)/.test(id) && list.includes(rightName(id))
+  const limbs = Object.entries(plan.chains)
+  const chainNames = limbs.map(([name]) => name)
+  const chains = limbs.flatMap(([name, two]) => {
+    if (/_r(?=_|$)/.test(name) && chainNames.includes(name.replace(/_r(?=_|$)/, '_l'))) return []
+    return [{ kind: 'limb', name, parts: [...two], ...(paired(name, chainNames) ? { pair: true } : {}) }]
+  })
+  const contacts = plan.contacts.flatMap((part) => {
+    if (/_r(?=_|$)/.test(part) && plan.contacts.includes(part.replace(/_r(?=_|$)/, '_l'))) return []
+    return [{ part, way: 'plant', ...(paired(part, plan.contacts) ? { pair: true } : {}) }]
+  })
+  const out: Raw = {
+    ...clone(document), geometry: 'parts', parts, chains, contacts, sidePairs: plan.sidePairs.map((p) => ({ ...p })),
+    ground: document.ground ?? 'floor'
+  }
+  delete out.slots
+  return out
+}
+
+// ── 편집 ────────────────────────────────────────────────────
+
+const WAY: Record<Reach, [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], forward: [0, 0, 1], back: [0, 0, -1], out: [1, 0, 0] }
+/** The second side of a 납작 모양: across the reach, flat for wings and legs, upright for tails. */
+const ACROSS_WAY: Record<Reach, [number, number, number]> = { down: [0, 0, -1], up: [0, 0, -1], forward: [0, -1, 0], back: [0, -1, 0], out: [0, 0, -1] }
+
+const along = (dir: [number, number, number], e: Expr): Vec3Expr => ({ x: scaleExpr(e, dir[0]), y: scaleExpr(e, dir[1]), z: scaleExpr(e, dir[2]) })
+
+/** Half the parent's width across the body (its first shape), so a 좌우 짝 starts at its side, not inside it. */
+function halfWidth(parent: Raw): Expr {
+  const shape = (parent.shapes as Raw[] | undefined)?.[0]
+  if (!shape) return 0
+  switch (shape.kind) {
+    case 'box': return scaleExpr((shape.size as Vec3Expr).x, 0.5)
+    case 'capsule': case 'sphere': case 'cylinder': return shape.r as Expr
+    default: return 0
+  }
+}
+
+function addPart(document: Raw, p: NewPart): Edited {
+  const out = toParts(clone(document))
+  const parts = out.parts as Raw[]
+  const parent = parts.find((q) => q.id === p.parent)
+  if (!parent) throw new Error('붙일 부모 부위를 골라 주세요')
+  if (!p.label.trim()) throw new Error('부위 이름을 적어 주세요')
+  if (!PART_SHAPES.includes(p.shape)) throw new Error(`모르는 모양 ${p.shape}`)
+  if (!JOINT_KINDS.includes(p.kind)) throw new Error(`모르는 관절 종류 ${p.kind}`)
+  if (!(p.length > 0 && p.length <= 5)) throw new Error('길이는 0보다 크고 5 이하입니다')
+  if (!(p.thick > 0 && p.thick <= 5)) throw new Error('굵기는 0보다 크고 5 이하입니다')
+  if (!(p.attach >= 0 && p.attach <= 1)) throw new Error('붙는 자리는 부모 길이의 0–1입니다')
+  let id = p.id.trim()
+  if (!ID.test(id)) throw new Error('부위 id는 영문 소문자로 시작하고 영문 소문자, 숫자, _만 씁니다')
+  if (p.pair && !/_l(?=_|$)/.test(id)) id = `${id}_l`
+  if (!p.pair && /_[lr](?=_|$)/.test(id)) throw new Error('좌우 짝이 아닌 부위 id에는 _l, _r을 넣지 않습니다')
+  const body = (out.body as Raw[]).find((b) => b.id === p.bind)
+  if (p.bind && !body) throw new Error(`체형 값이 없습니다: ${p.bind}`)
+  const length: Expr = body ? { [p.bind as string]: round(p.length / (body.value as number)) } : round(p.length)
+  const t = round(p.thick)
+  const tip = along(WAY[p.way], length)
+  const shape = ((): ShapeSpec => {
+    const zero = { x: 0, y: 0, z: 0 }
+    switch (p.shape) {
+      case 'capsule': return { kind: 'capsule', a: zero, b: tip, r: round(t / 2) }
+      case 'cylinder': return { kind: 'cylinder', a: zero, b: tip, r: round(t / 2) }
+      case 'sphere': return { kind: 'sphere', center: scaleVec(tip, 0.5), r: scaleExpr(length, 0.5) }
+      case 'box': {
+        const d = WAY[p.way]
+        const size = { x: d[0] ? scaleExpr(length, 1) : t, y: d[1] ? scaleExpr(length, 1) : t, z: d[2] ? scaleExpr(length, 1) : t }
+        return { kind: 'box', center: scaleVec(tip, 0.5), size }
+      }
+      case 'flat': {
+        const side = along(ACROSS_WAY[p.way], t)
+        return { kind: 'flat', points: [zero, tip, addVec(tip, side), side], thick: 0.02 }
+      }
+    }
+  })()
+  let joint = scaleVec(parent.tip as Vec3Expr, p.attach)
+  // A pair on a middle part starts at that part's side.
+  if (p.pair && parent.pair !== true) joint = { ...joint, x: addExpr(joint.x, halfWidth(parent)) }
+  parts.push({ id, label: p.label.trim(), parent: parent.id, ...(p.pair ? { pair: true } : {}), kind: p.kind, joint, tip, shapes: [shape] })
+  return { document: out, reason: `부위 더하기: ${p.label.trim()}${p.pair ? ' (좌우)' : ''}` }
+}
+
+/** The written id a part of the expanded plan comes from (`wing_r_1` → `wing_l_1` when that one is a pair). */
+function writtenId(parts: readonly Raw[], id: string): string {
+  const left = id.replace(/_r(?=_|$)/, '_l')
+  return left !== id && parts.some((p) => p.id === left && p.pair === true) ? left : id
+}
+
+function removePart(document: Raw, partId: string, children: boolean): Edited {
+  const out = toParts(clone(document))
+  const parts = out.parts as Raw[]
+  const part = parts.find((p) => p.id === partId)
+  if (!part) throw new Error(`부위가 없습니다: ${partId}`)
+  if (part.parent === null || part.parent === undefined) throw new Error('맨 위 부위는 뺄 수 없습니다')
+  const gone = new Set([partId])
+  if (children) {
+    for (const p of parts) if (p.parent && gone.has(String(p.parent))) gone.add(String(p.id))
+  } else {
+    // The children hang on the removed part's parent where they were (at rest every frame only moves).
+    for (const p of parts) {
+      if (p.parent !== partId) continue
+      p.parent = part.parent
+      p.joint = addVec(part.joint as Vec3Expr, p.joint as Vec3Expr)
+    }
+  }
+  const isGone = (id: string): boolean => gone.has(writtenId(parts, id))
+  out.parts = parts.filter((p) => !gone.has(String(p.id)))
+  for (const p of out.parts as Raw[]) if (typeof p.slot === 'string' && isGone(p.slot)) delete p.slot
+  const fixed: string[] = []
+  // Chains keep their remaining parts when the kind still allows them; otherwise they go.
+  const parentOf = (id: string): string | null => (out.parts as Raw[]).find((p) => p.id === id)?.parent as string | null ?? null
+  const linked = (ids: readonly string[]): boolean => ids.every((id, i) => i === 0 || parentOf(id) === ids[i - 1])
+  out.chains = (out.chains as Raw[]).flatMap((c) => {
+    const list = (c.parts as string[] | undefined) ?? []
+    const uses = [...list, ...((c.web as string[] | undefined) ?? []), ...(typeof c.part === 'string' ? [c.part] : [])].some(isGone)
+    if (!uses) return [c]
+    fixed.push(`사슬 ${String(c.name)}`)
+    if (c.kind === 'segments') {
+      const left = list.filter((id) => !isGone(id))
+      return left.length >= 2 && linked(left) ? [{ ...c, parts: left }] : []
+    }
+    if (c.kind === 'wing' && !list.some(isGone)) {
+      const web = (c.web as string[]).filter((id) => !isGone(id))
+      return web.length ? [{ ...c, web }] : []
+    }
+    return []
+  })
+  out.contacts = (out.contacts as Raw[]).filter((c) => {
+    if (!isGone(String(c.part))) return true
+    fixed.push(`닿는 곳 ${String(c.part)}`)
+    return false
+  })
+  out.controls = ((out.controls as Raw[] | undefined) ?? []).flatMap((c) => {
+    const at = Object.entries(c.at as Record<string, number>)
+    const kept = at.filter(([key]) => !isGone(key.slice(0, key.lastIndexOf('.'))))
+    if (kept.length === at.length) return [c]
+    fixed.push(`조절값 ${String(c.label)}`)
+    return kept.length ? [{ ...c, at: Object.fromEntries(kept) }] : []
+  })
+  if (!(out.controls as Raw[]).length) delete out.controls
+  if (Array.isArray(out.sidePairs)) out.sidePairs = (out.sidePairs as Raw[]).filter((p) => !isGone(String(p.left)) && !isGone(String(p.right)))
+  const label = String(part.label)
+  const more = gone.size > 1 ? ` 외 자식 ${gone.size - 1}개` : ''
+  return { document: out, reason: `부위 빼기: ${label}${more}${fixed.length ? ` · 함께 고침: ${fixed.join(', ')}` : ''}` }
+}
+
+function addChain(document: Raw, c: NewChain): Edited {
+  const out = toParts(clone(document))
+  if (!CHAIN_KINDS.includes(c.kind)) throw new Error(`모르는 사슬 종류 ${c.kind}`)
+  const name = c.name.trim()
+  if (!ID.test(name)) throw new Error('사슬 이름은 영문 소문자로 시작하고 영문 소문자, 숫자, _만 씁니다')
+  if (!c.parts.length) throw new Error(`${CHAIN_WORDS[c.kind]} 사슬에 넣을 부위를 골라 주세요`)
+  if (c.kind === 'wing' && !c.web.length) throw new Error('날개 사슬에는 막 부위도 골라 주세요')
+  const all = [...c.parts, ...(c.kind === 'wing' ? c.web : [])]
+  if (c.pair && !all.some((id) => /_l(?=_|$)/.test(id))) throw new Error('좌우 짝 사슬은 왼쪽 부위(_l)로 만듭니다')
+  if (c.pair && !/_l(?=_|$)/.test(name) && /_r(?=_|$)/.test(name)) throw new Error('좌우 짝 사슬 이름은 왼쪽(_l)으로 적습니다')
+  const pair = c.pair ? { pair: true } : {}
+  const spec: Raw = (() => {
+    switch (c.kind) {
+      case 'limb': return { kind: 'limb', name, parts: c.parts, ...pair }
+      case 'segments': return { kind: 'segments', name, parts: c.parts, spread: c.spread, ...pair }
+      case 'wing': return { kind: 'wing', name, parts: c.parts, web: c.web, ...pair }
+      case 'fin': return { kind: 'fin', name, parts: c.parts, ...pair }
+      case 'wheel': case 'rigid': {
+        if (c.parts.length !== 1) throw new Error(`${CHAIN_WORDS[c.kind]} 사슬은 부위 하나입니다`)
+        return { kind: c.kind, name, part: c.parts[0], ...(c.kind === 'wheel' ? { phases: 0, spokes: 4 } : {}), ...pair }
+      }
+    }
+  })()
+  out.chains = [...(out.chains as Raw[]), spec]
+  return { document: out, reason: `사슬 만들기: ${CHAIN_WORDS[c.kind]} ${name}` }
+}
+
+function removeChain(document: Raw, name: string): Edited {
+  const out = toParts(clone(document))
+  const chains = out.chains as Raw[]
+  if (!chains.some((c) => c.name === name)) throw new Error(`사슬이 없습니다: ${name}`)
+  out.chains = chains.filter((c) => c.name !== name)
+  return { document: out, reason: `사슬 빼기: ${name}` }
+}
+
+function setContact(document: Raw, partId: string, way: ContactWay | null): Edited {
+  const out = toParts(clone(document))
+  const part = (out.parts as Raw[]).find((p) => p.id === partId)
+  if (!part) throw new Error(`부위가 없습니다: ${partId}`)
+  if (way !== null && !CONTACT_WAYS.includes(way)) throw new Error(`모르는 닿는 방식 ${String(way)}`)
+  const rest = (out.contacts as Raw[]).filter((c) => c.part !== partId)
+  out.contacts = way ? [...rest, { part: partId, way, ...(part.pair === true ? { pair: true } : {}) }] : rest
+  return { document: out, reason: `닿는 곳: ${String(part.label)} ${way ? CONTACT_WORDS[way] : '없음'}` }
+}
+
+/**
+ * 「지금 자세를 값 1의 자세로」: the pose's part angles become the control's `at`. A 좌우 짝 keeps the left side's and
+ * the middle's angles; the right side's twin is made from them when the plan is read.
+ */
+function addControl(document: Raw, plan: MannequinTemplate, id: string, label: string, pair: boolean, pose: MannequinPose): Edited {
+  const out = clone(document)
+  const name = label.trim()
+  if (!name) throw new Error('조절값 이름을 적어 주세요')
+  let cid = id.trim()
+  if (!ID.test(cid)) throw new Error('조절값 id는 영문 소문자로 시작하고 영문 소문자, 숫자, _만 씁니다')
+  if (pair && !/_l(?=_|$)/.test(cid)) cid = `${cid}_l`
+  const at: Record<string, number> = {}
+  for (const part of plan.parts) {
+    if (pair && part.side === 'r') continue
+    for (const angle of part.angles) {
+      const value = pose[`${part.id}.${angle.name}`]
+      if (value) at[`${part.id}.${angle.name}`] = round(value)
+    }
+  }
+  if (!Object.keys(at).length) throw new Error(pair ? '왼쪽이나 가운데 부위에서 돌린 각도가 없습니다. 관절을 돌린 뒤 저장해 주세요' : '자세에서 돌린 각도가 없습니다. 관절을 돌린 뒤 저장해 주세요')
+  const controls = (out.controls as Raw[] | undefined) ?? []
+  out.controls = [...controls, { id: cid, label: name, min: 0, max: 1, at, ...(pair ? { pair: true } : {}) }]
+  return { document: out, reason: `조절값 만들기: ${name} (${Object.keys(at).length}각도${pair ? ', 좌우' : ''})` }
+}
+
+function removeControl(document: Raw, id: string): Edited {
+  const out = clone(document)
+  const controls = (out.controls as Raw[] | undefined) ?? []
+  const found = controls.find((c) => c.id === id)
+  if (!found) throw new Error(`조절값이 없습니다: ${id}`)
+  out.controls = controls.filter((c) => c.id !== id)
+  if (!(out.controls as Raw[]).length) delete out.controls
+  return { document: out, reason: `조절값 빼기: ${String(found.label)}` }
+}
+
+/** What each edit is called when it is refused: 「사슬을 만들 수 없습니다: …」. */
+const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
+  addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
+  contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다'
+}
+
+/** One structural edit, the result read as a plan (so a chain that breaks the kind's rule is refused in words). */
+export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edited {
+  try {
+    const plan = readBodyPlan(document, '작업본')
+    const result = ((): Edited => {
+      switch (edit.type) {
+        case 'addPart': return addPart(document, edit.part)
+        case 'removePart': return removePart(document, edit.part, edit.children)
+        case 'chain': return addChain(document, edit.chain)
+        case 'removeChain': return removeChain(document, edit.name)
+        case 'contact': return setContact(document, edit.part, edit.way)
+        case 'control': return addControl(document, plan, edit.id, edit.label, edit.pair, edit.pose)
+        case 'removeControl': return removeControl(document, edit.id)
+      }
+    })()
+    readBodyPlan(result.document, '고친 몸 틀')
+    return result
+  } catch (error) {
+    const text = (error instanceof Error ? error.message : String(error)).replace(/^(작업본|고친 몸 틀): /, '')
+    throw new Error(`${REFUSED[edit.type]}: ${text}`)
+  }
+}
+
+/** A part's children in the written plan (what 「자식까지 함께 빼기」 removes). */
+export function writtenChildren(document: Raw, partId: string): string[] {
+  const parts = document.parts as Raw[]
+  const out: string[] = []
+  const take = (id: string): void => {
+    for (const p of parts) {
+      if (p.parent !== id) continue
+      out.push(String(p.id))
+      take(String(p.id))
+    }
+  }
+  take(partId)
+  return out
+}
+
+/**
+ * 시험 자세 (design 2-8): 서기, then each chain bent all the way: every part of it at the end of its first angle's
+ * range away from 0 (a pair's right twin too). Named for the person and the guide.
+ */
+export function testPoses(plan: MannequinTemplate): { id: string; label: string; pose: MannequinPose }[] {
+  const out: { id: string; label: string; pose: MannequinPose }[] = [{ id: 'stand', label: '서기', pose: {} }]
+  for (const chain of plan.chainKinds ?? Object.entries(plan.chains).map(([name, parts]): ChainSpec => ({ kind: 'limb', name, parts }))) {
+    const ids = 'part' in chain ? [chain.part] : chain.parts
+    const pose: MannequinPose = {}
+    for (const id of ids) {
+      const angle = partDef(plan, id)?.angles.find((a) => a.name !== 'spin') ?? null
+      if (!angle) continue
+      pose[`${id}.${angle.name}`] = Math.abs(angle.max) >= Math.abs(angle.min) ? angle.max : angle.min
+    }
+    if (Object.keys(pose).length) out.push({ id: `chain:${chain.name}`, label: `${chain.name} 끝까지 굽히기`, pose })
+  }
+  for (const c of plan.controls ?? []) out.push({ id: `control:${c.id}`, label: `${c.label} 1`, pose: { [controlKey(c.id)]: c.max >= 1 ? 1 : c.max } })
+  return out
+}

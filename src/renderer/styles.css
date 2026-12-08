@@ -515,13 +515,37 @@ h1 {
 .mannequin-start { display: flex; gap: 8px; align-items: center; }
 .mannequin-start .input { flex: 1; min-width: 0; }
 /* 몸 틀 (M11b) */
-.bp-body { display: flex; gap: 24px; padding: 16px 24px; overflow: auto; flex: 1; min-height: 0; align-items: flex-start; }
-.bp-fields { display: flex; flex-direction: column; gap: 6px; width: 420px; flex: none; }
+.bp-body { display: grid; grid-template-columns: 220px minmax(320px, 1fr) 420px; gap: 20px; padding: 12px 20px; flex: 1; min-height: 0; }
+.bp-tree { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
+.bp-fields { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; min-width: 0; padding-right: 6px; }
+.bp-tree, .bp-previews { min-width: 0; }
+.bp-fields .input, .bp-fields select, .bp-fields input[type='number'] { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.bp-grid label > .input, .bp-grid label > select { width: 100%; }
+.bp-fields h3 { margin: 12px 0 2px; }
 .bp-note { padding: 16px 24px; }
+/* The 몸 틀 screen fits a 900 window (the pixel editor keeps its 1280). */
+.ed-app.bp-app { min-width: 0; }
+.bp-group { display: flex; flex-direction: column; gap: 6px; }
+.bp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.bp-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.bp-grid .bp-check { flex-direction: row; align-items: center; }
+.bp-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bp-check { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+.bp-pick { display: flex; flex-wrap: wrap; gap: 2px 10px; border: 0; padding: 0; margin: 0; }
+.bp-pick:disabled { opacity: 0.5; }
 .bp-table { border-collapse: collapse; }
 .bp-table th, .bp-table td { text-align: left; padding: 2px 6px 2px 0; font-weight: normal; }
 .bp-num { width: 72px; }
-.bp-previews { display: flex; flex-direction: column; gap: 12px; }
+.bp-previews { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+/* Two lines kept for the message, so a longer one never moves the previews. */
+.bp-message { min-height: 2.8em; margin: 0; overflow: hidden; }
 .bp-preview { display: flex; gap: 12px; align-items: flex-end; margin: 0; flex-wrap: wrap; }
-.bp-preview img { image-rendering: pixelated; background: #171717; flex: none; }
+.bp-preview canvas { image-rendering: pixelated; background: #171717; flex: none; }
+.bp-four { width: 384px; height: 384px; }
+.bp-one { width: 96px; height: 96px; }
 .bp-preview figcaption { width: 100%; }
+@media (max-width: 1100px) {
+  .bp-body { grid-template-columns: 160px minmax(240px, 1fr) 390px; gap: 12px; padding: 10px 12px; }
+  .bp-app .ed-state { width: 200px; white-space: normal; line-height: 1.2; }
+  .bp-app .top { padding: 0 12px; }
+}

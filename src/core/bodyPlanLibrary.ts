@@ -10,25 +10,34 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan, registerBodyPlans
+  BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan
 } from '../shared/bodyPlan'
 import { draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
-import { defaultView, type MannequinFit } from '../shared/mannequin'
 import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
-import { fitWithin } from '../shared/mannequinModel'
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
-import { guidePng } from './methods/pixel/mannequin'
+import { editStructure } from '../shared/bodyPlanEdit'
 
 type Raw = Record<string, unknown>
+
+/** M11f 편집 기록: a step back holds the document before it and its words. */
+interface Step {
+  document: Raw
+  reason: string
+}
 
 interface DraftFile {
   schemaVersion: 1
   document: Raw
+  undo?: Step[]
+  redo?: Step[]
 }
+
+/** Steps kept to take back. */
+const HISTORY = 100
 
 interface VersionFile {
   schemaVersion: 1
@@ -68,7 +77,12 @@ export async function listBodyPlans(lib: Library): Promise<BodyPlanList> {
 async function readDraft(lib: Library, id: string): Promise<DraftFile> {
   const path = draftPath(lib, id)
   if (!(await exists(path))) throw new Error(`몸 틀이 없습니다: ${id}`)
-  return { schemaVersion: 1, document: asRecord(asRecord(await readJson(path), path).document, `${path} document`) }
+  const file = asRecord(await readJson(path), path)
+  const steps = (value: unknown): Step[] => (Array.isArray(value) ? value : []).flatMap((s) => {
+    const step = s && typeof s === 'object' ? s as Raw : null
+    return step && step.document && typeof step.document === 'object' && typeof step.reason === 'string' ? [{ document: step.document as Raw, reason: step.reason }] : []
+  })
+  return { schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo) }
 }
 
 /** 「새 몸 틀」: a user plan copied from an example or a plan version, named `label`; returns its id. */
@@ -122,19 +136,6 @@ function draftOf(document: Raw): BodyPlanDraft {
   return { label: plan.label, body: plan.body.map((b) => ({ ...b })), parts }
 }
 
-/** The draft's rest pose from the side and a quarter view, 1× and 4×, on a 96 canvas. */
-function previews(document: Raw): BodyPlanView['previews'] {
-  // Shown under its own id so a draft never reads as a confirmed version of the plan.
-  const template = `~draft-${String(document.id)}`
-  registerBodyPlans([readBodyPlan({ ...document, id: template, version: 1 }, '작업본')])
-  return ([['옆', defaultView('side', 'e')], ['쿼터뷰', defaultView('quarter', 'se')]] as const).map(([label, view]) => {
-    const fit: MannequinFit = { template, templateVersion: 1, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: 48, y: 90 } }
-    const placed = { ...fit, ...fitWithin(fit, { left: 6, top: 6, right: 89, bottom: 89 }) }
-    const url = (zoom: number): string => `data:image/png;base64,${guidePng(placed, {}, 96, 96, { joints: true, zoom }).toString('base64')}`
-    return { label, one: url(1), four: url(4) }
-  })
-}
-
 /** Characters whose meta names this plan, with the version each reads. */
 async function users(lib: Library, id: string): Promise<BodyPlanView['users']> {
   const out: BodyPlanView['users'] = []
@@ -149,15 +150,16 @@ async function users(lib: Library, id: string): Promise<BodyPlanView['users']> {
 
 export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanView> {
   await loadLibraryBodyPlans(lib)
-  const { document } = await readDraft(lib, id)
+  const { document, undo, redo } = await readDraft(lib, id)
   const list = await versions(lib, id)
   const version = list.at(-1) ?? null
   const hash = hashJson(document)
   const same = version !== null && hashJson({ ...await readVersion(lib, id, version), version: null }) === hashJson({ ...document, version: null })
   const draft = draftOf(document)
   return {
-    id, draft, hash, version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
-    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), previews: previews(document)
+    id, draft, document, hash, undoReason: undo?.at(-1)?.reason ?? null, redoReason: redo?.at(-1)?.reason ?? null,
+    version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
+    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id)
   }
 }
 
@@ -182,13 +184,27 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
     const document = { ...draft.document, version: next }
     readBodyPlan(document, `${id} v${next}`)
     await writeJsonAtomic(versionPath(lib, id, next), { schemaVersion: 1, version: next, confirmedAt: new Date().toISOString(), hash: hashJson(document), document } satisfies VersionFile)
-    await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document } satisfies DraftFile)
+    await writeJsonAtomic(draftPath(lib, id), { ...draft, document } satisfies DraftFile)
     await loadLibraryBodyPlans(lib)
     return openBodyPlan(lib, id)
   }
-  const document = edited(draft.document, action.edit)
+  const undo = draft.undo ?? []
+  const redo = draft.redo ?? []
+  if (action.type === 'undo' || action.type === 'redo') {
+    const [from, to] = action.type === 'undo' ? [undo, redo] : [redo, undo]
+    const step = from.at(-1)
+    if (!step) throw new Error(action.type === 'undo' ? '되돌릴 편집이 없습니다.' : '다시 할 편집이 없습니다.')
+    // The version number stays the draft's: a step from before 확정 does not take the plan back to an older version.
+    const document = { ...step.document, version: draft.document.version }
+    const back = [...to, { document: draft.document, reason: step.reason }].slice(-HISTORY)
+    await writeJsonAtomic(draftPath(lib, id), {
+      schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) })
+    } satisfies DraftFile)
+    return openBodyPlan(lib, id)
+  }
+  const { document, reason } = edited(draft.document, action.edit)
   readBodyPlan(document, '고친 몸 틀')
-  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document } satisfies DraftFile)
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: [...undo, { document: draft.document, reason }].slice(-HISTORY), redo: [] } satisfies DraftFile)
   return openBodyPlan(lib, id)
 }
 
@@ -197,8 +213,26 @@ function finite(n: unknown, what: string): number {
   return n
 }
 
-/** The draft with one change (이름, 체형 값의 범위와 기본값, 부위 치수); the plan's own checks run after. */
-function edited(document: Raw, edit: BodyPlanEdit): Raw {
+/**
+ * The draft with one change and its undo words: 이름, 체형 값의 범위와 기본값, 부위 치수 (M11b), or a part, chain,
+ * contact or control (M11f, `bodyPlanEdit.ts`); the plan's own checks run after.
+ */
+function edited(document: Raw, edit: BodyPlanEdit): { document: Raw; reason: string } {
+  switch (edit.type) {
+    case 'label': case 'body': case 'size': return { document: valueEdited(document, edit), reason: valueReason(document, edit) }
+    default: return editStructure(document, edit)
+  }
+}
+
+function valueReason(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' }>): string {
+  switch (edit.type) {
+    case 'label': return `이름: ${edit.label.trim()}`
+    case 'body': return `체형 값: ${String((document.body as Raw[]).find((b) => b.id === edit.id)?.label ?? edit.id)}`
+    case 'size': return `치수: ${String((document.parts as Raw[]).find((p) => p.id === edit.part)?.label ?? edit.part)} 길이 ${edit.length} · 굵기 ${edit.thick}`
+  }
+}
+
+function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' }>): Raw {
   const out = structuredClone(document)
   switch (edit.type) {
     case 'label': {

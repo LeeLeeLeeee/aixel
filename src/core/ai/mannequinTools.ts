@@ -54,9 +54,15 @@ async function guides(t: Target, doc: PixelDocument, fit: MannequinFit, pose: Ma
 export function valueNames(template: MannequinTemplate): string[] {
   const keys = poseKeys(template)
   const parts = [...template.parts.map((p) => ({ id: p.id, label: p.label, parent: p.parent })), { id: 'root', label: ROOT_LABEL, parent: null }]
+  const controls = template.controls ?? []
   return [
     '부위와 값 이름(이름 = 뜻 범위). 각도는 도, 위치는 키 단위입니다. 적지 않은 값은 0입니다:',
-    ...parts.map((p) => `- ${p.id} "${p.label}" 부모 ${p.parent ?? (p.id === 'root' ? '없음(몸 전체)' : '몸 전체')}: ${keys.filter((k) => k.part === p.id).map((k) => `${k.key} = ${k.label} ${rangeText(k)}`).join(' · ')}`)
+    ...parts.map((p) => `- ${p.id} "${p.label}" 부모 ${p.parent ?? (p.id === 'root' ? '없음(몸 전체)' : '몸 전체')}: ${keys.filter((k) => k.part === p.id).map((k) => `${k.key} = ${k.label} ${rangeText(k)}`).join(' · ')}`),
+    // M11f: a control turns its angles by value × degrees, added to the pose's own angles and held in their ranges.
+    ...(controls.length ? [
+      '조절값(@id = 뜻 범위: 값 1일 때 더하는 각도, 짝). 관절 각도 = 자세의 각도 + 조절값 × 각도, 범위 끝에서 멈춥니다:',
+      ...controls.map((c) => `- @${c.id} = ${c.label} ${rangeText({ min: c.min, max: c.max, unit: '값' })}: ${Object.entries(c.at).map(([k, d]) => `${k} ${numberText(d)}°`).join(' · ')}${c.mirror ? ` · 짝 @${c.mirror}` : ''}`)
+    ] : [])
   ]
 }
 

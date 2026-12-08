@@ -117,6 +117,25 @@ export type ChainSpec =
   | { kind: 'rigid'; name: string; part: string }
 export const CHAIN_KINDS: readonly ChainSpec['kind'][] = ['limb', 'segments', 'wing', 'fin', 'wheel', 'rigid']
 
+/**
+ * M11f 조절값 (design 2-6): one number that turns several angles together (날개 접기). A pose holds it at `@<id>`; at 1
+ * each angle in `at` (`wing_l_2.bend`) turns by its degrees. `mirror` is the other side's control (뒤집기 swaps them).
+ */
+export interface ControlSpec {
+  id: string
+  label: string
+  min: number
+  max: number
+  at: Record<string, number>
+  mirror?: string
+}
+
+/** The pose key of a control: `@wing_l_fold`. */
+export const controlKey = (id: string): string => `@${id}`
+
+/** Turns and moves across the body: their sign changes when a middle part or the root is mirrored. */
+export const ACROSS = new Set(['twist', 'side', 'turn', 'tilt', 'swing', 'yaw', 'roll', 'x'])
+
 /** 닿는 곳 (design 2-5): 디딤, 미끄러짐, 구름; 없음 is a plan with no contacts (and `ground: 'none'`). */
 export type ContactWay = 'plant' | 'slide' | 'roll'
 export const CONTACT_WAYS: readonly ContactWay[] = ['plant', 'slide', 'roll']
@@ -157,6 +176,8 @@ export interface MannequinTemplate {
   ground?: 'floor' | 'none'
   /** M11b: the plan a user plan started from (shown only). */
   from?: { id: string; version: number } | null
+  /** M11f: 조절값, in the plan's order (a 좌우 짝 left first). */
+  controls?: ControlSpec[]
 }
 
 const ROOT_ANGLES: AngleDef[] = [
@@ -194,8 +215,13 @@ export interface PoseKeyInfo {
   label: string
   min: number
   max: number
-  unit: '°' | '키'
+  /** `값`: a 조절값 (M11f). */
+  unit: '°' | '키' | '값'
 }
+
+/** M11f: the pseudo part a 조절값 key belongs to. */
+export const CONTROL_PART = '@'
+export const CONTROL_LABEL = '조절값'
 
 export function partDef(template: MannequinTemplate, id: string): PartDef | undefined {
   return template.parts.find((part) => part.id === id)
@@ -216,6 +242,54 @@ export function poseKeys(template: MannequinTemplate): PoseKeyInfo[] {
   for (const axis of ['x', 'y', 'z'] as const) {
     out.push({ key: `root.${axis}`, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '바닥에서 띄우기' : `${POSITION_LABEL[axis]} 옮기기`, min: ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키' })
   }
+  // 리뷰 3: the editors, the MCP tools and the save checks read a control's key, range and side from here.
+  for (const c of template.controls ?? []) out.push({ key: controlKey(c.id), part: CONTROL_PART, partLabel: CONTROL_LABEL, label: c.label, min: c.min, max: c.max, unit: '값' })
+  return out
+}
+
+/**
+ * M11f (design 2-6): the pose the model takes: each angle plus every control's value times its `at`, then held inside
+ * the angle's range. Keys a pose leaves out are 0, so a control missing from a key blends from 0. The answer holds no
+ * control keys.
+ */
+export function resolvePose(template: MannequinTemplate, pose: MannequinPose): MannequinPose {
+  let out: MannequinPose | null = null
+  for (const c of template.controls ?? []) {
+    const value = pose[controlKey(c.id)]
+    if (!value) continue
+    out ??= { ...pose }
+    for (const [key, deg] of Object.entries(c.at)) out[key] = (out[key] ?? 0) + value * deg
+  }
+  if (!out) return pose
+  // The sums replace the controls, so resolving twice is the same pose.
+  for (const key of Object.keys(out)) if (key.startsWith('@')) delete out[key]
+  for (const part of template.parts) {
+    for (const angle of part.angles) {
+      const key = `${part.id}.${angle.name}`
+      if (out[key] !== undefined) out[key] = Math.min(angle.max, Math.max(angle.min, out[key]))
+    }
+  }
+  return out
+}
+
+/** The angle keys a control's sum holds at a range end in this pose (속성 칸의 「범위 끝」), empty when none. */
+export function controlStops(template: MannequinTemplate, pose: MannequinPose): string[] {
+  const out: string[] = []
+  const sums: Record<string, number> = { ...pose }
+  let touched = false
+  for (const c of template.controls ?? []) {
+    const value = pose[controlKey(c.id)]
+    if (!value) continue
+    touched = true
+    for (const [key, deg] of Object.entries(c.at)) sums[key] = (sums[key] ?? 0) + value * deg
+  }
+  if (!touched) return out
+  for (const part of template.parts) {
+    for (const angle of part.angles) {
+      const v = sums[`${part.id}.${angle.name}`]
+      if (v !== undefined && (v > angle.max + 1e-9 || v < angle.min - 1e-9)) out.push(`${part.label} ${angle.label}`)
+    }
+  }
   return out
 }
 
@@ -230,7 +304,7 @@ export function numberText(value: number): string {
 
 export function rangeText(info: Pick<PoseKeyInfo, 'min' | 'max' | 'unit'>): string {
   const span = info.min === -info.max ? `±${numberText(info.max)}` : `${numberText(info.min)}–${numberText(info.max)}`
-  return info.unit === '°' ? `${span}°` : `${span} 키`
+  return info.unit === '°' ? `${span}°` : info.unit === '값' ? span : `${span} 키`
 }
 
 /** Why `value` cannot go in for `key` (unknown name, not a number, out of range), or null. Every input uses this. */
