@@ -41,7 +41,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
 
       // 라이브러리: 3D can be chosen for a character; the import button says why it waits.
       await button('3D').click()
-      await expect(page.locator('.why-slot').last()).toHaveText('GLB 파일을 골라 주세요.')
+      await expect(page.locator('.card').filter({ has: page.getByRole('heading', { name: '새 에셋 만들기' }) }).locator('.why-slot')).toHaveText('GLB 파일을 골라 주세요.')
       await expect(page.getByText('3D 렌더는 픽셀이나 2D 에셋의 디자인 입력으로 고른 뒤 그 에셋에서 게임에 보냅니다.')).toBeVisible()
 
       await button('블록 캐릭터').click()
