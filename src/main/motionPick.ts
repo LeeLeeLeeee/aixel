@@ -72,7 +72,11 @@ async function go(target: AssetTarget, name: string, worker: RunWorker): Promise
     // A step stopped only by the press (its run failed) runs again; one stopped by its files waits on a person.
     if (step.state === 'stopped' && !step.retry) return stop(target, name, step.stageId, `${step.label} · ${step.text}`)
     const why = await buildOne(target, step, worker)
-    if (why) return stop(target, name, step.stageId, why.text, why.runId)
+    if (!why) continue
+    // A refused pose review fails its run too; it is said as a refusal (open the direction), not as a run to log in to.
+    const now = (await readPick(target, name))?.steps.find(({ stageId }) => stageId === step.stageId)
+    if (now?.state === 'stopped' && !now.retry) return stop(target, name, step.stageId, `${step.label} · ${now.text}`)
+    return stop(target, name, step.stageId, why.text, why.runId)
   }
 }
 

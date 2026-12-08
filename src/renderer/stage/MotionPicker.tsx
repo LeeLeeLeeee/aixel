@@ -283,8 +283,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <strong>{j.name}</strong>
               <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
-              {j.stop && !j.running ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
-              {!j.running && (j.stop || j.steps?.some((s) => s.state !== 'built') || j.later.some(dirReady)) ? (
+              {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
+              {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (
                 <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })

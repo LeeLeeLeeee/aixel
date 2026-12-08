@@ -3,82 +3,26 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
-import { writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary, openLibrary, type Library } from '../../src/core/library'
-import { libraryVersions, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { createLibrary, openLibrary } from '../../src/core/library'
+import { libraryVersions, listMannequinLibrary, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { createMotion, findMotions, readMotion } from '../../src/core/stages/motions'
-import { pixelDocument } from '../../src/core/stages/pictures'
-import { versionRef } from '../../src/core/stages/state'
-import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { findMotions, readMotion } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
+import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
-// cut, then 「이 캐릭터에 짓기」 builds both directions in one press (a stand-in Codex passes the pose reviews). The
-// preview and the main buttons stay where they are at 900 and 1440 wide while picking, playing, an error arriving
-// and a cut being tried. AIXEL_E2E_SHOTS: save screenshots.
+// cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
+// are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. 리뷰 고침: the stand-in
+// Codex passes the first pose review and then is logged out, so the press stops on the second direction with the
+// run's account and where to log in; after logging in and opening the app again, 「이어서 짓기」 (not a new name)
+// builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
-
-const QUARTER = { azimuth: 315, elevation: 30 }
-
-function box(): Rgba {
-  const image = blankImage(64, 64)
-  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
-  return image
-}
-
-/** A quarter-view biped whose 04 is its model's own picture at se, with 모형, 05, 06, 07 (se, ne) and 08 부위(ne) confirmed. */
-async function character(lib: Library): Promise<{ assetId: string; fit: MannequinFit }> {
-  await writeJsonAtomic(join(lib.root, 'profiles', 'q.json'), {
-    schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
-    palette: null, style: null, characters: [], items: []
-  })
-  const { asset } = await createCharacter(lib.root, { name: '쿼터 두발', request: '오른쪽 아래를 보는 사람', gameId: 'q', partRig: 'biped', mannequin: true, directionSet: 'quarter' })
-  const assetId = asset.meta.assetId
-  const target = (stageId: string) => ({ root: lib.root, assetId, stageId })
-  const fit: MannequinFit = { ...initialFit('humanoid', QUARTER, box()), rest: {} }
-  const pictures = [guideImage(fit, fit.rest, 64, 64, { joints: false }), guideImage(fitFacing(fit, 'se', 'ne'), fit.rest, 64, 64, { joints: false })]
-  const colors = new Set<string>()
-  for (const p of pictures) for (let i = 0; i < p.data.length; i += 4) if (p.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => p.data[i + c].toString(16).padStart(2, '0')).join('')}`)
-  const touch = new StageStore<PixelDocument>(asset, '04-touch')
-  await touch.createDraft(pixelDocument(64, 64, [...colors], await asset.blobs.put(encodePng(pictures[0]), 'png')), 'human', { inputs: [], startedFrom: null })
-  await touch.commitVersion('human')
-  const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
-  await openStage(target(MANNEQUIN_STAGE))
-  const draft = await model.readDraft()
-  const found = mannequinLayer(draft.document)!
-  await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
-  await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
-  const run = async (id: string): Promise<void> => {
-    const prepared = await prepareStageRun({ target: target(id), worker: { type: 'app', job: 'script', name: id }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
-    const dir = await mkdtemp(join(tmpdir(), `aixel-e2e-m11d2-${id}-`))
-    await acceptPixelStage(prepared, await runPixelStage(prepared, dir), `r-${id}`)
-    await confirmStage(target(id), (await openStage(target(id))).draft!.documentHash)
-  }
-  await run('05-joints')
-  await run('06-parts')
-  const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
-  const doc = pixelDocument(64, 64, parts.document.palette)
-  doc.frames = [{ id: 'dir-ne', durationMs: 100 }]
-  doc.layers = [{ id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림', cels: { 'dir-ne': { image: await asset.blobs.put(encodePng(pictures[1]), 'png'), x: 0, y: 0, z: 0 } } }]
-  doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} })
-  await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).createDraft(doc, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
-  await confirmStage(target(DIRECTIONS_STAGE), (await openStage(target(DIRECTIONS_STAGE))).draft!.documentHash)
-  await run('08-parts-ne')
-  // Another motion already named 「서기」: picking that name is refused by the main process (an error arriving).
-  await createMotion({ root: lib.root, assetId }, { name: '서기', description: '가만히 서 있음', frameCount: 1, loop: true })
-  return { assetId, fit }
-}
 
 test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
   test.setTimeout(1_200_000)
@@ -89,22 +33,28 @@ test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번
     if (shots) await page.screenshot({ path: join(shots, `m11d2-${name}.png`) })
   }
   try {
-    // Stand-in Codex: every pose review says yes.
+    // Stand-in Codex: every pose review says yes, but from the second call on it is logged out until `login` exists.
     const bin = join(temp, 'bin')
     await mkdir(bin)
     const fake = resolve('tests/fixtures/fake-cli.mjs')
     const pose = JSON.stringify({ message: JSON.stringify({ ok: true, note: '걷기로 읽힙니다.' }) })
-    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${pose}' exec node "${fake}" "$@"\n`)
+    const calls = join(temp, 'calls')
+    const login = join(temp, 'login')
+    await writeFile(join(bin, 'codex'), `#!/bin/sh
+n=$(cat "${calls}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${calls}"
+if [ $n -ge 2 ] && [ ! -f "${login}" ]; then FAKE_PLAN='${JSON.stringify({ loginRequired: true })}' exec node "${fake}" "$@"; fi
+FAKE_PLAN='${pose}' exec node "${fake}" "$@"
+`)
     await chmod(join(bin, 'codex'), 0o755)
     const created = await createLibrary(join(temp, 'lib'), 'M11d-2 시험')
-    const { assetId, fit } = await character(created)
+    const { assetId, fit } = await quarterBiped(created, pythonPath!)
     const lib = await openLibrary(created.root)
 
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
-    try {
+    const launch = async () => {
+      const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
@@ -112,10 +62,17 @@ test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const picker = page.getByRole('region', { name: '동작 고르기' })
       await expect(picker).toBeVisible()
+      return { app, page, picker }
+    }
+    let { app, page, picker } = await launch()
+    try {
       const button = (name: string): Locator => picker.getByRole('button', { name, exact: true })
       // 준비 상태: 모형, 05, 06, 08 부위(오른쪽 위), each in words.
       await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('08 부위(오른쪽 위) · v1 확정')
-      await expect(picker.getByRole('group', { name: '그린 방향마다 가이드 1배' }).locator('canvas')).toHaveCount(2)
+      const guides = picker.getByRole('group', { name: '그린 방향마다 가이드 1배' }).locator('canvas')
+      await expect(guides).toHaveCount(2)
+      // 리뷰 6: the 1× guides are drawn one screen pixel per picture pixel (the canvas is 64×64).
+      for (const guide of await guides.all()) expect(await guide.boundingBox()).toMatchObject({ width: 64, height: 64 })
       await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option')).toHaveText([/사람형 걷기/, /사람형 뛰기/])
       await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option').first()).toContainText('맞음 10/10 부위 · 6컷 · 0.66초')
       await shot(page, '01-picker')
@@ -158,6 +115,16 @@ test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번
         await shot(page, `02-tried-${width}`)
       }
 
+      // 리뷰 2: a name that cannot be a motion's is refused before anything is saved to the library.
+      const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('.')
+      await button('이 캐릭터에 짓기').click()
+      await expect(picker.locator('#pick-build-why')).toContainText('PNG 파일 이름으로 쓸 수 있는 동작 이름')
+      await button('이 캐릭터에 짓기').click()
+      await expect(picker.locator('#pick-build-why')).toContainText('PNG 파일 이름으로 쓸 수 있는 동작 이름')
+      expect(await templateMotions()).toBe(0)
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
+
       // 보폭: the preview's travel and the built cuts' travel change together.
       const travel = picker.locator('.pick-travel')
       const was = await travel.textContent()
@@ -165,13 +132,37 @@ test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번
       await expect(travel).not.toHaveText(was ?? '')
       await expect(picker.locator('.pick-value', { hasText: '보폭' })).toContainText('1 다리 길이')
       await button('이 캐릭터에 짓기').click()
-      const job = picker.locator('.pick-job', { hasText: '걷기' })
+      let job = picker.locator('.pick-job', { hasText: '걷기' })
+      // 리뷰 5: the second direction's pose review is logged out: the press stops there, says which run and account
+      // stopped and where to log in, and that direction says 「멈춤」, not 「짓기 전」.
+      await expect(job.locator('.pick-stop')).toContainText('오른쪽 위', { timeout: 600_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 멈춤'])
+      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('Codex · 계정')
+      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('codex login을 실행하세요')
+      await expect(job.getByRole('button', { name: '설정 열기' })).toBeVisible()
+      await expect(job.getByRole('button', { name: '이어서 짓기' })).toBeVisible()
+      await shot(page, '03-stopped')
+      const asset = await openAsset(lib, assetId)
+      const baseOf = async () => (await findMotions(asset)).find(({ settings }) => settings.model && !settings.dir)!.stage
+      const baseDraft = documentHash((await (await baseOf()).readDraft()).document)
+
+      // 리뷰 1: logged in, the app opened again. The name box offers a new name (「걷기 2」) and says 「걷기」 is not
+      // finished; that press's own 「이어서 짓기」 builds only the direction that stopped.
+      await writeFile(login, '')
+      await app.close()
+      ;({ app, page, picker } = await launch())
+      await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」이 다 지어지지 않았습니다')
+      job = picker.locator('.pick-job', { hasText: '걷기' })
+      await job.getByRole('button', { name: '이어서 짓기' }).click()
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
-      await expect(job.getByRole('button')).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
-      await shot(page, '03-built')
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
+      await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
+      await shot(page, '04-built')
+      expect(documentHash((await (await baseOf()).readDraft()).document)).toBe(baseDraft)
+      expect(await templateMotions()).toBe(1)
 
       // One library motion confirmed as v1 with the template, its version and the values it was made from.
-      const asset = await openAsset(lib, assetId)
       const motions = (await findMotions(asset)).filter(({ settings }) => settings.model)
       expect(motions.map(({ settings }) => [settings.request.name, settings.dir ?? null]).sort()).toEqual([['걷기', null], ['걷기-ne', 'ne']])
       const motionId = motions[0].settings.model!.motionId
