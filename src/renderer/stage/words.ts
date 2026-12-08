@@ -3,7 +3,7 @@
  * no window bridges, so the unit tests read them directly.
  */
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
-import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView } from '../../shared/stages'
+import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
 import { josa, wordJosa } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
@@ -347,4 +347,19 @@ export function sheetCell(sheet: FrameSheet | null | undefined, frameId: string 
   const i = sheet.frameIds.indexOf(frameId)
   if (i < 0) return null
   return { x: cell.x + i % sheet.columns * sheet.width, y: cell.y + Math.floor(i / sheet.columns) * sheet.height }
+}
+
+/**
+ * 흠 24: what moved in the input besides cells, so a new version that changed only times does not read as no change:
+ * 「프레임 시간 바뀜(컷 3: 120→110ms)」, 「컷 수 바뀜(5→6장)」; as a thing (`noun`), 「바뀐 프레임 시간(컷 3: 120→110ms)」.
+ * Null when the times are the same.
+ */
+export function frameTimeChange(change: Pick<UpstreamChange, 'frameTimes'>, noun = false): string | null {
+  const times = change.frameTimes
+  if (!times) return null
+  const say = (what: string, detail: string): string => noun ? `바뀐 ${what}(${detail})` : `${what} 바뀜(${detail})`
+  if (times.before.length !== times.after.length) return say('컷 수', `${times.before.length}→${times.after.length}장`)
+  const cuts = times.before.flatMap((ms, i) => ms === times.after[i] ? [] : [`컷 ${i + 1}: ${ms}→${times.after[i]}ms`])
+  if (cuts.length === 0) return null
+  return say('프레임 시간', `${cuts.slice(0, 3).join(', ')}${cuts.length > 3 ? ` 외 ${cuts.length - 3}컷` : ''}`)
 }

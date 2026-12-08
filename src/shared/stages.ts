@@ -121,6 +121,8 @@ export interface UpstreamChange {
   latest: InputVersionRef
   /** Cells that differ between the two input versions (shown as orange squares). */
   changedCells: CellPoint[]
+  /** Frame times (ms, in cut order) of the two input versions, when they differ: a new version may change only times. */
+  frameTimes?: { before: number[]; after: number[] }
 }
 
 /**

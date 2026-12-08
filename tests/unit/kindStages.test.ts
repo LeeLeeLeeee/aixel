@@ -144,6 +144,8 @@ describe('M6a 종류 단계', () => {
     timed.frames[2].durationMs = 120
     await frames.replaceDraft(timed, 'human', (await frames.readDraft()).origin!, await frames.readDraft())
     await frames.commitVersion('human')
+    // 흠 24: the 앞이 바뀜 view carries the times, so 「다른 칸 0개」 is not all it can say.
+    expect((await openStage(target('05-effect'))).upstream[0]).toMatchObject({ changedCells: [], frameTimes: { before: [80, 80, 80, 80, 80, 80], after: [80, 80, 120, 80, 80, 80] } })
     const restarted = await chooseUpstream(target('05-effect'), '04-frames', 'restart')
     expect((await store.readDraft()).document.finish).toEqual(finish)
     expect(restarted.checks?.checks.find(({ id }) => id === 'finish-values')?.ok).toBe(true)

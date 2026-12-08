@@ -5,7 +5,7 @@ import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
-  assetStatus, brushCells, filterCounts, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
+  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -150,6 +150,16 @@ describe('redo requests', () => {
       { layerId: 'body', frameId: 'f1', x: 1, y: 1, keep: 'mine' },
       { layerId: 'body', frameId: 'f1', x: 2, y: 1, keep: 'ai' }
     ])
+  })
+
+  it('앞이 바뀜: 프레임 시간만 바뀐 판도 무엇이 바뀌었는지 말합니다(흠 24)', () => {
+    expect(frameTimeChange({})).toBeNull()
+    expect(frameTimeChange({ frameTimes: { before: [60, 100, 120], after: [60, 100, 110] } })).toBe('프레임 시간 바뀜(컷 3: 120→110ms)')
+    expect(frameTimeChange({ frameTimes: { before: [60, 100, 120], after: [60, 100, 110] } }, true)).toBe('바뀐 프레임 시간(컷 3: 120→110ms)')
+    expect(frameTimeChange({ frameTimes: { before: [1, 2, 3, 4], after: [5, 6, 7, 8] } })).toBe('프레임 시간 바뀜(컷 1: 1→5ms, 컷 2: 2→6ms, 컷 3: 3→7ms 외 1컷)')
+    expect(frameTimeChange({ frameTimes: { before: [80, 80], after: [80, 80, 80] } })).toBe('컷 수 바뀜(2→3장)')
+    expect(`05 마무리${wordJosa('05 마무리', '은', '는')}`).toBe('05 마무리는')
+    expect(`v2${josa(2, '과', '와')}`).toBe('v2와')
   })
 
   it('brush, names and particles', () => {

@@ -3,7 +3,7 @@ import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../s
 import { wordJosa } from '../../shared/korean'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import { cellKey, CHIP_WORDS, elapsedText, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -277,20 +277,21 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
 }): React.JSX.Element {
   const latest = stage.versions.at(-1)
   const mine = latest ? `${stage.def.label} v${latest.version}` : `${stage.def.label} 작업본`
+  const times = frameTimeChange(change, true)
   return (
     <section className="card">
       <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
       <button type="button" className="choice" disabled={busy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
-          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {inputLabel} v{change.latest.version}에서 바뀐 {change.changedCells.length}칸은 들어오지 않습니다.
+          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {inputLabel} v{change.latest.version}에서 바뀐 {change.changedCells.length}칸은 들어오지 않습니다.{times ? ` ${times}도 들어오지 않습니다.` : ''}
         </span>
       </button>
       <button type="button" className="choice" disabled={busy} onClick={() => onChoose('restart')}>
         <span className="strong">
           {inputLabel} v{change.latest.version}에서 다시 시작
         </span>
-        <span className="hint">새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다. {latest ? `${mine}과 ` : ''}지금 작업본은 남습니다.</span>
+        <span className="hint">새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다. {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.</span>
       </button>
       <p className="hint">둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.</p>
     </section>

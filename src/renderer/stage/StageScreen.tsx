@@ -16,6 +16,7 @@ import { KIND_CARDS, KIND_JUDGED_STAGES, WEAPON_POSES } from '../../shared/kinds
 import { StateChip } from './StateChip'
 import { wordJosa } from '../../shared/korean'
 import {
+  frameTimeChange,
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
@@ -450,7 +451,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
-  const pickedLook = chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
+  // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
+  // checks itself once per draft, as a save does; the person no longer meets 「막힘」 for a button press. A failed
+  // check is not run again on its own: its reason stays beside 다시 검사.
+  const autoChecked = useRef(new Set<string>())
+  const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null && checkRun?.state !== 'failed' && stage.draft
+    ? stage.draft.documentHash : null
+  useEffect(() => {
+    if (!autoCheck || autoChecked.current.has(autoCheck)) return
+    autoChecked.current.add(autoCheck)
+    void runCheck(false, autoCheck)
+  }, [autoCheck])
+  const pickedLook =chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
   const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
   const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
@@ -541,10 +553,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // M6a: values typed in the kind panel go in as one edit on the draft the person sees.
   const finishWhy = !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : p.busy ? '처리하는 중입니다…' : null
   // Saved or undone values are checked again at once, as an accepted run is (흠 8): no 다시 검사 to press before 확정.
+  // Always, even when this draft was judged before: a check saved by an older script (one that read a point on a
+  // transparent cell as 「없음」) would otherwise stand for the same picture and values.
   const finishSaved = (r: StageResult): void => {
     p.applyStage(r, stage.def.id)
     if (!r.ok || !r.stage.draft || r.stage.kindPanel?.firstRun || !KIND_JUDGED_STAGES.includes(r.stage.def.id)) return
-    if (!(r.stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')) return
+    autoChecked.current.add(r.stage.draft.documentHash)
     void runCheck(false, r.stage.draft.documentHash)
   }
   const finishEditing: FinishEditing | null = stage.kindPanel?.panel === 'effect-frames' ? null : {
@@ -651,7 +665,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && stage.upstream[0]) {
       const c = stage.upstream[0]
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
     }
     if (stopped?.state === 'canceled') {
       return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
@@ -768,7 +782,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && stage.upstream[0]) {
       const c = stage.upstream[0]
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
+      const times = frameTimeChange(c)
+      return `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []

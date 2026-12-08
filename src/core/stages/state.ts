@@ -87,7 +87,10 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
     if (!latest || latest.version <= used.version || state.kept?.some((input) => hashJson(input) === hashJson(latest))) continue
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
     const [a, b] = await Promise.all([comparePicture(ctx.asset, before.document), comparePicture(ctx.asset, after.document)])
-    changes.push({ stageId: used.stageId, used, latest, changedCells: changedCells(a, b) })
+    const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
+    const frameTimes = { before: times(before.document), after: times(after.document) }
+    changes.push({ stageId: used.stageId, used, latest, changedCells: changedCells(a, b),
+      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }) })
   }
   return changes
 }
