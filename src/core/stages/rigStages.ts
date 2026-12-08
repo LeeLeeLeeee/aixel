@@ -207,8 +207,9 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       if (!check) throw new Error(checks[0].text)
     } else {
       if (check && !previous) throw new Error('05 관절 작업본을 먼저 만들어 주세요')
-      // M10c: with the model pinned, the joints come from its projection and Python's propose does not run.
-      const fromModel = !previous && model !== null && kind !== 'custom'
+      // M10c: with the model pinned, the joints come from its projection and Python's propose does not run. M11b: a
+      // `custom` rig with a body plan too; one without a 모형 (a migrated rig) starts as before.
+      const fromModel = !previous && model !== null
       const initial: RigPartLayer = previous ?? {
         id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
         skeleton: fromModel ? skeletonFromModel(model, kind, setupImage) : starterSkeleton(kind, setupImage)

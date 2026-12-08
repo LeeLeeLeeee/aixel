@@ -33,7 +33,7 @@ export interface AixelStageSetupApi {
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; partRig?: RigBody; directionSet?: DirectionSetName; mannequin?: boolean; assetInputs?: AssetInputChoice[] }): Promise<
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; partRig?: RigBody; bodyPlan?: { id: string; version: number }; directionSet?: DirectionSetName; mannequin?: boolean; assetInputs?: AssetInputChoice[] }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */

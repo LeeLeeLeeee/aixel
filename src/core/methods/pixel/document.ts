@@ -16,6 +16,12 @@ export const PIXEL_SCHEMA_VERSION = 3
  * other document stays schema 3 and keeps its hash.
  */
 export const PIXEL_MANNEQUIN_SCHEMA_VERSION = 4
+/**
+ * M11b (design v4 8): a document whose 모형 is on a plan other than the built-in 사람형 and 네발 (물고기, 탈것, a user
+ * plan). An older app refuses it before it can meet a plan id it does not know.
+ */
+export const PIXEL_BODY_PLAN_SCHEMA_VERSION = 5
+const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
   x: number
@@ -241,7 +247,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -272,7 +278,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -287,7 +293,8 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
+    schemaVersion: layers.some((l) => l.kind === 'rig-part' && l.mannequin && !FORMAT4_PLANS.includes(l.mannequin.template)) ? PIXEL_BODY_PLAN_SCHEMA_VERSION
+      : layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
     palette,

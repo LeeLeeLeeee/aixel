@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
-import type { MannequinDocKind } from '../../shared/mannequinLibrary'
+import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
-import { templateForBody } from '../../shared/mannequin'
 import { paintSettingsProblem } from '../../shared/paint'
 import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
@@ -65,7 +64,11 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages }
 }
 
-export function Library({ result, onResult, onOpen, onOpenDoc }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void }): React.JSX.Element {
+export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged }: {
+  result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
+  /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
+  bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
+}): React.JSX.Element {
   const [opening, setOpening] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
@@ -134,12 +137,12 @@ export function Library({ result, onResult, onOpen, onOpenDoc }: { result: Libra
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset root={library.root} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
+            <NewAsset root={library.root} bodies={bodies} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
             <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
-            <MannequinCard root={library.root} onOpen={onOpenDoc} />
+            <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
             <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
           </aside>
         ) : null}
@@ -295,11 +298,31 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
 const METHODS = ['픽셀', '가져온 그림 세트', '2D 그림', '3D'] as const
-const RIG_OPTIONS: Record<RigBody | '', { label: string; hint: string }> = {
-  '': { label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
-  biped: { label: '두발', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.' },
-  quadruped: { label: '네발', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.' },
-  custom: { label: '직접 정하기', hint: '몸의 관절과 부위 구성을 직접 정합니다.' }
+/**
+ * M11b 몸 구조 (design v4 6-4): no part rig, a body plan (사람형 and 네발 as the 두발 and 네발 rigs, the other plans and
+ * the library's confirmed ones as a `custom` rig with `meta.bodyPlan`), or 직접 구성 without a 모형.
+ */
+interface BodyChoice {
+  value: string
+  label: string
+  hint: string
+  partRig?: RigBody
+  bodyPlan?: { id: string; version: number }
+}
+
+function bodyChoices(bodies: BodyPlanList | null): BodyChoice[] {
+  const plans = (bodies?.items ?? []).filter((item) => item.version !== null && !item.problem && item.id !== 'humanoid' && item.id !== 'quadruped')
+  return [
+    { value: '', label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
+    { value: 'biped', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
+    { value: 'quadruped', label: '네발짐승 (네발)', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.', partRig: 'quadruped' },
+    ...plans.map((item): BodyChoice => ({
+      value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} v${item.version} (라이브러리)`,
+      hint: `${item.label} 몸 틀 v${item.version}, 부위 ${item.parts}개입니다. 리그는 직접 구성이고 모형으로 05 관절을 채웁니다.`,
+      partRig: 'custom', bodyPlan: { id: item.id, version: item.version! }
+    })),
+    { value: 'custom', label: '직접 구성 (모형 없음)', hint: '몸의 관절과 부위 구성을 직접 정합니다. 모형 단계는 넣지 않습니다.', partRig: 'custom' }
+  ]
 }
 
 const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
@@ -326,7 +349,7 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, characters, onMade }: { root: string; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
@@ -343,7 +366,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const [name, setName] = useState('')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
-  const [partRig, setPartRig] = useState<RigBody | ''>('')
+  const [bodyValue, setBodyValue] = useState('')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(false)
   const painting = method === '2D 그림'
@@ -371,6 +394,12 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   }, [loadProfiles, focus, root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const choices = bodyChoices(bodies)
+  const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
+  const partRig = body.partRig ?? ''
+  // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
+  const modelable = partRig !== '' && body.value !== 'custom'
+  const withModel = mannequin && modelable
   const madeName = name.trim() || nameFromRequest(request)
   const typed = sizeFrom(size)
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen) : null
@@ -391,7 +420,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
-  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, mannequin && templateForBody(partRig || undefined) !== null) : null)
+  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, withModel) : null)
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
     const reason = setWhy(set)
@@ -426,7 +455,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
       const made = other
         ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}) })
-        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, directionSet: directions, mannequin: mannequin && templateForBody(partRig || undefined) !== null })
+        : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, ...(body.bodyPlan ? { bodyPlan: body.bodyPlan } : {}), directionSet: directions, mannequin: withModel })
       if (!made.ok) {
         setError(made.error)
         return void loadProfiles()
@@ -440,7 +469,8 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       })
       setRequest('')
       setName('')
-      setPartRig('')
+      setBodyValue('')
+      setMannequin(false)
       setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
       onMade({ assetId: made.assetId, stageId: '01-design', note: !started || started.ok ? undefined : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
@@ -521,17 +551,21 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
       </div> : <>
       {kind === 'character' ? (
         <>
-          <label className="field-label" htmlFor="new-part-rig">부위 리그</label>
-          <select id="new-part-rig" className="input" value={partRig} aria-describedby="new-part-rig-hint"
-            onChange={(e) => setPartRig(e.target.value as RigBody | '')}>
-            {Object.entries(RIG_OPTIONS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+          <label className="field-label" htmlFor="new-part-rig">몸 구조</label>
+          <select id="new-part-rig" className="input" value={body.value} aria-describedby="new-part-rig-hint"
+            onChange={(e) => {
+              const next = choices.find((c) => c.value === e.target.value) ?? choices[0]
+              setBodyValue(next.value)
+              // 9절 1: picking a body plan puts the 모형 stage in; the box stays to take it out.
+              setMannequin(next.partRig !== undefined && next.value !== 'custom')
+            }}>
+            {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <p className="hint" id="new-part-rig-hint">{RIG_OPTIONS[partRig].hint}</p>
+          <p className="hint" id="new-part-rig-hint">{body.hint}</p>
           <label className="check-line">
-            <input type="checkbox" checked={mannequin && templateForBody(partRig || undefined) !== null}
-              disabled={templateForBody(partRig || undefined) === null} onChange={(e) => setMannequin(e.target.checked)} />
+            <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
             모형 단계 넣기
-            <span className="hint"> {templateForBody(partRig || undefined) === null ? '두발이나 네발 리그를 고르면 넣을 수 있습니다' : '04 다음에 3D 모형을 그림에 맞춥니다'}</span>
+            <span className="hint"> {modelable ? '04 다음에 3D 모형을 그림에 맞춥니다' : '몸 틀을 고르면 넣을 수 있습니다'}</span>
           </label>
         </>
       ) : null}

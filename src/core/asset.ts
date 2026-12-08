@@ -40,6 +40,11 @@ export interface AssetMeta {
   partRig?: RigBody
   /** M10a: the character has the 모형 stage (a 3D model fitted to 04). Chosen when it is made or added later. */
   mannequin?: true
+  /**
+   * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
+   * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
+   */
+  bodyPlan?: { id: string; version: number }
   /** The direction set the character is drawn in (07 방향 is in its stages only then; game-workbench spec `directions`). */
   directionSet?: DirectionSetName
   /** M10f: the drawn directions of the last confirmed 07 of a character with a 모형; each has an `08-parts-<dir>` stage. */
@@ -98,6 +103,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),
     ...(raw.directionParts === undefined ? {} : { directionParts: parseDirectionParts(raw.directionParts) }),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
@@ -105,6 +111,11 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) }),
     ...(raw.migration === undefined ? {} : { migration: parseMigrationHold(raw.migration) })
   }
+}
+
+function parseBodyPlanRef(value: unknown): NonNullable<AssetMeta['bodyPlan']> {
+  const raw = asRecord(value, 'meta.json bodyPlan')
+  return { id: asString(raw.id, 'meta.json bodyPlan.id'), version: asInt(raw.version, 'meta.json bodyPlan.version', 1) }
 }
 
 function parsePartRig(value: unknown): NonNullable<AssetMeta['partRig']> {
@@ -163,7 +174,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; bodyPlan?: AssetMeta['bodyPlan'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -181,7 +192,8 @@ export async function createAsset(
     lastExportVersion: 0,
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
-    ...(input.mannequin ? { mannequin: true as const } : {})
+    ...(input.mannequin ? { mannequin: true as const } : {}),
+    ...(input.bodyPlan ? { bodyPlan: parseBodyPlanRef(input.bodyPlan) } : {})
   }
   const asset = { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
   if (!initialize) {

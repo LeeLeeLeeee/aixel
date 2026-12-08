@@ -6,7 +6,7 @@
  * ground fit (one build, then the body moved onto the floor row) is done by the stage, which can run Python.
  */
 import { Vector3 } from 'three'
-import { bodyPlanFor } from '../../../shared/bodyPlan'
+import { bodyPlanFor, otherPlanProblem } from '../../../shared/bodyPlan'
 import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
 import { cameraFor, partLowest, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
 import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
@@ -236,7 +236,9 @@ function depthOrder(rig: ModelRig, map: Map<string, string>, rest: Map<string, S
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
 export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): ModelPlan {
-  if (motion.template !== fit.template) throw new Error(`이 동작은 ${bodyPlanFor(motion).label} 틀이고 캐릭터 모형은 ${bodyPlanFor(fit).label} 틀입니다`)
+  // M11a 리뷰 3: the same plan id and version only, until M11c maps angles across plans (design v4 3-1).
+  const other = otherPlanProblem(motion, fit)
+  if (other) throw new Error(other)
   const template = bodyPlanFor(fit)
   const { skeleton } = rig
   const camera = cameraFor(fit.view)

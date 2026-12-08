@@ -28,7 +28,8 @@ import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, 
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
-import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mannequin'
+import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { assetBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
@@ -290,8 +291,9 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
 
 /** M10a 모형: the 04 picture plus one rig-part layer holding the model, fitted to the picture's box from the game's view. */
 async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<PixelDocument> {
-  const template = templateForBody(ctx.asset.meta.partRig)
-  if (!template) throw new Error('두발이나 네발 리그만 모형을 씁니다')
+  // M11b: the plan and version the asset names (design v4 2-9), so a later version never changes a new draft.
+  const template = assetBodyPlan(ctx.asset.meta)
+  if (!template) throw new Error('몸 틀이 있는 부위 캐릭터만 모형을 씁니다')
   const { camera } = await directionDefaults(ctx.asset)
   const view = defaultView(camera, undefined)
   // M10f: the height angle last picked for this game's characters, when there is one (design 6-3).

@@ -1,13 +1,15 @@
 import { dialog, ipcMain } from 'electron'
 import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE } from '../shared/mannequin'
 import {
-  MANNEQUIN_LIBRARY_IPC, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
+  MANNEQUIN_LIBRARY_IPC, type BodyPlanAction, type BodyPlanSource, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
 } from '../shared/mannequinLibrary'
 import { previewFit, type MotionDoc } from '../shared/mannequinMotion'
 import { openAsset } from '../core/asset'
 import { listAssetIds, openLibrary, type Library } from '../core/library'
 import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
+import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlan } from '../core/bodyPlanLibrary'
+import { otherPlanProblem } from '../shared/bodyPlan'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { StageStore, type VersionFile } from '../core/stage'
@@ -51,7 +53,9 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   if (![1, 2, 4].includes(request.zoom)) throw new Error('배율은 1배, 2배, 4배입니다.')
   const motion = view.document as MotionDoc
   const model = request.preview ? await previewVersion(lib, request.preview) : null
-  if (model && model.fit.template !== motion.template) throw new Error('동작과 캐릭터 모형의 틀이 다릅니다.')
+  // M11a 리뷰 3: the same plan id and version, until M11c maps motions across plans.
+  const other = model && otherPlanProblem(motion, model.fit)
+  if (other) throw new Error(`${other}.`)
   const view3d = { azimuth, elevation: request.elevation }
   // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
   const fit = model ? { ...model.fit, view: view3d } : previewFit(motion, view3d)
@@ -83,4 +87,8 @@ export function registerMannequinLibraryIpc(): void {
     reply(async () => actLibraryDoc(await openLibrary(root), kind, id, action)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.previews, (_e, root: string) => reply(async () => previews(await openLibrary(root))))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.saveSheet, (_e, root: string, id: string, request: SheetRequest) => reply(async () => saveSheet(await openLibrary(root), id, request)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.bodies, (_e, root: string) => reply(async () => listBodyPlans(await openLibrary(root))))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBody, (_e, root: string, source: BodyPlanSource, label: string) => reply(async () => startBodyPlan(await openLibrary(root), source, label)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.openBody, (_e, root: string, id: string) => reply(async () => openBodyPlan(await openLibrary(root), id)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.actBody, (_e, root: string, id: string, action: BodyPlanAction) => reply(async () => actBodyPlan(await openLibrary(root), id, action)))
 }

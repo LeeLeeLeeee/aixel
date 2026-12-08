@@ -1,0 +1,351 @@
+{
+ "kind": "body",
+ "id": "vehicle",
+ "label": "탈것",
+ "version": 1,
+ "geometry": "parts",
+ "from": null,
+ "ground": "floor",
+ "body": [
+  {
+   "id": "length",
+   "label": "차 길이",
+   "min": 0.8,
+   "max": 3,
+   "value": 1.6
+  },
+  {
+   "id": "width",
+   "label": "차 폭",
+   "min": 0.4,
+   "max": 1.4,
+   "value": 0.8
+  },
+  {
+   "id": "height",
+   "label": "차체 높이",
+   "min": 0.15,
+   "max": 0.8,
+   "value": 0.35
+  },
+  {
+   "id": "cabin",
+   "label": "지붕 높이",
+   "min": 0.1,
+   "max": 0.8,
+   "value": 0.35
+  },
+  {
+   "id": "wheel",
+   "label": "바퀴 반지름",
+   "min": 0.08,
+   "max": 0.5,
+   "value": 0.22
+  }
+ ],
+ "parts": [
+  {
+   "id": "chassis",
+   "label": "차체",
+   "parent": null,
+   "kind": "fixed",
+   "joint": {
+    "x": 0,
+    "y": {
+     "wheel": 1
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": 0.5
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "height": 0.5
+      },
+      "z": 0
+     },
+     "size": {
+      "x": {
+       "width": 1
+      },
+      "y": {
+       "height": 1
+      },
+      "z": {
+       "length": 1
+      }
+     }
+    },
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "height": 0.6
+      },
+      "z": {
+       "length": 0.5
+      }
+     },
+     "size": {
+      "x": {
+       "width": 0.6
+      },
+      "y": {
+       "height": 0.25
+      },
+      "z": 0.02
+     },
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "cabin",
+   "label": "지붕",
+   "parent": "chassis",
+   "kind": "fixed",
+   "joint": {
+    "x": 0,
+    "y": {
+     "height": 1
+    },
+    "z": {
+     "length": -0.05
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "cabin": 1
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "cabin": 0.5
+      },
+      "z": 0
+     },
+     "size": {
+      "x": {
+       "width": 0.85
+      },
+      "y": {
+       "cabin": 1
+      },
+      "z": {
+       "length": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "wheel_l_f",
+   "label": "바퀴 앞",
+   "parent": "chassis",
+   "kind": "wheel",
+   "joint": {
+    "x": {
+     "width": 0.5
+    },
+    "y": 0,
+    "z": {
+     "length": 0.32
+    }
+   },
+   "tip": {
+    "x": {
+     "width": 0.18
+    },
+    "y": 0,
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "cylinder",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": {
+       "width": 0.18
+      },
+      "y": 0,
+      "z": 0
+     },
+     "r": {
+      "wheel": 1
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "wheel_l_b",
+   "label": "바퀴 뒤",
+   "parent": "chassis",
+   "kind": "wheel",
+   "joint": {
+    "x": {
+     "width": 0.5
+    },
+    "y": 0,
+    "z": {
+     "length": -0.32
+    }
+   },
+   "tip": {
+    "x": {
+     "width": 0.18
+    },
+    "y": 0,
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "cylinder",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": {
+       "width": 0.18
+      },
+      "y": 0,
+      "z": 0
+     },
+     "r": {
+      "wheel": 1
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "door_l",
+   "label": "문",
+   "parent": "chassis",
+   "kind": "bend",
+   "joint": {
+    "x": {
+     "width": 0.51
+    },
+    "y": {
+     "height": 0.15
+    },
+    "z": {
+     "length": 0.12
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.28
+    }
+   },
+   "shapes": [
+    {
+     "kind": "flat",
+     "points": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      {
+       "x": 0,
+       "y": {
+        "height": 0.7
+       },
+       "z": 0
+      },
+      {
+       "x": 0,
+       "y": {
+        "height": 0.7
+       },
+       "z": {
+        "length": -0.28
+       }
+      },
+      {
+       "x": 0,
+       "y": 0,
+       "z": {
+        "length": -0.28
+       }
+      }
+     ],
+     "thick": 0.01
+    }
+   ],
+   "pair": true,
+   "angles": [
+    {
+     "name": "bend",
+     "label": "열기",
+     "axis": "y",
+     "sign": -1,
+     "min": 0,
+     "max": 80
+    }
+   ]
+  }
+ ],
+ "chains": [
+  {
+   "kind": "wheel",
+   "name": "wheel_l_f",
+   "part": "wheel_l_f",
+   "phases": 0,
+   "spokes": 4,
+   "pair": true
+  },
+  {
+   "kind": "wheel",
+   "name": "wheel_l_b",
+   "part": "wheel_l_b",
+   "phases": 0,
+   "spokes": 4,
+   "pair": true
+  },
+  {
+   "kind": "rigid",
+   "name": "door_l",
+   "part": "door_l",
+   "pair": true
+  }
+ ],
+ "contacts": [
+  {
+   "part": "wheel_l_f",
+   "way": "roll",
+   "pair": true
+  },
+  {
+   "part": "wheel_l_b",
+   "way": "roll",
+   "pair": true
+  }
+ ]
+}

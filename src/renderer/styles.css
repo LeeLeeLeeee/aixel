@@ -509,3 +509,14 @@ h1 {
 .mannequin-row { display: flex; flex-direction: column; align-items: flex-start; }
 .mannequin-start { display: flex; gap: 8px; align-items: center; }
 .mannequin-start .input { flex: 1; min-width: 0; }
+/* 몸 틀 (M11b) */
+.bp-body { display: flex; gap: 24px; padding: 16px 24px; overflow: auto; flex: 1; min-height: 0; align-items: flex-start; }
+.bp-fields { display: flex; flex-direction: column; gap: 6px; width: 420px; flex: none; }
+.bp-note { padding: 16px 24px; }
+.bp-table { border-collapse: collapse; }
+.bp-table th, .bp-table td { text-align: left; padding: 2px 6px 2px 0; font-weight: normal; }
+.bp-num { width: 72px; }
+.bp-previews { display: flex; flex-direction: column; gap: 12px; }
+.bp-preview { display: flex; gap: 12px; align-items: flex-end; margin: 0; flex-wrap: wrap; }
+.bp-preview img { image-rendering: pixelated; background: #171717; flex: none; }
+.bp-preview figcaption { width: 100%; }

@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
-import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
+import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
   DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
@@ -148,7 +148,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   }
 
   // The 자세 모음 the pose panel works on: this document, or (in a motion) one chosen set of the same template.
-  const sets = items.filter((i) => i.kind === 'poses' && i.template === templateId && !i.problem)
+  const sets = items.filter((i) => i.kind === 'poses' && i.template === templateId && i.templateVersion === templateVersion && !i.problem)
   useEffect(() => {
     if (kind === 'poses' || setId || !sets.length) return
     setSetId(sets[0].id)
@@ -198,7 +198,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   // ── 모형과 보기 ──
 
-  const previewModel = previews.find((p) => p.assetId === previewId && p.fit.template === templateId) ?? null
+  const previewModel = previews.find((p) => p.assetId === previewId && samePlan(p.fit, ref)) ?? null
   const view3d = useMemo(() => ({ azimuth: DIRECTION_AZIMUTH[sheetView.direction] ?? 270, elevation: sheetView.elevation }), [sheetView])
   const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(ref, view3d), [previewModel, ref, view3d])
   const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: shown }), [baseFit, shown])
@@ -659,7 +659,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
       <label className="pm-inline">모형
         <select value={previewModel?.assetId ?? ''} aria-label="미리보기 모형" onChange={(e) => setPreviewId(e.target.value || null)}>
           <option value="">{template.label} 기본 체형</option>
-          {previews.filter((p) => p.fit.template === templateId).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 v{p.version}</option>)}
+          {previews.filter((p) => samePlan(p.fit, ref)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 v{p.version}</option>)}
         </select>
       </label>
     </footer>

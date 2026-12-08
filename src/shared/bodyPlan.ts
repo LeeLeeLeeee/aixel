@@ -1,11 +1,26 @@
 /**
  * M11a 몸 틀: the body plans the app knows, read by id and version. Every reader of a model, pose set or motion asks
  * here with the document's own `template` and `templateVersion`, so a character made on v1 keeps reading v1 after a
- * v2 exists. The two built-in plans are the old 사람형 and 네발 templates moved into JSON unchanged (design v4 2-2).
+ * v2 exists. The two built-in v1 plans are the old 사람형 and 네발 templates moved into JSON unchanged (design v4 2-2).
+ *
+ * M11b: plans written as parts (`geometry: 'parts'`: joint kinds, shapes and sizes as sums of body values), the
+ * built-in 물고기 and 탈것, six example bodies, and the user plans of the open library, registered here by the main
+ * process (on opening a library) and the window (from the library's list) so the same `bodyPlan(id, version)` reads
+ * them everywhere.
  */
 import humanoidV1 from './bodies/humanoid.v1.json'
 import quadrupedV1 from './bodies/quadruped.v1.json'
-import type { Axis, MannequinTemplate } from './mannequin'
+import fishV1 from './bodies/fish.v1.json'
+import vehicleV1 from './bodies/vehicle.v1.json'
+import dragonExample from './bodies/examples/dragon.json'
+import gorillaExample from './bodies/examples/gorilla.json'
+import whaleExample from './bodies/examples/whale.json'
+import sealExample from './bodies/examples/seal.json'
+import {
+  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
+  type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type Expr, type JointKind,
+  type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
+} from './mannequin'
 
 /** What a document names its body plan by. */
 export interface BodyPlanRef {
@@ -15,41 +30,325 @@ export interface BodyPlanRef {
 
 const AXES: readonly Axis[] = ['x', 'y', 'z']
 
-/** Checks a body-plan document's shape (parents first, known axes and signs, chains and pairs on real parts). */
+type Raw = Record<string, unknown>
+type Fail = (why: string) => never
+
+/** 치수 배율 range (길이, 굵기). */
+export const SIZE_RANGE = [0.3, 3] as const
+
+/** Checks a body-plan document field by field (a user plan comes from disk) and reads it into the template shape. */
 export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
-  const plan = raw as MannequinTemplate & { kind?: unknown }
-  const fail = (why: string): never => {
+  const fail: Fail = (why) => {
     throw new Error(`${what}: ${why}`)
   }
-  if (!plan || typeof plan !== 'object' || plan.kind !== 'body') fail('몸 틀 문서가 아닙니다')
-  if (typeof plan.id !== 'string' || !plan.id) fail('id가 없습니다')
-  if (!Number.isInteger(plan.version) || plan.version < 1) fail('판 번호가 올바르지 않습니다')
+  const record = (value: unknown, at: string): Raw => (value && typeof value === 'object' && !Array.isArray(value) ? value as Raw : fail(`${at}: 객체가 아닙니다`))
+  const list = (value: unknown, at: string): unknown[] => (Array.isArray(value) ? value : fail(`${at}: 목록이 아닙니다`))
+  const text = (value: unknown, at: string): string => (typeof value === 'string' && value ? value : fail(`${at}: 글이 아닙니다`))
+  const num = (value: unknown, at: string): number => (typeof value === 'number' && Number.isFinite(value) ? value : fail(`${at}: 숫자가 아닙니다`))
+  const plan = record(raw, '문서')
+  if (plan.kind !== 'body') fail('몸 틀 문서가 아닙니다')
+  const id = text(plan.id, 'id')
+  const version = plan.version
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) fail('판 번호가 올바르지 않습니다')
+  const geometry = text(plan.geometry, 'geometry')
+  const body: BodyValueDef[] = list(plan.body, 'body').map((item, i) => {
+    const b = record(item, `body[${i}]`)
+    const def = { id: text(b.id, `body[${i}].id`), label: text(b.label, `body[${i}].label`), min: num(b.min, `body[${i}].min`), max: num(b.max, `body[${i}].max`), value: num(b.value, `body[${i}].value`) }
+    if (!(def.min <= def.value && def.value <= def.max)) fail(`체형 값 ${def.label}의 기본값이 범위 밖입니다`)
+    return def
+  })
+  if (new Set(body.map((b) => b.id)).size !== body.length) fail('체형 값 id가 겹칩니다')
+  const angle = (value: unknown, at: string): AngleDef => {
+    const a = record(value, at)
+    const axis = a.axis as Axis
+    if (!AXES.includes(axis) || (a.sign !== 1 && a.sign !== -1)) fail(`${at}의 축이나 부호가 올바르지 않습니다`)
+    const def: AngleDef = { name: text(a.name, `${at}.name`), label: text(a.label, `${at}.label`), axis, sign: a.sign as 1 | -1, min: num(a.min, `${at}.min`), max: num(a.max, `${at}.max`) }
+    if (def.min > def.max) fail(`${at}의 범위가 거꾸로입니다`)
+    return def
+  }
+  const size = (value: unknown, at: string): PartDef['size'] => {
+    if (value === undefined) return undefined
+    const s = record(value, at)
+    const out = { length: num(s.length, `${at}.length`), thick: num(s.thick, `${at}.thick`) }
+    if (!(out.length >= SIZE_RANGE[0] && out.length <= SIZE_RANGE[1] && out.thick >= SIZE_RANGE[0] && out.thick <= SIZE_RANGE[1])) fail(`${at}: 치수 배율은 ${SIZE_RANGE[0]}–${SIZE_RANGE[1]}입니다`)
+    return out
+  }
+  const bodyIds = new Set(body.map((b) => b.id))
+  const expr = (value: unknown, at: string): Expr => {
+    if (typeof value === 'number') return num(value, at)
+    const terms = record(value, at)
+    for (const [k, n] of Object.entries(terms)) {
+      if (k !== '1' && !bodyIds.has(k)) fail(`${at}: 없는 체형 값 ${k}`)
+      num(n, `${at}.${k}`)
+    }
+    return terms as Record<string, number>
+  }
+  const vec = (value: unknown, at: string): Vec3Expr => {
+    const v = record(value, at)
+    return { x: expr(v.x, `${at}.x`), y: expr(v.y, `${at}.y`), z: expr(v.z, `${at}.z`) }
+  }
+  const sidePairList = (value: unknown): MannequinTemplate['sidePairs'] => list(value, 'sidePairs').map((item, i) => {
+    const p = record(item, `sidePairs[${i}]`)
+    return { left: text(p.left, `sidePairs[${i}].left`), right: text(p.right, `sidePairs[${i}].right`), word: text(p.word, `sidePairs[${i}].word`) }
+  })
+
+  let parts: PartDef[]
+  let slots: Record<string, string>
+  let chainKinds: ChainSpec[]
+  let contacts: string[]
+  let contactWays: Record<string, ContactWay> | undefined
+  let sidePairs: MannequinTemplate['sidePairs'] | null = null
+  if (geometry === 'parts') {
+    // Parts written once for the left side (`pair`), joint kinds filling the angles, sizes as sums of body values.
+    parts = []
+    slots = {}
+    for (const [i, item] of list(plan.parts, 'parts').entries()) {
+      const at = `parts[${i}]`
+      const p = record(item, at)
+      const kind = p.kind as JointKind
+      if (!JOINT_KINDS.includes(kind)) fail(`${at}: 모르는 관절 종류 ${String(p.kind)}`)
+      const shapes = list(p.shapes, `${at}.shapes`).map((s, j) => shape(record(s, `${at}.shapes[${j}]`), `${at}.shapes[${j}]`, vec, expr, fail))
+      if (!shapes.length) fail(`${at}: 모양이 없습니다`)
+      const build: PartBuild = { joint: vec(p.joint, `${at}.joint`), tip: vec(p.tip, `${at}.tip`), shapes }
+      const pid = text(p.id, `${at}.id`)
+      const pair = p.pair === true
+      if (pair && !/_l(?=_|$)/.test(pid)) fail(`${at}: 좌우 짝 부위 id에는 _l이 들어갑니다`)
+      const label = text(p.label, `${at}.label`)
+      const move = p.move === undefined ? (pair ? 0.03 : 0.05) : num(p.move, `${at}.move`)
+      const overrides = p.angles === undefined ? [] : list(p.angles, `${at}.angles`).map((a, j) => record(a, `${at}.angles[${j}]`))
+      const angles = kindAngles(kind, build).map((a) => {
+        const o = overrides.find((x) => x.name === a.name)
+        return o ? angle({ ...a, ...o }, `${at}.angles.${a.name}`) : a
+      })
+      const unknown = overrides.find((o) => !angles.some((a) => a.name === o.name))
+      if (unknown) fail(`${at}: ${String(unknown.name)}는 ${kind} 관절의 각도가 아닙니다`)
+      const parent = p.parent === null || p.parent === undefined ? null : text(p.parent, `${at}.parent`)
+      const sz = size(p.size, `${at}.size`)
+      const slot = p.slot === undefined ? null : text(p.slot, `${at}.slot`)
+      const sides: [PartDef['side'], (s: string) => string, string][] = pair
+        ? [['l', (s) => s, `왼 ${label}`], ['r', rightName, `오른 ${label}`]]
+        : [[null, (s) => s, label]]
+      for (const [side, name, sideLabel] of sides) {
+        parts.push({
+          id: name(pid), label: sideLabel, parent: parent && side === 'r' && parts.some((q) => q.id === name(parent)) ? name(parent) : parent,
+          side, angles, move, kind, build, ...(sz ? { size: sz } : {})
+        })
+        if (slot) slots[name(pid)] = side === 'r' ? name(slot) : slot
+      }
+    }
+    chainKinds = list(plan.chains, 'chains').flatMap((item, i) => {
+      const c = record(item, `chains[${i}]`)
+      const spec = chain(c, `chains[${i}]`, text, list, num, fail)
+      return c.pair === true ? [spec, mirrorChain(spec)] : [spec]
+    })
+    contactWays = {}
+    for (const [i, item] of list(plan.contacts, 'contacts').entries()) {
+      const c = record(item, `contacts[${i}]`)
+      const way = c.way as ContactWay
+      if (!CONTACT_WAYS.includes(way)) fail(`contacts[${i}]: 모르는 닿는 방식 ${String(c.way)}`)
+      const part = text(c.part, `contacts[${i}].part`)
+      contactWays[part] = way
+      if (c.pair === true) contactWays[rightName(part)] = way
+    }
+    contacts = Object.entries(contactWays).filter(([, way]) => way === 'plant').map(([part]) => part)
+    if (plan.sidePairs !== undefined) sidePairs = sidePairList(plan.sidePairs)
+  } else {
+    // The built-in v1 plans (and user plans copied from them): every part, angle and side written out as it was.
+    parts = list(plan.parts, 'parts').map((item, i) => {
+      const at = `parts[${i}]`
+      const p = record(item, at)
+      const side = p.side === null ? null : p.side === 'l' || p.side === 'r' ? p.side : fail(`${at}.side: l, r, null 중 하나입니다`)
+      const sz = size(p.size, `${at}.size`)
+      return {
+        id: text(p.id, `${at}.id`), label: text(p.label, `${at}.label`), parent: p.parent === null ? null : text(p.parent, `${at}.parent`), side,
+        angles: list(p.angles, `${at}.angles`).map((a, j) => angle(a, `${at}.angles[${j}]`)), move: num(p.move, `${at}.move`), ...(sz ? { size: sz } : {})
+      }
+    })
+    chainKinds = Object.entries(record(plan.chains, 'chains')).map(([name, pair]) => {
+      const two = list(pair, `chains.${name}`)
+      if (two.length !== 2) fail(`chains.${name}: 두 부위입니다`)
+      return { kind: 'limb', name, parts: [text(two[0], `chains.${name}[0]`), text(two[1], `chains.${name}[1]`)] }
+    })
+    contacts = list(plan.contacts, 'contacts').map((c, i) => text(c, `contacts[${i}]`))
+    contactWays = undefined
+    slots = Object.fromEntries(Object.entries(record(plan.slots, 'slots')).map(([k, s]) => [k, text(s, `slots.${k}`)]))
+    sidePairs = sidePairList(plan.sidePairs)
+  }
+
   const seen = new Set<string>()
-  for (const part of plan.parts) {
+  for (const part of parts) {
     if (seen.has(part.id)) fail(`부위 ${part.id}가 두 번 있습니다`)
     if (part.parent !== null && !seen.has(part.parent)) fail(`부위 ${part.id}의 부모 ${part.parent}가 앞에 없습니다`)
-    for (const angle of part.angles) {
-      if (!AXES.includes(angle.axis) || (angle.sign !== 1 && angle.sign !== -1)) fail(`${part.id}.${angle.name}의 축이나 부호가 올바르지 않습니다`)
-    }
     seen.add(part.id)
   }
-  const named = [...Object.values(plan.chains).flat(), ...plan.contacts, ...Object.keys(plan.slots), ...plan.sidePairs.flatMap((p) => [p.left, p.right])]
-  const missing = named.find((id) => !seen.has(id))
+  if (!parts.length || parts.filter((p) => p.parent === null).length !== 1) fail('맨 위 부위는 하나입니다')
+  if (parts.length > 254) fail('부위는 254개까지입니다')
+  const pairs = sidePairs ?? derivedSidePairs(parts)
+  const chainParts = chainKinds.flatMap((c) => ('part' in c ? [c.part] : [...c.parts, ...(c.kind === 'wing' ? c.web : [])]))
+  const named = [...chainParts, ...contacts, ...Object.keys(contactWays ?? {}), ...Object.keys(slots), ...Object.values(slots), ...pairs.flatMap((p) => [p.left, p.right])]
+  const missing = named.find((pid) => !seen.has(pid))
   if (missing) fail(`없는 부위 ${missing}를 가리킵니다`)
-  const { kind: _kind, ...template } = plan
-  return template
+  for (const c of chainKinds) {
+    if (c.kind === 'limb' && parts.find((p) => p.id === c.parts[1])?.parent !== c.parts[0]) fail(`두 마디 다리 ${c.name}는 부모와 자식인 두 부위입니다`)
+  }
+  if (new Set(chainKinds.map((c) => c.name)).size !== chainKinds.length) fail('사슬 이름이 겹칩니다')
+  const chains = Object.fromEntries(chainKinds.flatMap((c) => (c.kind === 'limb' ? [[c.name, c.parts]] : []))) as Record<string, [string, string]>
+  const from = plan.from === undefined || plan.from === null ? null : (() => {
+    const f = record(plan.from, 'from')
+    return { id: text(f.id, 'from.id'), version: num(f.version, 'from.version') }
+  })()
+  const ground = plan.ground === undefined ? undefined : plan.ground === 'floor' || plan.ground === 'none' ? plan.ground : fail('ground: floor나 none입니다')
+  return {
+    id, label: text(plan.label, 'label'), version: version as number, geometry, body, parts, chains, contacts, slots, sidePairs: pairs,
+    ...(geometry === 'parts' ? { chainKinds } : {}),
+    ...(contactWays ? { contactWays } : {}),
+    ...(ground ? { ground } : {}),
+    ...(plan.from !== undefined ? { from } : {})
+  }
 }
 
-const BUILT_IN: readonly MannequinTemplate[] = [readBodyPlan(humanoidV1, 'humanoid.v1.json'), readBodyPlan(quadrupedV1, 'quadruped.v1.json')]
+/** `wing_l_1` → `wing_r_1`, `fin_l` → `fin_r`. */
+function rightName(id: string): string {
+  return id.replace(/_l(?=_|$)/, '_r')
+}
 
-/** The plan with this id and version, or null when this app does not have it. */
+/** Design 4-1: every left part whose parent is a middle part, with its right twin; the word is its label without 「왼」. */
+function derivedSidePairs(parts: readonly PartDef[]): MannequinTemplate['sidePairs'] {
+  return parts.flatMap((p) => {
+    if (p.side !== 'l') return []
+    const parent = parts.find((q) => q.id === p.parent)
+    const right = rightName(p.id)
+    if (!parent || parent.side !== null || !parts.some((q) => q.id === right)) return []
+    return [{ left: p.id, right, word: p.label.replace(/^왼 /, ' ') }]
+  })
+}
+
+function shape(s: Raw, at: string, vec: (v: unknown, at: string) => Vec3Expr, expr: (v: unknown, at: string) => Expr, fail: Fail): ShapeSpec {
+  const mark = s.mark === true ? { mark: true } : {}
+  switch (s.kind) {
+    case 'box': return { kind: 'box', center: vec(s.center, `${at}.center`), size: vec(s.size, `${at}.size`), ...mark }
+    case 'capsule': return { kind: 'capsule', a: vec(s.a, `${at}.a`), b: vec(s.b, `${at}.b`), r: expr(s.r, `${at}.r`) }
+    case 'sphere': return { kind: 'sphere', center: vec(s.center, `${at}.center`), r: expr(s.r, `${at}.r`), ...mark }
+    case 'cylinder': return { kind: 'cylinder', a: vec(s.a, `${at}.a`), b: vec(s.b, `${at}.b`), r: expr(s.r, `${at}.r`), ...mark }
+    case 'flat': {
+      if (!Array.isArray(s.points) || s.points.length < 3 || s.points.length > 6) fail(`${at}.points: 꼭짓점은 3–6개입니다`)
+      return { kind: 'flat', points: (s.points as unknown[]).map((p, i) => vec(p, `${at}.points[${i}]`)), thick: expr(s.thick, `${at}.thick`), ...mark }
+    }
+    default: return fail(`${at}: 모르는 모양 ${String(s.kind)}`)
+  }
+}
+
+function chain(c: Raw, at: string, text: (v: unknown, at: string) => string, list: (v: unknown, at: string) => unknown[], num: (v: unknown, at: string) => number, fail: Fail): ChainSpec {
+  const kind = c.kind as ChainSpec['kind']
+  if (!CHAIN_KINDS.includes(kind)) fail(`${at}: 모르는 사슬 종류 ${String(c.kind)}`)
+  const name = text(c.name, `${at}.name`)
+  const ids = (v: unknown, w: string): string[] => list(v, w).map((x, i) => text(x, `${w}[${i}]`))
+  switch (kind) {
+    case 'limb': {
+      const two = ids(c.parts, `${at}.parts`)
+      if (two.length !== 2) fail(`${at}: 두 마디 다리는 두 부위입니다`)
+      return { kind, name, parts: [two[0], two[1]] }
+    }
+    case 'segments': {
+      const parts = ids(c.parts, `${at}.parts`)
+      if (parts.length < 2 || parts.length > 8) fail(`${at}: 여러 마디는 2–8마디입니다`)
+      return { kind, name, parts, spread: c.spread === 'tip' ? 'tip' : 'even' }
+    }
+    case 'wing': return { kind, name, parts: ids(c.parts, `${at}.parts`), web: ids(c.web, `${at}.web`) }
+    case 'fin': return { kind, name, parts: ids(c.parts, `${at}.parts`) }
+    case 'wheel': {
+      const phases = c.phases === undefined ? 0 : num(c.phases, `${at}.phases`)
+      if (![0, 2, 3, 4].includes(phases)) fail(`${at}: 무늬 장 수는 0, 2, 3, 4입니다`)
+      return { kind, name, part: text(c.part, `${at}.part`), phases: phases as 0 | 2 | 3 | 4, spokes: c.spokes === undefined ? 4 : num(c.spokes, `${at}.spokes`) }
+    }
+    case 'rigid': return { kind, name, part: text(c.part, `${at}.part`) }
+  }
+  return fail(`${at}: 모르는 사슬 종류`)
+}
+
+function mirrorChain(spec: ChainSpec): ChainSpec {
+  const name = rightName(spec.name) === spec.name ? `${spec.name}_r` : rightName(spec.name)
+  switch (spec.kind) {
+    case 'limb': return { ...spec, name, parts: [rightName(spec.parts[0]), rightName(spec.parts[1])] }
+    case 'segments': return { ...spec, name, parts: spec.parts.map(rightName) }
+    case 'wing': return { ...spec, name, parts: spec.parts.map(rightName), web: spec.web.map(rightName) }
+    case 'fin': return { ...spec, name, parts: spec.parts.map(rightName) }
+    case 'wheel': case 'rigid': return { ...spec, name, part: rightName(spec.part) }
+  }
+}
+
+/**
+ * The way the part reaches from its joint (design 2-3: the axes follow it): 'down', 'up', 'forward', 'back' or
+ * 'out' (to the side), from its tip with every body value 1. Only the biggest coordinate and its sign count.
+ */
+function reach(build: PartBuild): 'down' | 'up' | 'forward' | 'back' | 'out' {
+  const at = (e: Expr): number => (typeof e === 'number' ? e : Object.values(e).reduce((s, n) => s + n, 0))
+  const x = at(build.tip.x), y = at(build.tip.y), z = at(build.tip.z)
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z)
+  if (ax > ay && ax > az) return 'out'
+  if (az > ay) return z > 0 ? 'forward' : 'back'
+  return y > 0 ? 'up' : 'down'
+}
+
+const A = (name: string, label: string, axis: Axis, sign: 1 | -1, min: number, max: number): AngleDef => ({ name, label, axis, sign, min, max })
+
+/** A joint kind's angles for a part reaching this way (left side; the right side mirrors y and z turns). */
+function kindAngles(kind: JointKind, build: PartBuild): AngleDef[] {
+  const way = reach(build)
+  switch (kind) {
+    case 'fixed': return []
+    case 'bend': return way === 'out' ? [A('bend', '접기', 'y', -1, -150, 150)] : [A('bend', '굽히기', 'x', way === 'back' || way === 'up' ? 1 : -1, -150, 150)]
+    case 'head': return [A('nod', '숙이기', 'x', 1, -40, 60), A('tilt', '왼쪽으로 갸웃', 'z', -1, -40, 40), A('turn', '왼쪽 보기', 'y', 1, -80, 80)]
+    case 'wheel': return [A('spin', '구르기', 'x', 1, -180, 180), A('steer', '왼쪽으로 꺾기', 'y', 1, -40, 40)]
+    case 'wing': return [A('flap', '위로 치기', 'z', 1, -80, 80), A('sweep', '앞으로 젖히기', 'y', -1, -60, 60), A('twist', '앞쪽 들기', 'x', 1, -45, 45)]
+    case 'spine':
+      if (way === 'down' || way === 'up') return [A('bend', '앞으로 숙이기', 'x', 1, -40, 60), A('side', '왼쪽으로 휘기', 'z', -1, -40, 40), A('twist', '왼쪽으로 비틀기', 'y', 1, -60, 60)]
+      return [A('bend', way === 'back' ? '끝을 위로' : '끝을 아래로', 'x', 1, -45, 45), A('side', '끝을 왼쪽으로', 'y', way === 'back' ? -1 : 1, -45, 45), A('twist', '비틀기', 'z', -1, -30, 30)]
+    case 'ball':
+      switch (way) {
+        case 'down': return [A('raise', '앞으로 들기', 'x', -1, -60, 120), A('spread', '옆으로 벌리기', 'z', 1, -20, 90), A('twist', '바깥으로 돌리기', 'y', 1, -90, 90)]
+        case 'up': return [A('raise', '앞으로 숙이기', 'x', 1, -60, 90), A('spread', '바깥으로 기울이기', 'z', -1, -20, 90), A('twist', '바깥으로 돌리기', 'y', 1, -90, 90)]
+        case 'back': return [A('raise', '위로 들기', 'x', 1, -60, 90), A('spread', '끝을 바깥으로', 'y', -1, -60, 60), A('twist', '비틀기', 'z', -1, -60, 60)]
+        case 'forward': return [A('raise', '위로 들기', 'x', -1, -60, 90), A('spread', '끝을 바깥으로', 'y', 1, -60, 60), A('twist', '비틀기', 'z', 1, -60, 60)]
+        case 'out': return [A('raise', '위로 들기', 'z', 1, -90, 90), A('spread', '앞으로 젖히기', 'y', -1, -60, 60), A('twist', '비틀기', 'x', 1, -60, 60)]
+      }
+  }
+}
+
+// ── 등록 ────────────────────────────────────────────────────
+
+const BUILT_IN_SOURCES: readonly Raw[] = [humanoidV1, quadrupedV1, fishV1, vehicleV1] as Raw[]
+const BUILT_IN: readonly MannequinTemplate[] = BUILT_IN_SOURCES.map((raw) => readBodyPlan(raw, `${String(raw.id)}.v${String(raw.version)}.json`))
+
+/** The document of a plan the app has, for a user plan copied from it; null for any other. */
+export function builtInBodyPlanSource(id: string, version: number): Raw | null {
+  return BUILT_IN_SOURCES.find((raw) => raw.id === id && raw.version === version) ?? null
+}
+const BUILT_IN_IDS = new Set(BUILT_IN.map((plan) => plan.id))
+/** User plans of the open library by `id@version` (a confirmed version never changes, so they are only added). */
+const registered = new Map<string, MannequinTemplate>()
+const all = (): MannequinTemplate[] => [...BUILT_IN, ...registered.values()]
+
+/** Whether `id` is a plan the app itself has (a user plan never takes one of these ids). */
+export function isBuiltInBodyPlan(id: string): boolean {
+  return BUILT_IN_IDS.has(id)
+}
+
+/** Adds confirmed user plan versions (from the library) to what `bodyPlan` reads. */
+export function registerBodyPlans(plans: readonly MannequinTemplate[]): void {
+  for (const plan of plans) {
+    if (!BUILT_IN_IDS.has(plan.id)) registered.set(`${plan.id}@${plan.version}`, plan)
+  }
+}
+
+/** The plan with this id and version, or null when this app (and the open library) does not have it. */
 export function bodyPlan(id: string, version: number): MannequinTemplate | null {
-  return BUILT_IN.find((plan) => plan.id === id && plan.version === version) ?? null
+  return all().find((plan) => plan.id === id && plan.version === version) ?? null
 }
 
 /** Why a document's body plan cannot be read here (unknown id, or a version this app does not have), or null. */
 export function bodyPlanProblem(id: unknown, version: unknown): string | null {
-  if (typeof id !== 'string' || !BUILT_IN.some((plan) => plan.id === id)) return `모르는 틀 ${String(id)}`
+  if (typeof id !== 'string' || !all().some((plan) => plan.id === id)) return `모르는 틀 ${String(id)}`
   if (typeof version !== 'number' || !bodyPlan(id, version)) return `이 앱에 없는 몸 틀 ${id} v${String(version)}입니다`
   return null
 }
@@ -63,10 +362,73 @@ export function bodyPlanFor(ref: BodyPlanRef): MannequinTemplate {
 
 /** The newest version of a plan, for a new model or document. */
 export function latestBodyPlan(id: string): MannequinTemplate | null {
-  return BUILT_IN.filter((plan) => plan.id === id).reduce<MannequinTemplate | null>((best, plan) => (!best || plan.version > best.version ? plan : best), null)
+  return all().filter((plan) => plan.id === id).reduce<MannequinTemplate | null>((best, plan) => (!best || plan.version > best.version ? plan : best), null)
 }
 
-/** Ids of the plans a new document may start on, newest version each. */
+/** Ids of the plans a new document may start on (built-in first, then the library's). */
 export function bodyPlanIds(): string[] {
-  return [...new Set(BUILT_IN.map((plan) => plan.id))]
+  // `~draft-…` plans are the library editor's previews, never a document's plan.
+  return [...new Set(all().map((plan) => plan.id))].filter((id) => !id.startsWith('~'))
 }
+
+/** 「사람형 v1」: a plan's name with the version a document reads. */
+export function bodyPlanName(ref: BodyPlanRef): string {
+  const plan = bodyPlan(ref.template, ref.templateVersion)
+  return plan ? `${plan.label} v${plan.version}` : `${ref.template} v${ref.templateVersion}`
+}
+
+/** Whether two documents read the same plan version. */
+export function samePlan(a: BodyPlanRef, b: BodyPlanRef): boolean {
+  return a.template === b.template && a.templateVersion === b.templateVersion
+}
+
+/**
+ * M11a 리뷰 3: why a motion or pose set made on `doc`'s plan cannot go on a model of `model`'s, or null. Until M11c
+ * maps angles across plans (design 3-1), only the same id and version go together.
+ */
+export function otherPlanProblem(doc: BodyPlanRef, model: BodyPlanRef): string | null {
+  if (samePlan(doc, model)) return null
+  return `이 동작은 ${bodyPlanName(doc)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(model)}입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다`
+}
+
+/** The part-rig bodies that name their plan by `partRig` (M10a), not `meta.bodyPlan`. */
+const RIG_PLANS: Record<string, string> = { biped: 'humanoid', quadruped: 'quadruped' }
+
+/**
+ * The plan an asset's 모형 is made on (M11b, design v4 8): `meta.bodyPlan` for a `custom` part character (its id and the
+ * version it was made with), the newest 사람형 or 네발 for `biped` and `quadruped`, none otherwise.
+ */
+export function assetBodyPlan(meta: { partRig?: string; bodyPlan?: { id: string; version: number } }): BodyPlanRef | null {
+  if (meta.partRig === 'custom') return meta.bodyPlan ? { template: meta.bodyPlan.id, templateVersion: meta.bodyPlan.version } : null
+  const id = meta.partRig ? RIG_PLANS[meta.partRig] : undefined
+  const plan = id ? latestBodyPlan(id) : null
+  return plan ? { template: plan.id, templateVersion: plan.version } : null
+}
+
+/** Why a new character cannot take this plan as its 몸 구조, or null. */
+export function characterPlanProblem(plan: { id: string; version: number }): string | null {
+  if (Object.values(RIG_PLANS).includes(plan.id)) return `${plan.id}는 부위 리그 두발이나 네발로 고릅니다`
+  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} v${plan.version}입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
+  return null
+}
+
+// ── 예시 ────────────────────────────────────────────────────
+
+export interface BodyExample {
+  id: string
+  label: string
+  /** What the example shows. */
+  note: string
+  /** The plan document a user plan starts from (its `id`, `version` and `from` are set on copy). */
+  plan: Raw
+}
+
+/** The six bodies M11b was checked with (design 5-1), opened in the library as user plans. */
+export const BODY_EXAMPLES: readonly BodyExample[] = [
+  { id: 'dragon', label: '용', note: '네발에 목 세 마디, 꼬리 다섯 마디, 날개 둘', plan: dragonExample as Raw },
+  { id: 'gorilla', label: '고릴라', note: '사람형에서 팔 길이와 어깨 폭 범위를 넓힘', plan: gorillaExample as Raw },
+  { id: 'fish', label: '물고기', note: '내장 물고기 틀 그대로', plan: fishV1 as Raw },
+  { id: 'whale', label: '고래', note: '물고기 나무에 꼬리 판을 눕히고 몸을 길게', plan: whaleExample as Raw },
+  { id: 'seal', label: '물개', note: '물고기 나무에 두 마디 앞 지느러미와 뒤 지느러미', plan: sealExample as Raw },
+  { id: 'car', label: '자동차', note: '내장 탈것 틀 그대로', plan: vehicleV1 as Raw }
+]

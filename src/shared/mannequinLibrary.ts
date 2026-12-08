@@ -10,6 +10,9 @@ export interface MannequinLibraryItem {
   id: string
   name: string
   template: MannequinTemplateId | null
+  /** The body plan version the document reads (M11a 리뷰 4) and that version's name (「사람형 v1」). */
+  templateVersion: number | null
+  templateName: string | null
   /** Poses in a set, or cuts in a motion. */
   count: number
   totalMs: number | null
@@ -90,6 +93,62 @@ export interface SheetClash {
   files: string[]
 }
 
+// ── M11b 몸 틀 ────────────────────────────────────────────
+
+/** One row of the 「몸 틀」 group: a plan the app has, or a user plan of the library. */
+export interface BodyPlanItem {
+  id: string
+  label: string
+  builtIn: boolean
+  /** Newest confirmed version; null for a user plan not confirmed yet. */
+  version: number | null
+  parts: number
+  from: { id: string; version: number } | null
+  /** Why the user plan cannot be read, or null. */
+  problem: string | null
+}
+
+export interface BodyPlanList {
+  items: BodyPlanItem[]
+  /** Every confirmed user plan version, for the window to read plans by id and version as the main process does. */
+  documents: unknown[]
+  examples: { id: string; label: string; note: string }[]
+}
+
+/** What a new user plan starts from: one of the six examples, or a plan version the app or library has. */
+export type BodyPlanSource = { example: string } | { plan: { id: string; version: number } }
+
+/** The draft of a user plan as the editor shows it. */
+export interface BodyPlanDraft {
+  label: string
+  body: { id: string; label: string; min: number; max: number; value: number }[]
+  /** Parts as written (a 좌우 짝 once, for both sides). */
+  parts: { id: string; label: string; pair: boolean; size: { length: number; thick: number } }[]
+}
+
+export interface BodyPlanView {
+  id: string
+  draft: BodyPlanDraft
+  hash: string
+  /** Newest confirmed version, or null. */
+  version: number | null
+  /** The version 확정 makes. */
+  next: number
+  confirmWhy: string | null
+  from: { id: string; version: number } | null
+  /** Characters on this plan, by the version each reads. */
+  users: { assetId: string; name: string; version: number }[]
+  /** The draft at rest from two views, 1× and 4× (PNG data URLs). */
+  previews: { label: string; one: string; four: string }[]
+}
+
+export type BodyPlanEdit =
+  | { type: 'label'; label: string }
+  | { type: 'body'; id: string; min: number; max: number; value: number }
+  | { type: 'size'; part: string; length: number; thick: number }
+
+export type BodyPlanAction = { type: 'edit'; hash: string; edit: BodyPlanEdit } | { type: 'confirm'; hash: string }
+
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelMannequinLibraryApi {
@@ -100,6 +159,10 @@ export interface AixelMannequinLibraryApi {
   previews(root: string): Promise<Reply<PreviewModel[]>>
   /** Asks for a folder (unless `request.folder`); null value when the person closed the dialog. */
   saveSheet(root: string, id: string, request: SheetRequest): Promise<Reply<SheetSaved | SheetClash | null>>
+  bodies(root: string): Promise<Reply<BodyPlanList>>
+  startBody(root: string, source: BodyPlanSource, label: string): Promise<Reply<string>>
+  openBody(root: string, id: string): Promise<Reply<BodyPlanView>>
+  actBody(root: string, id: string, action: BodyPlanAction): Promise<Reply<BodyPlanView>>
 }
 
 export const MANNEQUIN_LIBRARY_IPC = {
@@ -108,5 +171,9 @@ export const MANNEQUIN_LIBRARY_IPC = {
   open: 'mannequin-library:open',
   act: 'mannequin-library:act',
   previews: 'mannequin-library:previews',
-  saveSheet: 'mannequin-library:save-sheet'
+  saveSheet: 'mannequin-library:save-sheet',
+  bodies: 'mannequin-library:bodies',
+  startBody: 'mannequin-library:start-body',
+  openBody: 'mannequin-library:open-body',
+  actBody: 'mannequin-library:act-body'
 } as const

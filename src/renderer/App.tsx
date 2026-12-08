@@ -16,6 +16,8 @@ import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
 import { useFocusCount } from './useFocus'
+import { BodyPlanEditor } from './library/BodyPlanEditor'
+import { useBodyPlans } from './library/bodyPlans'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -28,6 +30,7 @@ type Screen =
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string }
+  | { kind: 'bodyPlan'; id: string }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -44,6 +47,8 @@ function Screens(): React.JSX.Element {
   }, [focus])
 
   const library = result?.ok ? result.library : null
+  // M11b: the library's body plans are registered before a screen reads a character's or document's plan.
+  const bodies = useBodyPlans(library?.root ?? null, focus)
   const toLibrary = (): void => {
     setScreen({ kind: 'library' })
     void window.aixel.currentLibrary().then(setResult)
@@ -60,6 +65,12 @@ function Screens(): React.JSX.Element {
   // The asset name, from the library list; an asset made a moment ago is listed after the next read.
   const nameOf = (assetId: string): string => library?.assets.find((a) => a.assetId === assetId)?.name ?? '새 에셋'
 
+  if (library && screen.kind !== 'library' && !bodies.list) {
+    return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀을 읽지 못했습니다 · ${bodies.error}` : '몸 틀을 읽는 중입니다…'}</p></main>
+  }
+  if (library && screen.kind === 'bodyPlan') {
+    return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onBack={() => { bodies.reload(); toLibrary() }} onChanged={bodies.reload} />
+  }
   if (library && screen.kind === 'mannequinDoc') {
     return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} onBack={toLibrary} />
   }
@@ -117,5 +128,6 @@ function Screens(): React.JSX.Element {
       />
     )
   }
-  return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })} />
+  return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
+    bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload} />
 }

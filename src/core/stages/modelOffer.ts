@@ -2,7 +2,7 @@
  * M10d: what the motion screen needs to know about library 모형 동작 without building anything: the character's
  * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
  */
-import { bodyPlanFor } from '../../shared/bodyPlan'
+import { bodyPlanName, samePlan } from '../../shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import type { ModelMotionOption, ModelSource } from '../../shared/motions'
@@ -42,11 +42,13 @@ export async function modelOptions(asset: AssetHandle): Promise<{ options: Model
     return { options: [], why: error instanceof Error ? error.message : String(error) }
   }
   const items = (await listMannequinLibrary(asset.lib)).filter((item) => item.kind === 'motion' && item.template === fit.template && item.version !== null)
-  const options = await Promise.all(items.map(async (item) => {
-    const doc = await readLibraryVersion(asset.lib, 'motion', item.id, item.version!)
-    return { id: item.id, name: doc.name, template: fit.template, version: item.version!, cuts: doc.kind === 'motion' ? doc.cuts.length : 0 }
-  }))
-  return { options, why: options.length ? null : `확정한 ${bodyPlanFor(fit).label} 모형 동작이 없습니다. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
+  // M11a 리뷰 3: the confirmed version's own plan version must be the model's (a draft may name another).
+  const confirmed = await Promise.all(items.map(async (item) => ({ item, doc: await readLibraryVersion(asset.lib, 'motion', item.id, item.version!) })))
+  const options = confirmed.filter(({ doc }) => samePlan(doc, fit)).map(({ item, doc }) => (
+    { id: item.id, name: doc.name, template: fit.template, version: item.version!, cuts: doc.kind === 'motion' ? doc.cuts.length : 0 }
+  ))
+  const other = confirmed.length - options.length
+  return { options, why: options.length ? null : `확정한 ${bodyPlanName(fit)} 모형 동작이 없습니다${other ? `(다른 판의 동작 ${other}개는 아직 옮기지 않습니다)` : ''}. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
 }
 
 /** The library motion's newest 판 when it is newer than the one the rig motion was made from. */

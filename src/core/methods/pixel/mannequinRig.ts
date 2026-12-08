@@ -51,7 +51,7 @@ function limbRoot(defs: readonly PartDef[], def: PartDef): PartDef {
 /** Half width in cells of the limb a part draws: a capsule's radius, a box's thinnest half side. */
 function radiusOf(model: PosedModel, id: string, scale: number): number {
   const part = model.parts.find((p) => p.id === id)
-  const r = Math.min(...(part?.prims ?? []).map((prim) => prim.kind === 'box' ? Math.min(prim.half.x, prim.half.y, prim.half.z) : prim.r))
+  const r = Math.min(...(part?.prims ?? []).map((prim) => prim.kind === 'box' ? Math.min(prim.half.x, prim.half.y, prim.half.z) : prim.kind === 'flat' ? prim.thick / 2 : prim.r))
   return Number.isFinite(r) ? Math.max(1, Math.round(r * scale)) : 1
 }
 
@@ -86,7 +86,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
  * which of a limb pair is nearer the camera (`centre` when neither is), and slots back to front by camera depth.
  * Ground and height come from the picture, as the starter skeleton's do.
  */
-export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped', picture: Rgba): RigSkeleton {
+export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped' | 'custom', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
   if (!box) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
   const template = bodyPlanFor(fit)
@@ -116,7 +116,8 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
   }
   const tips: Record<string, Point> = {}
   for (const def of defs) {
-    if (defs.some((p) => p.parent === def.id)) continue
+    // M11b (design v4 4-1): a wheel turns by swapping pictures, not by its bone; it has no tip to reach.
+    if (defs.some((p) => p.parent === def.id) || def.kind === 'wheel') continue
     const { x, y } = cell(fit, tipOf(model, def.id))
     tips[def.id] = { x, y }
   }

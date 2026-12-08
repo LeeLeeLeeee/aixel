@@ -4,12 +4,22 @@
  */
 import { Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
-import { ROOT_LABEL, rootAngles, type AngleDef, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef } from './mannequin'
+import { ROOT_LABEL, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
+
+/** A half-space `n · p <= d` (a 납작 모양's faces). */
+export interface Plane {
+  n: Vector3
+  d: number
+}
 
 export type Prim =
   | { kind: 'box'; center: Vector3; half: Vector3; mark: boolean }
   | { kind: 'capsule'; a: Vector3; b: Vector3; r: number; mark: boolean }
   | { kind: 'sphere'; center: Vector3; r: number; mark: boolean }
+  /** M11b 원통: flat caps at a and b. */
+  | { kind: 'cylinder'; a: Vector3; b: Vector3; r: number; mark: boolean }
+  /** M11b 납작 모양: a convex polygon `points` grown `thick` across its face; `planes` bound it. */
+  | { kind: 'flat'; points: Vector3[]; thick: number; normal: Vector3; planes: Plane[]; mark: boolean }
 
 export interface PartGeometry {
   id: string
@@ -103,15 +113,108 @@ function quadrupedRaw(b: Record<string, number>): Record<string, RawPart> {
   return out
 }
 
-/** A plan's `geometry` → the code that sizes its parts. */
-const RAW: Record<string, (b: Record<string, number>) => Record<string, RawPart>> = { 'humanoid-v1': humanoidRaw, 'quadruped-v1': quadrupedRaw }
+/** A 납작 모양 from its corners (any order around, nearly in one plane) and thickness. */
+export function flatPrim(points: Vector3[], thick: number, mark = false): Prim {
+  const centre = points.reduce((s, p) => s.add(p), new Vector3()).multiplyScalar(1 / points.length)
+  // Newell's normal: the face's direction even when the corners are not exactly in one plane.
+  const normal = new Vector3()
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length]
+    normal.x += (p.y - q.y) * (p.z + q.z)
+    normal.y += (p.z - q.z) * (p.x + q.x)
+    normal.z += (p.x - q.x) * (p.y + q.y)
+  })
+  if (normal.lengthSq() < 1e-18) normal.set(0, 1, 0)
+  normal.normalize()
+  const half = Math.max(thick, 1e-6) / 2
+  const planes: Plane[] = [{ n: normal.clone(), d: normal.dot(centre) + half }, { n: normal.clone().negate(), d: -normal.dot(centre) + half }]
+  points.forEach((p, i) => {
+    const edge = points[(i + 1) % points.length].clone().sub(p)
+    const n = edge.clone().cross(normal)
+    if (n.lengthSq() < 1e-18) return
+    n.normalize()
+    if (n.dot(centre.clone().sub(p)) > 0) n.negate()
+    planes.push({ n, d: n.dot(p) })
+  })
+  return { kind: 'flat', points, thick, normal, planes, mark }
+}
+
+/** A shape's points through a linear map (scale, mirror, 치수); radii and thickness times `r`. */
+function mapPrim(p: Prim, map: (v: Vector3) => Vector3, r: number, half?: (h: Vector3) => Vector3): Prim {
+  switch (p.kind) {
+    case 'box': return { ...p, center: map(p.center), half: half ? half(p.half) : p.half.clone().multiplyScalar(r) }
+    case 'capsule': return { ...p, a: map(p.a), b: map(p.b), r: p.r * r }
+    case 'sphere': return { ...p, center: map(p.center), r: p.r * r }
+    case 'cylinder': return { ...p, a: map(p.a), b: map(p.b), r: p.r * r }
+    case 'flat': return flatPrim(p.points.map(map), p.thick * r, p.mark)
+  }
+}
 
 function scalePrim(p: Prim, k: number): Prim {
   switch (p.kind) {
     case 'box': return { ...p, center: p.center.clone().multiplyScalar(k), half: p.half.clone().multiplyScalar(k) }
     case 'capsule': return { ...p, a: p.a.clone().multiplyScalar(k), b: p.b.clone().multiplyScalar(k), r: p.r * k }
     case 'sphere': return { ...p, center: p.center.clone().multiplyScalar(k), r: p.r * k }
+    default: return mapPrim(p, (q) => q.clone().multiplyScalar(k), k)
   }
+}
+
+/** M11b: a 1차식 at these body values (`{ arm: 0.45, '1': 0.02 }` = arm × 0.45 + 0.02). */
+export function exprValue(e: Expr, b: Record<string, number>): number {
+  if (typeof e === 'number') return e
+  let sum = 0
+  for (const [id, n] of Object.entries(e)) sum += id === '1' ? n : (b[id] ?? 0) * n
+  return sum
+}
+
+/** M11b `geometry: 'parts'`: each part's joint, tip and shapes from its sums of body values; right parts mirror x. */
+function partsRaw(b: Record<string, number>, template: MannequinTemplate): Record<string, RawPart> {
+  const out: Record<string, RawPart> = {}
+  for (const def of template.parts) {
+    if (!def.build) throw new Error(`${template.label} 몸 틀의 ${def.label}에 모양이 없습니다`)
+    const sx = def.side === 'r' ? -1 : 1
+    const at = (e: Vec3Expr): Vector3 => v(sx * exprValue(e.x, b), exprValue(e.y, b), exprValue(e.z, b))
+    const n = (e: Expr): number => Math.max(0, exprValue(e, b))
+    const prim = (s: ShapeSpec): Prim => {
+      switch (s.kind) {
+        case 'box': {
+          const size = at(s.size)
+          return box(at(s.center), v(Math.abs(size.x), Math.abs(size.y), Math.abs(size.z)), s.mark === true)
+        }
+        case 'capsule': return capsule(at(s.a), at(s.b), n(s.r))
+        case 'sphere': return { kind: 'sphere', center: at(s.center), r: n(s.r), mark: s.mark === true }
+        case 'cylinder': return { kind: 'cylinder', a: at(s.a), b: at(s.b), r: n(s.r), mark: s.mark === true }
+        case 'flat': return flatPrim(s.points.map(at), n(s.thick), s.mark === true)
+      }
+    }
+    out[def.id] = { joint: at(def.build.joint), tip: at(def.build.tip), prims: def.build.shapes.map(prim) }
+  }
+  return out
+}
+
+/** A plan's `geometry` → the code that sizes its parts. */
+const RAW: Record<string, (b: Record<string, number>, template: MannequinTemplate) => Record<string, RawPart>> = { 'humanoid-v1': humanoidRaw, 'quadruped-v1': quadrupedRaw, parts: partsRaw }
+
+/**
+ * M11b 치수: a part's own length (along joint → tip) and thickness (across it) times the plan's `size`, and the joints
+ * of its children (in its frame) moved with it. Parts without `size` are left exactly as they were.
+ */
+function sizedParts(template: MannequinTemplate, raw: Record<string, RawPart>): Record<string, RawPart> {
+  if (!template.parts.some((def) => def.size)) return raw
+  const out: Record<string, RawPart> = { ...raw }
+  for (const def of template.parts) {
+    if (!def.size || !out[def.id]) continue
+    const { length: L, thick: T } = def.size
+    const part = out[def.id]
+    const d = part.tip.lengthSq() > 1e-12 ? part.tip.clone().normalize() : v(0, -1, 0)
+    const map = (p: Vector3): Vector3 => p.clone().multiplyScalar(T).add(d.clone().multiplyScalar((L - T) * p.dot(d)))
+    const half = (h: Vector3): Vector3 => v(h.x * (T + (L - T) * d.x * d.x), h.y * (T + (L - T) * d.y * d.y), h.z * (T + (L - T) * d.z * d.z))
+    out[def.id] = { joint: part.joint, tip: map(part.tip), prims: part.prims.map((p) => mapPrim(p, map, T, half)) }
+    for (const child of template.parts) {
+      if (child.parent === def.id && out[child.id]) out[child.id] = { ...out[child.id], joint: map(out[child.id].joint) }
+    }
+  }
+  return out
 }
 
 /** The body values with the template's defaults filled in. */
@@ -126,7 +229,7 @@ export function bodyValues(template: MannequinTemplate, body: Record<string, num
 export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
   const sized = RAW[template.geometry]
   if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
-  const raw = sized(bodyValues(template, body))
+  const raw = sizedParts(template, sized(bodyValues(template, body), template))
   const parts = template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
   const world = worldMatrices(template, parts, {}, {})
   const { min, max } = yRange(parts, world)
@@ -198,8 +301,12 @@ function primPoints(p: Prim, m: Matrix4): { points: Vector3[]; r: number } {
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) points.push(v(p.center.x + sx * p.half.x, p.center.y + sy * p.half.y, p.center.z + sz * p.half.z).applyMatrix4(m))
       return { points, r: 0 }
     }
-    case 'capsule': return { points: [p.a.clone().applyMatrix4(m), p.b.clone().applyMatrix4(m)], r: p.r }
+    case 'capsule': case 'cylinder': return { points: [p.a.clone().applyMatrix4(m), p.b.clone().applyMatrix4(m)], r: p.r }
     case 'sphere': return { points: [p.center.clone().applyMatrix4(m)], r: p.r }
+    case 'flat': {
+      const across = p.normal.clone().multiplyScalar(p.thick / 2)
+      return { points: p.points.flatMap((q) => [q.clone().add(across).applyMatrix4(m), q.clone().sub(across).applyMatrix4(m)]), r: 0 }
+    }
   }
 }
 
@@ -363,6 +470,15 @@ export function fitToBox(fit: MannequinFit, box: { left: number; top: number; ri
   return { scale: round(scale), ground: { x: round(ground.x), y: round(ground.y) } }
 }
 
+/** M11b: like `fitToBox`, but a long body (물고기, 탈것) is made smaller until it fits across the box too. */
+export function fitWithin(fit: MannequinFit, box: { left: number; top: number; right: number; bottom: number }): Pick<MannequinFit, 'scale' | 'ground'> {
+  const tall = { ...fit, ...fitToBox(fit, box) }
+  const b = screenBounds(tall, posedModel(tall))
+  const k = (box.right - box.left + 1) / (b.right - b.left)
+  if (k >= 1) return tall
+  return fitToBox(fit, { ...box, top: box.bottom - Math.max(1, Math.floor((box.bottom - box.top + 1) * k)) + 1 })
+}
+
 // ── 마스크 ──────────────────────────────────────────────────
 
 export interface PartMask {
@@ -408,7 +524,55 @@ function hit(p: Prim, o: Vector3, dir: Vector3): number {
       }
       return Math.min(sphereHit(p.a, p.r, o, dir), sphereHit(p.b, p.r, o, dir))
     }
+    case 'cylinder': return cylinderHit(p.a, p.b, p.r, o, dir)
+    case 'flat': return planesHit(p.planes, o, dir)
   }
+}
+
+/** Nearest hit of a ray with a capped cylinder (side between the caps, or a cap disc). */
+function cylinderHit(a: Vector3, b: Vector3, r: number, o: Vector3, dir: Vector3): number {
+  const ba = b.clone().sub(a), oa = o.clone().sub(a)
+  const baba = ba.dot(ba)
+  if (baba < 1e-18) return Infinity
+  const bard = ba.dot(dir), baoa = ba.dot(oa)
+  let best = Infinity
+  const k2 = baba - bard * bard
+  if (k2 > 1e-12) {
+    const k1 = baba * oa.dot(dir) - baoa * bard
+    const k0 = baba * oa.dot(oa) - baoa * baoa - r * r * baba
+    const h = k1 * k1 - k2 * k0
+    if (h >= 0) {
+      for (const t of [(-k1 - Math.sqrt(h)) / k2, (-k1 + Math.sqrt(h)) / k2]) {
+        const y = baoa + t * bard
+        if (t >= 0 && y > 0 && y < baba) best = Math.min(best, t)
+      }
+    }
+  }
+  if (Math.abs(bard) > 1e-12) {
+    for (const c of [a, b]) {
+      const t = ba.dot(c.clone().sub(o)) / bard
+      if (t >= 0 && o.clone().addScaledVector(dir, t).sub(c).lengthSq() <= r * r) best = Math.min(best, t)
+    }
+  }
+  return best
+}
+
+/** Nearest hit of a ray with a convex solid given as half-spaces (the box test made general). */
+function planesHit(planes: readonly Plane[], o: Vector3, dir: Vector3): number {
+  let near = -Infinity, far = Infinity
+  for (const { n, d } of planes) {
+    const denom = n.dot(dir)
+    const dist = d - n.dot(o)
+    if (Math.abs(denom) < 1e-12) {
+      if (dist < 0) return Infinity
+      continue
+    }
+    const t = dist / denom
+    if (denom > 0) far = Math.min(far, t)
+    else near = Math.max(near, t)
+    if (near > far) return Infinity
+  }
+  return far < 0 ? Infinity : Math.max(near, 0)
 }
 
 function sphereHit(c: Vector3, r: number, o: Vector3, dir: Vector3): number {
@@ -488,8 +652,29 @@ export function partSilhouettes(fit: MannequinFit, model: PosedModel, width: num
 const GUIDE_COLORS = ['#e0a458', '#d77a61', '#7fb069', '#5aa9e6', '#c3a5e8', '#f2c14e', '#6cc4b0', '#e88ea6', '#9fb3c8', '#b5d16f',
   '#f08a4b', '#78a1bb', '#d4b483', '#8fd694', '#ff9f9f', '#a3a1ff', '#e3d26f', '#76c7c0', '#cfa0c9', '#9ccf5f']
 
-export function guideColor(index: number): string {
-  return GUIDE_COLORS[index % GUIDE_COLORS.length]
+/**
+ * The guide colour of part `index` of `count`. Up to 20 parts keep the fixed colours; more (a dragon has 30 or so)
+ * get as many hues spread round the wheel, stepping through it so parts next in the tree are far apart (design 2-7).
+ */
+export function guideColor(index: number, count = GUIDE_COLORS.length): string {
+  if (count <= GUIDE_COLORS.length) return GUIDE_COLORS[index % GUIDE_COLORS.length]
+  let step = Math.max(1, Math.round(count * 0.382))
+  while (gcd(step, count) !== 1) step++
+  const hue = (((index * step) % count) / count) * 360
+  const light = index % 2 ? 62 : 72
+  return hslHex(hue, 60, light)
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b)
+}
+
+function hslHex(h: number, s: number, l: number): string {
+  const sat = s / 100, li = l / 100
+  const k = (n: number): number => (n + h / 30) % 12
+  const a = sat * Math.min(li, 1 - li)
+  const f = (n: number): number => Math.round(255 * (li - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))))
+  return `#${[f(0), f(8), f(4)].map((c) => c.toString(16).padStart(2, '0')).join('')}`
 }
 
 function rgb(hex: string): [number, number, number] {
@@ -502,7 +687,7 @@ export function guideRgba(mask: PartMask, joints: JointCell[] | null): Uint8Arra
   for (let i = 0; i < mask.cells.length; i++) {
     const c = mask.cells[i]
     if (!c) continue
-    const [r, g, b] = rgb(guideColor(c - 1))
+    const [r, g, b] = rgb(guideColor(c - 1, mask.parts.length))
     const k = mask.marks[i] ? 0.5 : 1
     out.set([Math.round(r * k), Math.round(g * k), Math.round(b * k), 255], i * 4)
   }

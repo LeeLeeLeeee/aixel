@@ -4,7 +4,7 @@
  * A rotate handle shows one ring for one angle; the editor reads how far it turned.
  */
 import {
-  AmbientLight, BoxGeometry, CapsuleGeometry, Color, DirectionalLight, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
+  AmbientLight, BoxGeometry, BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute, GridHelper, Group, Matrix4, Mesh, MeshLambertMaterial,
   Object3D, OrthographicCamera, Quaternion, Raycaster, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer
 } from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
@@ -57,6 +57,30 @@ function primMesh(prim: Prim, material: MeshLambertMaterial): Mesh {
       mesh.position.copy(prim.a).add(prim.b).multiplyScalar(0.5)
       if (along.lengthSq() > 1e-12) mesh.quaternion.setFromUnitVectors(UP, along.normalize())
       return mesh
+    }
+    case 'cylinder': {
+      const along = prim.b.clone().sub(prim.a)
+      const mesh = new Mesh(new CylinderGeometry(prim.r, prim.r, along.length(), 20), material)
+      mesh.position.copy(prim.a).add(prim.b).multiplyScalar(0.5)
+      if (along.lengthSq() > 1e-12) mesh.quaternion.setFromUnitVectors(UP, along.normalize())
+      return mesh
+    }
+    case 'flat': {
+      // The polygon grown across its face: two caps fanned from the first corner and a quad per edge.
+      const across = prim.normal.clone().multiplyScalar(prim.thick / 2)
+      const top = prim.points.map((p) => p.clone().add(across))
+      const bottom = prim.points.map((p) => p.clone().sub(across))
+      const tri: Vector3[] = []
+      for (let i = 1; i + 1 < top.length; i++) tri.push(top[0], top[i], top[i + 1], bottom[0], bottom[i + 1], bottom[i])
+      for (let i = 0; i < top.length; i++) {
+        const j = (i + 1) % top.length
+        tri.push(top[i], bottom[i], bottom[j], top[i], bottom[j], top[j])
+      }
+      const geometry = new BufferGeometry()
+      geometry.setAttribute('position', new Float32BufferAttribute(tri.flatMap((p) => [p.x, p.y, p.z]), 3))
+      geometry.computeVertexNormals()
+      material.side = DoubleSide
+      return new Mesh(geometry, material)
     }
   }
 }
@@ -141,7 +165,7 @@ export function createMannequinView(canvas: HTMLCanvasElement, events: ViewEvent
         group.matrix.copy(world)
         const chosen = part.id === selected
         for (const prim of part.prims) {
-          const color = new Color(guideColor(index))
+          const color = new Color(guideColor(index, posed.parts.length))
           if (prim.mark) color.multiplyScalar(0.5)
           const material = new MeshLambertMaterial({ color, emissive: chosen ? new Color(0x5a5a5a) : new Color(0x000000) })
           const mesh = primMesh(prim, material)

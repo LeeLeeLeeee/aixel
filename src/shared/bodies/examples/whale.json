@@ -1,0 +1,383 @@
+{
+ "kind": "body",
+ "id": "whale",
+ "label": "고래",
+ "version": 1,
+ "geometry": "parts",
+ "from": {
+  "id": "fish",
+  "version": 1
+ },
+ "ground": "none",
+ "body": [
+  {
+   "id": "length",
+   "label": "몸길이",
+   "min": 0.5,
+   "max": 4,
+   "value": 2.2
+  },
+  {
+   "id": "height",
+   "label": "몸 높이",
+   "min": 0.15,
+   "max": 0.8,
+   "value": 0.5
+  },
+  {
+   "id": "width",
+   "label": "몸 두께",
+   "min": 0.06,
+   "max": 0.5,
+   "value": 0.45
+  },
+  {
+   "id": "tail",
+   "label": "꼬리 지느러미",
+   "min": 0.08,
+   "max": 0.8,
+   "value": 0.45
+  },
+  {
+   "id": "fin",
+   "label": "지느러미 크기",
+   "min": 0.06,
+   "max": 0.8,
+   "value": 0.25
+  }
+ ],
+ "parts": [
+  {
+   "id": "body_1",
+   "label": "몸 앞",
+   "parent": null,
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.3
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "length": -0.15
+      }
+     },
+     "size": {
+      "x": {
+       "width": 1
+      },
+      "y": {
+       "height": 1
+      },
+      "z": {
+       "length": 0.3
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "head",
+   "label": "머리",
+   "parent": "body_1",
+   "kind": "head",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": 0.25
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "length": 0.12
+      }
+     },
+     "size": {
+      "x": {
+       "width": 0.9
+      },
+      "y": {
+       "height": 0.85
+      },
+      "z": {
+       "length": 0.25
+      }
+     }
+    },
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "height": 0.1
+      },
+      "z": {
+       "length": 0.245
+      }
+     },
+     "size": {
+      "x": {
+       "width": 0.5
+      },
+      "y": {
+       "height": 0.15
+      },
+      "z": {
+       "length": 0.02
+      }
+     },
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "body_2",
+   "label": "몸 가운데",
+   "parent": "body_1",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.3
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.25
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "length": -0.125
+      }
+     },
+     "size": {
+      "x": {
+       "width": 0.85
+      },
+      "y": {
+       "height": 0.8
+      },
+      "z": {
+       "length": 0.25
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "body_3",
+   "label": "몸 뒤",
+   "parent": "body_2",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.25
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.2
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "length": -0.1
+      }
+     },
+     "size": {
+      "x": {
+       "width": 0.6
+      },
+      "y": {
+       "height": 0.5
+      },
+      "z": {
+       "length": 0.2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tail_fin",
+   "label": "꼬리 지느러미",
+   "parent": "body_3",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "length": -0.2
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "tail": -1
+    }
+   },
+   "shapes": [
+    {
+     "kind": "flat",
+     "points": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      {
+       "x": {
+        "tail": 0.8
+       },
+       "y": 0,
+       "z": {
+        "tail": -1
+       }
+      },
+      {
+       "x": {
+        "tail": -0.8
+       },
+       "y": 0,
+       "z": {
+        "tail": -1
+       }
+      }
+     ],
+     "thick": {
+      "width": 0.15
+     }
+    }
+   ]
+  },
+  {
+   "id": "fin_l",
+   "label": "가슴지느러미",
+   "parent": "body_1",
+   "kind": "bend",
+   "joint": {
+    "x": {
+     "width": 0.5
+    },
+    "y": {
+     "height": -0.2
+    },
+    "z": {
+     "length": -0.05
+    }
+   },
+   "tip": {
+    "x": {
+     "fin": 1.1199999999999999
+    },
+    "y": {
+     "fin": -0.2
+    },
+    "z": {
+     "fin": -0.8
+    }
+   },
+   "shapes": [
+    {
+     "kind": "flat",
+     "points": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      {
+       "x": {
+        "fin": 1.1199999999999999
+       },
+       "y": {
+        "fin": -0.2
+       },
+       "z": {
+        "fin": -0.8
+       }
+      },
+      {
+       "x": {
+        "fin": 0.15
+       },
+       "y": {
+        "fin": -0.05
+       },
+       "z": {
+        "fin": -0.96
+       }
+      }
+     ],
+     "thick": {
+      "width": 0.08
+     }
+    }
+   ],
+   "pair": true
+  }
+ ],
+ "chains": [
+  {
+   "kind": "segments",
+   "name": "body",
+   "parts": [
+    "body_1",
+    "body_2",
+    "body_3"
+   ],
+   "spread": "tip"
+  },
+  {
+   "kind": "fin",
+   "name": "fin_l",
+   "parts": [
+    "fin_l"
+   ],
+   "pair": true
+  }
+ ],
+ "contacts": []
+}

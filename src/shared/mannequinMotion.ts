@@ -331,7 +331,11 @@ const QUAD_POSES: Record<string, { pose: MannequinPose; note: string }> = {
 /** The default poses and motions are written for the built-in plans' v1 part and angle names. */
 const DEFAULTS_VERSION = 1
 
+/** The plans with default poses and motions (M11c adds the new bodies'). */
+export const DEFAULT_POSE_PLANS: readonly MannequinTemplateId[] = ['humanoid', 'quadruped']
+
 export function defaultPoseSet(template: MannequinTemplateId): PoseSetDoc {
+  if (!DEFAULT_POSE_PLANS.includes(template)) throw new Error(`${template} 몸 틀에는 기본 자세가 없습니다`)
   const source = template === 'humanoid' ? HUMAN_POSES : QUAD_POSES
   return {
     kind: 'poses', name: `${bodyPlanFor({ template, templateVersion: DEFAULTS_VERSION }).label} 기본 자세`, template, templateVersion: DEFAULTS_VERSION,
@@ -368,7 +372,9 @@ export interface DefaultMotion {
   doc: MotionDoc
 }
 
+/** The default motions of a plan, ids unique across plans; none for a plan without (M11a 리뷰 2). */
 export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
+  if (!DEFAULT_POSE_PLANS.includes(template)) return []
   const base = { kind: 'motion' as const, template, templateVersion: DEFAULTS_VERSION, travel: 0, hit: null }
   const label = bodyPlanFor(base).label
   if (template === 'humanoid') {

@@ -71,7 +71,55 @@ export interface PartDef {
   angles: AngleDef[]
   /** ± range of the part's own move in a pose (키 단위). */
   move: number
+  /** M11b: how the part turns (design 2-3); the angles were filled from it unless the plan wrote them out. */
+  kind?: JointKind
+  /** M11b (`geometry: 'parts'`): joint, tip and shapes as sums of body values, the left side's (the right mirrors x). */
+  build?: PartBuild
+  /** M11b 치수: the part's length and thickness times these (1 = as the plan sizes it), children's joints moved along. */
+  size?: { length: number; thick: number }
 }
+
+/** M11b: a size as a sum of body values times numbers: `{ arm: 0.45 }` = 팔 길이 × 0.45, `{ '1': 0.06 }` = 0.06. */
+export type Expr = number | Record<string, number>
+export interface Vec3Expr {
+  x: Expr
+  y: Expr
+  z: Expr
+}
+
+/** M11b part shapes: the M10a three plus 원통 (wheels) and 납작 모양 (a thin convex polygon: fins, wing webs, doors). */
+export type ShapeSpec =
+  | { kind: 'box'; center: Vec3Expr; size: Vec3Expr; mark?: boolean }
+  | { kind: 'capsule'; a: Vec3Expr; b: Vec3Expr; r: Expr }
+  | { kind: 'sphere'; center: Vec3Expr; r: Expr; mark?: boolean }
+  | { kind: 'cylinder'; a: Vec3Expr; b: Vec3Expr; r: Expr; mark?: boolean }
+  | { kind: 'flat'; points: Vec3Expr[]; thick: Expr; mark?: boolean }
+
+export interface PartBuild {
+  /** In the parent's frame (the root's for the top part). */
+  joint: Vec3Expr
+  /** In the part's own frame. */
+  tip: Vec3Expr
+  shapes: ShapeSpec[]
+}
+
+/** 관절 종류 (design 2-3): 굽힘, 공 관절, 머리, 척추, 고정, 바퀴, 날개 뿌리. */
+export type JointKind = 'bend' | 'ball' | 'head' | 'spine' | 'fixed' | 'wheel' | 'wing'
+export const JOINT_KINDS: readonly JointKind[] = ['bend', 'ball', 'head', 'spine', 'fixed', 'wheel', 'wing']
+
+/** 사슬 (design 2-4): parts that move together. `limb` chains are also `MannequinTemplate.chains` (IK). */
+export type ChainSpec =
+  | { kind: 'limb'; name: string; parts: [string, string] }
+  | { kind: 'segments'; name: string; parts: string[]; spread: 'even' | 'tip' }
+  | { kind: 'wing'; name: string; parts: string[]; web: string[] }
+  | { kind: 'fin'; name: string; parts: string[] }
+  | { kind: 'wheel'; name: string; part: string; phases: 0 | 2 | 3 | 4; spokes: number }
+  | { kind: 'rigid'; name: string; part: string }
+export const CHAIN_KINDS: readonly ChainSpec['kind'][] = ['limb', 'segments', 'wing', 'fin', 'wheel', 'rigid']
+
+/** 닿는 곳 (design 2-5): 디딤, 미끄러짐, 구름; 없음 is a plan with no contacts (and `ground: 'none'`). */
+export type ContactWay = 'plant' | 'slide' | 'roll'
+export const CONTACT_WAYS: readonly ContactWay[] = ['plant', 'slide', 'roll']
 
 export interface BodyValueDef {
   id: string
@@ -98,6 +146,14 @@ export interface MannequinTemplate {
   slots: Record<string, string>
   /** Left–right pairs whose nearer side 07 names (「이 방향에서 카메라에 가까운 쪽: 오른팔」). */
   sidePairs: { left: string; right: string; word: string }[]
+  /** M11b: every chain with its kind (the built-in v1 plans: their limb chains). */
+  chainKinds?: ChainSpec[]
+  /** M11b: how each part in `contacts` and the sliding or rolling ones meet the floor; `contacts` keeps the 디딤 ones. */
+  contactWays?: Record<string, ContactWay>
+  /** M11b: the plan's floor: 'none' for a body that swims or flies (design 2-5; used from M11c). */
+  ground?: 'floor' | 'none'
+  /** M11b: the plan a user plan started from (shown only). */
+  from?: { id: string; version: number } | null
 }
 
 const ROOT_ANGLES: AngleDef[] = [

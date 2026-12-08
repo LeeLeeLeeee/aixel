@@ -15,7 +15,8 @@ import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
-import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, templateForBody } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
+import { assetBodyPlan, characterPlanProblem } from '../../shared/bodyPlan'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -32,9 +33,10 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   const { kind, method, partRig, directionSet } = asset.meta
   if (kind !== 'character' || method !== 'pixel') return { kind, method, stages: [] }
   const graph = structuredClone(stages)
-  // M10a: the 모형 stage sits between 04 and 05 for a biped or quadruped that chose it. M10c: 05 takes [04, 모형] and
-  // fills its joints from the model; 04 stays first, so 06 and the export find it as before (design 6-1).
-  const mannequin = !!asset.meta.mannequin && !!templateForBody(partRig)
+  // M10a: the 모형 stage sits between 04 and 05 for a part character with a body plan that chose it (M11b: any plan,
+  // `custom` with `meta.bodyPlan` too). M10c: 05 takes [04, 모형] and fills its joints from the model; 04 stays first,
+  // so 06 and the export find it as before (design 6-1).
+  const mannequin = !!asset.meta.mannequin && !!assetBodyPlan(asset.meta)
   if (mannequin) graph.push(
     { id: MANNEQUIN_STAGE, label: MANNEQUIN_STAGE_LABEL, branch: 'rig', runner: 'human', inputs: [TOUCH], candidates: false, editable: true, autoNext: null }
   )
@@ -69,7 +71,7 @@ function directionAssetProblem(meta: DirectionMeta): string | null {
  * view (`camera`), so a side view takes none, and a quarter view does not go with parts. `defaults` are the request's.
  */
 export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
-  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set, !!meta.mannequin && !!templateForBody(meta.partRig))
+  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set, !!meta.mannequin && !!assetBodyPlan(meta))
 }
 
 /**
@@ -119,10 +121,10 @@ export async function addDirections(target: StageAssetTarget, set: DirectionSetN
 }
 
 /** Why the asset cannot take the 모형 stage now, or null (M10a: a biped or quadruped pixel character without it). */
-export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin'>): string | null {
+export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 모형 단계를 넣습니다'
   if (meta.mannequin) return '이미 모형 단계가 있습니다'
-  if (!templateForBody(meta.partRig)) return meta.partRig === 'custom' ? '직접 구성 리그는 모형 틀이 없습니다' : '부위로 움직이는 두발이나 네발 캐릭터만 모형 단계를 넣습니다'
+  if (!assetBodyPlan(meta)) return meta.partRig === 'custom' ? '몸 틀을 고르지 않은 직접 구성 리그는 모형 틀이 없습니다' : '부위로 움직이는 캐릭터만 모형 단계를 넣습니다'
   return null
 }
 
@@ -135,7 +137,7 @@ export async function addMannequin(target: StageAssetTarget): Promise<void> {
   await saveAssetMeta(asset)
 }
 
-type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields' | 'mannequin'>
+type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields' | 'mannequin' | 'bodyPlan'>
 type DirectionDefaults = Pick<StageDefaults, 'view' | 'camera'>
 const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
 
@@ -177,8 +179,10 @@ export interface CharacterRequest {
   partRig?: AssetMeta['partRig']
   /** Draw extra directions in this set (07 방향); left out for none. */
   directionSet?: DirectionSetName
-  /** M10a: put the 모형 stage in (biped and quadruped only). */
+  /** M10a: put the 모형 stage in (a part character with a body plan). */
   mannequin?: boolean
+  /** M11b 몸 구조: a body plan other than 사람형 and 네발, with its version; the part rig is then `custom`. */
+  bodyPlan?: { id: string; version: number }
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
 }
@@ -247,9 +251,18 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
   const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
-  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig, ...(input.mannequin ? { mannequin: true as const } : {}) }, defaults, directionSet)
+  const plan = input.bodyPlan
+  if (plan) {
+    const why = characterPlanProblem(plan)
+    if (why) throw new Error(why)
+    if (input.partRig !== undefined && input.partRig !== 'custom') throw new Error('몸 틀을 고른 캐릭터의 부위 리그는 직접 구성입니다')
+  }
+  const partRig = plan ? 'custom' as const : input.partRig
+  const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
+  const mannequin = input.mannequin === true && assetBodyPlan(body) !== null
+  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', ...body, ...(mannequin ? { mannequin: true as const } : {}) }, defaults, directionSet)
   if (problem) throw new Error(problem)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, mannequin: input.mannequin === true && templateForBody(input.partRig) !== null, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []

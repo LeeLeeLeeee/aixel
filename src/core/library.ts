@@ -6,6 +6,7 @@ import { ro } from '../shared/korean'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
+import { loadLibraryBodyPlans } from './bodyPlanStore'
 
 export const LIBRARY_SCHEMA_VERSION = 1
 
@@ -60,6 +61,8 @@ export async function openLibrary(rootPath: string): Promise<Library> {
     name: asString(raw.name, 'library.json name'),
     createdAt: asString(raw.createdAt, 'library.json createdAt')
   }
+  // M11b: the library's own body plans, so its characters read their plan by id and version.
+  await loadLibraryBodyPlans({ root })
   return { root, info }
 }
 

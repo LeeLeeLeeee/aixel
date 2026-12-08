@@ -1,0 +1,1281 @@
+{
+ "kind": "body",
+ "id": "dragon",
+ "label": "용",
+ "version": 1,
+ "geometry": "parts",
+ "from": {
+  "id": "quadruped",
+  "version": 1
+ },
+ "ground": "floor",
+ "body": [
+  {
+   "id": "body",
+   "label": "몸길이",
+   "min": 0.6,
+   "max": 3,
+   "value": 1.6
+  },
+  {
+   "id": "leg",
+   "label": "다리 길이",
+   "min": 0.15,
+   "max": 1.2,
+   "value": 0.55
+  },
+  {
+   "id": "neck",
+   "label": "목 길이",
+   "min": 0.1,
+   "max": 1.2,
+   "value": 0.6
+  },
+  {
+   "id": "head",
+   "label": "머리 크기",
+   "min": 0.12,
+   "max": 0.7,
+   "value": 0.32
+  },
+  {
+   "id": "muzzle",
+   "label": "주둥이 길이",
+   "min": 0.02,
+   "max": 0.5,
+   "value": 0.2
+  },
+  {
+   "id": "tail",
+   "label": "꼬리 길이",
+   "min": 0.1,
+   "max": 2.4,
+   "value": 1.2
+  },
+  {
+   "id": "depth",
+   "label": "몸통 두께",
+   "min": 0.15,
+   "max": 0.8,
+   "value": 0.4
+  },
+  {
+   "id": "wing",
+   "label": "날개 길이",
+   "min": 0.2,
+   "max": 2.5,
+   "value": 0.9
+  }
+ ],
+ "parts": [
+  {
+   "id": "spine",
+   "label": "허리",
+   "parent": null,
+   "kind": "fixed",
+   "joint": {
+    "x": 0,
+    "y": {
+     "leg": 1,
+     "depth": 0.5
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "body": -0.5
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "body": -0.25
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 0.9
+      },
+      "y": {
+       "depth": 1
+      },
+      "z": {
+       "body": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "chest",
+   "label": "가슴",
+   "parent": "spine",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "body": 0.5
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "body": 0.25
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 1
+      },
+      "y": {
+       "depth": 1.05
+      },
+      "z": {
+       "body": 0.5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "neck_1",
+   "label": "목 1",
+   "parent": "chest",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "depth": 0.25
+    },
+    "z": {
+     "body": 0.45
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "neck": 0.25
+      },
+      "z": {
+       "neck": 0.22
+      }
+     },
+     "r": {
+      "depth": 0.18000000000000002
+     }
+    }
+   ]
+  },
+  {
+   "id": "neck_2",
+   "label": "목 2",
+   "parent": "neck_1",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "neck": 0.25
+      },
+      "z": {
+       "neck": 0.22
+      }
+     },
+     "r": {
+      "depth": 0.16
+     }
+    }
+   ]
+  },
+  {
+   "id": "neck_3",
+   "label": "목 3",
+   "parent": "neck_2",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "neck": 0.25
+      },
+      "z": {
+       "neck": 0.22
+      }
+     },
+     "r": {
+      "depth": 0.14
+     }
+    }
+   ]
+  },
+  {
+   "id": "head",
+   "label": "머리",
+   "parent": "neck_3",
+   "kind": "head",
+   "joint": {
+    "x": 0,
+    "y": {
+     "neck": 0.25
+    },
+    "z": {
+     "neck": 0.22
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "head": 0.575
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "head": 0.2
+      },
+      "z": {
+       "head": 0.1
+      }
+     },
+     "size": {
+      "x": {
+       "head": 0.8
+      },
+      "y": {
+       "head": 0.75
+      },
+      "z": {
+       "head": 0.9
+      }
+     }
+    },
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "head": 0.35
+      },
+      "z": {
+       "head": 0.57
+      }
+     },
+     "size": {
+      "x": {
+       "head": 0.6
+      },
+      "y": {
+       "head": 0.1
+      },
+      "z": {
+       "head": 0.05
+      }
+     },
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "muzzle",
+   "label": "주둥이",
+   "parent": "head",
+   "kind": "fixed",
+   "joint": {
+    "x": 0,
+    "y": {
+     "head": 0.05
+    },
+    "z": {
+     "head": 0.55
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": 0,
+    "z": {
+     "muzzle": 1
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": 0,
+      "z": {
+       "muzzle": 0.5
+      }
+     },
+     "size": {
+      "x": {
+       "head": 0.45
+      },
+      "y": {
+       "head": 0.35
+      },
+      "z": {
+       "muzzle": 1
+      }
+     }
+    }
+   ],
+   "slot": "head"
+  },
+  {
+   "id": "tail_1",
+   "label": "꼬리 1",
+   "parent": "spine",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "depth": 0.3
+    },
+    "z": {
+     "body": -0.5
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "tail": 0.05
+      },
+      "z": {
+       "tail": -0.194
+      }
+     },
+     "r": {
+      "depth": 0.112
+     }
+    }
+   ]
+  },
+  {
+   "id": "tail_2",
+   "label": "꼬리 2",
+   "parent": "tail_1",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "tail": 0.05
+      },
+      "z": {
+       "tail": -0.194
+      }
+     },
+     "r": {
+      "depth": 0.094
+     }
+    }
+   ]
+  },
+  {
+   "id": "tail_3",
+   "label": "꼬리 3",
+   "parent": "tail_2",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "tail": 0.05
+      },
+      "z": {
+       "tail": -0.194
+      }
+     },
+     "r": {
+      "depth": 0.07600000000000001
+     }
+    }
+   ]
+  },
+  {
+   "id": "tail_4",
+   "label": "꼬리 4",
+   "parent": "tail_3",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "tail": 0.05
+      },
+      "z": {
+       "tail": -0.194
+      }
+     },
+     "r": {
+      "depth": 0.05800000000000001
+     }
+    }
+   ]
+  },
+  {
+   "id": "tail_5",
+   "label": "꼬리 5",
+   "parent": "tail_4",
+   "kind": "spine",
+   "joint": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "tail": 0.05
+    },
+    "z": {
+     "tail": -0.194
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "tail": 0.05
+      },
+      "z": {
+       "tail": -0.194
+      }
+     },
+     "r": {
+      "depth": 0.04000000000000001
+     }
+    }
+   ]
+  },
+  {
+   "id": "fl_l_up",
+   "label": "앞다리 위",
+   "parent": "chest",
+   "kind": "ball",
+   "joint": {
+    "x": {
+     "depth": 0.32
+    },
+    "y": {
+     "depth": -0.5
+    },
+    "z": {
+     "body": 0.36
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.45
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "leg": -0.45
+      },
+      "z": 0
+     },
+     "r": {
+      "depth": 0.14
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "fl_l_lo",
+   "label": "앞다리 아래",
+   "parent": "fl_l_up",
+   "kind": "bend",
+   "joint": {
+    "x": 0,
+    "y": {
+     "leg": -0.45
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.42
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "leg": -0.42
+      },
+      "z": 0
+     },
+     "r": {
+      "depth": 0.11
+     }
+    }
+   ],
+   "pair": true,
+   "angles": [
+    {
+     "name": "bend",
+     "label": "앞으로 접기",
+     "min": 0,
+     "max": 150
+    }
+   ]
+  },
+  {
+   "id": "fl_l_foot",
+   "label": "앞발",
+   "parent": "fl_l_lo",
+   "kind": "bend",
+   "joint": {
+    "x": 0,
+    "y": {
+     "leg": -0.42
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.13
+    },
+    "z": {
+     "leg": 0.17
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "leg": -0.065
+      },
+      "z": {
+       "leg": 0.045
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 0.24
+      },
+      "y": {
+       "leg": 0.13
+      },
+      "z": {
+       "leg": 0.26
+      }
+     }
+    },
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "leg": -0.09
+      },
+      "z": {
+       "leg": 0.18
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 0.16
+      },
+      "y": {
+       "leg": 0.06
+      },
+      "z": {
+       "leg": 0.03
+      }
+     },
+     "mark": true
+    }
+   ],
+   "pair": true,
+   "angles": [
+    {
+     "name": "bend",
+     "label": "뒤로 접기",
+     "sign": 1,
+     "min": 0,
+     "max": 150
+    }
+   ]
+  },
+  {
+   "id": "hl_l_thigh",
+   "label": "뒷다리 허벅지",
+   "parent": "spine",
+   "kind": "ball",
+   "joint": {
+    "x": {
+     "depth": 0.3
+    },
+    "y": {
+     "depth": -0.4
+    },
+    "z": {
+     "body": -0.38
+    }
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.42,
+     "depth": -0.1
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "leg": -0.42,
+       "depth": -0.1
+      },
+      "z": 0
+     },
+     "r": {
+      "depth": 0.16
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "hl_l_shin",
+   "label": "뒷다리 정강이",
+   "parent": "hl_l_thigh",
+   "kind": "bend",
+   "joint": {
+    "x": 0,
+    "y": {
+     "leg": -0.42,
+     "depth": -0.1
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.4
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": 0,
+      "y": {
+       "leg": -0.4
+      },
+      "z": 0
+     },
+     "r": {
+      "depth": 0.1
+     }
+    }
+   ],
+   "pair": true,
+   "angles": [
+    {
+     "name": "bend",
+     "label": "뒤로 접기",
+     "sign": 1,
+     "min": 0,
+     "max": 150
+    }
+   ]
+  },
+  {
+   "id": "hl_l_foot",
+   "label": "뒷발",
+   "parent": "hl_l_shin",
+   "kind": "bend",
+   "joint": {
+    "x": 0,
+    "y": {
+     "leg": -0.4
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": 0,
+    "y": {
+     "leg": -0.18
+    },
+    "z": {
+     "depth": 0.24
+    }
+   },
+   "shapes": [
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "leg": -0.15
+      },
+      "z": {
+       "depth": 0.08
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 0.22
+      },
+      "y": {
+       "depth": 0.06
+      },
+      "z": {
+       "depth": 0.34
+      }
+     }
+    },
+    {
+     "kind": "box",
+     "center": {
+      "x": 0,
+      "y": {
+       "leg": -0.15
+      },
+      "z": {
+       "depth": 0.27
+      }
+     },
+     "size": {
+      "x": {
+       "depth": 0.14
+      },
+      "y": {
+       "depth": 0.04
+      },
+      "z": {
+       "depth": 0.06
+      }
+     },
+     "mark": true
+    }
+   ],
+   "pair": true,
+   "angles": [
+    {
+     "name": "bend",
+     "label": "앞으로 접기",
+     "min": 0,
+     "max": 150
+    }
+   ]
+  },
+  {
+   "id": "wing_l_1",
+   "label": "날개 1",
+   "parent": "chest",
+   "kind": "wing",
+   "joint": {
+    "x": {
+     "depth": 0.4
+    },
+    "y": {
+     "depth": 0.4
+    },
+    "z": {
+     "body": 0.15
+    }
+   },
+   "tip": {
+    "x": {
+     "wing": 0.35
+    },
+    "y": {
+     "wing": 0.1
+    },
+    "z": 0
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": {
+       "wing": 0.35
+      },
+      "y": {
+       "wing": 0.1
+      },
+      "z": 0
+     },
+     "r": {
+      "depth": 0.07
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "wing_l_2",
+   "label": "날개 2",
+   "parent": "wing_l_1",
+   "kind": "bend",
+   "joint": {
+    "x": {
+     "wing": 0.35
+    },
+    "y": {
+     "wing": 0.1
+    },
+    "z": 0
+   },
+   "tip": {
+    "x": {
+     "wing": 0.4
+    },
+    "y": 0,
+    "z": {
+     "wing": -0.1
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": {
+       "wing": 0.4
+      },
+      "y": 0,
+      "z": {
+       "wing": -0.1
+      }
+     },
+     "r": {
+      "depth": 0.05
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "wing_l_3",
+   "label": "날개 3",
+   "parent": "wing_l_2",
+   "kind": "bend",
+   "joint": {
+    "x": {
+     "wing": 0.4
+    },
+    "y": 0,
+    "z": {
+     "wing": -0.1
+    }
+   },
+   "tip": {
+    "x": {
+     "wing": 0.3
+    },
+    "y": {
+     "wing": -0.05
+    },
+    "z": {
+     "wing": -0.25
+    }
+   },
+   "shapes": [
+    {
+     "kind": "capsule",
+     "a": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "b": {
+      "x": {
+       "wing": 0.3
+      },
+      "y": {
+       "wing": -0.05
+      },
+      "z": {
+       "wing": -0.25
+      }
+     },
+     "r": {
+      "depth": 0.035
+     }
+    }
+   ],
+   "pair": true
+  },
+  {
+   "id": "wing_l_web",
+   "label": "날개 막",
+   "parent": "wing_l_2",
+   "kind": "fixed",
+   "joint": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+   },
+   "tip": {
+    "x": {
+     "wing": 0.5
+    },
+    "y": 0,
+    "z": {
+     "wing": -0.45
+    }
+   },
+   "shapes": [
+    {
+     "kind": "flat",
+     "points": [
+      {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      {
+       "x": {
+        "wing": 0.4
+       },
+       "y": 0,
+       "z": {
+        "wing": -0.1
+       }
+      },
+      {
+       "x": {
+        "wing": 0.65
+       },
+       "y": 0,
+       "z": {
+        "wing": -0.35
+       }
+      },
+      {
+       "x": {
+        "wing": 0.4
+       },
+       "y": 0,
+       "z": {
+        "wing": -0.55
+       }
+      },
+      {
+       "x": {
+        "wing": -0.3
+       },
+       "y": 0,
+       "z": {
+        "wing": -0.45
+       }
+      }
+     ],
+     "thick": {
+      "depth": 0.03
+     }
+    }
+   ],
+   "pair": true
+  }
+ ],
+ "chains": [
+  {
+   "kind": "limb",
+   "name": "fl_l",
+   "parts": [
+    "fl_l_up",
+    "fl_l_lo"
+   ],
+   "pair": true
+  },
+  {
+   "kind": "limb",
+   "name": "hl_l",
+   "parts": [
+    "hl_l_thigh",
+    "hl_l_shin"
+   ],
+   "pair": true
+  },
+  {
+   "kind": "segments",
+   "name": "neck",
+   "parts": [
+    "neck_1",
+    "neck_2",
+    "neck_3"
+   ],
+   "spread": "even"
+  },
+  {
+   "kind": "segments",
+   "name": "tail",
+   "parts": [
+    "tail_1",
+    "tail_2",
+    "tail_3",
+    "tail_4",
+    "tail_5"
+   ],
+   "spread": "tip"
+  },
+  {
+   "kind": "wing",
+   "name": "wing_l",
+   "parts": [
+    "wing_l_1",
+    "wing_l_2",
+    "wing_l_3"
+   ],
+   "web": [
+    "wing_l_web"
+   ],
+   "pair": true
+  }
+ ],
+ "contacts": [
+  {
+   "part": "fl_l_foot",
+   "way": "plant",
+   "pair": true
+  },
+  {
+   "part": "hl_l_foot",
+   "way": "plant",
+   "pair": true
+  }
+ ]
+}

@@ -6,7 +6,7 @@
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
-import { bodyPlanFor } from '../../shared/bodyPlan'
+import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
@@ -144,7 +144,8 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   const direction = partsStageDirection(ctx.id)
   const kind = asset.meta.partRig
   if (!direction || !baseDocument) throw new Error('실행할 그림이 없습니다')
-  if (kind !== 'biped' && kind !== 'quadruped') throw new Error('08 부위는 모형이 있는 두발이나 네발 캐릭터만 만듭니다')
+  // M11b (design v4 4-4): any part character with a 모형, whatever its body plan.
+  if (!kind || !asset.meta.mannequin || !assetBodyPlan(asset.meta)) throw new Error('08 부위는 모형이 있는 부위 캐릭터만 만듭니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const check = prepared.task.kind === 'check'

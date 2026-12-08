@@ -6,7 +6,7 @@ import type { ValueChange } from '../../edits'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { canonicalJson } from '../../hash'
-import { bodyPlan, bodyPlanFor, latestBodyPlan } from '../../../shared/bodyPlan'
+import { bodyPlan, bodyPlanFor, latestBodyPlan, type BodyPlanRef } from '../../../shared/bodyPlan'
 import {
   ELEVATION_RANGE, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplateId, type Vec3
@@ -164,11 +164,12 @@ export function mannequinChanges(doc: PixelDocument, edits: MannequinEdit[]): Va
 
 export { opaqueBox } from '../../../shared/mannequinHandles'
 
-/** A new model for a picture: the template's defaults, the game view's camera, scaled over the picture's opaque box. */
-export function initialFit(template: MannequinTemplateId, view: MannequinFit['view'], picture: Rgba): MannequinFit {
-  const plan = latestBodyPlan(template)
-  if (!plan) throw new Error(`모르는 틀 ${template}`)
-  const fit: MannequinFit = { template, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+/** A new model for a picture: the plan's defaults, the game view's camera, scaled over the picture's opaque box. */
+export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba): MannequinFit {
+  // An id alone (tests, the built-in plans) is its newest version; a character names its version (M11b).
+  const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
+  if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
   const box = opaqueBox(picture)
   return box ? { ...fit, ...fitToBox(fit, box) } : fit
 }
