@@ -296,7 +296,7 @@ const QUAD_POSES: Record<string, { pose: MannequinPose; note: string }> = {
   '서 있기': { pose: { 'tail_1.raise': 15 }, note: '틀의 0 자세에서 꼬리만 조금 듦' },
   걷기: {
     pose: {
-      'hl_l_thigh.raise': 34, 'hl_l_shin.bend': 34, 'fl_l_up.raise': -34, 'fl_l_lo.bend': 80, 'fl_l_foot.bend': 46,
+      'hl_l_thigh.raise': 34, 'hl_l_shin.bend': 34, 'fl_l_up.raise': -47, 'fl_l_lo.bend': 106, 'fl_l_foot.bend': 79,
       'hl_r_thigh.raise': -4, 'hl_r_shin.bend': 34, 'hl_r_foot.bend': 38, 'fl_r_up.raise': -22, 'fl_r_lo.bend': 46, 'fl_r_foot.bend': 24,
       'tail_1.raise': 10, 'tail_1.swing': 8
     },
@@ -352,7 +352,7 @@ const QUAD_WALK: MannequinPose[] = [
   QUAD_POSES['걷기'].pose,
   {
     'hl_l_thigh.raise': 22, 'hl_l_shin.bend': 50, 'hl_l_foot.bend': 28, 'fl_l_up.raise': 8, 'fl_l_lo.bend': 24, 'fl_l_foot.bend': 32,
-    'hl_r_thigh.raise': 40, 'hl_r_shin.bend': 82, 'hl_r_foot.bend': 42, 'fl_r_up.raise': -34, 'fl_r_lo.bend': 34,
+    'hl_r_thigh.raise': 46, 'hl_r_shin.bend': 98, 'hl_r_foot.bend': 72, 'fl_r_up.raise': -34, 'fl_r_lo.bend': 34,
     'tail_1.raise': 12
   }
 ]
