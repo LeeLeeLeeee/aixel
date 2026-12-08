@@ -520,6 +520,80 @@ export function setJoints(doc: PixelDocument, layerId: string, edits: JointEdits
   return layerChange(doc, index, { ...layer, skeleton: next })
 }
 
+/** One bone of `rig_set_skeleton`: its joint cell, its end cell when nothing hangs on it, and its side. */
+export interface SkeletonBoneSpec {
+  id: string
+  parent: string | null
+  pivot: Point
+  tip?: Point
+  side?: 'near' | 'far' | 'centre'
+}
+
+export interface SkeletonSpec {
+  bones: SkeletonBoneSpec[]
+  /** Two-bone legs: chain name → its upper and lower bone, end cell and bend side. */
+  ik?: Record<string, { bones: [string, string]; end: Point; bend: 1 | -1 }>
+}
+
+const BONE_ID = /^[a-z][a-z0-9_]{0,39}$/
+const sideWord = (id: string): 'near' | 'far' | null => (id.split('_').includes('near') ? 'near' : id.split('_').includes('far') ? 'far' : null)
+const otherSide = (id: string): string => id.split('_').map((w) => (w === 'near' ? 'far' : w === 'far' ? 'near' : w)).join('_')
+
+/**
+ * M12d (design-m12d 1-6): a 직접 구성 05 skeleton written whole, for a body the app has no template of (게, 문어).
+ * Every cell on the canvas, parents first and one root; a pair bone says `near` or `far` in its name and its other
+ * side differs by that word only (a leg drawn on one side is still `leg_near_up`). A slot per bone, made anew.
+ */
+export function setSkeleton(doc: PixelDocument, layerId: string, spec: SkeletonSpec): EditChange[] {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  const old = layer.skeleton
+  if (!old) throw new Error('이 레이어에는 관절이 없습니다')
+  if (old.body !== 'custom') throw new Error('뼈 목록 쓰기는 직접 구성 몸의 05에서만 합니다. 두발과 네발은 rig_set_joints로 관절을 옮겨 주세요')
+  const problems: string[] = []
+  const inside = (p: Point) => Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < doc.width && p.y < doc.height
+  const seen = new Set<string>()
+  for (const bone of spec.bones) {
+    if (!BONE_ID.test(bone.id)) problems.push(`${bone.id}: 뼈 id는 영어 소문자, 숫자, _로 씁니다`)
+    if (seen.has(bone.id)) problems.push(`${bone.id}: 같은 id가 둘입니다`)
+    if (bone.parent !== null && !seen.has(bone.parent)) problems.push(`${bone.id}: 부모 ${bone.parent}가 앞에 없습니다`)
+    seen.add(bone.id)
+    if (!inside(bone.pivot) || (bone.tip && !inside(bone.tip))) problems.push(`${bone.id}: 칸이 캔버스(${doc.width}×${doc.height}) 밖입니다`)
+    const word = sideWord(bone.id)
+    if (bone.side && bone.side !== 'centre' && bone.side !== word) problems.push(`${bone.id}: 옆이 ${bone.side}이면 이름에 ${bone.side}를 넣습니다`)
+    if (word && bone.side === 'centre') problems.push(`${bone.id}: 이름에 ${word}가 있으면 옆은 ${word}입니다`)
+  }
+  const ids = new Set(spec.bones.map((b) => b.id))
+  // A bone drawn on one side only has no twin; a near and a far bone without twins on the same parent are a pair
+  // whose names differ by more than near and far.
+  const single = spec.bones.filter((b) => sideWord(b.id) && !ids.has(otherSide(b.id)))
+  for (const near of single.filter((b) => sideWord(b.id) === 'near')) {
+    const far = single.find((b) => sideWord(b.id) === 'far' && (b.parent === near.parent || (near.parent !== null && b.parent === otherSide(near.parent))))
+    if (far) problems.push(`${near.id}, ${far.id}: 짝이면 ${otherSide(near.id)}처럼 near와 far만 다르게 씁니다`)
+  }
+  for (const bone of spec.bones) {
+    if (bone.tip && spec.bones.some((b) => b.parent === bone.id)) problems.push(`${bone.id}: 자식 뼈가 있는 뼈에는 끝 칸을 주지 않습니다`)
+  }
+  const roots = spec.bones.filter((b) => b.parent === null)
+  if (roots.length !== 1) problems.push(`뿌리 뼈는 하나입니다(지금 ${roots.length}개)`)
+  for (const [name, chain] of Object.entries(spec.ik ?? {})) {
+    const [upper, lower] = chain.bones
+    if (spec.bones.find((b) => b.id === lower)?.parent !== upper) problems.push(`IK ${name}: ${lower}의 부모가 ${upper}여야 합니다`)
+    if (!inside(chain.end)) problems.push(`IK ${name}: 끝 칸이 캔버스 밖입니다`)
+  }
+  if (problems.length) throw new Error(`뼈 목록을 쓰지 않았습니다: ${problems.join(' / ')}`)
+  const radius = Math.max(1, Math.round(old.height * 0.05))
+  const bones = spec.bones.map((b) => ({ id: b.id, parent: b.parent, pivot: { ...b.pivot }, radius: b.parent ? radius : radius * 2, partId: b.id, ...(b.side ? { side: b.side } : {}) }))
+  const ik = Object.fromEntries(Object.entries(spec.ik ?? {}).map(([name, c]) => [name, { bones: [c.bones[0], c.bones[1]] as [string, string], end: { ...c.end }, bend: c.bend }]))
+  const tips = Object.fromEntries(spec.bones.flatMap((b) => (b.tip ? [[b.id, { ...b.tip }]] : [])))
+  const depth = (id: string) => (sideWord(id) === 'far' ? 0 : sideWord(id) === 'near' ? 2 : 1)
+  const slots = bones.map((b) => ({ id: b.id, bone: b.id, bones: [b.id], shown: true })).sort((a, b) => depth(a.id) - depth(b.id))
+  const skeleton = {
+    ...old, bones, ik, tips, slots,
+    rest: { pivots: Object.fromEntries(bones.map((b) => [b.id, { ...b.pivot }])), ends: Object.fromEntries(Object.entries(ik).map(([name, c]) => [name, { ...c.end }])) }
+  }
+  return layerChange(doc, index, { ...layer, skeleton })
+}
+
 // ── 램프 ─────────────────────────────────────────────────────
 
 /** Repaints every cell of one colour in all shapes of all rig layers; layer replacements by index. */
