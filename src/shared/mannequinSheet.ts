@@ -9,16 +9,17 @@ const MARGIN = 2
 const FLOOR: readonly number[] = [110, 110, 110, 255]
 
 /**
- * The canvas every cut is drawn on. A character's own 04 canvas and ground when every cut fits on it; otherwise one
- * box that holds every cut, worked out once (cuts are never cropped one by one), with whole-cell ground.
+ * The canvas every cut is drawn on. A character's 모형 keeps its 04 canvas and ground in every view (설계 6-3, 7-1):
+ * `outside` lists the cuts (0-based) that reach past it and are cut off there. Without a canvas, one box that holds
+ * every cut, worked out once (cuts are never cropped one by one), with whole-cell ground.
  */
-export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null): { fit: MannequinFit; width: number; height: number } {
+export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null): { fit: MannequinFit; width: number; height: number; outside: number[] } {
   if (canvas) {
-    const inside = poses.every((pose) => {
+    const outside = poses.flatMap((pose, i) => {
       const b = screenBounds(fit, posedModel(fit, pose))
-      return b.left >= 0 && b.top >= 0 && b.right <= canvas.width && b.bottom <= canvas.height
+      return b.left >= 0 && b.top >= 0 && b.right <= canvas.width && b.bottom <= canvas.height ? [] : [i]
     })
-    if (inside && fit.ground.y < canvas.height) return { fit, ...canvas }
+    return { fit, ...canvas, outside }
   }
   const zero = { ...fit, ground: { x: 0, y: 0 } }
   let left = Infinity, top = Infinity, right = -Infinity, bottom = 0
@@ -32,7 +33,7 @@ export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], c
   const x0 = Math.floor(left) - MARGIN
   const y0 = Math.floor(top) - MARGIN
   // One row under the floor for the floor line.
-  return { fit: { ...fit, ground: { x: -x0, y: -y0 } }, width: Math.ceil(right) + MARGIN - x0, height: Math.ceil(bottom) + 1 + MARGIN - y0 }
+  return { fit: { ...fit, ground: { x: -x0, y: -y0 } }, width: Math.ceil(right) + MARGIN - x0, height: Math.ceil(bottom) + 1 + MARGIN - y0, outside: [] }
 }
 
 /**

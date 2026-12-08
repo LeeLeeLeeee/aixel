@@ -1,7 +1,8 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
 import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -48,6 +49,16 @@ async function withModel(lib: Library, name: string, partRig: 'biped' | 'quadrup
   return asset.meta.assetId
 }
 
+/** Confirms the next 모형 판 of a character with other body values (the editor still shows the one it listed). */
+async function nextModel(lib: Library, assetId: string, body: Record<string, number>): Promise<void> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  const doc = (await store.readDraft()).document
+  const fit = mannequinLayer(doc)!.layer.mannequin
+  const edits = Object.entries(body).map(([id, after]) => ({ path: ['body', id] as ['body', string], before: fit.body[id] ?? null, after }))
+  await store.applyEdit({ author: 'human', reason: '체형', baseHash: documentHash(doc), changes: mannequinChanges(doc, edits) })
+  await confirmStage({ root: lib.root, assetId, stageId: MANNEQUIN_STAGE }, documentHash((await store.readDraft()).document))
+}
+
 async function draftOf<T>(lib: Library, kind: 'poses' | 'motion', id: string): Promise<T> {
   return (await openLibraryDoc(lib, kind, id)).document as T
 }
@@ -62,7 +73,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
   try {
     const lib = await createLibrary(join(temp, 'lib'), 'M10b 시험')
     await withModel(lib, '머리 큰 사람', 'biped', figure(), { head: 0.2 })
-    await withModel(lib, '머리 작은 사람', 'biped', figure(), { head: 0.125 })
+    const smallId = await withModel(lib, '머리 작은 사람', 'biped', figure(), { head: 0.125 })
     await withModel(lib, '생쥐', 'quadruped', await readFile(MOUSE))
     const out = shots ?? join(temp, 'out')
 
@@ -152,9 +163,40 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
           if (m) seen.add(`${m[1]}:${m[2]}`)
           return [...seen].sort()
         }, { intervals: [10], timeout: 8000 }).toEqual(['1:120', '2:200', '3:120', '4:120', '5:90', '6:120'])
+        // Two loops timed from the screen: each cut's text change, from one 「컷 1/6」 to the next (770ms a loop).
+        // Run in the page (this file has no DOM types): every change of the play state text, with its time.
+        const marks = await page.evaluate(`(async () => {
+          const state = document.querySelector('.pm-play-state')
+          const seenAt = []
+          const watch = new MutationObserver(() => {
+            const text = state.textContent ?? ''
+            if (seenAt.at(-1)?.text !== text) seenAt.push({ t: performance.now(), text })
+          })
+          watch.observe(state, { childList: true, subtree: true, characterData: true })
+          await new Promise((done) => setTimeout(done, 2500))
+          watch.disconnect()
+          return seenAt
+        })()`) as { t: number; text: string }[]
+        const starts = marks.filter((m) => m.text.includes('컷 1/6')).map((m) => m.t)
+        const loops = starts.slice(1).map((t, i) => Math.round(t - starts[i]))
+        const cutsShown = marks.slice(1).map((m, i) => ({ cut: /컷 (\d)\/6/.exec(marks[i].text)?.[1], ms: Math.round(m.t - marks[i].t) }))
+        if (shots) await writeFile(join(shots, `play-timing-${name}.json`), `${JSON.stringify({ loops, cutsShown }, null, 2)}\n`)
+        expect(loops.length).toBeGreaterThanOrEqual(2)
+        for (const loop of loops) expect(Math.abs(loop - 770)).toBeLessThan(50)
         await button('멈춤').click()
         await expect(page.locator('.pm-play-state')).toContainText('멈춤')
       }
+      // 모형 판: the sheet uses the 판 picked on screen, even after a newer one is confirmed.
+      await page.getByLabel('미리보기 모형').selectOption({ label: '머리 작은 사람 · 모형 v1' })
+      await button('옆모습').click()
+      await pickFolder(join(out, 'model-v1'))
+      await button('PNG로 저장').click()
+      await expect(page.locator('.pm-saved')).toContainText('저장함:')
+      await nextModel(lib, smallId, { head: 0.2 })
+      await pickFolder(join(out, 'model-v1-after-v2'))
+      await button('PNG로 저장').click()
+      await expect(page.locator('.pm-saved')).toContainText('저장함:')
+      expect((await readFile(join(out, 'model-v1-after-v2', '걷기-e.png'))).equals(await readFile(join(out, 'model-v1', '걷기-e.png')))).toBe(true)
       await page.getByLabel('미리보기 모형').selectOption({ label: '사람형 기본 체형' })
 
       // PNG 시트: 옆모습, 쿼터뷰, 탑다운. The JSON and the picture agree on cut order, ms, canvas and ground.
@@ -208,6 +250,28 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       expect(mouse.cuts).toHaveLength(4)
       expect(mouse.zoom).toBe(1)
       await shot(page, '10-mouse-sheet')
+      // 같은 이름 시트: the 4-cut walk into the folder that holds the 6-cut 「걷기-e」 asks first, then replaces the set.
+      await pickFolder(join(out, 'sheets-1'))
+      await button('PNG로 저장').click()
+      await expect(page.locator('.pm-saved')).toContainText('같은 이름 시트가 있습니다')
+      await expect(page.locator('.pm-saved')).toContainText('걷기-e/ 안 컷 PNG 6장')
+      expect(await readdir(join(out, 'sheets-1', '걷기-e'))).toHaveLength(6)
+      await shot(page, '12-sheet-clash')
+      await button('모두 바꾸기').click()
+      await expect(page.locator('.pm-saved')).toContainText('저장함:')
+      expect((await readdir(join(out, 'sheets-1', '걷기-e'))).sort()).toEqual(['1.png', '2.png', '3.png', '4.png'])
+      expect(JSON.parse(await readFile(join(out, 'sheets-1', '걷기-e.json'), 'utf8'))).toEqual(mouse)
+      // 되돌리기 뒤 고른 컷: add a cut after cut 4, undo, and cut 4 stays chosen.
+      await page.getByRole('listitem', { name: '컷 4' }).click()
+      await expect(page.locator('.pm-row .sc-footer-why').first()).toContainText('「뒤로」 맨 뒤 컷입니다.')
+      await button('뒤에 더하기').click()
+      await expect(page.locator('.pm-cut')).toHaveCount(5)
+      await expect(page.locator('.pm-play-state')).toContainText('컷 5/5')
+      await button('되돌리기').click()
+      await expect(page.locator('.pm-cut')).toHaveCount(4)
+      await expect(page.locator('.pm-play-state')).toContainText('컷 4/4')
+      await expect(page.getByRole('listitem', { name: '컷 4' })).toContainText('고름')
+      await shot(page, '13-undo-cut')
       // The app's own window size: the strip, key row and the pose list all stay on screen.
       await page.setViewportSize({ width: 1280, height: 820 })
       await expect(button('PNG로 저장')).toBeInViewport()

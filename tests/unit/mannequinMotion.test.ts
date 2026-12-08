@@ -1,17 +1,19 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   actLibraryDoc, ensureMannequinDefaults, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion
 } from '../../src/core/mannequinLibrary'
-import { motionSheet } from '../../src/core/mannequinSheet'
+import { motionSheet, sheetClashes, writeMotionSheet } from '../../src/core/mannequinSheet'
 import { decodePng } from '../../src/core/png'
 import { DIRECTION_AZIMUTH, type MannequinPose, type MannequinTemplateId } from '../../src/shared/mannequin'
 import {
   copyToOtherSide, cutInAir, cutPose, defaultMotions, defaultPoseSet, flipPose, libraryDocProblem, plantedParts, previewFit,
   type MotionDoc
 } from '../../src/shared/mannequinMotion'
-import { partMask, posedModel } from '../../src/shared/mannequinModel'
+import { partMask, posedModel, screenBounds } from '../../src/shared/mannequinModel'
+import { sheetFrame } from '../../src/shared/mannequinSheet'
 import { tempLibrary } from './helpers'
 
 const VIEWS = { side: { direction: 'e', elevation: 0 }, top: { direction: 's', elevation: 50 }, quarter: { direction: 'se', elevation: 30 } } as const
@@ -159,5 +161,43 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     const again = motionSheet((await readLibraryVersion(lib, 'motion', id, 1)) as MotionDoc, fit, 'se', null, { zoom: 1, joints: true })
     expect(again.sheet.equals(first.sheet)).toBe(true)
     expect(again.json).toEqual(first.json)
+  })
+
+  it('같은 이름 시트는 바꿀 파일을 먼저 알리고, 바꾸면 옛 컷 PNG가 남지 않는다', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'aixel-sheet-'))
+    const human = motionSheet(walk('humanoid'), fitFor('humanoid', VIEWS.side), 'e', null, { zoom: 1, joints: true })
+    const quad = motionSheet(walk('quadruped'), fitFor('quadruped', VIEWS.side), 'e', null, { zoom: 1, joints: true })
+    expect(await sheetClashes(folder, human)).toEqual([])
+    await writeMotionSheet(folder, human)
+    await writeFile(join(folder, '걷기-e', 'memo.txt'), 'mine')
+    // Both default walks are named 「걷기」: the 4-cut sheet would land on the 6-cut one.
+    expect(await sheetClashes(folder, quad)).toEqual(['걷기-e.png', '걷기-e.json', ...[1, 2, 3, 4, 5, 6].map((n) => `걷기-e/${n}.png`)])
+    await writeMotionSheet(folder, quad)
+    expect((await readdir(join(folder, '걷기-e'))).sort()).toEqual(['1.png', '2.png', '3.png', '4.png', 'memo.txt'])
+    expect((await readdir(folder)).sort()).toEqual(['걷기-e', '걷기-e.json', '걷기-e.png'])
+    expect((await readFile(join(folder, '걷기-e.png'))).equals(quad.sheet)).toBe(true)
+    expect(JSON.parse(await readFile(join(folder, '걷기-e.json'), 'utf8'))).toEqual(quad.json)
+    expect((await readFile(join(folder, '걷기-e', '4.png'))).equals(quad.cuts[3])).toBe(true)
+  })
+
+  it('캐릭터 모형은 어느 시점에서나 04 캔버스와 기준점을 쓰고, 밖으로 나간 컷을 알린다', () => {
+    const doc = walk('humanoid')
+    const poses = doc.cuts.map((_, i) => cutPose(doc, i))
+    const canvas = { width: 64, height: 64 }
+    const side = { ...fitFor('humanoid', VIEWS.side), scale: 40, ground: { x: 31, y: 60 } }
+    for (const view of Object.values(VIEWS)) {
+      const fit = { ...side, view: { azimuth: DIRECTION_AZIMUTH[view.direction], elevation: view.elevation } }
+      const frame = sheetFrame(fit, poses, canvas)
+      expect([frame.width, frame.height, frame.fit.ground]).toEqual([64, 64, { x: 31, y: 60 }])
+      const outside = poses.flatMap((pose, i) => {
+        const b = screenBounds(fit, posedModel(fit, pose))
+        return b.left < 0 || b.top < 0 || b.right > 64 || b.bottom > 64 ? [i] : []
+      })
+      expect(frame.outside).toEqual(outside)
+      expect(motionSheet(doc, fit, view.direction, canvas, { zoom: 1, joints: true }).outside).toEqual(outside)
+    }
+    // A scale too big for the canvas: every cut reaches past it, and is still drawn on the same canvas.
+    const big = sheetFrame({ ...side, scale: 90 }, poses, canvas)
+    expect([big.width, big.height, big.outside]).toEqual([64, 64, poses.map((_, i) => i)])
   })
 })

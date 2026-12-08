@@ -1,16 +1,22 @@
 import { dialog, ipcMain } from 'electron'
 import { DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_STAGE } from '../shared/mannequin'
 import {
-  MANNEQUIN_LIBRARY_IPC, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetRequest, type SheetSaved
+  MANNEQUIN_LIBRARY_IPC, type MannequinDocAction, type MannequinDocKind, type PreviewModel, type SheetClash, type SheetRequest, type SheetSaved
 } from '../shared/mannequinLibrary'
 import { previewFit, type MotionDoc } from '../shared/mannequinMotion'
 import { openAsset } from '../core/asset'
 import { listAssetIds, openLibrary, type Library } from '../core/library'
 import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from '../core/mannequinLibrary'
-import { motionSheet, writeMotionSheet } from '../core/mannequinSheet'
+import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
-import { StageStore } from '../core/stage'
+import { StageStore, type VersionFile } from '../core/stage'
+
+function previewOf(assetId: string, name: string, version: VersionFile<PixelDocument>): PreviewModel | null {
+  const found = mannequinLayer(version.document)
+  if (!found) return null
+  return { assetId, name, version: version.version, fit: found.layer.mannequin, canvas: { width: version.document.width, height: version.document.height } }
+}
 
 /** Characters with a confirmed 모형 판: their model can show a library motion (newest version each). */
 async function previews(lib: Library): Promise<PreviewModel[]> {
@@ -20,15 +26,23 @@ async function previews(lib: Library): Promise<PreviewModel[]> {
       const asset = await openAsset(lib, assetId)
       if (asset.meta.method !== 'pixel' || !asset.meta.mannequin) continue
       const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
-      const found = version && mannequinLayer(version.document)
-      if (!version || !found) continue
-      out.push({ assetId, name: asset.meta.name, version: version.version, fit: found.layer.mannequin, canvas: { width: version.document.width, height: version.document.height } })
+      const model = version && previewOf(assetId, asset.meta.name, version)
+      if (model) out.push(model)
     } catch { /* An asset that cannot be read is listed on the library screen with its reason, not here. */ }
   }
   return out
 }
 
-async function saveSheet(lib: Library, id: string, request: SheetRequest): Promise<SheetSaved | null> {
+/** The 모형 판 the person picked on screen, even when a newer one was confirmed since. */
+async function previewVersion(lib: Library, pick: { assetId: string; version: number }): Promise<PreviewModel> {
+  const asset = await openAsset(lib, pick.assetId)
+  const model = asset.meta.method === 'pixel' && asset.meta.mannequin
+    ? previewOf(pick.assetId, asset.meta.name, await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(pick.version)) : null
+  if (!model) throw new Error(`고른 캐릭터의 모형 v${pick.version}을 읽지 못했습니다.`)
+  return model
+}
+
+async function saveSheet(lib: Library, id: string, request: SheetRequest): Promise<SheetSaved | SheetClash | null> {
   const view = await openLibraryDoc(lib, 'motion', id)
   if (view.hash !== request.hash) throw new Error('그사이 동작이 바뀌었습니다. 다시 읽고 저장해 주세요.')
   const azimuth = DIRECTION_AZIMUTH[request.direction]
@@ -36,18 +50,21 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   if (!(request.elevation >= ELEVATION_RANGE[0] && request.elevation <= ELEVATION_RANGE[1])) throw new Error('내려다보기는 0–90°입니다.')
   if (![1, 2, 4].includes(request.zoom)) throw new Error('배율은 1배, 2배, 4배입니다.')
   const motion = view.document as MotionDoc
-  const model = request.preview ? (await previews(lib)).find((p) => p.assetId === request.preview) : null
-  if (request.preview && !model) throw new Error('고른 캐릭터의 확정한 모형 판이 없습니다.')
+  const model = request.preview ? await previewVersion(lib, request.preview) : null
   if (model && model.fit.template !== motion.template) throw new Error('동작과 캐릭터 모형의 틀이 다릅니다.')
   const view3d = { azimuth, elevation: request.elevation }
-  // The character's own 04 canvas only in the view it was fitted in; other views get one box for every cut.
-  const own = model && model.fit.view.azimuth === azimuth && model.fit.view.elevation === request.elevation
+  // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
   const fit = model ? { ...model.fit, view: view3d } : previewFit(motion.template, view3d)
-  const result = motionSheet(motion, fit, request.direction, own ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
-  const chosen = await dialog.showOpenDialog({ title: 'PNG 시트를 저장할 폴더', properties: ['openDirectory', 'createDirectory'] })
-  const folder = chosen.filePaths[0]
-  if (chosen.canceled || !folder) return null
-  return { folder, files: await writeMotionSheet(folder, result), json: result.json }
+  const result = motionSheet(motion, fit, request.direction, model ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
+  let folder = request.folder
+  if (!folder) {
+    const chosen = await dialog.showOpenDialog({ title: 'PNG 시트를 저장할 폴더', properties: ['openDirectory', 'createDirectory'] })
+    folder = chosen.filePaths[0]
+    if (chosen.canceled || !folder) return null
+  }
+  const clashes = await sheetClashes(folder, result)
+  if (clashes.length && !request.replace) return { kind: 'clash', folder, files: clashes }
+  return { kind: 'saved', folder, files: await writeMotionSheet(folder, result), json: result.json, outside: result.outside.map((i) => i + 1) }
 }
 
 async function reply<T>(operation: () => Promise<T>) {

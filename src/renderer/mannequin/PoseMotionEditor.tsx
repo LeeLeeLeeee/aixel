@@ -10,10 +10,10 @@ import {
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
-import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetSaved } from '../../shared/mannequinLibrary'
+import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetClash, SheetSaved } from '../../shared/mannequinLibrary'
 import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import {
-  EASES, EASE_WORDS, MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
+  EASES, EASE_WORDS, MS_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
@@ -62,7 +62,8 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const [ring, setRing] = useState<string | null>(null)
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
   const [poseId, setPoseId] = useState<string | null>(null)
-  const [cutIndex, setCutIndex] = useState(0)
+  const [cutId, setCutId] = useState<string | null>(null)
+  const lastCut = useRef(0)
   const [playing, setPlaying] = useState(false)
   const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>({ direction: 'e', elevation: 0 })
   const [zoom, setZoom] = useState<1 | 2 | 4>(1)
@@ -71,6 +72,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [saved, setSaved] = useState<SheetSaved | null>(null)
   const [saveNote, setSaveNote] = useState<string | null>(null)
+  const [clash, setClash] = useState<SheetClash | null>(null)
   const [items, setItems] = useState<MannequinLibraryItem[]>([])
   const [setId, setSetId] = useState<string | null>(kind === 'poses' ? id : null)
   const [setView2, setSetView2] = useState<MannequinDocView | null>(null)
@@ -158,10 +160,16 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   // ── 지금 자세 ──
 
   const cuts = motion?.cuts ?? []
-  const cut = motion ? cuts[Math.min(cutIndex, cuts.length - 1)] ?? null : null
+  // The chosen cut is kept by id, so undo, redo and moves keep it; when it is gone, the cut now at its old place.
+  const foundCut = cuts.findIndex((c) => c.id === cutId)
+  const cutIndex = foundCut >= 0 ? foundCut : Math.max(0, Math.min(lastCut.current, cuts.length - 1))
+  lastCut.current = cutIndex
+  const pickCut = useCallback((i: number) => setCutId(motion?.cuts[i]?.id ?? null), [motion])
+  // A cut just added is picked before the saved document comes back: until then the old place stays chosen.
+  const cut = motion ? cuts[cutIndex] ?? null : null
   const isKey = !!(motion && cut && motion.keys[cut.id])
   const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
-  const current: MannequinPose = motion ? cutPose(motion, Math.min(cutIndex, cuts.length - 1)) : entry?.pose ?? {}
+  const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
   const editWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : playing ? '재생을 멈추면 고칠 수 있습니다.'
@@ -196,8 +204,10 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   latest.current = fit
   // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
   const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => cutPose(motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [motion, poseSet])
-  const own = !!previewModel && previewModel.fit.view.azimuth === view3d.azimuth && previewModel.fit.view.elevation === view3d.elevation
-  const frame = useMemo(() => sheetFrame(baseFit, [...allPoses, shown], own && previewModel ? previewModel.canvas : null), [baseFit, allPoses, shown, own, previewModel])
+  // A character's 모형 keeps its 04 canvas in every view. The frame depends on the poses only, not on the cut shown,
+  // so playback does not work it out again for every cut.
+  const frame = useMemo(() => sheetFrame(baseFit, preview ? [...allPoses, preview] : allPoses, previewModel?.canvas ?? null), [baseFit, allPoses, preview, previewModel])
+  const outsideCuts = motion ? frame.outside.filter((i) => i < motion.cuts.length).map((i) => i + 1) : []
 
   const selectedRef = useRef(selected)
   selectedRef.current = selected
@@ -317,16 +327,30 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
 
   // ── 재생 ──
 
+  // The cut on screen comes from the time since 재생 and each cut's start, so a late timer never pushes later cuts back.
+  const playFrom = useRef(0)
+  playFrom.current = cutIndex
   useEffect(() => {
     if (!playing || !motion) return
-    const at = Math.min(cutIndex, motion.cuts.length - 1)
-    const timer = window.setTimeout(() => {
-      if (at + 1 < motion.cuts.length) setCutIndex(at + 1)
-      else if (motion.loop) setCutIndex(0)
-      else setPlaying(false)
-    }, motion.cuts[at].ms)
+    const starts = cutStarts(motion.cuts)
+    const total = motionLength(motion.cuts)
+    const begin = performance.now() - starts[Math.min(playFrom.current, motion.cuts.length - 1)]
+    let timer = 0
+    const tick = (): void => {
+      const passed = performance.now() - begin
+      if (!motion.loop && passed >= total) {
+        setPlaying(false)
+        return
+      }
+      const t = passed % total
+      let at = motion.cuts.length - 1
+      while (at > 0 && starts[at] > t) at--
+      setCutId(motion.cuts[at].id)
+      timer = window.setTimeout(tick, Math.max(1, starts[at] + motion.cuts[at].ms - t))
+    }
+    tick()
     return () => window.clearTimeout(timer)
-  }, [playing, motion, cutIndex])
+  }, [playing, motion])
 
   // ── 값 칸 ──
 
@@ -481,15 +505,15 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   // ── 컷 띠와 키 칸 ──
 
   const cutWhy = busy ? '저장 중입니다.' : playing ? '재생을 멈추면 고칠 수 있습니다.' : null
-  const setCuts = (next: MotionDoc, reason: string, select?: number): void => {
+  const setCuts = (next: MotionDoc, reason: string, select?: string): void => {
     edit(next, reason)
-    if (select !== undefined) setCutIndex(select)
+    if (select !== undefined) setCutId(select)
   }
   const addCut = (): void => {
     if (!motion || !cut) return
     const added = { id: newCutId(motion.cuts), label: '', ms: cut.ms }
     const list = [...motion.cuts.slice(0, cutIndex + 1), added, ...motion.cuts.slice(cutIndex + 1)]
-    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 2} 더하기`, cutIndex + 1)
+    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 2} 더하기`, added.id)
   }
   const removeCut = (): void => {
     if (!motion || !cut) return
@@ -497,14 +521,14 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
     const keys = Object.fromEntries(Object.entries(motion.keys).filter(([k]) => k !== cut.id))
     // The new first cut keeps the pose it had, as a key.
     if (cutIndex === 0 && !keys[list[0].id]) keys[list[0].id] = { pose: cutPose(motion, 1), ease: motion.keys[cut.id]?.ease ?? 'step' }
-    setCuts({ ...motion, cuts: list, keys, hit: motion.hit?.cutId === cut.id ? null : motion.hit }, `컷 ${cutIndex + 1} 지우기`, Math.min(cutIndex, list.length - 1))
+    setCuts({ ...motion, cuts: list, keys, hit: motion.hit?.cutId === cut.id ? null : motion.hit }, `컷 ${cutIndex + 1} 지우기`, list[Math.min(cutIndex, list.length - 1)].id)
   }
   const moveCut = (by: -1 | 1): void => {
     if (!motion || !cut) return
     const to = cutIndex + by
     const list = [...motion.cuts]
     ;[list[cutIndex], list[to]] = [list[to], list[cutIndex]]
-    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 1}을 ${to + 1}번째로`, to)
+    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 1}을 ${to + 1}번째로`, cut.id)
   }
   const firstWhy = (to: number): string | null => {
     if (!motion) return null
@@ -532,7 +556,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
         const key = motion.keys[c.id]
         return (
           <button key={c.id} type="button" role="listitem" className="pm-cut" aria-pressed={i === cutIndex} aria-label={`컷 ${i + 1}`}
-            style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { setCutIndex(i); setPreview(null); setProblem(null) }}>
+            style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { pickCut(i); setPreview(null); setProblem(null) }}>
             <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
             <span className="pm-cut-line">{c.ms}ms · {key ? `키 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
@@ -567,15 +591,16 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
       <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
       <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
       <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
-      <span className="sc-footer-why">{keyWhy && isKey ? keyWhy : removeWhy ?? backWhy ?? forwardWhy ?? ''}</span>
+      <span className="sc-footer-why">{cutWhy ?? ([[isKey ? '키 풀기' : '키로 만들기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
+        .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
     </footer>
   ) : null
 
   const playRow = motion ? (
     <footer className="sc-footer pm-row">
       <button type="button" className="ed-btn-sm" disabled={busy || !!preview} onClick={() => { setPreview(null); setPlaying((p) => !p) }}>{playing ? '멈춤' : '재생'}</button>
-      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex === 0} onClick={() => setCutIndex((i) => i - 1)}>한 컷 뒤</button>
-      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex >= cuts.length - 1} onClick={() => setCutIndex((i) => i + 1)}>한 컷 앞</button>
+      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex === 0} onClick={() => pickCut(cutIndex - 1)}>한 컷 뒤</button>
+      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex >= cuts.length - 1} onClick={() => pickCut(cutIndex + 1)}>한 컷 앞</button>
       <OnOff label="반복" on={motion.loop} disabledWhy={cutWhy} set={(loop) => edit({ ...motion, loop }, loop ? '반복 켬' : '반복 끔')} />
       <span className="pm-play-state">{playing ? '재생 중' : '멈춤'} · 컷 {cutIndex + 1}/{cuts.length} · {cut?.ms ?? 0}ms · 전체 {motionLength(cuts)}ms</span>
     </footer>
@@ -584,17 +609,33 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   // ── PNG 시트 ──
 
   const sheetWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 먼저 저장해 주세요.' : null
-  const saveSheet = (): void => {
+  const saveSheet = (folder?: string): void => {
     if (!view || !motion) return
     setSaved(null)
     setSaveNote(null)
+    setClash(null)
     void perform(async () => {
-      const result = await window.aixelMannequinLibrary.saveSheet(root, id, { hash: view.hash, direction: sheetView.direction, elevation: sheetView.elevation, zoom, joints, preview: previewModel?.assetId ?? null })
+      const request = {
+        hash: view.hash, direction: sheetView.direction, elevation: sheetView.elevation, zoom, joints,
+        preview: previewModel ? { assetId: previewModel.assetId, version: previewModel.version } : null, ...(folder ? { folder, replace: true } : {})
+      }
+      const result = await window.aixelMannequinLibrary.saveSheet(root, id, request)
       if (!result.ok) throw new Error(result.error)
+      if (!result.value) return setSaveNote('저장을 그만뒀습니다.')
+      if (result.value.kind === 'clash') return setClash(result.value)
       setSaved(result.value)
-      setSaveNote(result.value ? null : '저장을 그만뒀습니다.')
     })
   }
+  // A clash answer is for one request: another view, zoom, model or edit has to ask again before replacing anything.
+  useEffect(() => setClash(null), [sheetView, zoom, joints, previewModel, view?.hash])
+  const clashFiles = (files: string[]): string => {
+    const cutFiles = files.filter((f) => f.includes('/'))
+    const named = files.filter((f) => !f.includes('/'))
+    return [...named, ...(cutFiles.length ? [`${cutFiles[0].split('/')[0]}/ 안 컷 PNG ${cutFiles.length}장`] : [])].join(', ')
+  }
+  const outsideWords = outsideCuts.length && previewModel
+    ? `컷 ${outsideCuts.join(', ')}이 ${previewModel.name}의 04 캔버스 ${previewModel.canvas.width}×${previewModel.canvas.height} 밖으로 나가 잘립니다.` : null
+  const savedWords = (s: SheetSaved): string => `저장함: ${s.folder} · ${s.files.length}개 파일${s.outside.length ? ` · 컷 ${s.outside.join(', ')}은 캔버스에서 잘림` : ''}`
   const viewRow = (
     <footer className="sc-footer pm-row">
       <span className="sc-footer-label">시점</span>
@@ -627,8 +668,12 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
         <button key={k} type="button" className="ed-btn-sm" aria-pressed={zoom === k} style={{ background: zoom === k ? '#404040' : 'transparent' }} onClick={() => setZoom(k)}>{k}배</button>
       ))}
       <OnOff label="관절 점" on={joints} set={setJoints} />
-      <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={saveSheet}>PNG로 저장</button>
-      <span className="sc-footer-why pm-saved">{sheetWhy ?? saveNote ?? (saved ? `저장함: ${saved.folder} · ${saved.files.length}개 파일` : `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`)}</span>
+      <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet()}>{clash ? '다른 폴더에 저장' : 'PNG로 저장'}</button>
+      {clash ? <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet(clash.folder)}>모두 바꾸기</button> : null}
+      <span className="sc-footer-why pm-saved" title={clash?.folder ?? saved?.folder}>{sheetWhy ?? saveNote
+        ?? (clash ? `「${clash.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? clash.folder}」 폴더에 같은 이름 시트가 있습니다. 「모두 바꾸기」를 누르면 ${clashFiles(clash.files)}을 지우고 새 시트로 바꿉니다.` : null)
+        ?? (saved ? savedWords(saved) : null)
+        ?? outsideWords ?? `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`}</span>
     </footer>
   ) : null
 

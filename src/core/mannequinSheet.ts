@@ -2,7 +2,7 @@
  * M10b 「PNG로 저장」: a motion played from one direction, saved as a sheet (cuts left to right), one PNG per cut and
  * a JSON of cut order, ms, canvas and ground. A check and scratch picture only: it never goes into the game bundle.
  */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MannequinFit } from '../shared/mannequin'
 import { cutPose, type MotionDoc } from '../shared/mannequinMotion'
@@ -25,6 +25,8 @@ export interface MotionSheet {
   sheet: Buffer
   cuts: Buffer[]
   json: SheetJson
+  /** Cuts (0-based) that reach past the character's 04 canvas and are cut off. */
+  outside: number[]
 }
 
 /** `fit.view` is the direction drawn; `canvas` is the character's 04 canvas when `fit` is its own 모형 in its view. */
@@ -49,17 +51,54 @@ export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: str
       frameWidth: fw, frameHeight: fh,
       ground: { x: frame.fit.ground.x * zoom, y: frame.fit.ground.y * zoom },
       loop: motion.loop, scale: frame.fit.scale * zoom, zoom
-    }
+    },
+    outside: frame.outside
   }
 }
 
-/** Writes `<name>-<dir>.png`, `<name>-<dir>/<cut number>.png` and `<name>-<dir>.json` into `folder`. */
+const CUT_FILE = /^\d+\.png$/
+
+function sheetBase(json: SheetJson): string {
+  return `${json.motion.replace(/[\\/:*?"<>|]/g, '_')}-${json.direction}`
+}
+
+async function exists(path: string): Promise<boolean> {
+  return stat(path).then(() => true, () => false)
+}
+
+/**
+ * The files of an earlier sheet of the same name in `folder` that saving `result` there would replace (sheet, JSON,
+ * numbered cut PNGs), relative to `folder`; empty when there is none.
+ */
+export async function sheetClashes(folder: string, result: MotionSheet): Promise<string[]> {
+  const base = sheetBase(result.json)
+  const found = (await Promise.all([`${base}.png`, `${base}.json`].map(async (name) => ((await exists(join(folder, name))) ? [name] : [])))).flat()
+  const cuts = await readdir(join(folder, base)).catch(() => [] as string[])
+  return [...found, ...cuts.filter((f) => CUT_FILE.test(f)).sort((a, b) => parseInt(a) - parseInt(b)).map((f) => `${base}/${f}`)]
+}
+
+/**
+ * Writes `<name>-<dir>.png`, `<name>-<dir>/<cut number>.png` and `<name>-<dir>.json` into `folder` as one set: the new
+ * files are written beside it first, then every numbered cut PNG of an earlier sheet goes (so no old cut stays among
+ * the new ones) and the new files take their names. Other files in the cut folder are left alone.
+ */
 export async function writeMotionSheet(folder: string, result: MotionSheet): Promise<string[]> {
-  const base = `${result.json.motion.replace(/[\\/:*?"<>|]/g, '_')}-${result.json.direction}`
-  await mkdir(join(folder, base), { recursive: true })
-  const files = [join(folder, `${base}.png`), ...result.cuts.map((_, i) => join(folder, base, `${i + 1}.png`)), join(folder, `${base}.json`)]
-  await writeFile(files[0], result.sheet)
-  for (const [i, png] of result.cuts.entries()) await writeFile(files[i + 1], png)
-  await writeFile(files.at(-1)!, `${JSON.stringify(result.json, null, 2)}\n`)
-  return files
+  const base = sheetBase(result.json)
+  const staging = join(folder, `.${base}.saving-${process.pid}-${Date.now()}`)
+  await mkdir(staging, { recursive: true })
+  try {
+    await writeFile(join(staging, 'sheet.png'), result.sheet)
+    for (const [i, png] of result.cuts.entries()) await writeFile(join(staging, `${i + 1}.png`), png)
+    await writeFile(join(staging, 'sheet.json'), `${JSON.stringify(result.json, null, 2)}\n`)
+    const cutDir = join(folder, base)
+    await mkdir(cutDir, { recursive: true })
+    for (const old of (await readdir(cutDir)).filter((f) => CUT_FILE.test(f))) await rm(join(cutDir, old))
+    const files = [join(folder, `${base}.png`), ...result.cuts.map((_, i) => join(cutDir, `${i + 1}.png`)), join(folder, `${base}.json`)]
+    for (const [i] of result.cuts.entries()) await rename(join(staging, `${i + 1}.png`), files[i + 1])
+    await rename(join(staging, 'sheet.png'), files[0])
+    await rename(join(staging, 'sheet.json'), files.at(-1)!)
+    return files
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
 }

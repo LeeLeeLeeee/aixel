@@ -51,8 +51,12 @@ export interface SheetRequest {
   elevation: number
   zoom: 1 | 2 | 4
   joints: boolean
-  /** A character's 모형 (its scale, ground and 04 canvas in its own view); null for the template's own body. */
-  preview: string | null
+  /** A character's 모형 (its scale, ground and 04 canvas in every view); null for the template's own body. */
+  preview: { assetId: string; version: number } | null
+  /** The folder chosen after an earlier answer was a clash; absent to ask for one. */
+  folder?: string
+  /** With `folder`: replace the earlier sheet of the same name there, as one set. */
+  replace?: boolean
 }
 
 /** The JSON written next to the sheet. Sizes and points are in the saved PNG's pixels. */
@@ -71,9 +75,19 @@ export interface SheetJson {
 }
 
 export interface SheetSaved {
+  kind: 'saved'
   folder: string
   files: string[]
   json: SheetJson
+  /** Cut numbers (1-based) cut off at the character's 04 canvas. */
+  outside: number[]
+}
+
+/** Nothing written: `folder` already holds a sheet of this name, and these files (relative to it) would be replaced. */
+export interface SheetClash {
+  kind: 'clash'
+  folder: string
+  files: string[]
 }
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -84,8 +98,8 @@ export interface AixelMannequinLibraryApi {
   open(root: string, kind: MannequinDocKind, id: string): Promise<Reply<MannequinDocView>>
   act(root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<Reply<MannequinDocView>>
   previews(root: string): Promise<Reply<PreviewModel[]>>
-  /** Asks for a folder; null value when the person closed the dialog. */
-  saveSheet(root: string, id: string, request: SheetRequest): Promise<Reply<SheetSaved | null>>
+  /** Asks for a folder (unless `request.folder`); null value when the person closed the dialog. */
+  saveSheet(root: string, id: string, request: SheetRequest): Promise<Reply<SheetSaved | SheetClash | null>>
 }
 
 export const MANNEQUIN_LIBRARY_IPC = {
