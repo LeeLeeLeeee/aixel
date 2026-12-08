@@ -20,7 +20,5 @@ export function sceneOutputChange(previous: SceneDocument, next: SceneDocument) 
   const after = next.render
   if (!before || !after || before.settingsHash !== after.settingsHash || before.takeId !== after.takeId ||
       hashJson(before.input) !== hashJson(after.input)) return
-  const pictures = (render: NonNullable<SceneDocument['render']>) =>
-    render.pictureSet.directions.map(({ id, frames }) => [id, frames.map(({ blob }) => blob.hash)])
-  if (hashJson(pictures(before)) !== hashJson(pictures(after))) return 'same-settings-rerender' as const
+  if (before.pictureSetHash !== after.pictureSetHash) return 'same-settings-rerender' as const
 }

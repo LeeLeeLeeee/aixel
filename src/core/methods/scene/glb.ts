@@ -1,3 +1,5 @@
+import { Box3, Matrix4, Quaternion, Vector3 } from 'three'
+import type { SceneVec3 } from '../../../shared/scene'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import { decodePng } from '../../png'
 
@@ -9,9 +11,11 @@ const COMPONENTS = new Map([[5120, 1], [5121, 1], [5122, 2], [5123, 2], [5125, 4
 const JPEG_SIZE = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf])
 type Entry = Record<string, unknown>
 
+export interface SceneBounds { min: SceneVec3; max: SceneVec3 }
+
 export interface SceneModelInfo {
   defaultScene: number
-  scenes: { name: string; triangles: number }[]
+  scenes: { name: string; triangles: number; bounds: SceneBounds | null }[]
   materials: { name: string; unlit: boolean }[]
   clips: { name: string; durationMs: number }[]
 }
@@ -82,7 +86,7 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
         previous = at
       }
     }
-    return { count, type, component, view, patches }
+    return { count, type, component, view, patches, min: row.min, max: row.max }
   })
 
   let texels = 0
@@ -117,14 +121,46 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
     return { name: name(row, '재질', i), unlit: extensions.KHR_materials_unlit !== undefined }
   })
 
+  const positionBounds = new Map<number, Box3>()
+  function boundsForPosition(ref: number): Box3 {
+    const cached = positionBounds.get(ref)
+    if (cached) return cached
+    const { min, max, count, view, patches } = accessors[ref]
+    const bounds = new Box3()
+    if (min !== undefined || max !== undefined) {
+      bounds.set(new Vector3().fromArray(numericTuple(min, 3, '도형 위치 최솟값')), new Vector3().fromArray(numericTuple(max, 3, '도형 위치 최댓값')))
+      if (bounds.isEmpty()) throw new Error('도형 위치의 최솟값이 최댓값보다 큽니다.')
+    } else {
+      // Some older exports omit required bounds. Read only this accessor to recover them.
+      if (count > 3 * MAX_TRIANGLES) throw new Error('도형 위치 자료가 너무 많습니다.')
+      const point = new Vector3()
+      let nextPatch = 0
+      for (let i = 0; i < count; i++) {
+        const patch = patches && nextPatch < patches.amount && sparseIndex(patches, nextPatch) === i
+        const source = patch ? patches.values : view
+        const offset = source ? source.start + (patch ? nextPatch : i) * source.stride : 0
+        if (patch) nextPatch++
+        if (source) {
+          point.set(source.bytes.readFloatLE(offset), source.bytes.readFloatLE(offset + 4), source.bytes.readFloatLE(offset + 8))
+          if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) throw new Error('도형 위치는 유한한 수여야 합니다.')
+        } else point.set(0, 0, 0)
+        bounds.expandByPoint(point)
+      }
+    }
+    positionBounds.set(ref, bounds)
+    return bounds
+  }
+
   const meshes = records(json.meshes, '메시').map((row) => {
     let triangles = 0
+    const bounds = new Box3()
     const primitives = records(row.primitives, '메시 도형')
     if (!primitives.length) throw new Error('메시에 도형이 없습니다.')
     for (const primitive of primitives) {
       const attributes = asRecord(primitive.attributes, '도형 속성')
-      const position = accessors[index(attributes.POSITION, accessors, '도형 위치')]
-      if (position.type !== 'VEC3') throw new Error('도형 위치에 3축 좌표가 필요합니다.')
+      const positionRef = index(attributes.POSITION, accessors, '도형 위치')
+      const position = accessors[positionRef]
+      if (position.type !== 'VEC3' || position.component !== 5126) throw new Error('도형 위치에 3축 실수 좌표가 필요합니다.')
       for (const ref of Object.values(attributes)) {
         if (accessors[index(ref, accessors, '도형 속성')].count !== position.count) throw new Error('도형의 위치와 속성 자료 수가 다릅니다.')
       }
@@ -143,8 +179,9 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
       }
       triangles += mode === 4 ? count / 3 : mode >= 5 ? count - 2 : 0
       checkTriangles(triangles)
+      if (mode >= 4) bounds.union(boundsForPosition(positionRef))
     }
-    return triangles
+    return { triangles, bounds }
   })
 
   const nodes = records(json.nodes, '노드')
@@ -174,9 +211,16 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
       return child
     })
   })
+  const worldMatrices: (Matrix4 | undefined)[] = new Array(nodes.length)
   let visited = 0
   for (let i = 0; i < nodes.length; i++) {
-    if (parents[i] === undefined) walk([i], children, () => { visited++ })
+    if (parents[i] !== undefined) continue
+    walk([i], children, (node) => {
+      const local = nodeMatrix(nodes[node])
+      const parent = parents[node]
+      worldMatrices[node] = parent === undefined ? local : local.premultiply(worldMatrices[parent]!)
+      visited++
+    })
   }
   if (visited !== nodes.length) throw new Error('장면 노드에 순환 참조가 있습니다.')
 
@@ -184,12 +228,16 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
     const roots = entries(row.nodes, '장면 뿌리 노드').map((ref) => index(ref, nodes, '장면 뿌리 노드'))
     if (roots.some((root) => parents[root] !== undefined) || new Set(roots).size !== roots.length) throw new Error('장면 뿌리 노드가 중복되거나 부모가 있습니다.')
     let triangles = 0
+    const bounds = new Box3()
+    const box = new Box3()
     walk(roots, children, (node) => {
       const mesh = nodes[node].mesh
-      if (typeof mesh === 'number') triangles += meshes[mesh]
+      if (typeof mesh !== 'number') return
+      triangles += meshes[mesh].triangles
       checkTriangles(triangles)
+      bounds.union(box.copy(meshes[mesh].bounds).applyMatrix4(worldMatrices[node]!))
     })
-    return { name: name(row, '장면', i), triangles }
+    return { name: name(row, '장면', i), triangles, bounds: bounds.isEmpty() ? null : { min: bounds.min, max: bounds.max } }
   })
   const defaultScene = index(json.scene ?? 0, scenes, '기본 장면')
   const clips = records(json.animations, '클립').map((row, i) => {
@@ -276,19 +324,43 @@ function imageSize(bytes: Buffer, mime: unknown): { width: number; height: numbe
   if (mime === 'image/jpeg' && bytes.length >= 4 && bytes.readUInt16BE(0) === 0xffd8 &&
       bytes.readUInt16BE(bytes.length - 2) === 0xffd9) {
     let offset = 2
+    let size: { width: number; height: number } | undefined
     while (offset + 3 < bytes.length && bytes[offset++] === 0xff) {
       while (bytes[offset] === 0xff) offset++
       const marker = bytes[offset++]
-      if (offset + 2 > bytes.length || marker === 0xd9 || marker === 0xda) break
+      if (offset + 2 > bytes.length || marker === 0xd9) break
       const length = bytes.readUInt16BE(offset)
       if (length < 2 || offset + length > bytes.length) break
+      if (marker === 0xda) {
+        const components = bytes[offset + 2]
+        if (size && components > 0 && length === 6 + 2 * components && offset + length < bytes.length - 2) return size
+        break
+      }
       if (JPEG_SIZE.has(marker) && length >= 8) {
-        return { width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3) }
+        size = { width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3) }
       }
       offset += length
     }
   }
   throw new Error('GLB 텍스처의 PNG 또는 JPEG 머리를 읽을 수 없습니다.')
+}
+
+function numericTuple(value: unknown, count: number, label: string): number[] {
+  const values = asArray(value, label)
+  if (values.length !== count || !values.every((number) => typeof number === 'number' && Number.isFinite(number))) {
+    throw new Error(`${label}: 유한한 수 ${count}개가 필요합니다.`)
+  }
+  return values as number[]
+}
+
+function nodeMatrix(node: Entry): Matrix4 {
+  const matrix = new Matrix4()
+  if (node.matrix !== undefined) return matrix.fromArray(numericTuple(node.matrix, 16, '노드 행렬'))
+  return matrix.compose(
+    new Vector3().fromArray(numericTuple(node.translation ?? [0, 0, 0], 3, '노드 위치')),
+    new Quaternion().fromArray(numericTuple(node.rotation ?? [0, 0, 0, 1], 4, '노드 회전')),
+    new Vector3().fromArray(numericTuple(node.scale ?? [1, 1, 1], 3, '노드 크기'))
+  )
 }
 
 function entries(value: unknown, label: string): unknown[] {

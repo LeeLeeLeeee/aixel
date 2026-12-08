@@ -23,23 +23,37 @@ function cutId(cut: SceneCutKey): string {
   return `${cut.direction}/${cut.frame}`
 }
 
-export function checkScenePng(png: Uint8Array, settings: SceneRenderSettings, cut: SceneCutKey, projection: SceneProjection): SceneCheck[] {
+class ScenePngError extends Error {
+  constructor(readonly id: string, message: string) { super(message) }
+}
+
+export function readScenePng(png: Uint8Array, { width, height }: SceneRenderSettings['canvas']) {
   const bytes = Buffer.isBuffer(png) ? png : Buffer.from(png)
+  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+      bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
+      bytes[24] !== 8 || bytes[25] !== 6) {
+    throw new ScenePngError('png-format', '8비트 RGBA PNG를 읽을 수 없습니다.')
+  }
+  if (bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) {
+    throw new ScenePngError('png-size', `PNG 크기는 ${width}×${height}px이어야 합니다.`)
+  }
+  try {
+    return decodePng(bytes)
+  } catch {
+    throw new ScenePngError('png-decode', 'PNG를 읽을 수 없습니다.')
+  }
+}
+
+export function checkScenePng(png: Uint8Array, settings: SceneRenderSettings, cut: SceneCutKey, projection: SceneProjection): SceneCheck[] {
   const { width, height } = settings.canvas
   const checks: SceneCheck[] = []
   const add = (id: string, text: string, marks?: SceneCheck['marks']) => checks.push(problem(id, text, cut, marks))
-  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
-      bytes[24] !== 8 || bytes[25] !== 6) {
-    return [problem('png-format', '8비트 RGBA PNG를 읽을 수 없습니다.', cut)]
-  }
-  if (bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) {
-    return [problem('png-size', `PNG 크기는 ${width}×${height}px이어야 합니다.`, cut)]
-  }
   let data: Uint8Array
   try {
-    data = decodePng(bytes).data
-  } catch {
-    return [problem('png-decode', 'PNG를 읽을 수 없습니다.', cut)]
+    data = readScenePng(png, settings.canvas).data
+  } catch (error) {
+    if (!(error instanceof ScenePngError)) throw error
+    return [problem(error.id, error.message, cut)]
   }
   const alpha = { left: width, top: height, right: 0, bottom: 0 }
   let nonBlackTransparent = false
@@ -55,19 +69,26 @@ export function checkScenePng(png: Uint8Array, settings: SceneRenderSettings, cu
     alpha.right = Math.max(alpha.right, x + 1)
     alpha.bottom = Math.max(alpha.bottom, y + 1)
   }
-  const { bounds, depthClipped, anchor } = projection
-  const validBounds = bounds.left < bounds.right && bounds.top < bounds.bottom
   const visible = alpha.right > alpha.left && alpha.bottom > alpha.top
   if (!visible) add('png-empty', 'PNG에 보이는 픽셀이 없습니다.')
   if (nonBlackTransparent) add('png-alpha', '투명 픽셀의 RGB가 0이어야 합니다.')
+  return checks.concat(checkProjection(settings, cut, projection, visible ? alpha : undefined))
+}
+
+function checkProjection(settings: SceneRenderSettings, cut: SceneCutKey, projection: SceneProjection, alpha?: SceneProjection['bounds']): SceneCheck[] {
+  const { width, height } = settings.canvas
+  const checks: SceneCheck[] = []
+  const add = (id: string, text: string, marks?: SceneCheck['marks']) => checks.push(problem(id, text, cut, marks))
+  const { bounds, depthClipped, anchor } = projection
+  const validBounds = bounds.left < bounds.right && bounds.top < bounds.bottom
   if (!validBounds) add('projection-bounds', '투영 범위가 비었거나 좌우·상하가 뒤바뀌었습니다.')
   if (depthClipped) add('projection-depth', '카메라 깊이 범위에서 모델이 잘립니다.')
 
   const { margin } = settings
-  const left = Math.min(validBounds ? bounds.left : Infinity, visible ? alpha.left : Infinity)
-  const top = Math.min(validBounds ? bounds.top : Infinity, visible ? alpha.top : Infinity)
-  const right = Math.max(validBounds ? bounds.right : -Infinity, visible ? alpha.right : -Infinity)
-  const bottom = Math.max(validBounds ? bounds.bottom : -Infinity, visible ? alpha.bottom : -Infinity)
+  const left = Math.min(validBounds ? bounds.left : Infinity, alpha?.left ?? Infinity)
+  const top = Math.min(validBounds ? bounds.top : Infinity, alpha?.top ?? Infinity)
+  const right = Math.max(validBounds ? bounds.right : -Infinity, alpha?.right ?? -Infinity)
+  const bottom = Math.max(validBounds ? bounds.bottom : -Infinity, alpha?.bottom ?? -Infinity)
   const sides = [
     { fails: left < margin.left - 1e-6, name: '왼쪽', mark: { x: 0, y: 0, width: Math.max(1, margin.left), height } },
     { fails: top < margin.top - 1e-6, name: '위쪽', mark: { x: 0, y: 0, width, height: Math.max(1, margin.top) } },
@@ -83,7 +104,7 @@ export function checkScenePng(png: Uint8Array, settings: SceneRenderSettings, cu
   return checks
 }
 
-export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext): Promise<SceneCheck[]> {
+export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext, { pngs = false } = {}): Promise<SceneCheck[]> {
   const checks: SceneCheck[] = []
   try {
     const info = await inspectSceneModel(doc, ctx.blobs)
@@ -121,10 +142,10 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext)
   if (take && requiredKind && take.kind !== requiredKind) {
     checks.push(problem('render-take-kind', requiredKind === 'still' ? '04에는 정지 계획을 렌더해 주세요.' : '05에는 동작 계획을 렌더해 주세요.'))
   }
-  return checks.concat(await checkRender(doc, ctx))
+  return checks.concat(await checkSceneRenderProvenance(doc, ctx), await checkRender(doc, ctx, pngs))
 }
 
-async function checkRender(doc: SceneDocument, ctx: MethodContext): Promise<SceneCheck[]> {
+export async function checkSceneRenderProvenance(doc: SceneDocument, ctx: MethodContext): Promise<SceneCheck[]> {
   const render = doc.render!
   const { pictureSet: set, input } = render
   const checks: SceneCheck[] = []
@@ -144,6 +165,14 @@ async function checkRender(doc: SceneDocument, ctx: MethodContext): Promise<Scen
       add('render-input', `렌더의 03 입력 판을 확인해 주세요. ${explanation(error)}`)
     }
   }
+  return checks
+}
+
+async function checkRender(doc: SceneDocument, ctx: MethodContext, pngs: boolean): Promise<SceneCheck[]> {
+  const render = doc.render!
+  const set = render.pictureSet
+  const checks: SceneCheck[] = []
+  const add = (id: string, text: string, cut?: SceneCutKey) => checks.push(problem(id, text, cut))
   const take = doc.takes.find(({ id }) => id === render.takeId)
   if (!take) {
     add('render-take', '렌더한 계획을 현재 장면에서 찾을 수 없습니다.')
@@ -183,6 +212,10 @@ async function checkRender(doc: SceneDocument, ctx: MethodContext): Promise<Scen
         add('frame-timing', `찍은 시각(${expected.takenAtMs ?? '기본 자세'}) 또는 재생 시간(${expected.durationMs}ms)이 계획과 다릅니다.`, cut)
       }
       if (!projection) continue
+      if (!pngs) {
+        checks.push(...checkProjection(renderSettings, cut, projection))
+        continue
+      }
       try {
         checks.push(...checkScenePng(await ctx.blobs.get(png.blob), renderSettings, cut, projection))
       } catch (error) {

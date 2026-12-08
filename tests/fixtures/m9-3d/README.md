@@ -19,4 +19,4 @@ python3 tests/fixtures/m9-3d/embed-kenney.py kenney_blocky-characters_20.zip /tm
 cmp /tmp/Kenney-character-a.glb tests/fixtures/m9-3d/Kenney-character-a.glb
 ```
 
-탑다운 시험은 Kenney의 기준 방향 `e`에서 시작합니다. 쿼터뷰는 Fox의 장면 배율을 `0.01`로 저장하고 기준 방향 `se`에서 시작합니다. Fox의 정지는 `Survey`, 동작은 `Walk`의 시각을 고릅니다. Fox를 받는 픽셀 캐릭터에는 네발짐승 뼈대를 고릅니다. 그림 검토에서 볼 특징은 [M9 약속 8절](../../../docs/contracts/m9-3d.md#8-시험-자료와-구현-조각)을 따릅니다.
+탑다운 시험은 Kenney의 정면 `s`를 고릅니다. 쿼터뷰 시험은 Fox의 기준 방향 `se`를 씁니다. 두 모델의 배율과 기본 카메라는 가져올 때 GLB 위치 범위에서 정합니다. Fox의 정지는 `Survey`, 동작은 `Walk`의 시각을 고릅니다. Fox를 받는 픽셀 캐릭터에는 네발짐승 뼈대를 고릅니다. 그림 검토에서 볼 특징은 [M9 약속 8절](../../../docs/contracts/m9-3d.md#8-시험-자료와-구현-조각)을 따릅니다.

@@ -1,8 +1,8 @@
-import { open } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import {
   SCENE_DIRECTIONS, SCENE_METHOD, SCENE_STAGES,
-  type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneTake, type SceneView
+  type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneRenderSettings, type SceneTake, type SceneView
 } from '../../../shared/scene'
 import { createAsset, type AssetHandle } from '../../asset'
 import type { BlobStore } from '../../blobs'
@@ -10,7 +10,7 @@ import { readProfile, type Library } from '../../library'
 import { documentHash, StageStore } from '../../stage'
 import { sceneModelChange } from './changes'
 import { parseSceneDocument } from './document'
-import { inspectGlb, MAX_GLB_BYTES, type SceneModelInfo } from './glb'
+import { inspectGlb, MAX_GLB_BYTES, type SceneBounds, type SceneModelInfo } from './glb'
 
 export interface SceneImportRequest {
   file: string
@@ -19,7 +19,7 @@ export interface SceneImportRequest {
 }
 
 const AZIMUTH: Record<SceneDirectionId, number> = {
-  e: 0, se: 45, s: 90, sw: 135, w: 180, nw: 225, n: 270, ne: 315, single: 0
+  s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315, single: 0
 }
 const ELEVATION: Record<SceneView, number> = { 'top-down': 50, quarter: 30, side: 0 }
 
@@ -33,13 +33,60 @@ export function sceneCameraPreset(view: SceneView, eightDirections = false): Sce
   }
 }
 
+function fitSceneCamera(view: SceneView, bounds: SceneBounds | null, output: SceneRenderSettings) {
+  const camera = sceneCameraPreset(view)
+  const ground = { x: 0, y: 0, z: 0 }
+  if (!bounds) return { scale: 1, ground, camera }
+  const { min, max } = bounds
+  const longest = Math.max(max.x - min.x, max.y - min.y, max.z - min.z)
+  if (!longest) return { scale: 1, ground, camera }
+  const scale = 1 / longest
+  ground.x = (min.x + max.x) * scale / 2
+  ground.y = min.y * scale
+  ground.z = (min.z + max.z) * scale / 2
+  camera.target = { ...ground, y: (min.y + max.y) * scale / 2 }
+
+  // Orthographic rendering lands the ground at the output anchor. Fit both sides of that anchor.
+  const { canvas, anchor, margin } = output
+  const availableX = Math.min(anchor.x - margin.left, canvas.width - margin.right - anchor.x)
+  const availableTop = anchor.y - margin.top
+  const availableBottom = canvas.height - margin.bottom - anchor.y
+  const halfX = (max.x - min.x) * scale / 2
+  const halfZ = (max.z - min.z) * scale / 2
+  const height = (max.y - min.y) * scale
+  const span = Math.max(...sceneCameraPreset(view, true).directions.map(({ azimuthDeg, elevationDeg }) => {
+    const azimuth = azimuthDeg * Math.PI / 180
+    const elevation = elevationDeg * Math.PI / 180
+    const right = Math.abs(Math.cos(azimuth)) * halfX + Math.abs(Math.sin(azimuth)) * halfZ
+    const down = Math.sin(elevation) * (Math.abs(Math.sin(azimuth)) * halfX + Math.abs(Math.cos(azimuth)) * halfZ)
+    const up = down + Math.cos(elevation) * height
+    return canvas.height * Math.max(right / availableX, up / availableTop, down / availableBottom)
+  }))
+  camera.projection = { kind: 'orthographic', span: span * 1.12 }
+  return { scale, ground, camera }
+}
+
 function openScene(info: SceneModelInfo, index: number): void {
   if (!info.scenes[index]?.triangles) throw new Error(`장면 ${index + 1}에 그릴 삼각형 메시가 없습니다.`)
 }
 
+const modelInfoCache = new Map<string, { stamp: string; info: Promise<SceneModelInfo> }>()
+
 export async function inspectSceneModel(doc: SceneDocument, blobs: BlobStore): Promise<SceneModelInfo> {
+  const ref = doc.model.blob
+  const file = blobs.path(ref)
   try {
-    const info = inspectGlb(await blobs.get(doc.model.blob))
+    const fileStat = await stat(file, { bigint: true })
+    const stamp = `${fileStat.ino}/${fileStat.size}/${fileStat.mtimeNs}/${fileStat.ctimeNs}`
+    let entry = modelInfoCache.get(file)
+    if (entry?.stamp !== stamp) {
+      const info = blobs.get(ref).then((bytes) => inspectGlb(bytes))
+      entry = { stamp, info }
+      modelInfoCache.set(file, entry)
+      info.catch(() => { if (modelInfoCache.get(file)?.info === info) modelInfoCache.delete(file) })
+      if (modelInfoCache.size > 32) modelInfoCache.delete(modelInfoCache.keys().next().value!)
+    }
+    const info = await entry.info
     openScene(info, doc.model.sceneIndex)
     return info
   } catch (error) {
@@ -117,19 +164,21 @@ export async function importScene(lib: Library, { file, name, profileId }: Scene
     ...(profile && { profile: { gameId: profile.gameId, version: profile.version } })
   }, async (asset) => {
     const stored = await asset.blobs.put(bytes, 'glb')
+    const renderSettings = {
+      canvas: { width: 128, height: 128 }, margin: { top: 4, right: 4, bottom: 4, left: 4 },
+      anchor: { x: 64, y: 100 }, outline: false, toon: false
+    }
+    const { scale, ground, camera } = fitSceneCamera(view, info.scenes[info.defaultScene].bounds, renderSettings)
     const doc = parseSceneDocument({
       schemaVersion: 1,
       model: {
-        blob: { hash: stored.hash, ext: 'glb' }, sceneIndex: info.defaultScene, scale: 1,
-        rotation: { x: 0, y: 0, z: 0 }, ground: { x: 0, y: 0, z: 0 }
+        blob: { hash: stored.hash, ext: 'glb' }, sceneIndex: info.defaultScene, scale,
+        rotation: { x: 0, y: 0, z: 0 }, ground
       },
       materials: [],
       lighting: { key: { azimuthDeg: 35, elevationDeg: 55, color: '#ffffff', intensity: 2 }, ambientIntensity: 0.7 },
-      camera: sceneCameraPreset(view),
-      renderSettings: {
-        canvas: { width: 128, height: 128 }, margin: { top: 4, right: 4, bottom: 4, left: 4 },
-        anchor: { x: 64, y: 100 }, outline: false, toon: false
-      },
+      camera,
+      renderSettings,
       takes: [defaultStill()],
       render: null
     })

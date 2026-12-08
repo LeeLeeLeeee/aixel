@@ -3,8 +3,10 @@ import type { StageDef } from '../../../shared/stages'
 import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext } from '../../method'
 import { StageStore } from '../../stage'
+import { asRecord } from '../../json'
+import { assertSceneAiChange, assertSceneAiPaths } from './allowedEdits'
 import { applySceneChange } from './changes'
-import { checkSceneDocument } from './checks'
+import { checkSceneDocument, checkSceneRenderProvenance } from './checks'
 import { parseSceneDocument, sceneSettingsHash } from './document'
 import { copySceneInput, sceneOutputChange } from './upstream'
 import { readScenePreview } from './preview'
@@ -18,10 +20,6 @@ const stages: StageDef[] = [
   { id: motion, label: '05 동작', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null }
 ]
 
-async function sceneBlockers(doc: SceneDocument, ctx: MethodContext): Promise<string[]> {
-  return (await checkSceneDocument(doc, ctx)).filter(({ level }) => level === 'block').map(({ text }) => text)
-}
-
 export const sceneMethod: DrawingMethod<SceneDocument> = {
   id: SCENE_METHOD,
   label: '3D',
@@ -31,12 +29,12 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
   versionDocument: (doc) => doc,
   typedEdits: true,
   applyChange: applySceneChange,
-  stageChecks: checkSceneDocument,
+  stageChecks: (doc, ctx) => checkSceneDocument(doc, ctx),
   stageView: (doc) => ({ scene: { settingsHash: sceneSettingsHash(doc) } }),
   copyInput: copySceneInput,
   outputChange: sceneOutputChange,
   async commitBlockers(doc, ctx) {
-    const blockers = await sceneBlockers(doc, ctx)
+    const blockers = (await checkSceneDocument(doc, ctx, { pngs: true })).filter(({ level }) => level === 'block').map(({ text }) => text)
     if (doc.render && ctx.stage && (ctx.stage.id === render || ctx.stage.id === motion)) {
       const draft = await new StageStore<SceneDocument>(ctx.stage.asset, ctx.stage.id).readDraft()
       const pins = draft.origin?.inputs
@@ -59,8 +57,8 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
   },
   async output(doc, ctx) {
     if (!doc.render || ctx.stage?.id !== render) throw new Error('다른 에셋에서 쓸 04 렌더 세트를 먼저 확정해 주세요.')
-    const blockers = await sceneBlockers(doc, ctx)
-    if (blockers.length) throw new Error(blockers[0])
+    const [blocker] = await checkSceneRenderProvenance(doc, ctx)
+    if (blocker) throw new Error(blocker.text)
     return { shape: 'picture-set', set: doc.render.pictureSet }
   },
   async exportFiles() {
@@ -71,5 +69,21 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
 /** Installs the method-owned script and AI adapters when their host starts. */
 export function registerSceneWorkflow(hooks: Pick<DrawingMethod<SceneDocument>, 'stageScript' | 'runs'>): void {
   if (hooks.stageScript) sceneMethod.stageScript = hooks.stageScript
-  if (hooks.runs) sceneMethod.runs = hooks.runs
+  const runs = hooks.runs
+  if (!runs) return
+  sceneMethod.runs = {
+    ...runs,
+    async take(base, ai, mine, detail, ctx) {
+      const scope = asRecord(ctx.scope, '3D 실행 범위')
+      if (scope.kind !== 'scene-edit') throw new Error('3D 값 편집 실행의 결과만 받아 주세요.')
+      const stageId = ctx.run.target.stageId
+      const paths = assertSceneAiPaths(scope.paths, stageId)
+      assertSceneAiChange(base, ai, stageId, paths)
+      const edits = await runs.take(base, ai, mine, detail, ctx)
+      let merged = mine
+      for (const edit of edits) merged = (await applySceneChange(merged, edit, ctx, 'forward')).doc
+      assertSceneAiChange(mine, merged, stageId, paths)
+      return edits
+    }
+  }
 }
