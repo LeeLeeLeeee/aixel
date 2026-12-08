@@ -311,7 +311,9 @@ interface BodyChoice {
 }
 
 function bodyChoices(bodies: BodyPlanList | null): BodyChoice[] {
-  const plans = (bodies?.items ?? []).filter((item) => item.version !== null && !item.problem && item.id !== 'humanoid' && item.id !== 'quadruped')
+  // 리뷰 2, 7: the newest confirmed version that reads, by its own name (not the draft's).
+  const plans = (bodies?.items ?? []).flatMap((item) => (item.version !== null && item.confirmed && item.id !== 'humanoid' && item.id !== 'quadruped'
+    ? [{ ...item, version: item.version, label: item.confirmed.label, parts: item.confirmed.parts }] : []))
   return [
     { value: '', label: '부위 리그 없음', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다.' },
     { value: 'biped', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
@@ -319,7 +321,7 @@ function bodyChoices(bodies: BodyPlanList | null): BodyChoice[] {
     ...plans.map((item): BodyChoice => ({
       value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} v${item.version} (라이브러리)`,
       hint: `${item.label} 몸 틀 v${item.version}, 부위 ${item.parts}개입니다. 리그는 직접 구성이고 모형으로 05 관절을 채웁니다.`,
-      partRig: 'custom', bodyPlan: { id: item.id, version: item.version! }
+      partRig: 'custom', bodyPlan: { id: item.id, version: item.version }
     })),
     { value: 'custom', label: '직접 구성 (모형 없음)', hint: '몸의 관절과 부위 구성을 직접 정합니다. 모형 단계는 넣지 않습니다.', partRig: 'custom' }
   ]
@@ -561,11 +563,11 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
             }}>
             {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <p className="hint" id="new-part-rig-hint">{body.hint}</p>
-          <label className="check-line">
+          <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
+          <label className="check-line body-check">
             <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
             모형 단계 넣기
-            <span className="hint"> {modelable ? '04 다음에 3D 모형을 그림에 맞춥니다' : '몸 틀을 고르면 넣을 수 있습니다'}</span>
+            <span className="hint body-check-hint">{modelable ? '04 다음에 3D 모형을 그림에 맞춥니다' : '몸 틀을 고르면 넣을 수 있습니다'}</span>
           </label>
         </>
       ) : null}

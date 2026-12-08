@@ -2,9 +2,10 @@
  * M11b: where a library keeps its user body plans, and reading their confirmed versions into the registry
  * (`shared/bodyPlan.ts`). Opening a library calls `loadLibraryBodyPlans`; editing lives in `bodyPlanLibrary.ts`.
  */
-import { readdir } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isBuiltInBodyPlan, readBodyPlan, registerBodyPlans } from '../shared/bodyPlan'
+import { isBuiltInBodyPlan, readBodyPlan, setLibraryBodyPlans } from '../shared/bodyPlan'
+import type { MannequinTemplate } from '../shared/mannequin'
 import { exists, readJson } from './fsx'
 import { asRecord } from './json'
 
@@ -16,8 +17,15 @@ export const planDir = (lib: Lib, id: string): string => join(bodiesDir(lib), id
 export const draftPath = (lib: Lib, id: string): string => join(planDir(lib, id), 'draft.json')
 export const versionPath = (lib: Lib, id: string, n: number): string => join(planDir(lib, id), 'versions', `v${n}.json`)
 
+/** The longest user plan id. */
+export const PLAN_ID_MAX = 40
 /** A user plan id: small letters, digits and `-`, not one of the app's. */
-const ID = /^[a-z][a-z0-9-]{0,39}$/
+const ID = new RegExp(`^[a-z][a-z0-9-]{0,${PLAN_ID_MAX - 1}}$`)
+
+/** Whether `id` can name a user plan folder (the list reads only these, 리뷰 8). */
+export function isPlanId(id: string): boolean {
+  return ID.test(id) && !isBuiltInBodyPlan(id)
+}
 
 export async function planIds(lib: Lib): Promise<string[]> {
   const dir = bodiesDir(lib)
@@ -38,24 +46,40 @@ export async function readVersion(lib: Lib, id: string, n: number): Promise<Raw>
   return document
 }
 
-/** Version files already read into the registry, by path: a confirmed version never changes. */
-const loaded = new Set<string>()
+/** One confirmed version file as read: its document and plan, or why it cannot be used. */
+export type ReadVersion =
+  | { id: string; version: number; document: Raw; plan: MannequinTemplate; problem: null }
+  | { id: string; version: number; document: null; plan: null; problem: string }
 
-/**
- * Registers every confirmed user plan version of the library (once each). A version that cannot be read is left out;
- * the 「몸 틀」 list says why, and a character on it says the plan is missing.
- */
-export async function loadLibraryBodyPlans(lib: Lib): Promise<void> {
-  for (const id of await planIds(lib)) {
-    if (isBuiltInBodyPlan(id)) continue
-    for (const n of await versions(lib, id)) {
-      const path = versionPath(lib, id, n)
-      if (loaded.has(path)) continue
-      try {
-        registerBodyPlans([readBodyPlan(await readVersion(lib, id, n), path)])
-        loaded.add(path)
-      } catch { /* listBodyPlans shows why. */ }
-    }
+/** Version files already read, by path, kept while the file's time and size stay the same. */
+const read = new Map<string, { stamp: string; entry: ReadVersion }>()
+
+async function readOne(lib: Lib, id: string, n: number): Promise<ReadVersion> {
+  const path = versionPath(lib, id, n)
+  try {
+    const info = await stat(path)
+    const stamp = `${info.mtimeMs}:${info.size}`
+    const cached = read.get(path)
+    if (cached?.stamp === stamp) return cached.entry
+    const document = await readVersion(lib, id, n)
+    const entry: ReadVersion = { id, version: n, document, plan: readBodyPlan(document, `v${n}.json`), problem: null }
+    read.set(path, { stamp, entry })
+    return entry
+  } catch (error) {
+    return { id, version: n, document: null, plan: null, problem: error instanceof Error ? error.message : String(error) }
   }
 }
 
+/**
+ * Every confirmed user plan version of the library, read and checked once each; the ones that read become the
+ * library's plans in the registry (replacing an earlier read of it), the others are listed with why (리뷰 2).
+ */
+export async function loadLibraryBodyPlans(lib: Lib): Promise<ReadVersion[]> {
+  const out: ReadVersion[] = []
+  for (const id of await planIds(lib)) {
+    if (isBuiltInBodyPlan(id)) continue
+    for (const n of await versions(lib, id)) out.push(await readOne(lib, id, n))
+  }
+  setLibraryBodyPlans(lib.root, out.flatMap((entry) => (entry.plan ? [entry.plan] : [])))
+  return out
+}

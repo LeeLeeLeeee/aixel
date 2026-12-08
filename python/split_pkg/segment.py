@@ -301,7 +301,7 @@ def cleared_hidden(edits):
     return cleared
 
 
-def cut(base, out, skeleton, colors, line, mats, edits, base_name):
+def cut(base, out, skeleton, colors, line, mats, edits, base_name, auto=()):
     if len(colors) > len(SYMBOLS):
         raise ValueError(f"팔레트에 색을 {len(SYMBOLS)}개까지 넣을 수 있습니다.")
     sym = {color.lower(): symbol for symbol, color in skeleton.get("symbols", {}).items() if color is not None}
@@ -313,9 +313,9 @@ def cut(base, out, skeleton, colors, line, mats, edits, base_name):
     slots = [s for s in skeleton["slots"] if s["part"] and not s.get("fx")]
     for slot in slots:
         part_name(slot["part"])
-    owner = assign(base, skeleton, slots, line, mats, edits)
+    owner = assign(base, skeleton, slots, line, mats, [*edits, *auto])
     extra = underfill(base, owner, skeleton, slots, line)
-    cleared = cleared_hidden(edits)
+    cleared = cleared_hidden([*edits, *auto])
     parts = out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     for i, slot in enumerate(slots):

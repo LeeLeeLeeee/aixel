@@ -129,6 +129,9 @@ export interface BodyValueDef {
   value: number
 }
 
+/** The `geometry` values this app can size (리뷰 3: a plan naming another is refused when read, not when drawn). */
+export const BODY_GEOMETRIES = ['humanoid-v1', 'quadruped-v1', 'parts'] as const
+
 export interface MannequinTemplate {
   id: MannequinTemplateId
   label: string
