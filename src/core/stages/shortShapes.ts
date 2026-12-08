@@ -14,6 +14,7 @@ import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { applyValueChange, isValueChange, type Author, type EditChange } from '../edits'
+import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument, Point, RigPartLayer, RigShape, RigSkeleton } from '../methods/pixel/document'
@@ -26,6 +27,7 @@ import { rotate, solveSkeleton } from '../methods/pixel/rigSolve'
 import { guideInShape, pullShape, shortGuide, shortPictures, widenShape } from '../methods/pixel/shortShape'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
+import { handConflicts } from './modelMotion'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
@@ -136,23 +138,32 @@ export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], b
   return { pose, notes: [...new Set(notes)] }
 }
 
+/** What a group's cuts are built with: the shape's drawing and where its joint and children sit. */
+const drawingOf = (shape: RigShape): string => hashJson({ image: shape.image, pivot: shape.pivot ?? null, anchors: shape.anchors ?? null })
+
+const HAND_NOTE = '손으로 놓은 부위가 있어 새 모양을 붙이지 않았습니다. 그 부위를 되돌린 뒤 다시 붙이면 붙습니다'
+
 /**
- * 「모양 붙여 다시 짓기」 inside the graph lock: makes each group's shape when missing, drops the turns built from a
- * shape since redrawn (they are turned again), attaches the shapes and builds the groups' cuts. One undo step with
- * the plan, as a person's edit (or the run's, when an accepted drawing run calls it).
+ * 「모양 붙여 다시 짓기」 inside the graph lock: makes each group's shape when missing, attaches the shapes and builds
+ * again only the cuts of groups whose drawing changed since their cuts were built (or never attached). A cut with a
+ * part placed by hand keeps its placement and gets a note. `drawn` are a drawing run's group shapes, taken in the same
+ * edit. Everything (shapes, placements, plan) is built first and saved as one edit, so a failure changes nothing and
+ * one undo takes it all back.
  */
-export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelDocument>, options: PythonOptions, by: { author: Author; reason: string }): Promise<void> {
+export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelDocument>, options: PythonOptions,
+  by: { author: Author; reason: string; drawn?: RigShape[]; baseHash?: string; guard?: () => void }): Promise<void> {
   const settings = await readMotion(stage)
   const ctx = await shortContext(asset, settings)
   const groups = ctx.model.shapes!
   if (!(await stage.hasDraft())) throw new Error('먼저 컷을 지어 주세요. 새 모양은 지은 컷에 붙입니다')
   const draft = await stage.readDraft()
   const before = draft.document
+  if (by.baseHash !== undefined && documentHash(before) !== by.baseHash) throw new Error('그사이 작업본이 바뀌어 그린 모양을 넣지 않았습니다. 다시 그려 주세요')
   const layer = rigOf(before)
   const index = before.layers.indexOf(layer)
   const unbuilt = groups.flatMap((g) => g.cutIds).filter((id) => !layer.frames[id]?.length)
   if (unbuilt.length) throw new Error('새 모양을 붙일 컷이 아직 지어지지 않았습니다. 먼저 컷을 지어 주세요')
-  let shapes = [...layer.shapes]
+  let shapes = layer.shapes.map((s) => by.drawn?.find((d) => d.id === s.id) ?? s)
   for (const group of groups) {
     if (shapes.some((s) => s.id === shortShapeId(group))) continue
     const seed = await seedShape(asset, ctx, layer, group)
@@ -162,29 +173,41 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
       short: { bone: group.bone, step: group.step, face: group.face }
     })
   }
-  const groupShapes = new Set(groups.map(shortShapeId))
-  // Turns of a group shape are made again from its drawing as it is now; a turn a person touched stays.
-  shapes = shapes.filter((s) => {
-    const from = turnedFrom(variantOf(s))
-    return s.touched || !from || !groupShapes.has(`${from.part}.${from.variant}`)
-  })
-  const plan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
   const ids = ctx.model.cutIds
   const base = { ...(ctx.model.shortBase ?? {}) }
-  const poses = [...plan.rig.poses]
+  const drawnNow = Object.fromEntries(groups.map((g) => [g.key, drawingOf(shapes.find((s) => s.id === shortShapeId(g))!)]))
+  const changed = groups.filter((g) => ctx.model.shortDrawn?.[g.key] !== drawnNow[g.key])
+  const wanted = [...new Set(groups.flatMap((g) => g.cutIds.filter((id) => changed.includes(g) || !base[id])))].filter((id) => ids.includes(id))
+  const hand = new Set(handConflicts(before, { posed: wanted }).map((c) => c.cutId))
+  const cuts = wanted.filter((id) => !hand.has(id))
   const cutNotes = { ...ctx.model.cutNotes }
-  const cuts = [...new Set(groups.flatMap((g) => g.cutIds))]
+  for (const id of hand) cutNotes[id] = [...new Set([...(cutNotes[id] ?? []), HAND_NOTE])]
+  if (!cuts.length) {
+    throw new Error(hand.size ? '다시 지을 컷이 모두 손으로 놓은 부위가 있는 컷입니다. 그 부위를 되돌린 뒤 다시 붙여 주세요' : '바뀐 새 모양이 없어 다시 지을 컷이 없습니다')
+  }
+  // Turns of a changed group shape are made again from its drawing as it is now, unless a person touched them or a
+  // cut kept by hand still places them. Turns of an unchanged group are reused as they are.
+  const kept = new Set([...hand, ...ids.filter((id) => !cuts.includes(id))].flatMap((id) => (layer.frames[id] ?? []).map((p) => p.shapeId)))
+  const redrawn = new Set(changed.map(shortShapeId))
+  shapes = shapes.filter((s) => {
+    const from = turnedFrom(variantOf(s))
+    return s.touched || kept.has(s.id) || !from || !redrawn.has(`${from.part}.${from.variant}`)
+  })
+  const plan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
+  const poses = [...plan.rig.poses]
   for (const id of cuts) {
     const i = ids.indexOf(id)
-    if (i < 0) continue
     base[id] ??= poses[i]
     const attached = groups.filter((g) => g.cutIds.includes(id)).map((group) => ({ group, shape: shapes.find((s) => s.id === shortShapeId(group))! }))
     const made = shortPose(ctx.skeleton, layer.parts, base[id], attached)
     poses[i] = made.pose
-    cutNotes[id] = [...new Set([...(cutNotes[id] ?? []).filter((n) => !n.includes('IK 없이 돌립니다')), ...made.notes])]
+    cutNotes[id] = [...new Set([...(cutNotes[id] ?? []).filter((n) => !n.includes('IK 없이 돌립니다') && n !== HAND_NOTE), ...made.notes])]
   }
   const nextPlan: MotionPlan & { rig: RigMotionPlan } = { ...plan, rig: { ...plan.rig, poses } }
-  const next: MotionSettings = { ...settings, plan: nextPlan, model: { ...ctx.model, shortBase: base, cutNotes } }
+  // A group counts as built with its drawing once every cut of it was built (a cut kept by hand leaves it pending).
+  const shortDrawn = { ...(ctx.model.shortDrawn ?? {}) }
+  for (const g of groups) if (g.cutIds.every((id) => !hand.has(id))) shortDrawn[g.key] = drawnNow[g.key]
+  const next: MotionSettings = { ...settings, plan: nextPlan, model: { ...ctx.model, shortBase: base, shortDrawn, cutNotes } }
   const shaped: PixelDocument = { ...before, layers: before.layers.map((item, i) => i === index ? { ...layer, shapes } : item) }
   const setup = (await readPinned(asset, settings.source)).document
   const confirmed = (await stage.latestVersion())?.document
@@ -197,7 +220,8 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
       return applyValueChange(doc, change, 'forward')
     }, before)
     if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 모양을 붙이지 않았습니다')
-    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+    by.guard?.()
+    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
     const saved = (await stage.readDraft()).document
     const failures = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES }, join(folder, 'inspect'), options, confirmed)
     await recordRigMotionChecks(stage, saved, settings.source, failures)
@@ -293,7 +317,7 @@ export async function prepareShortDraw(asset: AssetHandle, settings: MotionSetti
     '2. 가이드(#) 안을 기준 모양의 색으로 채우고, 실루엣 바깥 한 줄을 기준 모양의 외곽선 색으로 둡니다. 가이드 밖에 남은 팔다리 칸은 지웁니다. 부위가 든 물건(무기, 도구, 등불 등)은 가이드 밖이어도 지우지 말고, 짧아진 끝(손이 매달리는 곳)을 따라 옮겨 그대로 둡니다. 짧아진 만큼 무늬와 마디를 줄이되, 기준 모양과 같은 부위로 보이게 합니다.',
     '3. 관절 칸은 비우지 않습니다. 자식 부위(아래팔, 손 등)는 가이드의 먼 끝에 매달립니다.',
     '4. rig_shape_cells로 칸을 고칩니다. before는 지금 색입니다. 아래 모양 밖은 고치지 않습니다.',
-    '5. 고친 뒤 rig_read로 모양을 다시 보고, 가이드와 맞는지 확인합니다.',
+    '5. 고친 뒤 rig_read로 모양을 다시 보고, 가이드와 맞는지 확인합니다. 컷은 짓지 않습니다(rig_pose 같은 컷 짓기 도구를 쓰지 않습니다). 사람이 받아들이면 앱이 이 모양으로 컷을 다시 짓습니다.',
     '',
     ...blocks
   ].join('\n')
@@ -317,14 +341,8 @@ export async function acceptShortDraw(asset: AssetHandle, stage: StageStore<Pixe
   const index = draft.layers.indexOf(layer)
   const after = document.layers[index]
   if (after?.kind !== 'rig-part' || after.id !== layer.id) throw new Error('새 모양을 넣을 리그 레이어가 없습니다.')
-  const shapes = layer.shapes.map((s) => allowed.has(s.id) ? after.shapes.find((t) => t.id === s.id) ?? s : s)
-  const expected: PixelDocument = { ...draft, layers: draft.layers.map((item, i) => i === index ? { ...layer, shapes } : item) }
-  if (documentHash(expected) !== documentHash(document)) throw new Error('새 모양 밖의 작업본이 바뀌어 결과를 넣지 않았습니다.')
-  if (documentHash(document) === documentHash(draft)) return
-  guard?.()
-  await stage.saveEdit({
-    author: `run:${runId}`, reason: 'AI가 새로 그릴 모양을 그림', baseHash: documentHash(draft),
-    changes: [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: after as unknown as JsonValue }], guard
-  })
-  await attachShortIn(asset, stage, options, { author: `run:${runId}`, reason: '그린 새 모양으로 컷 다시 짓기' })
+  // Only the groups' shapes are taken from the run; anything else it changed (a cut it built to look) is left out.
+  const drawn = after.shapes.filter((s) => allowed.has(s.id))
+  if (!drawn.some((s) => drawingOf(s) !== drawingOf(layer.shapes.find((t) => t.id === s.id)!))) throw new Error('AI가 새 모양을 바꾸지 않았습니다.')
+  await attachShortIn(asset, stage, options, { author: `run:${runId}`, reason: 'AI가 그린 새 모양으로 컷 다시 짓기', drawn, baseHash: documentHash(draft), guard })
 }

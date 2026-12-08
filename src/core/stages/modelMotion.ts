@@ -20,7 +20,7 @@ import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
-import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
+import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
@@ -53,18 +53,22 @@ async function libraryMotion(asset: AssetHandle, motionId: string, version?: num
   return { doc, version: n }
 }
 
-/** A motion document holding only the rig, for the plan probe (no cut is built). */
-function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[]): PixelDocument {
+/**
+ * A motion document holding only the rig, for the plan probe (no cut is built). `extra` are shapes only the motion's
+ * draft has (the new shapes of 5-5) that kept cuts still attach; the 06 rig itself stays as pinned.
+ */
+function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[], extra: RigShape[] = []): PixelDocument {
   const doc = pixelDocument(setup.width, setup.height, setup.palette)
   doc.frames = cuts.map(({ id, ms }) => ({ id, durationMs: ms }))
-  doc.layers = [{ ...structuredClone(rigOf(setup)), frames: {}, poses: {} }]
+  const rig = structuredClone(rigOf(setup))
+  doc.layers = [{ ...rig, shapes: [...rig.shapes, ...structuredClone(extra.filter((s) => !rig.shapes.some((r) => r.id === s.id)))], frames: {}, poses: {} }]
   doc.ramps = setup.ramps
   return doc
 }
 
 /** What still stops the cuts of a plan, said on it (reach and ground; 디딤 and 무게 are notices). */
-async function blocksIn(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string): Promise<string[]> {
-  const document = probeDocument(setup, cuts)
+async function blocksIn(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string, extra: RigShape[] = []): Promise<string[]> {
+  const document = probeDocument(setup, cuts, extra)
   const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES }, folder, options)
   return last.failures.filter(({ notice }) => !notice).map(({ text }) => text)
 }
@@ -297,11 +301,13 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const newIds = doc.cuts.map((c) => c.id)
     const diff = diffMotion((await libraryMotion(asset, model.motionId, model.version)).doc, doc)
     made.plan = keepUnchanged(model.cutIds, oldPlan, diff, made.plan)
-    // The kept cuts are back on their old poses: what blocks the plan is read again on the plan as it is now.
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    // The kept cuts are back on their old poses: what blocks the plan is read again on the plan as it is now, with
+    // the new shapes those poses attach (they live in the draft only).
     if (diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-blocks-'))
       try {
-        made.blocks = await blocksIn(asset, setup, made.plan, doc.cuts, options, folder)
+        made.blocks = await blocksIn(asset, setup, made.plan, doc.cuts, options, folder, draft ? rigOf(draft.document).shapes.filter((s) => s.short) : [])
       } finally {
         await rm(folder, { recursive: true, force: true })
       }
@@ -315,7 +321,6 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       request: { ...settings.request, frameCount: newIds.length, loop: doc.loop },
       plan: made.plan, model: nextModel
     }
-    const draft = await stage.hasDraft() ? await stage.readDraft() : null
     if (!draft) {
       await writeJsonAtomic(settingsPath(stage), next)
       return { conflicts: [], changes: wordsOf(diff) }

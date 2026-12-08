@@ -49,6 +49,8 @@ export interface ModelSource {
   shapes?: ShortGroup[]
   /** M10e: each cut's projected pose before its new shapes were attached, so attaching again starts from it. */
   shortBase?: Record<string, RigPose>
+  /** M10e: per group key, the drawing (image, pivot, anchors) its cuts were last built with. */
+  shortDrawn?: Record<string, string>
 }
 
 /** M10e: one 「새로 그릴 모양」 group on the motion screen. */

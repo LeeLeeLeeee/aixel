@@ -78,6 +78,14 @@ const nearestStep = (ratio: number): number => STEPS.reduce((best, step) => Math
 const FACE_WORD = { front: '앞', back: '뒤', side: '옆' } as const
 
 /** 「왼 위팔 50% · 옆」: a group as the screen says it. */
+/**
+ * 5-5: a part needs a new shape in a cut when its screen length moved 2 cells from the rest pose, another side shows,
+ * or it is end-on (under 2 cells) in only one of the two. Rounding to the same step does not cancel it.
+ */
+export function needsShape(rest: { cells: number; face: string }, now: { cells: number; face: string }): boolean {
+  return Math.abs(now.cells - rest.cells) >= NEW_SHAPE_CELLS || rest.face !== now.face || (rest.cells < END_ON_CELLS) !== (now.cells < END_ON_CELLS)
+}
+
 export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn'>): string {
   return `${partLabel(group.bone)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
 }
@@ -288,18 +296,21 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
       const delta = fore ? lastAngle.get(bone) ?? 0 : wrap(b.angle - a.angle)
       lastAngle.set(bone, delta)
       turned.set(bone, delta)
-      // 5-5: a new shape when the screen length moved 2 cells or another side shows, unless it rounds to the rest's.
+      // 5-5: the step and the side only group the cuts that need a new shape (`needsShape`).
       const drawn = drawnPart.get(bone)
-      if (!drawn || (Math.abs(b.cells - a.cells) < NEW_SHAPE_CELLS && a.face === b.face)) continue
-      const step = b.cells < END_ON_CELLS ? STEPS.at(-1)! : nearestStep(b.ratio)
-      if (step === nearestStep(a.ratio) && b.face === a.face) continue
+      const endOn = b.cells < END_ON_CELLS
+      if (!drawn || !needsShape(a, b)) continue
+      const step = endOn ? STEPS.at(-1)! : nearestStep(b.ratio)
       const key = `${bone}:${step}:${b.face}`
       short[bone] = key
       const group = groups.get(key)
-      if (group) group.cutIds.push(cut.id)
-      else {
+      if (group) {
+        group.cutIds.push(cut.id)
+        // 「카메라 쪽」 names the group when any of its cuts is end-on, whatever the cut order.
+        group.endOn ||= endOn
+      } else {
         const scale = Math.min(SCALE_MAX, Math.max(SCALE_MIN, a.ratio > 0 ? step / 100 / a.ratio : SCALE_MAX))
-        groups.set(key, { key, bone, part: drawn, step, face: b.face, endOn: b.cells < END_ON_CELLS, scale: round1(scale * 10) / 10, cutIds: [cut.id], guideCut: cut.id, turn: 0 })
+        groups.set(key, { key, bone, part: drawn, step, face: b.face, endOn, scale: round1(scale * 10) / 10, cutIds: [cut.id], guideCut: cut.id, turn: 0 })
         guideAt.set(key, index)
       }
     }

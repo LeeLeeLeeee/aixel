@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
-import { modelPlan, type ModelRig } from '../../src/core/methods/pixel/modelPose'
+import { modelPlan, needsShape, type ModelRig } from '../../src/core/methods/pixel/modelPose'
 import { turnedFrom } from '../../src/core/methods/pixel/rigFolderIo'
 import { rotate, solveSkeleton } from '../../src/core/methods/pixel/rigSolve'
 import { pullShape, shortGuide, turnBack } from '../../src/core/methods/pixel/shortShape'
@@ -58,6 +58,28 @@ describe('새로 그릴 모양 판정과 묶음 (M10e)', () => {
     expect(endOn.every((g) => g.step === 25)).toBe(true)
     const bone = endOn[0].bone
     expect(plan.cuts[1].pose.rot[bone] ?? 0).toBe(plan.cuts[0].pose.rot[bone] ?? 0)
+  })
+
+  it('2칸 판정은 같은 단계로 반올림돼도 남고, 한쪽만 2칸 미만이면 새 모양이다 (리뷰 경계 값)', () => {
+    expect(needsShape({ cells: 26.75, face: 'side' }, { cells: 24.24, face: 'side' })).toBe(true)
+    expect(needsShape({ cells: 2.98, face: 'side' }, { cells: 1.51, face: 'side' })).toBe(true)
+    expect(needsShape({ cells: 1.2, face: 'side' }, { cells: 0.4, face: 'side' })).toBe(false)
+    expect(needsShape({ cells: 10, face: 'side' }, { cells: 8.5, face: 'side' })).toBe(false)
+    expect(needsShape({ cells: 10, face: 'side' }, { cells: 9.5, face: 'front' })).toBe(true)
+  })
+
+  it('카메라 쪽 표시는 묶음의 컷 순서와 상관없이 같다', () => {
+    const fit = sideFit()
+    const rig = rigOf(fit)
+    const near = { 'arm_r_up.spread': 75, 'arm_l_up.spread': 75 }
+    const end = { 'arm_r_up.spread': 90, 'arm_l_up.spread': 90 }
+    const one = modelPlan(fit, still([{}, near, end]), rig).shapes.filter((g) => g.bone === 'arm_r_up' && g.step === 25)
+    const two = modelPlan(fit, still([{}, end, near]), rig).shapes.filter((g) => g.bone === 'arm_r_up' && g.step === 25)
+    expect(one.length).toBe(1)
+    expect(two.length).toBe(1)
+    expect(one[0].cutIds.length).toBe(2)
+    expect(one[0].endOn).toBe(true)
+    expect(two[0].endOn).toBe(true)
   })
 
   it('기준 자세부터 짧아 보이는 팔: 펴진 컷은 더 긴 모양(100%) 묶음이 된다', () => {

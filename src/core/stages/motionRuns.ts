@@ -284,7 +284,8 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
   if (short) {
     if (!prepared.draft) throw new Error('새 모양을 그릴 작업본이 없습니다.')
     const { prompt, images } = await prepareShortDraw(prepared.asset, prepared.settings, prepared.draft.document, short, folder)
-    return { prompt: `${prepared.prompt}\n\n${prompt}`, images, withMcp: true }
+    // Only the shape prompt: the common motion guide asks to build cuts again, which the drawing run must not do.
+    return { prompt, images, withMcp: true }
   }
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)

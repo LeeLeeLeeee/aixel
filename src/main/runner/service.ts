@@ -48,6 +48,9 @@ export function stagesBridge(
   options: () => Promise<PrepareStageOptions>,
   notify: (target: RunTarget) => void
 ): StageBridge<PreparedStageRun | PreparedMotionRun | PreparedMethodScript, PixelStageResult | MethodScriptResult> {
+  // A motion result is built when it is taken (M10e: new shapes): with the Python set now, so fixing the setting
+  // after a failed take lets the same result be taken.
+  const nowPython = async (prepared: PreparedMotionRun): Promise<PreparedMotionRun> => ({ ...prepared, pythonPath: (await options()).pythonPath ?? prepared.pythonPath })
   return {
     methodResourceRoot: async () => (await options()).resourceRoot ?? process.cwd(),
     async prepare(request) {
@@ -117,17 +120,17 @@ export function stagesBridge(
       if (!('methodScript' in prepared)) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
       return methodScriptPreviews(prepared, result)
     },
-    acceptPixelStage(prepared, result, runId, guard) {
+    async acceptPixelStage(prepared, result, runId, guard) {
       if ('methodScript' in prepared) {
         if (!result.methodScript) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
         return acceptMethodScript(prepared, result, runId, guard)
       }
       if (result.methodScript) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
-      return 'motion' in prepared ? acceptMotion(prepared, result.document, runId, guard) : stages.acceptPixelStage(prepared, result, runId, guard)
+      return 'motion' in prepared ? acceptMotion(await nowPython(prepared), result.document, runId, guard) : stages.acceptPixelStage(prepared, result, runId, guard)
     },
-    acceptFreshDocument(prepared, document, runId, guard) {
+    async acceptFreshDocument(prepared, document, runId, guard) {
       if ('methodScript' in prepared) throw new Error('스크립트의 결과를 받아들여 주세요.')
-      return 'motion' in prepared ? acceptMotion(prepared, document, runId, guard) : stages.acceptFreshDocument(prepared, document, runId, guard)
+      return 'motion' in prepared ? acceptMotion(await nowPython(prepared), document, runId, guard) : stages.acceptFreshDocument(prepared, document, runId, guard)
     },
     withStageAcceptance: (prepared, runId, accept, guard) => {
       if ('motion' in prepared) throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
