@@ -51,6 +51,11 @@ describe('M6a 마무리 값 (finishChanges)', () => {
       why: '실행을 시작한 뒤 잡는 점을 옮겨서 AI가 정한 값을 넣지 않았습니다. 그림 칸만 받아들이거나 실행을 다시 하세요'
     })
     expect(compareFinish(poses(pose(null)), poses(pose({ x: 1, y: 1 })), poses(pose(null)))?.text).toBe('자세 1개의 점이 바뀜')
+    // 흠 11: 스크립트가 정한 소품과 이펙트 값도 글로 보입니다.
+    const prop = (x: number): KindFinish => ({ kind: 'prop', anchor: { x, y: 32 }, collision: { x: 2, y: 20, width: 28, height: 12 }, light: null })
+    expect(compareFinish(null, prop(16), null)?.text).toBe('기준점 (16, 32) · 부딪히는 영역 (2, 20) 28×12 · 빛 없음')
+    expect(compareFinish(prop(16), prop(15), prop(16))?.text).toBe('기준점 (16, 32) → (15, 32)')
+    expect(compareFinish(null, { kind: 'effect', anchor: { x: 8, y: 8 }, loop: true }, null)?.text).toBe('기준점 (8, 8) · 반복 함')
     const mine = applyValueChange(doc, finishEdit(doc, grip(7, 20)), 'forward')
     expect(finishTake(grip(7, 20), grip(8, 21), mine)).toEqual({ type: 'value', path: ['finish'], before: grip(7, 20), after: grip(8, 21) })
     expect(finishTake(null, grip(8, 21), mine)).toBeNull()

@@ -2,9 +2,10 @@ import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { encodePng, pixelAt, type Rgba } from '../png'
+import { blankImage, encodePng, paste, pixelAt, type Rgba } from '../png'
 import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
-import type { CellPoint } from '../../shared/stages'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../shared/kinds'
+import type { CellPoint, FrameSheet } from '../../shared/stages'
 
 export function pixelDocument(width: number, height: number, palette: string[], image?: BlobRef): PixelDocument {
   return {
@@ -28,6 +29,23 @@ export function body(asset: AssetHandle, doc: PixelDocument): Promise<Rgba> {
 
 export function pngUrl(bytes: Uint8Array): string {
   return `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
+}
+
+/** Stages whose pictures show every cut on one sheet (흠 12): an effect is its cuts, not its first one. */
+export const FRAME_SHEET_STAGES: readonly string[] = [EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE]
+
+export function frameSheet(doc: PixelDocument): FrameSheet {
+  return { frameIds: doc.frames.map(({ id }) => id), width: doc.width, height: doc.height, columns: Math.ceil(Math.sqrt(doc.frames.length)) }
+}
+
+/** Every cut of `doc` on one sheet, laid out as `frameSheet(doc)`. */
+export async function sheetPreview(doc: PixelDocument, ctx: { blobs: AssetHandle['blobs'] }): Promise<string> {
+  const { frameIds, width, height, columns } = frameSheet(doc)
+  const sheet = blankImage(width * columns, height * Math.ceil(frameIds.length / columns))
+  for (const [i, id] of frameIds.entries()) {
+    paste(sheet, await renderFrame(doc, ctx, id, PREVIEW_KINDS), i % columns * width, Math.floor(i / columns) * height)
+  }
+  return pngUrl(encodePng(sheet))
 }
 
 export async function preview(asset: AssetHandle, doc: PixelDocument): Promise<string> {
