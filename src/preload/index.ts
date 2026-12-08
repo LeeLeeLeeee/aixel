@@ -126,6 +126,7 @@ const motionsApi: AixelMotionsApi = {
   attachShort: (target) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target),
   buildPastReview: (target, runId, seenDraftHash) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash),
   pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
+  resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
   tryCut: (target, doc, cut, dir) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir),
   keyEdit: (target, doc) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc)
 }

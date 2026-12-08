@@ -9,7 +9,7 @@ import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type Moti
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { pickMotion, withRuns } from './motionPick'
+import { pickMotion, resumePickMotion, withRuns } from './motionPick'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
@@ -21,6 +21,8 @@ export function registerMotionsIpc(): void {
   })
   ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
     pickMotion(target, request, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>
+    resumePickMotion(target, name, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null) =>
     tryCut(target, { doc, cut, dir }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))

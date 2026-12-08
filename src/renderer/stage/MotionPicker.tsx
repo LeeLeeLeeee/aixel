@@ -13,6 +13,8 @@ import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/mo
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { runAccountText, runLoginText } from '../common/runLogin'
+import { useStageSettings } from '../common/StageSettings'
 
 type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
 
@@ -96,6 +98,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const name = nameOverride ?? (card ? freeName(card.doc.name, motions) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
+  // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
+  const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
   const direction = pick.directions[Math.min(dirIndex, pick.directions.length - 1)] ?? null
   const parts = pick.ready.find(({ stageId }) => stageId === '06-parts')
   const dirReady = (dir: Direction | null): boolean => dir === null ? !!parts?.version : !!pick.ready.find(({ stageId }) => stageId === `08-parts-${dir}`)?.version
@@ -206,7 +210,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <div className="pick-dirs" role="group" aria-label="그린 방향마다 가이드 1배">
             {pick.directions.map((d, i) => (
               <button key={d.dir ?? 'base'} type="button" className="pick-dir" aria-pressed={i === dirIndex} onClick={() => { setDirIndex(i); setTried(null) }}>
-                <canvas ref={(el) => { small.current[i] = el }} className="pick-small" style={{ width: canvas.width, height: canvas.height }} aria-label={`${d.label} 가이드 1배`} />
+                <span className="pick-small-frame" style={{ inlineSize: Math.min(canvas.width, 96), blockSize: Math.min(canvas.height, 96) }}>
+                  <canvas ref={(el) => { small.current[i] = el }} className="pick-small" style={{ width: canvas.width, height: canvas.height }} aria-label={`${d.label} 가이드 1배`} />
+                </span>
                 <span>{d.label}{dirReady(d.dir) ? '' : ' · 부위 확정 전'}</span>
                 <span className={i === dirIndex ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">크게 봄</span>
               </button>
@@ -252,7 +258,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <div className="motion-actions">
             <button type="button" className="btn" disabled={buildWhy !== null} aria-describedby="pick-build-why" onClick={() => void act('짓기를 시작하는', async () => {
               saveTool(runChoice.choice.tool)
-              const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id } }
+              // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
+              const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
+              const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
               const started = await window.aixelMotions.pick({ root, assetId }, request, { type: 'cli', choice: runChoice.choice })
               setStatus(started.resumed ? `「${started.job.name}」을 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
                 : `「${started.job.name}」을 짓기 시작했습니다. 방향마다 자세 검토와 짓기를 차례로 돌립니다.`)
@@ -263,7 +271,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               onOpenDoc(id)
             })}>키 편집으로 열기</button>
           </div>
-          <p id="pick-build-why" className="hint hint-warn why-slot pick-slot" role="status">{status ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.' : '')}</p>
+          <p id="pick-build-why" className="hint hint-warn why-slot pick-slot" role="status">{status ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
+            : unfinished ? `「${unfinished.name}」이 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」을 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : '')}</p>
           <ReadyList ready={pick.ready} onStage={onStage} />
         </div>
       </div>
@@ -274,6 +283,15 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <strong>{j.name}</strong>
               <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
+              {j.stop && !j.running ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
+              {!j.running && (j.stop || j.steps?.some((s) => s.state !== 'built') || j.later.some(dirReady)) ? (
+                <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
+                  saveTool(runChoice.choice.tool)
+                  await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
+                  setStatus(`「${j.name}」을 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`)
+                  onChanged()
+                })}>이어서 짓기</button>
+              ) : null}
               <ul>
                 {j.steps?.map((s) => (
                   <li key={s.stageId}>
@@ -281,7 +299,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                     {s.state === 'stopped' || s.state === 'built' ? null : <span className="hint"> {s.text}</span>}
                   </li>
                 ))}
-                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · 08 부위를 확정하면 이 방향 동작을 만들 수 있습니다</li>)}
+                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '08 부위를 확정했습니다. 「이어서 짓기」로 이 방향을 더합니다' : '08 부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
               </ul>
             </div>
           ))}
@@ -302,5 +320,21 @@ function ReadyList({ ready, onStage }: { ready: PickInfo['ready']; onStage: (sta
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * 리뷰 5: why the run of a stopped press failed, beside the stop: which tool and account ran it and, for a login
+ * error, where to log in (the words of the 할 일 list). 「이어서 짓기」 then goes on with the same press.
+ */
+function StopHelp({ run }: { run: RunView | null }): React.JSX.Element | null {
+  const { setSettingsOpen } = useStageSettings()
+  if (!run || run.state !== 'failed' || run.worker.type !== 'cli') return null
+  const login = runLoginText(run)
+  return (
+    <span className="pick-stop-help">
+      <span className="hint" tabIndex={0} aria-label="실행 계정과 로그인 안내">{login || `${runAccountText(run)} 원인을 확인한 뒤 「이어서 짓기」를 눌러 주세요.`}</span>
+      {login ? <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button> : null}
+    </span>
   )
 }

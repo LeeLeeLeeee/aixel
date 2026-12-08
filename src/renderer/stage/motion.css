@@ -93,9 +93,11 @@
 .pick-try { margin: 0; display: grid; gap: 4px; align-content: start; }
 .pick-try img, .pick-try-empty { inline-size: 136px; block-size: 136px; }
 .pick-try figcaption { font-size: 11px; color: var(--muted, #b8bcc4); block-size: 3lh; overflow: hidden; }
-.pick-dirs { display: flex; gap: 6px; block-size: 96px; overflow-x: auto; overflow-y: hidden; }
+.pick-dirs { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; }
 .pick-dir { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 4px; font-size: 11px; background: transparent; border: 1px solid var(--line, #45484e); border-radius: 6px; color: inherit; }
-.pick-small { image-rendering: pixelated; max-inline-size: 64px; max-block-size: 52px; object-fit: contain; background: #1d1f23; }
+.pick-small-frame { display: block; overflow: auto; background: #1d1f23; }
+.pick-small { display: block; image-rendering: pixelated; max-inline-size: none; max-block-size: none; }
+.pick-stop-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pick-play { flex-wrap: nowrap; }
 .pick-play input { inline-size: 120px; }
 .pick-cut-word { inline-size: 10em; white-space: nowrap; }

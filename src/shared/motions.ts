@@ -22,6 +22,8 @@ export interface MotionRequest {
 export interface ModelMotionRequest {
   motionId: string
   name: string
+  /** The library motion 판 to build from (M11d-2 리뷰 4); the newest when left out. */
+  version?: number
 }
 
 /** A pinned stage version (`InputRef` in core), repeated here so the plain types need no core import. */
@@ -190,7 +192,7 @@ export interface PickInfo {
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
 export interface PickRequest {
   name: string
-  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'library'; id: string }
+  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'library'; id: string; version: number }
 }
 
 /** `pick.json` beside the base motion: one press, its inputs fixed when it started (리뷰 8). */
@@ -203,7 +205,7 @@ export interface PickJob {
   later: Direction[]
   startedAt: string
   /** Why the press stopped, or null. */
-  stop: { stageId: string | null; text: string; at: string } | null
+  stop: { stageId: string | null; text: string; at: string; runId?: string } | null
 }
 
 export interface PickStep {
@@ -212,6 +214,8 @@ export interface PickStep {
   label: string
   state: 'built' | 'waiting' | 'queued' | 'running' | 'stopped'
   text: string
+  /** Stopped by the press itself (a failed run), not by its files: 「이어서 짓기」 runs it again. */
+  retry?: boolean
 }
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
@@ -299,7 +303,7 @@ export const MOTIONS_IPC = {
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit'
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -323,6 +327,8 @@ export interface AixelMotionsApi {
   attachShort(target: StageTarget): Promise<MotionView>
   /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
   pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
+  /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
+  resumePick(target: AssetTarget, name: string, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */

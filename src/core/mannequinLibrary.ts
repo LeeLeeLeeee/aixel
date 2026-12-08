@@ -5,7 +5,7 @@
  *   mannequin/poses/<id>/draft.json, versions/v<N>.json
  *   mannequin/motions/<id>/draft.json, versions/v<N>.json
  */
-import { mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bodyPlanName, latestBodyPlan } from '../shared/bodyPlan'
 import type { MannequinTemplateId } from '../shared/mannequin'
@@ -297,4 +297,9 @@ export async function addLibraryMotion(lib: Library, base: string, document: Mot
     await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) })
     return { id, version: 1 }
   })
+}
+
+/** M11d-2 리뷰 2: takes back a motion `addLibraryMotion` just made, when the press that made it could not start. */
+export async function dropNewLibraryMotion(lib: Library, id: string): Promise<void> {
+  await locked(lib, 'motion', id, () => rm(docDir(lib, 'motion', id), { recursive: true, force: true }))
 }

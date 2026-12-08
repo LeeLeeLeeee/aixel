@@ -13,14 +13,14 @@ import { followsValues, matchedParts, templateById } from '../../shared/motionTe
 import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../shared/motions'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { addLibraryMotion, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { addLibraryMotion, dropNewLibraryMotion, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { StageStore } from '../stage'
 import { JOINTS, PARTS, stageAsset } from './character'
-import { createModelMotion, planFromModel } from './modelMotion'
+import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel } from './modelMotion'
 import { characterModel, modelOptions } from './modelOffer'
 import { latestReference, motionStageId, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
@@ -78,6 +78,8 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source)) return { stageId, dir, label, state: 'built' as const, text: '지음' }
     if (settings.model?.blocks?.length) return { stageId, dir, label, state: 'stopped' as const, text: `계획 검사에서 막힘: ${settings.model.blocks.join(' / ')}` }
+    // 리뷰 5: the direction where the press stopped says so (and why), not 「짓기 전」; pressing again runs it again.
+    if (job.stop?.stageId === stageId) return { stageId, dir, label, state: 'stopped' as const, text: job.stop.text, retry: true }
     return { stageId, dir, label, state: 'waiting' as const, text: '짓기 전' }
   }))
 }
@@ -116,29 +118,37 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
 /**
  * 「이 캐릭터에 짓기」, the part that writes: a template's motion is saved as a confirmed library motion, then one
  * character motion per direction with a confirmed 06 or 08 is made (design 6-2), and the press is recorded with its
- * inputs fixed (리뷰 8). Pressing again with the same name takes the record as it is: built directions are kept and
- * only the rest run again.
+ * inputs fixed (리뷰 8). Pressing again with the same name goes on with that press (`resumePick`).
+ *
+ * M11d-2 리뷰 2: the names are checked before anything is saved, and a library motion saved for this press is taken
+ * back when the character motions cannot be made. 리뷰 4: a library motion is built from the 판 the screen showed.
  */
 export async function startPick(target: AssetTarget, request: PickRequest, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
   const name = request.name.trim().normalize('NFC')
   const before = await stageAsset(target)
-  const kept = await readJob(before, name)
-  if (kept) return { job: kept, resumed: true }
-  if (baseStage(before, name)) throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
-  if (!(await latestReference(before, 'rig'))) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
+  if (await readJob(before, name)) return resumePick(target, name, options)
+  const problem = await modelMotionNameProblem(before, name)
+  if (problem) throw new Error(problem === '같은 이름의 동작이 있습니다' ? '같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요' : problem)
   let motion: PickJob['motion']
+  let made: string | null = null
   if (request.motion.kind === 'template') {
     const doc = request.motion.doc
     const template = doc.from && templateById(doc.from.template, doc.from.version)
     if (!template || !followsValues(doc)) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
     const saved = await addLibraryMotion(before.lib, template.id, { ...doc, name }, true)
+    made = saved.id
     motion = { id: saved.id, version: saved.version!, template: template.id, values: doc.from!.values }
   } else {
-    const version = (await libraryVersions(before.lib, 'motion', request.motion.id)).at(-1)
-    if (version === undefined) throw new Error('라이브러리 동작을 먼저 판으로 확정해 주세요')
-    motion = { id: request.motion.id, version, template: null, values: null }
+    const { id, version } = request.motion
+    if (!(await libraryVersions(before.lib, 'motion', id)).includes(version)) throw new Error(`라이브러리 동작 v${version}이 없습니다`)
+    motion = { id, version, template: null, values: null }
   }
-  await createModelMotion(target, { motionId: motion.id, name }, options)
+  try {
+    await createModelMotion(target, { motionId: motion.id, name, version: motion.version }, options)
+  } catch (error) {
+    if (made && !baseStage(await stageAsset(target), name)) await dropNewLibraryMotion(before.lib, made)
+    throw error
+  }
   const asset = await stageAsset(target)
   const stages: PickJob['stages'] = []
   const later: Direction[] = []
@@ -152,6 +162,22 @@ export async function startPick(target: AssetTarget, request: PickRequest, optio
   const job: PickJob = { name, motion, stages, later, startedAt: new Date().toISOString(), stop: null }
   await writeJsonAtomic(pickPath(base), job)
   return { job, resumed: false }
+}
+
+/**
+ * 「이어서 짓기」 (리뷰 1): the press `name` again, its inputs as fixed at the start; built directions are kept and only
+ * the rest run. 리뷰 3: a drawn direction whose 08 was confirmed since then is added now, from the same motion 판.
+ */
+export async function resumePick(target: AssetTarget, name: string, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
+  const asset = await stageAsset(target)
+  const job = await readJob(asset, name)
+  const base = baseStage(asset, name)
+  if (!job || !base) throw new Error(`이어서 지을 동작이 없습니다: ${name}`)
+  if (!job.later.length) return { job, resumed: true }
+  const { added, later } = await addModelDirections(target, job.name, job.later, options)
+  const next: PickJob = { ...job, stages: [...job.stages, ...added], later }
+  await writeJsonAtomic(pickPath(base), next)
+  return { job: next, resumed: true }
 }
 
 /** Writes why the press stopped (or null when it goes on), so the screen says it after the app opens again. */
