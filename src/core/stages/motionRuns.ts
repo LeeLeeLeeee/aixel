@@ -91,10 +91,10 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const latest = await latestReference(asset, settings.plan.kind)
+    const latest = await latestReference(asset, settings.plan.kind, settings.dir)
     const tool = workerTool(worker)
     const resourceRoot = options.resourceRoot ?? process.cwd()
-    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요.`)
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind, settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
     const used = draft?.origin?.inputs[0] ?? settings.source
     // A model motion also pins the character's 모형 판 it was projected with (design 5-4: inputs[1]).
@@ -441,7 +441,7 @@ function compareReviews(first: Review, second: Review): string {
 
 async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
   const { asset, stage, settings } = prepared
-  const latest = await latestReference(asset, settings.plan.kind)
+  const latest = await latestReference(asset, settings.plan.kind, settings.dir)
   if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) ||
       hashJson(await readMotion(stage)) !== hashJson(settings)) {
     throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')

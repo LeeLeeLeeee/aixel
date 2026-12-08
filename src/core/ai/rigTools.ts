@@ -61,7 +61,7 @@ export type RigStageKind = 'joints' | 'parts' | 'directions' | 'motion' | 'other
 
 export function rigStageKind(stageId: string): RigStageKind {
   if (stageId === '05-joints') return 'joints'
-  if (stageId === '06-parts') return 'parts'
+  if (stageId === '06-parts' || stageId.startsWith('08-parts-')) return 'parts'
   if (stageId === '07-directions') return 'directions'
   if (stageId.startsWith('motion-')) return 'motion'
   return 'other'

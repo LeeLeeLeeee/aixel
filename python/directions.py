@@ -24,9 +24,21 @@ def palette(img):
     return ["#" + bytes(c).hex() for c in rgb]
 
 
-def normalize(source, base, colors, line):
+def target_of(base, target):
+    """(height, bottom, centre x) the picture is fitted to: the base picture's box, or with a 3D model the box its
+    projection has in this direction (M10f: a top-down `s` is taller than `e`, its feet lower), given by the app."""
     left, top, right, bottom = bounds(base)
-    height = bottom - top
+    if target is None:
+        return bottom - top, bottom, (left + right) / 2
+    height, low, centre = target.get("height"), target.get("bottom"), target.get("cx")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (height, low, centre)) or height < 1 \
+            or not 0 < low <= base.shape[0]:
+        raise ValueError("방향 그림의 키와 바닥 기준을 확인해 주세요.")
+    return int(height), int(low), float(centre)
+
+
+def normalize(source, base, colors, line, target=None):
+    height, bottom, centre = target_of(base, target)
     source = source.copy()
     source[source[..., 3] < ALPHA] = 0
     if not fits(source):
@@ -43,7 +55,7 @@ def normalize(source, base, colors, line):
     _, y0, _, y1 = bounds(mapped)
     if abs(y1 - y0 - height) > 1:
         mapped, _ = resize_character(mapped, height, line, method="nearest", exact=True)
-    placed = place(mapped, base.shape[1::-1], bottom - 1, (left + right) / 2, center_bounds=True)
+    placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
     if placed is None:
         raise ValueError("후보가 기준 그림의 캔버스에 들어가지 않습니다.")
     return placed
@@ -155,9 +167,8 @@ def edits(drawn, base):
             for y, x in zip(*np.nonzero(changed))]
 
 
-def picture_checks(img, base, colors, line):
-    _, base_top, _, bottom = bounds(base)
-    height = bottom - base_top
+def picture_checks(img, base, colors, line, target=None):
+    height, bottom, _ = target_of(base, target)
     box = Image.fromarray(img).getchannel("A").getbbox()
     actual = (box[3] - box[1]) if box else 0
     bad = off_palette(img, colors)
@@ -195,8 +206,9 @@ def direction(request, root, out, operation):
         img = load_rgba(root / request.get("candidate", request["base"]))[:, ::-1].copy()
     else:
         img = load_rgba(root / request["candidate"])
+    target = request.get("target")
     if operation == "normalize":
-        img = normalize(img, base, colors, line)
+        img = normalize(img, base, colors, line, target)
     if operation == "outline":
         changed, patches = outline_proposal(img, line, request.get("protect", [])) if line is not None else (img, [])
         write_json(out / "patches.json", {"patches": patches})
@@ -207,7 +219,7 @@ def direction(request, root, out, operation):
     img[img[..., 3] == 0] = 0
     filename = f'{part_name(request.get("direction", "direction"))}.png'
     Image.fromarray(img).save(out / filename)
-    checks = picture_checks(img, base, colors, line)
+    checks = picture_checks(img, base, colors, line, target)
     write_json(out / "checks.json", checks)
     return {"image": filename, "checks": checks}
 

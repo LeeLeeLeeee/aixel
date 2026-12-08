@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
 import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
-import type { RigMotionPlan } from '../../shared/rig'
+import { directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
@@ -24,7 +24,7 @@ import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/doc
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
-import { documentHash, StageStore, type InputRef } from '../stage'
+import { documentHash, StageStore, type InputRef, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { stageAsset } from './character'
@@ -190,22 +190,39 @@ export async function createModelMotion(target: { root: string; assetId: string 
       .some((other) => other.toLowerCase() === name.toLowerCase())) {
       throw new Error('같은 이름의 동작이 있습니다')
     }
-    const { ref, fit } = await characterModel(asset, source)
     const { doc, version } = await libraryMotion(asset, input.motionId)
-    const made = await planFromModel(asset, source.document, fit, doc, options)
-    const id = motionStageId(motionIdFor(asset.meta, name))
-    const stage = new StageStore<PixelDocument>(asset, id)
-    const model: ModelSource = {
-      motionId: input.motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
-      notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes
+    // M10f (design 7-4): one rig motion per direction with its own rig, the drawn ones named `<name>-<dir>` with
+    // `of` and `dir`; a drawn direction whose 08 is not confirmed yet is left out and said on the base motion.
+    const later: string[] = []
+    const made: { dir?: Direction; name: string; source: VersionFile<PixelDocument> }[] = [{ name, source }]
+    for (const dir of asset.meta.directionParts ?? []) {
+      const turned = await latestReference(asset, 'rig', dir)
+      if (!turned) later.push(`${dir} · ${directionPartsLabel(dir)}를 확정하면 이 방향 동작을 만들 수 있습니다`)
+      else made.push({ dir, name: `${name}-${dir}`, source: turned })
     }
-    const settings: MotionSettings = {
-      request: { name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.`, frameCount: doc.cuts.length, loop: doc.loop },
-      source: versionRef(asset, source), plan: made.plan, model
+    for (const item of made.slice(1)) {
+      if (Object.keys(asset.meta.motions).some((other) => other.toLowerCase() === item.name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${item.name}`)
     }
-    await writeJsonAtomic(settingsPath(stage), settings)
+    let firstId = ''
+    for (const item of made) {
+      const { ref, fit } = await characterModel(asset, item.source)
+      const built = await planFromModel(asset, item.source.document, fit, doc, options)
+      const id = motionStageId(motionIdFor(asset.meta, item.name))
+      firstId ||= id
+      const stage = new StageStore<PixelDocument>(asset, id)
+      const model: ModelSource = {
+        motionId: input.motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+        notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
+      }
+      const settings: MotionSettings = {
+        request: { name: item.name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` ${item.dir} 방향(${name}을 돌린 동작).` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+        source: versionRef(asset, item.source), plan: built.plan, model,
+        ...(item.dir && { dir: item.dir, of: name })
+      }
+      await writeJsonAtomic(settingsPath(stage), settings)
+    }
     await saveAssetMeta(asset)
-    return id
+    return firstId
   }))
   return openMotion({ ...target, stageId })
 }
@@ -392,8 +409,8 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
   await graphLock(asset, async () => {
     const { keptThrough: _kept, ...settings } = await readMotion(stage)
     const model = settings.model!
-    const latest = await latestReference(asset, 'rig')
-    if (!latest) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
+    const latest = await latestReference(asset, 'rig', settings.dir)
+    if (!latest) throw new Error(`${settings.dir ? directionPartsLabel(settings.dir) : '06 부위'}에서 기준 그림을 먼저 확정해 주세요`)
     const { ref, fit } = await characterModel(asset, latest)
     const { doc } = await libraryMotion(asset, model.motionId, model.version)
     const made = await planFromModel(asset, latest.document, fit, doc, options)

@@ -19,6 +19,19 @@ export const RIG_STAGE_LABELS: Record<RigStageId | typeof DIRECTIONS_STAGE, stri
   '07-directions': '07 방향'
 }
 
+/**
+ * M10f: the 08 부위 stage of one drawn direction of a character with a 모형 (design 7-4). Each has its own rig-part
+ * layer cut from that direction's 07 picture, with joints from the model's projection in that direction.
+ */
+export const DIRECTION_PARTS_PREFIX = '08-parts-'
+export const directionPartsStage = (direction: Direction): string => `${DIRECTION_PARTS_PREFIX}${direction}`
+export function partsStageDirection(stageId: string): Direction | null {
+  if (!stageId.startsWith(DIRECTION_PARTS_PREFIX)) return null
+  const name = stageId.slice(DIRECTION_PARTS_PREFIX.length)
+  return (DIRECTIONS as readonly string[]).includes(name) ? name as Direction : null
+}
+export const directionPartsLabel = (direction: Direction): string => `08 부위(${direction})`
+
 // ── 리그 자세 ───────────────────────────────────────────────
 
 /**
@@ -132,10 +145,11 @@ const CAMERA_GAME: Record<DirectionSetName, string> = { 'top-down': '탑다운 �
  * the game's view). `camera` decides when the profile has it, also over a `view` saved before; a profile without
  * `camera` knows only side or top, so a top view may take either set.
  */
-export function directionSetWhy(game: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, partRig: boolean, set: DirectionSetName): string | null {
+export function directionSetWhy(game: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, partRig: boolean, set: DirectionSetName, mannequin = false): string | null {
   if (game.camera === 'side' || (game.camera === undefined && game.view === 'side')) return '옆모습 게임은 방향 세트를 쓰지 않습니다'
   if (game.camera !== undefined && game.camera !== set) return `${CAMERA_GAME[game.camera]}은 ${DIRECTION_SET_LABELS[game.camera]} 세트만 씁니다`
-  if (set === 'quarter' && partRig) return '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다'
+  // M10f (design 6-6): the 모형 gives each diagonal direction its joints, parts and order, so it lifts the block.
+  if (set === 'quarter' && partRig && !mannequin) return '쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다'
   return null
 }
 
@@ -152,6 +166,23 @@ export interface DirectionSet {
   drawn: Partial<Record<Direction, string>>
   /** Mirrored direction → the base or a drawn direction it mirrors (`{ w: 'e' }`). Never a drawn key itself. */
   flip: Partial<Record<Direction, Direction>>
+}
+
+/** The direction a left-right mirror shows (`n` and `s` mirror onto themselves). */
+export const MIRRORED: Record<Direction, Direction> = { n: 'n', ne: 'nw', e: 'w', se: 'sw', s: 's', sw: 'se', w: 'e', nw: 'ne' }
+
+/**
+ * M10f: each direction of the set that is neither drawn nor the base, but whose mirror is, is flipped from it
+ * (plan 6-5: the game mirrors it). A direction with no drawn mirror stays out: the game falls back on the base.
+ */
+export function withFlips(set: DirectionSet): DirectionSet {
+  const flip: DirectionSet['flip'] = {}
+  for (const name of DIRECTION_SETS[set.set].allowed) {
+    if (name === set.base || set.drawn[name] !== undefined) continue
+    const from = MIRRORED[name]
+    if (from !== name && (from === set.base || set.drawn[from] !== undefined)) flip[name] = from
+  }
+  return { ...set, flip }
 }
 
 /** Plain names of the directions, for the screen (선택한 방향, 방향 검사). */

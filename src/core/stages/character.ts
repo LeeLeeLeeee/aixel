@@ -8,7 +8,7 @@ import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
-import { DIRECTION_SETS, DIRECTIONS_STAGE, directionSetWhy, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
 import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
@@ -44,6 +44,14 @@ export function characterGraph(asset: AssetHandle): StageGraph {
   // 07 only for a character asked with a direction set (game-workbench status.py); otherwise 04 (or 06) is the last stage.
   if (directionSet) graph.push({ id: DIRECTIONS_STAGE, label: RIG_STAGE_LABELS[DIRECTIONS_STAGE], branch: 'directions', runner: 'ai',
     inputs: [partRig ? PARTS : TOUCH], candidates: false, editable: true, autoNext: null })
+  // M10f (design 7-4): each direction the confirmed 07 drew has its own rig, cut from that picture with joints from the
+  // model turned to it. The base direction is 06.
+  if (directionSet && mannequin && partRig) {
+    for (const direction of asset.meta.directionParts ?? []) graph.push({
+      id: directionPartsStage(direction), label: directionPartsLabel(direction), branch: 'directions', runner: 'script',
+      inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE], candidates: false, editable: true, autoNext: null
+    })
+  }
   return { kind, method, stages: graph, directionSet: directionSet ?? null }
 }
 
@@ -60,7 +68,7 @@ function directionAssetProblem(meta: DirectionMeta): string | null {
  * view (`camera`), so a side view takes none, and a quarter view does not go with parts. `defaults` are the request's.
  */
 export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
-  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set)
+  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set, !!meta.mannequin && !!templateForBody(meta.partRig))
 }
 
 /**
@@ -116,15 +124,21 @@ export async function addMannequin(target: StageAssetTarget): Promise<void> {
   await saveAssetMeta(asset)
 }
 
-type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields'>
+type DirectionMeta = Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'directionSet' | 'assetFields' | 'mannequin'>
 type DirectionDefaults = Pick<StageDefaults, 'view' | 'camera'>
 const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is DirectionSetName => name in DIRECTION_SETS)
 
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | KindStageId | TileKindStageId
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | typeof MANNEQUIN_STAGE | KindStageId | TileKindStageId | DirectionPartsStageId
 }
+
+/** M10f `08-parts-<dir>`. */
+export type DirectionPartsStageId = `08-parts-${string}`
+export const isDirectionParts = (id: string): id is DirectionPartsStageId => partsStageDirection(id) !== null
+/** 06 or a direction's 08: a rig-part document cut from one picture (the same editor, checks and tools). */
+export const isPartsStage = (id: string): boolean => id === PARTS || isDirectionParts(id)
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
 
@@ -138,6 +152,7 @@ export async function stageContext(target: StageTarget): Promise<StageContext> {
   if (asset.meta.method !== 'pixel') throw new Error('이 방식은 자체 단계 연결을 사용합니다.')
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
   const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
+    ?? (isDirectionParts(target.stageId) ? target.stageId : undefined)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
@@ -221,7 +236,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   }
   const defaults = withSize(defaultsFor(profile), input.size ?? null)
   const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
-  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig }, defaults, directionSet)
+  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', partRig: input.partRig, ...(input.mannequin ? { mannequin: true as const } : {}) }, defaults, directionSet)
   if (problem) throw new Error(problem)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', partRig: input.partRig, directionSet, mannequin: input.mannequin === true && templateForBody(input.partRig) !== null, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []

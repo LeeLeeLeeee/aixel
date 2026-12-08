@@ -2,7 +2,8 @@
  * M10d: what the motion screen needs to know about library 모형 동작 without building anything: the character's
  * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
  */
-import { MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
+import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
+import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import type { ModelMotionOption, ModelSource } from '../../shared/motions'
 import type { AssetHandle } from '../asset'
 import { libraryVersions, listMannequinLibrary, readLibraryVersion } from '../mannequinLibrary'
@@ -14,15 +15,19 @@ import { readPinned, versionRef } from './state'
 
 /**
  * The 모형 판 the rig was jointed from: the one the 05 behind this 06 pinned, else (an old rig jointed by hand) the
- * newest confirmed 모형.
+ * newest confirmed 모형. M10f: a direction's 08 pins the 모형 itself, and its fit comes turned to that direction.
  */
-export async function characterModel(asset: AssetHandle, rig: { inputs: InputRef[] }): Promise<{ ref: InputRef; fit: MannequinFit }> {
+export async function characterModel(asset: AssetHandle, rig: { stageId?: string; inputs: InputRef[] }): Promise<{ ref: InputRef; fit: MannequinFit }> {
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
-  const pinned = joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined
+  const pinned = rig.inputs.find((input) => input.stageId === MANNEQUIN_STAGE) ??
+    (joints ? (await readPinned(asset, joints)).inputs.find((input) => input.stageId === MANNEQUIN_STAGE) : undefined)
   const version = pinned ? await readPinned(asset, pinned) : await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = version && mannequinLayer(version.document)?.layer.mannequin
   if (!version || !fit) throw new Error('모형 단계를 먼저 확정해 주세요. 모형 동작은 캐릭터의 모형으로 옮깁니다')
-  return { ref: versionRef(asset, version), fit }
+  const direction = rig.stageId ? partsStageDirection(rig.stageId) : null
+  const pictures = rig.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
+  const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
+  return { ref: versionRef(asset, version), fit: direction && base ? fitFacing(fit, base, direction) : fit }
 }
 
 /** Confirmed library motions of the character's 모형 template, or why there are none to offer. */

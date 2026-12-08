@@ -204,6 +204,8 @@ export interface MotionView extends MotionSummary {
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
   poseOverrides?: PoseOverride[]
+  /** M10f: a direction's motion: `of` is the base direction's motion it turns. */
+  direction?: { dir: string; of: string }
   /** Made from a library motion (M10d). */
   model?: {
     motionId: string

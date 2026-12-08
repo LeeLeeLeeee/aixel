@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
 import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
@@ -307,7 +307,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const startedPreview = (() => {
     if (!startedFrom) return null
     const from = stages.find((s) => s.def.id === startedFrom.stageId)
-    return from?.versions.find((v) => v.version === startedFrom.version)?.preview ?? null
+    const version = from?.versions.find((v) => v.version === startedFrom.version)
+    // An 08 stage starts from one direction of 07: compare with that picture, not 07's first cut.
+    const dir = partsStageDirection(stage.def.id)
+    return (dir && version?.directionPictures?.find((d) => d.direction === dir)?.preview) ?? version?.preview ?? null
   })()
   const latest = stage.versions.at(-1) ?? null
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
@@ -377,6 +380,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
     .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
   const partsStage = stage.def.id === RIG_STAGES[1]
+  // M10f: a direction's 08 is cut and checked like 06 (no AI review or hidden-part drawing there yet).
+  const directionParts = stage.def.id.startsWith('08-parts-')
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && (ordinaryTask.kind === 'stage' || ordinaryTask.kind === 'redo') ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile && stage.kindPanel?.panel === 'tileset' ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
@@ -664,6 +669,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note)
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
+      // Confirming 07 lists one 08 stage per drawn direction.
+      if (result.ok && stage.def.id === DIRECTIONS_STAGE) p.onGraphChanged()
     } finally {
       p.setBusy(false)
     }
@@ -793,7 +800,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sameAsLatest = stage.state === 'confirmed' && isLatest
   // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
   // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
-  const rigAutoCheck = (partsStage || stage.def.id === RIG_STAGES[0]) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
+  const rigAutoCheck = (partsStage || directionParts || stage.def.id === RIG_STAGES[0]) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
     checkRun?.state !== 'failed' && stage.draft ? stage.draft.documentHash : null
   useEffect(() => {
     if (!rigAutoCheck || autoChecked.current.has(rigAutoCheck)) return
@@ -1209,7 +1216,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
         </span>
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
-        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
         {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
@@ -1328,7 +1335,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <p className={!rigBusyWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
             </div>
           ) : null}
-          {(partsStage || stage.def.id === RIG_STAGES[0]) && stage.draft ? (
+          {(partsStage || directionParts || stage.def.id === RIG_STAGES[0]) && stage.draft ? (
             <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => p.onStage(MANNEQUIN_STAGE)} />
           ) : null}
           {partsStage && stage.draft ? (

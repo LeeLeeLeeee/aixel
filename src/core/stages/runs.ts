@@ -21,7 +21,8 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { CLEAN, DESIGN, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
@@ -165,7 +166,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     ? { type: 'app', job: 'script', name: '확정 그림 가져오기' } : undefined
   worker = workerOverride ?? worker
   // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
-  const rigScript = ctx.id === JOINTS || ctx.id === PARTS
+  const rigScript = ctx.id === JOINTS || ctx.id === PARTS || isDirectionParts(ctx.id)
   const directions = ctx.id === DIRECTIONS_STAGE
   const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH || judged : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo) || !!workerOverride)
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
@@ -182,7 +183,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   await ensureTouch(ctx)
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
-  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : ctx.id
+  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
   const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
   return graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
@@ -496,6 +497,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     options.signal?.throwIfAborted()
     return runRigStage(prepared, dir, options)
   }
+  if (isDirectionParts(ctx.id)) return runDirectionParts(prepared, dir, options)
   if (KIND_JUDGED_STAGES.includes(ctx.id)) {
     await assertStageInputs(prepared)
     const tile = await readTileRequest(ctx.asset)

@@ -6,7 +6,7 @@ import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../sha
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
-import type { AssetHandle } from '../asset'
+import { saveAssetMeta, type AssetHandle } from '../asset'
 import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -18,12 +18,13 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, mannequinProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, isDirectionParts, mannequinProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { drawnPicture, flipNotice } from './directionParts'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
-import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
+import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mannequin'
@@ -383,6 +384,28 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
     })
   }
+  // M10f: a direction's 08 puts back its 07 picture cell for cell, as 06 does the 04 picture.
+  const direction = partsStageDirection(ctx.id)
+  if (direction) {
+    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
+    const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
+    const picture = pictureRef && await drawnPicture(ctx.asset, (await readPinned(ctx.asset, pictureRef)).document, direction).catch(() => null)
+    if (!picture) checks.push(rigCheck('recompose', false, `07 판에서 ${direction} 방향 그림을 찾을 수 없습니다.`, 'block'))
+    else {
+      const cells = changedCells(picture, await body(ctx.asset, doc))
+      checks.push({
+        ...rigCheck('recompose', cells.length === 0, cells.length ? `07 ${direction} 그림과 다른 칸을 고쳐 주세요.` : `07 ${direction} 그림과 모든 칸이 같습니다.`, 'block'),
+        amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
+      })
+    }
+    if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({
+      ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
+    })
+  }
+  if (ctx.id === DIRECTIONS_STAGE) {
+    const notice = await flipNotice(ctx.asset, doc, inputs)
+    if (notice) checks.push(notice)
+  }
   if (!saved.checks.some(({ id }) => id === 'palette')) {
     for (const [index, frame] of doc.frames.entries()) {
       const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'palette').map(({ x, y }) => ({ x, y }))
@@ -568,7 +591,8 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
           sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked && !confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
     redoWhy: inputProblem ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
-      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
+      missingInput && !ready ? (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && !(await store({ ...ctx, id: MANNEQUIN_STAGE }).latestVersion())
+        ? '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.' : '앞 단계를 먼저 확정해 주세요.') : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
         lastFinishEdit: ready ? (await lastFinishEdit(ctx, ready))?.reason ?? null : null,
@@ -656,6 +680,12 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
     }, view.design?.candidates.at(-1)?.number, checked)
+    // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
+    if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
+      const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
+      ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
+      await saveAssetMeta(ctx.asset)
+    }
   })
   return viewStage(ctx)
 }
@@ -712,7 +742,7 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       if (selected) await rm(nextInputPath(ctx), { force: true })
       return
     }
-    if (ctx.id === PIXEL || ctx.id === CLEAN || ctx.id === JOINTS || ctx.id === PARTS || ctx.id === DIRECTIONS_STAGE) {
+    if (ctx.id === PIXEL || ctx.id === CLEAN || ctx.id === JOINTS || ctx.id === PARTS || ctx.id === DIRECTIONS_STAGE || isDirectionParts(ctx.id)) {
       await writeJsonAtomic(nextInputPath(ctx), { originHash: hashJson(draft?.origin ?? null), input: change.latest })
       return
     }

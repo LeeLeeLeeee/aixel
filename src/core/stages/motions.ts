@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
-import type { RigMotionPlan } from '../../shared/rig'
+import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -29,6 +29,12 @@ export interface MotionSettings {
   keptThrough?: InputRef
   /** M10d: made from a library 모형 동작 (its 판, the character's 모형 판, the cut ids and the projection notes). */
   model?: ModelSource
+  /**
+   * M10f: a direction's motion (design 7-4): built on that direction's 08 부위, exported with `of` (the base direction's
+   * motion name) and `dir` so the game picks it when the character faces that way.
+   */
+  dir?: Direction
+  of?: string
 }
 
 export const motionStageId = (id: string): string => `motion-${id}`
@@ -72,11 +78,12 @@ export async function motionGeneration(stage: StageStore<PixelDocument>, draft: 
   return await exists(path) ? await readJson(path) as { kind?: MotionKind; frameIds?: string[]; poses?: string[]; rig?: RigMotionPlan } : null
 }
 
-export function latestReference(asset: AssetHandle, kind?: MotionKind) {
-  return new StageStore<PixelDocument>(asset, kind === 'rig' ? PARTS : TOUCH).latestVersion()
+/** The newest confirmed picture a motion builds on: 04, 06, or (M10f) the 08 of the motion's direction. */
+export function latestReference(asset: AssetHandle, kind?: MotionKind, dir?: Direction) {
+  return new StageStore<PixelDocument>(asset, kind === 'rig' ? dir ? directionPartsStage(dir) : PARTS : TOUCH).latestVersion()
 }
 
-export const motionSourceLabel = (kind: MotionKind): string => kind === 'rig' ? '06 부위' : '04 손질'
+export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '06 부위' : '04 손질'
 
 export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
   const tag = doc.tags.find(({ name }) => name.normalize('NFC') === BASE_PICTURE)
@@ -124,7 +131,7 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
   const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const upstream = await latestReference(asset, settings.plan.kind)
+    const upstream = await latestReference(asset, settings.plan.kind, settings.dir)
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
       upstreamChanged: !upstream || !sameSource(draft?.origin?.inputs[0] ?? settings.source, versionRef(asset, upstream)) ||
@@ -140,7 +147,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   const settings = await readMotion(stage)
   const [latest, versions, draft, confirmed] = await Promise.all([
-    latestReference(asset, settings.plan.kind), stage.listVersions(),
+    latestReference(asset, settings.plan.kind, settings.dir), stage.listVersions(),
     (async () => await stage.hasDraft() ? await stage.readDraft() : null)(), stage.latestVersion()
   ])
   const used = draft?.origin?.inputs[0] ?? settings.source
@@ -169,6 +176,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   }
   return {
     ...(model && { model }),
+    ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
@@ -287,8 +295,8 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset, settings.plan.kind)
-    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요`)
+    const latest = await latestReference(asset, settings.plan.kind, settings.dir)
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind, settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const { keptThrough: _kept, ...rest } = settings
     await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest) })
   })
@@ -299,8 +307,8 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset, settings.plan.kind)
-    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind)}에서 기준 그림을 먼저 확정해 주세요`)
+    const latest = await latestReference(asset, settings.plan.kind, settings.dir)
+    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind, settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const source = draft?.origin?.inputs[0] ?? settings.source
     await writeJsonAtomic(settingsPath(stage), { ...settings, source, keptThrough: versionRef(asset, latest) })

@@ -1,4 +1,4 @@
-import { DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
+import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -195,10 +195,14 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
     const layout = asRecord(out.assetJson.motions, 'asset.json motions')
     const names = new Set(Object.keys(motions).map((name) => name.toLowerCase()))
-    for (const { stage, settings, latest } of await findMotions(asset)) {
-      if (!latest) continue
+    // A direction's motion goes after the motion it turns, and only with it (the game needs `of` in the bundle).
+    const found = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
+    for (const { stage, settings, latest } of found) {
+      if (!latest || (settings.of && !motions[settings.of])) continue
       const { name, loop } = settings.request
-      const source = settings.plan.kind === 'rig' ? version : baseSource
+      // M10f: a direction's motion is built on that direction's 08, and is old when a newer 08 is confirmed.
+      const source = settings.plan.kind !== 'rig' ? baseSource : settings.dir
+        ? await new StageStore<PixelDocument>(asset, directionPartsStage(settings.dir)).latestVersion() ?? version : version
       if (latest.inputs[0]?.stageId !== source.stageId || !sameSource(latest.inputs[0], { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) {
         olderSourceMotions.push(name)
       }
@@ -212,7 +216,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       out.files.push({ path: `${name}.png`, bytes: encodePng(sheet) })
       layout[name] = {
         frameWidth: document.width, frameHeight: document.height,
-        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop
+        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
+        // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
+        ...(settings.dir && settings.of && { of: settings.of, dir: settings.dir })
       }
       motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }

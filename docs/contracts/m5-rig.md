@@ -197,8 +197,8 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
 | `plan` | `keep?`(꼭 보일 색) | `check.json`, `sheet.png`, `feedback.md` | `rigmotion.py plan`, `motion_check.py` |
 | `build` | `keep?`, `cuts?`(다시 지을 컷 id) | `parts/parts.json`, `parts/<부위>.<모양>.json`(새 모양만), `motions/<동작>.json`(프레임 `label`은 컷 id), `check.json` | `rigmotion.py build`, `rig_partrig.py` |
 | `outline` | `shapes?` | `proposals.json`(모양 칸 제안) | `rigmotion.py rigoutline` |
-| `direction-fit` | `direction`, `candidate` | `<방향>.png` | `directions.py <방향> --from` |
-| `direction-check` | — | `checks.json`, `review/directions.png` | `directions.py --check` |
+| `direction-fit` | `direction`, `candidate`, 모형이 있으면 `targetHeight`, `targetBottom`, `targetCx`(M10f: 모형을 그 방향으로 돌려 투영한 키, 발 줄, 가운데) | `<방향>.png` | `directions.py <방향> --from` |
+| `direction-check` | — (모형이 있으면 작업 폴더의 `targets.json`을 읽음) | `checks.json`, `review/directions.png` | `directions.py --check` |
 | `turn` | `bone`, `degrees`(각도 글자 배열, 예: `["-15", "0", "15"]`), `pose`(이 컷 자세 전체의 JSON 글자: `rot`, `world`, `move`, `ik`, `attach`(null만), `order`. 06은 `"{}"`. 고른 뼈는 이 자세를 푼 각도에서 돌고, 그 뼈가 든 IK 사슬은 푼 각도로 고정) | `turn/<i>.png`(각도 차례, 캔버스 크기 1배) | `rig2d.compose`(편집기의 「±15° 돌려 보기」) |
 
 - 검사 결과 `checks.json`은 지금 단계들처럼 `StageCheck[]`로 바꿔 넣습니다. 06에서 막는 검사는 game-workbench와 같이 `recompose`(0칸)와 `crumbs`(0)입니다. `aseprite` 검사는 Aseprite를 쓰지 않으므로 뺍니다. 나머지(`joints`, `misassigned`, `emptyParts`, `whole`, `stub`, `flex`, `look`)는 알림입니다.

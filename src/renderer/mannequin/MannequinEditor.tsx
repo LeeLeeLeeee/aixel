@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Matrix4, Vector3, type Object3D } from 'three'
 import type { EditorTarget } from '../../shared/editor'
 import {
-  DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
+  defaultView, DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
@@ -14,6 +14,7 @@ import type { MethodEditorProps } from '../editor/methodEditors'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import { ElevationChoices } from './ElevationChoices'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
@@ -439,6 +440,10 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
             <span className="dim-text">{fitWhy ?? '배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</span>
           </div>
         </div>
+        {view?.directionSet ? (
+          <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
+            defaultElevation={defaultView(view.directionSet, undefined).elevation} onPreview={setPreview} onPick={commit} />
+        ) : null}
       </> : null}
     </>
   )

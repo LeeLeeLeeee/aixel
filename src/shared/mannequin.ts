@@ -288,3 +288,12 @@ export function defaultView(camera: 'side' | 'top-down' | 'quarter' | undefined,
 
 /** M9 `SCENE_DIRECTION_AZIMUTH`: the camera azimuth that shows the model facing each direction. */
 export const DIRECTION_AZIMUTH: Readonly<Record<string, number>> = { s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315 }
+
+/**
+ * M10f: the model as seen from `direction` when `fit.view` shows the `base` direction (the 04 picture): the camera turns
+ * about the feet by as much as the two directions differ, at the same height angle, scale and ground point.
+ */
+export function fitFacing(fit: MannequinFit, base: string, direction: string): MannequinFit {
+  const azimuth = (((fit.view.azimuth + (DIRECTION_AZIMUTH[direction] ?? 0) - (DIRECTION_AZIMUTH[base] ?? 0)) % 360) + 360) % 360
+  return { ...fit, view: { azimuth, elevation: fit.view.elevation } }
+}

@@ -122,7 +122,7 @@ describe('픽셀 캐릭터 단계', () => {
     // A quarter set does not go with parts (game-workbench), so only the top-down set can be added later.
     expect(plain.graph.directionSetsToAdd).toEqual(['top-down'])
     await expect(createCharacter(lib.root, { name: '늑대 2', request: '네발 늑대', gameId: 'top', partRig: 'quadruped', directionSet: 'quarter' }))
-      .rejects.toThrow('쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다')
+      .rejects.toThrow('쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다')
     await expect(addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'quarter')).rejects.toThrow('쿼터뷰의 부위 캐릭터')
 
     await addDirections({ root: lib.root, assetId: wolf.asset.meta.assetId }, 'top-down')
@@ -170,7 +170,7 @@ describe('픽셀 캐릭터 단계', () => {
       directionSetsToAdd: [],
       directionSetsBlocked: [
         { set: 'top-down', why: '쿼터뷰 게임은 쿼터뷰 대각 4방향 세트만 씁니다' },
-        { set: 'quarter', why: '쿼터뷰의 부위 캐릭터는 방향 세트를 붙일 수 없습니다' }
+        { set: 'quarter', why: '쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다' }
       ]
     })
   })

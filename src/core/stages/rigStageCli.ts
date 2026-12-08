@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, type Direction, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, DIRECTION_SETS, withFlips, type Direction, type DirectionSet } from '../../shared/rig'
+import { DIRECTION_AZIMUTH, type MannequinFit } from '../../shared/mannequin'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
@@ -13,17 +14,19 @@ import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
 import { readRigChecks, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
+import { directionTargets, modelBehind, writeDirectionGuides } from './directionParts'
+import { writeJsonAtomic } from '../fsx'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
 
 const directionNames = DIRECTION_WORDS
 
-function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected: Direction[] } {
+function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): { set: DirectionSet; selected: Direction[] } {
   const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
   const quarter = (previous?.set ?? prepared.asset.meta.directionSet) === 'quarter'
   const set: DirectionSet = previous ?? (quarter
     ? { set: 'quarter', base: 'se', drawn: {}, flip: {} }
-    : { set: 'top-down', base: prepared.spec.defaults.view === 'side' ? 'e' : 's', drawn: {}, flip: {} })
+    : { set: 'top-down', base: modelBase(model) ?? (prepared.spec.defaults.view === 'side' ? 'e' : 's'), drawn: {}, flip: {} })
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
   const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
   if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
@@ -31,6 +34,12 @@ function directionsOf(prepared: PreparedStageRun): { set: DirectionSet; selected
     throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
   }
   return { set, selected }
+}
+
+/** M10f: a top-down base is the direction the 모형 faces (a side-drawn quadruped is e), when that is a set base. */
+function modelBase(model: MannequinFit | null): Direction | null {
+  const facing = model ? (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find((name) => DIRECTION_AZIMUTH[name] === model.view.azimuth) : undefined
+  return facing && (DIRECTION_SETS['top-down'].bases as readonly Direction[]).includes(facing) ? facing : null
 }
 
 export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
@@ -42,10 +51,14 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const { setup } = await setupInputs(prepared)
   await mkdir(dir, { recursive: true })
   const base = encodePng(await body(asset, setup))
+  const model = await modelBehind(asset, prepared.inputs[0])
   if (task.kind === 'check') {
     if (!baseDocument.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
     const images = [join(dir, 'base.png')]
     await writeFile(images[0], base)
+    // M10f: with a 모형 each direction is checked against its own projected height and feet (design 7-3).
+    if (model) await writeJsonAtomic(join(dir, 'targets.json'), directionTargets(model, baseDocument.directions.base,
+      Object.keys(baseDocument.directions.drawn) as Direction[], await body(asset, setup)))
     for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
       const path = join(dir, `${name}.png`)
       await writeFile(path, encodePng(await renderFrame(baseDocument, { blobs: asset.blobs }, cut, BODY_KINDS)))
@@ -59,9 +72,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     ].join('\n'), imagesOnly: true, images }
   }
 
-  const { set, selected } = directionsOf(prepared)
+  const { set, selected } = directionsOf(prepared, model)
   const images = []
-  const reference = prepared.spec.references.find(({ name }) => /방향|각도|측면|후면|direction|turnaround/i.test(name))
+  // M10f: with a 모형 the direction's guide replaces the stick-figure reference (design 7-3).
+  const reference = model ? undefined : prepared.spec.references.find(({ name }) => /방향|각도|측면|후면|direction|turnaround/i.test(name))
     ?? prepared.spec.references[0]
   if (reference) {
     images.push(join(dir, 'reference-01.png'))
@@ -71,6 +85,11 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   images.push(setupPath)
   await writeFile(setupPath, base)
   const guides: string[] = []
+  if (model) {
+    const written = await writeDirectionGuides(dir, model, set.base, selected, setup, 3)
+    images.push(...written.images)
+    guides.push(...written.lines)
+  }
   const design = (await pinnedAssetInputs(asset, prepared)).find(({ slot }) => slot === 'design')
   if (design?.pick) {
     const { output, source } = await readAssetOutput(asset.lib.root, design)
@@ -79,7 +98,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
         const cut = design.pick.directions.find(({ id }) => id === name)?.frames[0]
         const guide = cut && output.set.directions.find(({ id }) => id === name)?.frames[cut.frame]
         if (!guide) continue
-        const filename = `reference-${String(index + 3).padStart(2, '0')}-${name}.png`
+        const filename = `reference-${String(index + 3 + (model ? selected.length : 0)).padStart(2, '0')}-${name}.png`
         const path = join(dir, filename)
         await writeFile(path, await source.blobs.get(guide.blob))
         images.push(path)
@@ -90,11 +109,12 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   const prompt = [
     prepared.prompt,
     ...guides,
-    reference ? '첫 그림은 방향을 참고하는 데 쓰고, 둘째 그림이 실제 캐릭터입니다.' : '첨부된 확정 그림의 캐릭터를 사용하세요.',
+    reference ? '첫 그림은 방향을 참고하는 데 쓰고, 둘째 그림이 실제 캐릭터입니다.' : model ? 'reference-02.png가 실제 캐릭터의 확정 그림입니다.' : '첨부된 확정 그림의 캐릭터를 사용하세요.',
+    model ? '모형 가이드는 위치와 크기, 부위의 앞뒤만 알려 줍니다. 색, 옷, 얼굴은 확정 그림을 따르고 가이드의 부위 색을 그리지 마세요.' : '',
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
     ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
-  ].join('\n\n')
+  ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
   await writeFile(join(dir, 'prompt.txt'), prompt)
   return { prompt, write: true, images,
@@ -127,7 +147,9 @@ export async function completeRigStageCli(
   }
 
   const { setup } = await setupInputs(prepared)
-  const { set, selected } = directionsOf(prepared)
+  const model = await modelBehind(asset, prepared.inputs[0])
+  const { set, selected } = directionsOf(prepared, model)
+  const targets = model ? directionTargets(model, set.base, selected, await body(asset, setup)) : {}
   const previous = baseDocument.directions
   const doc = previous ? structuredClone(baseDocument) : pixelDocument(setup.width, setup.height, setup.palette)
   if (!previous) doc.frames = []
@@ -146,7 +168,10 @@ export async function completeRigStageCli(
     const candidate = join(dir, 'out', `candidate-${index + 1}.png`)
     if (!(await lstat(candidate).catch(() => null))?.isFile()) throw new Error(`${directionNames[name]} 방향의 후보 PNG가 없습니다`)
     await writeFile(join(work, 'candidate.png'), await readFile(candidate))
-    const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, { direction: name, candidate: 'candidate.png' })
+    const target = targets[name]
+    const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, {
+      direction: name, candidate: 'candidate.png', ...(target && { targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx })
+    })
     const image = await result.read(`${name}.png`)
     let frameId = directions.drawn[name]
     if (frameId === undefined) {
@@ -159,6 +184,6 @@ export async function completeRigStageCli(
     directions.drawn[name] = frameId
     delete directions.flip[name]
   }
-  doc.directions = directions
+  doc.directions = withFlips(directions)
   return parsePixelDocument(doc)
 }

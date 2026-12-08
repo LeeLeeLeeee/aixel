@@ -23,6 +23,8 @@ export interface MannequinEditorView {
   undoId: string | null
   redoId: string | null
   lastEdit: { reason: string; author: string } | null
+  /** M10f: the character's direction set, when it draws more directions (the height angle is picked for them). */
+  directionSet: 'top-down' | 'quarter' | null
 }
 
 export type MannequinEditorAction =

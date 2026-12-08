@@ -391,7 +391,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
-  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
+  const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, mannequin && templateForBody(partRig || undefined) !== null) : null)
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
     const reason = setWhy(set)

@@ -43,7 +43,8 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: CHECK_LABELS[id] ?? id, level: level === 'block' ? 'block' : 'notice', ok, text })),
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
-    lastEdit: last && { reason: last.reason, author: last.author }
+    lastEdit: last && { reason: last.reason, author: last.author },
+    directionSet: stage.asset.meta.directionSet ?? null
   }
 }
 

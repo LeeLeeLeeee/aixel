@@ -182,7 +182,11 @@ def direction_fit(root, out, scratch, args):
         raise ValueError("여덟 방향 가운데 하나를 골라 주세요.")
     candidate = safe_input(root, args.get("candidate"))
     staged = work(scratch, "direction")
-    directions.direction({**BASE, "direction": name, "candidate": candidate}, root, staged, "normalize")
+    request = {**BASE, "direction": name, "candidate": candidate}
+    if args.get("targetHeight") is not None:
+        # M10f: the box the model projects in this direction (the app's `directionTargets`)
+        request["target"] = {"height": args["targetHeight"], "bottom": args.get("targetBottom"), "cx": args.get("targetCx")}
+    directions.direction(request, root, staged, "normalize")
     (staged / f"{name}.png").replace(out / f"{name}.png")
 
 
@@ -193,6 +197,7 @@ def direction_check(root, out, _scratch, _args):
     pictures = [Image.fromarray(base)]
     names = ["base"]
     checks = []
+    targets = read_json(root / "targets.json") if (root / "targets.json").is_file() else {}
     for name in DIRECTIONS:
         candidates = (root / f"{name}.png", root / "directions" / f"{name}.png")
         path = next((p for p in candidates if p.is_file()), None)
@@ -202,7 +207,7 @@ def direction_check(root, out, _scratch, _args):
         pictures.append(Image.fromarray(img))
         names.append(name)
         checks.extend({**check, "id": f'{name}-{check["id"]}', "detail": f'{name} · {check["detail"]}'}
-                      for check in directions.picture_checks(img, base, colors, line))
+                      for check in directions.picture_checks(img, base, colors, line, targets.get(name)))
     review = out / "review"
     review.mkdir()
     width, height = (max(p.size[i] for p in pictures) for i in range(2))

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MigrationHold } from '../shared/migration'
-import type { DirectionSetName } from '../shared/rig'
+import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
@@ -42,6 +42,8 @@ export interface AssetMeta {
   mannequin?: true
   /** The direction set the character is drawn in (07 방향 is in its stages only then; game-workbench spec `directions`). */
   directionSet?: DirectionSetName
+  /** M10f: the drawn directions of the last confirmed 07 of a character with a 모형; each has an `08-parts-<dir>` stage. */
+  directionParts?: Direction[]
   /** Top-level make fields of a migrated game `asset.json` the editor does not edit yet (`directions`), written back as they are. */
   assetFields?: Record<string, unknown>
   /** Files a carried field points at (a motion's `keyPoses.file`): bundle path → blob, written into the bundle as they are. */
@@ -96,6 +98,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(raw.directionParts === undefined ? {} : { directionParts: parseDirectionParts(raw.directionParts) }),
     ...(raw.rigInGame === undefined ? {} : { rigInGame: parseRigSummary(raw.rigInGame) }),
     ...(raw.assetFields === undefined ? {} : { assetFields: asRecord(raw.assetFields, 'meta.json assetFields') }),
     ...(raw.carriedFiles === undefined ? {} : { carriedFiles: parseCarriedFiles(raw.carriedFiles) }),
@@ -107,6 +110,11 @@ export function parseAssetMeta(value: unknown): AssetMeta {
 function parsePartRig(value: unknown): NonNullable<AssetMeta['partRig']> {
   if (value === 'biped' || value === 'quadruped' || value === 'custom') return value
   throw new Error(`meta.json partRig: 모르는 몸 종류 ${String(value)}`)
+}
+
+function parseDirectionParts(value: unknown): Direction[] {
+  if (Array.isArray(value) && value.every((item) => (DIRECTIONS as readonly unknown[]).includes(item))) return [...new Set(value as Direction[])]
+  throw new Error('meta.json directionParts: 방향 이름 목록이 아닙니다')
 }
 
 export function parseDirectionSet(value: unknown): DirectionSetName {
