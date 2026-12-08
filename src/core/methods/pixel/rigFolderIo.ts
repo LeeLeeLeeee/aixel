@@ -630,6 +630,7 @@ export function writePoses(tag: string, plan: RigMotionPlan, cuts: { id: string;
         ...(cut.note ? { note: cut.note } : {}),
         ...(extra.air ? { air: true } : {}),
         ...(extra.turn ? { turn: true } : {}),
+        ...(extra.wheelPatterns ? { wheelPatterns: extra.wheelPatterns } : {}),
         ...(extra.hand !== undefined ? { hand: extra.hand } : {}),
         rot: pose.rot,
         world: pose.world,

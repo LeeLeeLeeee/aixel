@@ -20,18 +20,18 @@ import type { JsonValue } from '../json'
 import { readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument, Point, RigPartLayer, RigShape, RigSkeleton } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { shortLabel } from '../methods/pixel/modelPose'
+import { roundPose, shiftCut, shortLabel } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { turnedFrom, variantOf } from '../methods/pixel/rigFolderIo'
 import { partLabel } from '../methods/pixel/rigNames'
-import { rotate, solveSkeleton } from '../methods/pixel/rigSolve'
+import { rotate, solveLimb, solveSkeleton } from '../methods/pixel/rigSolve'
 import { guideInShape, pullShape, shortGuide, shortPictures, widenShape } from '../methods/pixel/shortShape'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan } from './rigMotion'
 import { graphLock, readPinned } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -135,47 +135,77 @@ function guideCells(ctx: Context, group: ShortGroup, shapePivot: Point): Point[]
   return guideInShape(shortGuide(ctx.fit, ctx.motion, ctx.skeleton, group, ctx.width, ctx.height), ctx.width, ctx.height, bone.pivot, shapePivot)
 }
 
-/**
- * A cut's pose with its groups' shapes attached: the chains through a shortened bone turn without IK (IK would
- * stretch them to the rest length again), and each child joint moves by how far the shape's anchor for it is from
- * where the rest shape hangs it, turned as the bone turns in this cut.
- */
-export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], base: RigPose, attached: { group: ShortGroup; shape: RigShape }[]): { pose: RigPose; notes: string[] } {
+type Attachment = { group: ShortGroup; shape: RigShape }
+
+const offset = (from: Point, to: Point): Point => ({ x: to.x - from.x, y: to.y - from.y })
+
+/** A shortened drawing supplies new local child offsets. Re-solve planted limbs against their original targets. */
+export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], base: RigPose, attached: Attachment[],
+  support?: ReadonlySet<string>): { pose: RigPose; notes: string[] } {
   const pose: RigPose = structuredClone(base)
   const notes: string[] = []
-  const order = new Map(skeleton.bones.map((b, i) => [b.id, i]))
-  const list = [...attached].sort((a, b) => order.get(a.group.bone)! - order.get(b.group.bone)!)
-  for (const { group, shape } of list) {
-    pose.attach = { ...pose.attach, [group.part]: shape.id }
-    if (group.wheel || group.reveal) continue
-    for (const [name, chain] of Object.entries(skeleton.ik)) {
-      if (!chain.bones.includes(group.bone) || !pose.ik[name]) continue
-      const { [name]: _dropped, ...rest } = pose.ik
-      pose.ik = rest
-      notes.push(`${partLabel(chain.bones[1])}은 새로 그린 모양을 붙여 IK 없이 돌립니다`)
-    }
-  }
+  const bones = new Map(skeleton.bones.map((bone) => [bone.id, bone]))
   const drawnOn = new Map(parts.map((p) => [p.joint ?? p.id, p.id]))
-  for (const { group, shape } of list) {
-    if (group.wheel || group.reveal) continue
-    const bone = skeleton.bones.find((b) => b.id === group.bone)!
-    const angle = solveSkeleton(skeleton, pose).get(bone.id)!.angle
-    const axis = boneAxis(skeleton, bone.id)
-    const pivot = shape.pivot ?? { x: 0, y: 0 }
-    for (const child of skeleton.bones.filter((b) => b.parent === bone.id)) {
-      const restOff = { x: child.pivot.x - bone.pivot.x, y: child.pivot.y - bone.pivot.y }
-      const anchor = shape.anchors?.[drawnOn.get(child.id) ?? child.id]
-      const along = restOff.x * axis.x + restOff.y * axis.y
-      const now = anchor ? { x: anchor.x - pivot.x, y: anchor.y - pivot.y }
-        : { x: restOff.x + along * (group.scale - 1) * axis.x, y: restOff.y + along * (group.scale - 1) * axis.y }
-      const d = rotate({ x: now.x - restOff.x, y: now.y - restOff.y }, angle)
-      const was = pose.move[child.id] ?? { x: 0, y: 0 }
-      const moved = { x: Math.round(was.x + d.x), y: Math.round(was.y + d.y) }
-      const { [child.id]: _old, ...others } = pose.move
-      pose.move = moved.x || moved.y ? { ...others, [child.id]: moved } : others
-    }
+  const shortened = new Map<string, Attachment>()
+  for (const item of attached) {
+    const { group, shape } = item
+    pose.attach[group.part] = shape.id
+    if (!group.wheel && !group.reveal) shortened.set(group.bone, item)
   }
-  return { pose, notes: [...new Set(notes)] }
+  const resized = (bone: string, at: Point, child?: string): Point => {
+    const rest = offset(bones.get(bone)!.pivot, at)
+    const item = shortened.get(bone)
+    if (!item) return rest
+    const anchor = child && item.shape.anchors?.[drawnOn.get(child) ?? child]
+    if (anchor) return offset(item.shape.pivot ?? { x: 0, y: 0 }, anchor)
+    const axis = boneAxis(skeleton, bone)
+    const change = (rest.x * axis.x + rest.y * axis.y) * (item.group.scale - 1)
+    return { x: rest.x + change * axis.x, y: rest.y + change * axis.y }
+  }
+  const affected = new Map<string, { chain: RigSkeleton['ik'][string]; foot: string }>()
+  const original = solveSkeleton(skeleton, base)
+  for (const [name, chain] of Object.entries(skeleton.ik)) {
+    if (!pose.ik[name] || !chain.bones.some((bone) => shortened.has(bone))) continue
+    delete pose.ik[name]
+    const foot = skeleton.bones.find((bone) => bone.parent === chain.bones[1] && support?.has(drawnOn.get(bone.id) ?? bone.id))
+    if (foot) affected.set(chain.bones[0], { chain, foot: foot.id })
+    else notes.push(`${partLabel(chain.bones[1])}은 새로 그린 모양을 붙여 IK 없이 돌립니다`)
+  }
+  const planted = new Set<string>()
+  const knees = new Set<string>()
+  for (const bone of skeleton.bones) {
+    const parent = bone.parent
+    if (parent && shortened.has(parent) && !knees.has(bone.id) && !planted.has(bone.id)) {
+      const d = rotate(offset(offset(bones.get(parent)!.pivot, bone.pivot), resized(parent, bone.pivot, bone.id)),
+        solveSkeleton(skeleton, pose).get(parent)!.angle)
+      const was = pose.move[bone.id] ?? { x: 0, y: 0 }
+      const moved = { x: Math.round(was.x + d.x), y: Math.round(was.y + d.y) }
+      if (moved.x || moved.y) pose.move[bone.id] = moved
+      else delete pose.move[bone.id]
+    }
+    const limb = affected.get(bone.id)
+    if (!limb) continue
+    const lower = bones.get(limb.chain.bones[1])!
+    const foot = limb.foot
+    const first = resized(bone.id, lower.pivot, lower.id)
+    const second = resized(lower.id, bones.get(foot)!.pivot, foot)
+    const hip = solveSkeleton(skeleton, pose).get(bone.id)!.pivot
+    const fixed = original.get(foot)!
+    if (Math.hypot(first.x, first.y) > 1e-6 && Math.hypot(second.x, second.y) > 1e-6) {
+      const solved = solveLimb(hip, first, second, fixed.pivot, limb.chain.bend)
+      pose.world[bone.id] = solved.upper
+      pose.world[lower.id] = solved.lower
+      pose.move[lower.id] = rotate(offset(offset(bone.pivot, lower.pivot), first), solved.upper)
+      knees.add(lower.id)
+    }
+    // Even a shape whose two short segments cannot reach the old target must leave the planted drawing in place.
+    pose.world[foot] = fixed.angle
+    const moved = solveSkeleton(skeleton, pose).get(foot)!.pivot
+    const was = pose.move[foot] ?? { x: 0, y: 0 }
+    pose.move[foot] = { x: was.x + fixed.pivot.x - moved.x, y: was.y + fixed.pivot.y - moved.y }
+    planted.add(foot)
+  }
+  return { pose: roundPose(pose), notes: [...new Set(notes)] }
 }
 
 /** What a group's cuts are built with: the shape's drawing and where its joint and children sit. */
@@ -241,11 +271,18 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   })
   const plan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
   const poses = [...plan.rig.poses]
+  const lower = new Set(Object.values(ctx.skeleton.ik).map(({ bones }) => bones[1]))
+  const feet = new Set(ctx.skeleton.bones.filter(({ parent }) => parent && lower.has(parent)).map(({ id }) => id))
+  const support = new Set(plan.rig.support ?? parts.filter(({ joint, id }) => feet.has(joint ?? id)).map(({ id }) => id))
+  const refit = new Set<number>()
+  for (const part of plan.rig.slide ?? []) support.delete(part)
   for (const id of cuts) {
     const i = ids.indexOf(id)
     base[id] ??= poses[i]
     const attached = groups.filter((g) => g.cutIds.includes(id)).map((group) => ({ group, shape: shapes.find((s) => s.id === shortShapeId(group))! }))
-    const made = shortPose(ctx.skeleton, parts, base[id], attached)
+    const grounded = plan.rig.ground === 'floor' && !plan.rig.cuts[i].air
+    if (grounded && attached.some(({ group }) => !group.wheel && !group.reveal)) refit.add(i)
+    const made = shortPose(ctx.skeleton, parts, base[id], attached, grounded ? support : undefined)
     poses[i] = made.pose
     cutNotes[id] = [...new Set([...(cutNotes[id] ?? []).filter((n) => !n.includes('IK 없이 돌립니다') && n !== HAND_NOTE), ...made.notes])]
   }
@@ -259,6 +296,33 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   const confirmed = (await stage.latestVersion())?.document
   const folder = await mkdtemp(join(tmpdir(), 'aixel-short-'))
   try {
+    if (refit.size) {
+      const ground = ctx.skeleton.groundY
+      const root = ctx.skeleton.bones.find(({ parent }) => parent === null)!.id
+      const input = { asset, setup, document: shaped, plan: nextPlan, cuts }
+      const baseline = { ...nextPlan, rig: { ...nextPlan.rig, poses: ids.map((id, i) => refit.has(i) ? base[id] : poses[i]) } }
+      const { rows: old } = await probeRigPlan({ ...input, plan: baseline }, join(folder, 'base-floor'), options)
+      const { rows: drawn } = await probeRigPlan(input, join(folder, 'shape-floor'), options)
+      for (const i of refit) {
+        const bottom = drawn[i]?.bottom
+        if (bottom == null) continue
+        // Lift any part below the floor, then restore the ground row of each previously planted drawing.
+        const lift = Math.min(0, ground - bottom)
+        let pose = shiftCut(poses[i], root, lift)
+        pose = { ...pose, move: { ...pose.move } }
+        let feetOnFloor = false
+        for (const part of parts) {
+          const low = drawn[i].lows[part.id]
+          const bone = part.joint ?? part.id
+          if (!support.has(part.id) || old[i]?.lows[part.id] !== ground || low === undefined || bone === root) continue
+          const { x, y } = pose.move[bone] ?? { x: 0, y: 0 }
+          pose.move[bone] = { x, y: y + ground - low - lift }
+          feetOnFloor = true
+        }
+        if (!feetOnFloor && bottom < ground) pose = shiftCut(pose, root, ground - bottom)
+        poses[i] = pose
+      }
+    }
     const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES }, join(folder, 'build'), options, confirmed)).document
     const changes = [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }] as EditChange[]
     const result = changes.reduce((doc, change) => {

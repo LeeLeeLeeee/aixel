@@ -4,7 +4,7 @@
  */
 import { Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
-import { BODY_GEOMETRIES, ROOT_LABEL, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
+import { BODY_GEOMETRIES, ROOT_LABEL, resolvePose, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
 /** A half-space `n · p <= d` (a 납작 모양's faces). */
 export interface Plane {
@@ -251,7 +251,8 @@ export function angleMatrix(angles: readonly AngleDef[], side: PartDef['side'], 
   return m
 }
 
-function worldMatrices(template: MannequinTemplate, parts: PartGeometry[], pose: MannequinPose, shifts: MannequinFit['joints']): Map<string, Matrix4> {
+function worldMatrices(template: MannequinTemplate, parts: PartGeometry[], given: MannequinPose, shifts: MannequinFit['joints']): Map<string, Matrix4> {
+  const pose = resolvePose(template, given)
   const value = (key: string): number => pose[key] ?? 0
   const root = new Matrix4().makeTranslation(value('root.x'), 0, value('root.z'))
     .multiply(angleMatrix(rootAngles(), null, (name) => value(`root.${name}`)))
@@ -290,7 +291,7 @@ export function parentFrame(fit: MannequinFit, model: PosedModel, pose: Mannequi
   const part = model.parts.find((p) => p.id === def.id)
   const world = model.world.get(def.id)
   if (!part || !world) return new Matrix4()
-  return world.clone().multiply(partLocal(def, part, pose, fit.joints).invert())
+  return world.clone().multiply(partLocal(def, part, resolvePose(model.template, pose), fit.joints).invert())
 }
 
 /** Points that bound a primitive (box corners, capsule and sphere ends ± radius along each axis). */
@@ -364,7 +365,8 @@ export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest, gr
  * The frame one angle turns in: the part's joint (or the root) with the angles listed before it applied. That angle
  * turns about this frame's own axis, so a ring here moves that one value and no other.
  */
-export function angleFrame(fit: MannequinFit, model: PosedModel, pose: MannequinPose, id: string | null, name: string): Matrix4 {
+export function angleFrame(fit: MannequinFit, model: PosedModel, given: MannequinPose, id: string | null, name: string): Matrix4 {
+  const pose = resolvePose(model.template, given)
   const values = (key: string) => (angle: string): number => pose[`${key}.${angle}`] ?? 0
   if (!id) {
     const angles = rootAngles()

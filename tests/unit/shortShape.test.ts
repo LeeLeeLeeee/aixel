@@ -3,7 +3,7 @@ import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { modelPlan, needsShape, type ModelRig } from '../../src/core/methods/pixel/modelPose'
 import { turnedFrom } from '../../src/core/methods/pixel/rigFolderIo'
-import { rotate, solveSkeleton } from '../../src/core/methods/pixel/rigSolve'
+import { rotate, solvedCell, solveSkeleton } from '../../src/core/methods/pixel/rigSolve'
 import { pullShape, shortGuide, turnBack } from '../../src/core/methods/pixel/shortShape'
 import { shortPose } from '../../src/core/stages/shortShapes'
 import type { RigShape } from '../../src/core/methods/pixel/document'
@@ -155,6 +155,30 @@ describe('모양 만들기와 붙이기 (M10e)', () => {
     const got = solved.get(child.id)!.pivot
     expect(Math.abs(got.x - (at.pivot.x + want.x))).toBeLessThanOrEqual(1)
     expect(Math.abs(got.y - (at.pivot.y + want.y))).toBeLessThanOrEqual(1)
+  })
+
+  it('shortPose: 줄인 다리도 원래 디딘 발의 칸과 방향을 유지한다', () => {
+    const { skeleton, parts } = rigOf({ ...sideFit(), view: { azimuth: 315, elevation: 24 } })
+    const [name, chain] = Object.entries(skeleton.ik).find(([, c]) => c.bones[0] === 'leg_r_up')!
+    const upper = skeleton.bones.find(({ id }) => id === chain.bones[0])!
+    const lower = skeleton.bones.find(({ id }) => id === chain.bones[1])!
+    const foot = skeleton.bones.find(({ parent }) => parent === lower.id)!
+    const base = { rot: {}, world: {}, move: {}, order: {}, hide: [], attach: {}, ik: { [name]: chain.end } }
+    const group = { key: 'short-leg', bone: upper.id, part: upper.id, step: 75, face: 'side' as const, scale: 0.75,
+      endOn: false, cutIds: ['c1'], guideCut: 'c1', turn: 0 }
+    const end = { x: Math.round((lower.pivot.x - upper.pivot.x) * 0.75), y: Math.round((lower.pivot.y - upper.pivot.y) * 0.75) }
+    const shape: RigShape = { id: `${upper.id}.short`, partId: upper.id, name: '줄인 다리', image: { hash: 'x', ext: 'png' },
+      pivot: { x: 0, y: 0 }, anchors: { [lower.id]: end } }
+    const { pose, notes } = shortPose(skeleton, parts as never, base, [{ group, shape }], new Set([foot.id]))
+    const was = solveSkeleton(skeleton, base).get(foot.id)!
+    const solved = solveSkeleton(skeleton, pose)
+    expect(solvedCell(solved.get(foot.id)!)).toEqual(solvedCell(was))
+    expect(solved.get(foot.id)!.angle).toBeCloseTo(was.angle, 0)
+    const hip = solved.get(upper.id)!
+    const knee = solved.get(lower.id)!.pivot
+    const anchor = rotate(end, hip.angle)
+    expect(Math.hypot(knee.x - hip.pivot.x - anchor.x, knee.y - hip.pivot.y - anchor.y)).toBeLessThanOrEqual(1)
+    expect(notes).toEqual([])
   })
 
   it('turnedFrom: 붙인 모양을 돌린 이름에서 원래 모양을 읽는다', () => {

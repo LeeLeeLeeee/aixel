@@ -286,7 +286,7 @@ class Plan:
                 for chain, at in ends.items() if chain in s['ik']}
         ys, xs = np.nonzero(on)
         centre = np.array([xs.mean(), ys.mean()]) if ys.size else np.zeros(2)
-        return {'note': p.get('note', ''), 'air': bool(p.get('air')), 'turn': bool(p.get('turn')), 'ms': p.get('ms'), 'img': img, 'owner': owner,
+        return {'note': p.get('note', ''), 'air': bool(p.get('air')), 'turn': bool(p.get('turn')), 'ms': p.get('ms'), 'wheel_patterns': p.get('wheelPatterns', {}), 'img': img, 'owner': owner,
                 'names': names, 'angles': angles, 'colours': colours, 'layers': layers, 'paint': paint, 'xform': xform, 'z': z,
                 'top': top, 'bottom': bottom, 'touch': touch, 'centre': centre,
                 'ends': ends, 'gaps': gaps}
@@ -554,11 +554,16 @@ def check_plan(plan, loop, hit):
     if loop and n > 2:
         step = [float(np.linalg.norm(F[(k + 1) % n]['centre'] - F[k]['centre'])) for k in range(n)]
         mean = float(np.mean(step[:-1]))
-        if np.array_equal(F[-1]['img'], F[0]['img']):
+        if same_planned_drawing(F[-1], F[0]):
             fail(n, 'loop', f"{n}번이 1번과 같음. 반복하면 같은 그림이 두 번 나와 멈칫함", [n, 1])
         elif mean > 1 and not 0.5 * mean <= step[-1] <= 2 * mean:
             warn(n, 'loop', f"{n}→1번 이음매에서 몸이 {step[-1]:.1f}칸 움직임(다른 프레임 평균 {mean:.1f}칸). 반복이 튀거나 멈칫함")
     return fails, warns
+
+
+def same_planned_drawing(a, b):
+    # The build can use the base drawing until the scheduled patterns are attached.
+    return a['wheel_patterns'] == b['wheel_patterns'] and np.array_equal(a['img'], b['img'])
 
 
 def seen(f, name, rows):
@@ -787,7 +792,7 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             fails.append({'frame': k + 1, 'rule': 'mass', 'text': f"{k + 1}번: 몸집(칠한 칸)이 1번의 {drawn_r:.2f}배 (계획 {plan_r:.2f}배). 몸은 커지거나 줄지 않는다"})
     for i in range(n_fr):
         for j in range(i + 1, n_fr):
-            if np.array_equal(plan.frames[i]['img'], plan.frames[j]['img']):
+            if same_planned_drawing(plan.frames[i], plan.frames[j]):
                 diff = int((frames[i] != frames[j]).any(-1).sum())
                 if diff:
                     fails.append({'frame': j + 1, 'rule': 'same', 'text': f"{i + 1}번과 {j + 1}번은 같은 자세인데 그림이 {diff}칸 다름. 같은 그림으로(이어지는 동작으로 넘어갈 때 튐)"})

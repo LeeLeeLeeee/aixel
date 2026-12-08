@@ -4,6 +4,7 @@
  * slide a template's values, try one cut, and build it on every drawn direction with one press.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { samePlan } from '../../shared/bodyPlan'
 import { motionForBody, motionGround, motionPose } from '../../shared/bodyMotion'
 import { guideRgba, partMask, posedModel } from '../../shared/mannequinModel'
 import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
@@ -189,7 +190,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <button key={`${c.choice.kind}:${c.choice.id}`} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}>
                 <strong>{c.title}</strong>
                 <span className="hint">{c.kind}</span>
-                <span className="hint">맞음 {c.parts.match}/{c.parts.total} 부위 · {c.doc.cuts.length}컷 · {seconds(motionLength(c.doc.cuts))}</span>
+                <span className="hint">
+                  {c.problem ? `적용할 수 없음 · ${c.problem}` : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
+                  {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
+                </span>
                 <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             )

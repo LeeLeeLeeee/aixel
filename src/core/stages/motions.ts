@@ -290,6 +290,7 @@ export function validatePlan(settings: MotionSettings, plan: MotionPlan): Motion
       !fields(pose.attach, (id) => id === null || typeof id === 'string')) ||
       rig.cuts.some((cut) => !cut || typeof cut !== 'object' || Array.isArray(cut) ||
         [cut.air, cut.turn].some((flag) => flag !== undefined && typeof flag !== 'boolean') ||
+        (cut.wheelPatterns !== undefined && !fields(cut.wheelPatterns, (phase) => Number.isInteger(phase) && Number(phase) > 0)) ||
         (cut.hand != null && (typeof cut.hand.pose !== 'string' || !['back', 'front'].includes(cut.hand.layer)))) ||
       (rig.hit !== null && (!rig.hit || typeof rig.hit.chain !== 'string' || typeof rig.hit.cutId !== 'string' || !rig.hit.cutId))) {
     throw new Error('리그 자세, 컷 설정 또는 타격 위치의 형식을 확인해 주세요')

@@ -20,6 +20,21 @@ export function roundHalfEven(n: number): number {
 const angle = (v: Point): number => (Math.atan2(-v.y, v.x) * 180) / Math.PI
 const length = (v: Point): number => Math.hypot(v.x, v.y)
 
+/** Two-bone IK with the given local segment vectors (which may be shortened by a new drawing). */
+export function solveLimb(pivot: Point, first: Point, second: Point, target: Point, bend: number) {
+  const l1 = length(first)
+  const l2 = length(second)
+  const d = { x: target.x - pivot.x, y: target.y - pivot.y }
+  const dist = Math.min(l1 + l2 - 1e-6, Math.max(Math.abs(l1 - l2) + 1e-6, length(d)))
+  const cos = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
+  const upper = angle(d) + bend * (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI
+  const radians = (upper * Math.PI) / 180
+  const knee = { x: pivot.x + l1 * Math.cos(radians), y: pivot.y - l1 * Math.sin(radians) }
+  const scale = dist / Math.max(1e-9, length(d))
+  const reach = { x: pivot.x + d.x * scale, y: pivot.y + d.y * scale }
+  return { upper: upper - angle(first), lower: angle({ x: reach.x - knee.x, y: reach.y - knee.y }) - angle(second) }
+}
+
 export interface SolvedBone {
   /** World angle in degrees. */
   angle: number
@@ -51,20 +66,11 @@ export function solveSkeleton(skeleton: RigSkeleton, pose: RigPose): Map<string,
     const ik = ikOf.get(bone.id)
     const midBone = ik && bones.get(ik.chain.bones[1])
     if (ik && midBone) {
-      const mid = midBone.pivot
-      const end = ik.chain.end
-      const l1 = length({ x: mid.x - bone.pivot.x, y: mid.y - bone.pivot.y })
-      const l2 = length({ x: end.x - mid.x, y: end.y - mid.y })
-      const d = { x: ik.target.x - pivot.x, y: ik.target.y - pivot.y }
-      const dist = Math.min(l1 + l2 - 1e-6, Math.max(Math.abs(l1 - l2) + 1e-6, length(d)))
-      const cos = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
-      const upper = angle(d) + ik.chain.bend * (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI
-      const radians = (upper * Math.PI) / 180
-      const knee = { x: pivot.x + l1 * Math.cos(radians), y: pivot.y - l1 * Math.sin(radians) }
-      const scale = dist / Math.max(1e-9, length(d))
-      const reach = { x: pivot.x + d.x * scale, y: pivot.y + d.y * scale }
-      world = upper - angle({ x: mid.x - bone.pivot.x, y: mid.y - bone.pivot.y })
-      forced.set(midBone.id, angle({ x: reach.x - knee.x, y: reach.y - knee.y }) - angle({ x: end.x - mid.x, y: end.y - mid.y }))
+      const upper = { x: midBone.pivot.x - bone.pivot.x, y: midBone.pivot.y - bone.pivot.y }
+      const lower = { x: ik.chain.end.x - midBone.pivot.x, y: ik.chain.end.y - midBone.pivot.y }
+      const solved = solveLimb(pivot, upper, lower, ik.target, ik.chain.bend)
+      world = solved.upper
+      forced.set(midBone.id, solved.lower)
     }
     out.set(bone.id, { angle: world, pivot })
   }

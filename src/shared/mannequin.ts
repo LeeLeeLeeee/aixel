@@ -117,6 +117,22 @@ export type ChainSpec =
   | { kind: 'rigid'; name: string; part: string }
 export const CHAIN_KINDS: readonly ChainSpec['kind'][] = ['limb', 'segments', 'wing', 'fin', 'wheel', 'rigid']
 
+/**
+ * M11f 조절값 (design 2-6): one number that turns several angles together (날개 접기). A pose holds it at `@<id>`; at 1
+ * each angle in `at` (`wing_l_2.bend`) turns by its degrees. `mirror` is the other side's control (뒤집기 swaps them).
+ */
+export interface ControlSpec {
+  id: string
+  label: string
+  min: number
+  max: number
+  at: Record<string, number>
+  mirror?: string
+}
+
+/** The pose key of a control: `@wing_l_fold`. */
+export const controlKey = (id: string): string => `@${id}`
+
 /** 닿는 곳 (design 2-5): 디딤, 미끄러짐, 구름; 없음 is a plan with no contacts (and `ground: 'none'`). */
 export type ContactWay = 'plant' | 'slide' | 'roll'
 export const CONTACT_WAYS: readonly ContactWay[] = ['plant', 'slide', 'roll']
@@ -151,6 +167,8 @@ export interface MannequinTemplate {
   sidePairs: { left: string; right: string; word: string }[]
   /** M11b: every chain with its kind (the built-in v1 plans: their limb chains). */
   chainKinds?: ChainSpec[]
+  /** M11f: controls that add angles together before the pose is drawn. */
+  controls?: ControlSpec[]
   /** M11b: how each part in `contacts` and the sliding or rolling ones meet the floor; `contacts` keeps the 디딤 ones. */
   contactWays?: Record<string, ContactWay>
   /** M11b: the plan's floor: 'none' for a body that swims or flies (design 2-5; used from M11c). */
@@ -194,8 +212,11 @@ export interface PoseKeyInfo {
   label: string
   min: number
   max: number
-  unit: '°' | '키'
+  unit: '°' | '키' | '값'
 }
+
+export const CONTROL_PART = '@'
+export const CONTROL_LABEL = '조절값'
 
 export function partDef(template: MannequinTemplate, id: string): PartDef | undefined {
   return template.parts.find((part) => part.id === id)
@@ -216,6 +237,8 @@ export function poseKeys(template: MannequinTemplate): PoseKeyInfo[] {
   for (const axis of ['x', 'y', 'z'] as const) {
     out.push({ key: `root.${axis}`, part: 'root', partLabel: ROOT_LABEL, label: axis === 'y' ? '바닥에서 띄우기' : `${POSITION_LABEL[axis]} 옮기기`, min: ROOT_MOVE[axis][0], max: ROOT_MOVE[axis][1], unit: '키' })
   }
+  // 리뷰 3: the editors, the MCP tools and the save checks read a control's key, range and side from here.
+  for (const c of template.controls ?? []) out.push({ key: controlKey(c.id), part: CONTROL_PART, partLabel: CONTROL_LABEL, label: c.label, min: c.min, max: c.max, unit: '값' })
   return out
 }
 
@@ -230,6 +253,7 @@ export function numberText(value: number): string {
 
 export function rangeText(info: Pick<PoseKeyInfo, 'min' | 'max' | 'unit'>): string {
   const span = info.min === -info.max ? `±${numberText(info.max)}` : `${numberText(info.min)}–${numberText(info.max)}`
+  if (info.unit === '값') return span
   return info.unit === '°' ? `${span}°` : `${span} 키`
 }
 
@@ -284,4 +308,29 @@ export const DIRECTION_AZIMUTH: Readonly<Record<string, number>> = { s: 0, sw: 4
 export function fitFacing(fit: MannequinFit, base: string, direction: string): MannequinFit {
   const azimuth = (((fit.view.azimuth + (DIRECTION_AZIMUTH[direction] ?? 0) - (DIRECTION_AZIMUTH[base] ?? 0)) % 360) + 360) % 360
   return { ...fit, view: { azimuth, elevation: fit.view.elevation } }
+}
+
+/**
+ * M11f (design 2-6): the pose the model takes: each angle plus every control's value times its `at`, then held inside
+ * the angle's range. Keys a pose leaves out are 0, so a control missing from a key blends from 0. The answer holds no
+ * control keys.
+ */
+export function resolvePose(template: MannequinTemplate, pose: MannequinPose): MannequinPose {
+  let out: MannequinPose | null = null
+  for (const c of template.controls ?? []) {
+    const value = pose[controlKey(c.id)]
+    if (!value) continue
+    out ??= { ...pose }
+    for (const [key, deg] of Object.entries(c.at)) out[key] = (out[key] ?? 0) + value * deg
+  }
+  if (!out) return pose
+  // The sums replace the controls, so resolving twice is the same pose.
+  for (const key of Object.keys(out)) if (key.startsWith('@')) delete out[key]
+  for (const part of template.parts) {
+    for (const angle of part.angles) {
+      const key = `${part.id}.${angle.name}`
+      if (out[key] !== undefined) out[key] = Math.min(angle.max, Math.max(angle.min, out[key]))
+    }
+  }
+  return out
 }

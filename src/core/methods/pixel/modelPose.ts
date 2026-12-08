@@ -312,7 +312,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const foot = [...map].find(([, part]) => part === end)?.[0]
     if (foot) feetOf.set(rigName, { bone: foot, off: { x: pivots.get(foot)!.x - chain.end.x, y: pivots.get(foot)!.y - chain.end.y } })
   }
-  const plant = ground === 'none' ? [] : template.contacts
+  const plant = ground === 'none' ? [] : template.contacts.filter((id) => !contacts || contacts[id] === 'plant')
   const legs = Object.keys(template.chains).filter((name) => chains.has(name) && plant.includes(limbEnd(template, template.chains[name][1]) ?? ''))
   const poses = motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
   const models = poses.map((pose) => posedModel(fit, pose, ground))
@@ -328,6 +328,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     // Screen angle change per mapped bone; an end-on bone keeps the previous cut's.
     const turned = new Map<string, number>()
     const short: Record<string, string> = {}
+    const wheelPatterns: Record<string, number> = {}
     for (const [bone, part] of map) {
       const a = rest.get(part)!
       const b = now.get(part)!
@@ -351,6 +352,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * index) : 0
       const phase = wheel?.phases && increment ? ((Math.round(spin / increment) % wheel.phases) + wheel.phases) % wheel.phases : 0
       if (!shortened && !phase) continue
+      if (phase) wheelPatterns[drawn] = phase
       const step = phase ? 100 : endOn ? STEPS.at(-1)! : nearestStep(ratio)
       const key = phase ? `${bone}:wheel:${phase}` : `${bone}:${step}:${face}`
       short[bone] = key
@@ -462,7 +464,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     for (const key of shortKeys) if (guideAt.get(key) === index) groups.get(key)!.turn = world.get(groups.get(key)!.bone) ?? 0
     cuts.push({
       pose: { rot, world: flat, move, ik, attach: {}, order: changedOrder ? order : {} },
-      cut: { ...(air ? { air: true } : {}), ...(crossed.length ? { turn: true } : {}) },
+      cut: { ...(air ? { air: true } : {}), ...(crossed.length ? { turn: true } : {}), ...(Object.keys(wheelPatterns).length ? { wheelPatterns } : {}) },
       notes: cutNotes,
       standing: [...down].map((name) => chains.get(name)!),
       free: legs.filter((name) => !hasMove(pose, template.chains[name][1])).map((name) => chains.get(name)!),

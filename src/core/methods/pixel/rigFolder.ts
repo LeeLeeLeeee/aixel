@@ -201,6 +201,7 @@ export interface RigPosesJson {
     note?: string
     air?: boolean
     turn?: boolean
+    wheelPatterns?: Record<string, number>
     hand?: { pose: string; layer: 'back' | 'front' } | null
     rot: Record<string, number>
     world: Record<string, number>

@@ -1,5 +1,5 @@
 import { bodyPlanFor, bodyPlanName, samePlan } from './bodyPlan'
-import { clampPoseValue, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
+import { clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 
@@ -30,10 +30,17 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   const compatible = (key: string): boolean => {
     if (same) return true
     if (!source.has(key) || !target.has(key)) return false
+    if (key.startsWith('@')) {
+      const a = from.controls?.find(({ id }) => controlKey(id) === key)?.at
+      const b = to.controls?.find(({ id }) => controlKey(id) === key)?.at
+      return !!a && !!b && Object.keys(a).length === Object.keys(b).length &&
+        Object.entries(a).every(([angle, degrees]) => b[angle] === degrees)
+    }
     const [id, property] = key.split('.')
     if (id === 'root') return true
-    const a = from.parts.find((p) => p.id === id)!
-    const b = to.parts.find((p) => p.id === id)!
+    const a = from.parts.find((p) => p.id === id)
+    const b = to.parts.find((p) => p.id === id)
+    if (!a || !b) return false
     const aa = a.angles.find((angle) => angle.name === property)
     const bb = b.angles.find((angle) => angle.name === property)
     return a.side === b.side && aa?.axis === bb?.axis && aa?.sign === bb?.sign
@@ -41,7 +48,8 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   // Old built-in walks predate requires. Their travel and planted limbs still identify them.
   const plants = (name: string, body: MannequinTemplate): boolean => {
     const lower = body.chains[name]?.[1]
-    return !!lower && body.contacts.includes(limbEnd(body, lower) ?? '')
+    const end = lower && limbEnd(body, lower)
+    return !!end && (body.contactWays ? body.contactWays[end] === 'plant' : body.contacts.includes(end))
   }
   const walk = !motion.requires && motion.travel !== 0 && ['humanoid', 'quadruped'].includes(from.id)
   const required = new Set([
@@ -64,9 +72,10 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
     }
   }
   const used = [...new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))]
-  const usedParts = new Set(used.map((key) => key.split('.')[0]).filter((id) => id !== 'root'))
-  const matchedParts = new Set(used.filter(compatible).map((key) => key.split('.')[0]).filter((id) => id !== 'root'))
-  const omitted = [...new Set(used.filter((key) => !compatible(key)).map((key) => source.get(key)?.partLabel ?? key))]
+  const partKeys = used.filter((key) => !key.startsWith('@') && !key.startsWith('root.'))
+  const usedParts = new Set(partKeys.map((key) => key.split('.')[0]))
+  const matchedParts = new Set(partKeys.filter(compatible).map((key) => key.split('.')[0]))
+  const omitted = [...new Set(used.filter((key) => !compatible(key)).map((key) => key.startsWith('@') ? source.get(key)?.label ?? key : source.get(key)?.partLabel ?? key))]
   return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
 }
 
@@ -109,6 +118,8 @@ export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, 
     pose['root.y'] = pixelsPerUnit > 1e-8 ? pose['root.y'] / pixelsPerUnit : 0
   }
   if (motion.waves?.length) {
+    const controlled = new Set((body.controls ?? []).filter(({ id }) => pose[controlKey(id)]).flatMap(({ at }) => Object.keys(at)))
+    const waved = new Set<string>()
     const t = cutStarts(motion.cuts)[index] / motionLength(motion.cuts)
     for (const wave of motion.waves) {
       const chain = chainOf(body, wave.chain)
@@ -117,9 +128,11 @@ export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, 
         const key = `${part}.${wave.axis}`
         const u = i / chain.parts.length
         const angle = wave.amplitude * (1 + wave.grow * u) * Math.sin(2 * Math.PI * (wave.cycles * t - u))
-        pose[key] = clampPoseValue(body, key, (pose[key] ?? 0) + angle)
+        pose[key] = (pose[key] ?? 0) + angle
+        waved.add(key)
       })
     }
+    for (const key of waved) if (!controlled.has(key)) pose[key] = clampPoseValue(body, key, pose[key])
   }
   if (wheels.length) {
     const radii = spin ? wheelRadius(fit) : new Map<string, number>()
