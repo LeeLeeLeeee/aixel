@@ -164,10 +164,16 @@ export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
   if (asset.meta.method !== 'pixel') throw new Error('이 방식은 자체 단계 연결을 사용합니다.')
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
-  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
-    ?? (isDirectionParts(target.stageId) ? target.stageId : undefined)
-  if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
-  return { asset, def, id }
+  const ctx = def && stageContextOf(asset, def)
+  if (!ctx) throw new Error('이 에셋에 해당 단계가 없습니다')
+  return ctx
+}
+
+/** The context of one stage of a pixel asset's graph, or null for a stage this file does not run. */
+export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext | null {
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, MANNEQUIN_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === def.id)
+    ?? (isDirectionParts(def.id) ? def.id : undefined)
+  return id ? { asset, def, id } : null
 }
 
 export interface CharacterRequest {

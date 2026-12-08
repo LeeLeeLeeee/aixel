@@ -93,7 +93,8 @@ export function Editor({
   onBack,
   onStage,
   onRedoCuts,
-  issueCell
+  issueCell,
+  frameId
 }: {
   target: EditorTarget
   onBack: () => void
@@ -101,6 +102,7 @@ export function Editor({
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
   onRedoCuts?: (frameIds: string[]) => void
   issueCell?: RigMotionIssueCell
+  frameId?: string
 }): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -242,21 +244,23 @@ export function Editor({
   const openedIssue = useRef(false)
   const selectingIssueFrame = useRef(false)
   useEffect(() => {
-    if (openedIssue.current || !issueCell || !view?.rig || !view.frames.some(({ id }) => id === issueCell.frameId)) return
-    if (view.frameId !== issueCell.frameId) {
+    const focusFrame = issueCell?.frameId ?? frameId
+    if (openedIssue.current || !focusFrame || !view?.frames.some(({ id }) => id === focusFrame)) return
+    if (view.frameId !== focusFrame) {
       if (!selectingIssueFrame.current) {
         selectingIssueFrame.current = true
-        act({ type: 'selectFrame', frameId: issueCell.frameId })
+        act({ type: 'selectFrame', frameId: focusFrame })
       }
       return
     }
     openedIssue.current = true
+    if (!issueCell || !view.rig) return
     const owner = issueCell.partId ?? view.rig.owners[issueCell.y * view.width + issueCell.x]
     if (owner && view.rig.parts.some(({ id }) => id === owner)) {
       setActiveId(view.rig.layerId)
       setPartId(owner)
     }
-  }, [act, issueCell, view])
+  }, [act, frameId, issueCell, view])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
   const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {

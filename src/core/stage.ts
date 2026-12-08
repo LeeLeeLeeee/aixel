@@ -353,6 +353,19 @@ export class StageStore<D = unknown> {
     })
   }
 
+  /** Reads earlier states of this draft without changing its edit history or linked files. */
+  async *earlierDocuments(draft: DraftFile<D>): AsyncGenerator<D> {
+    let doc = draft.document
+    for (const id of [...draft.history.done].reverse()) {
+      const bundle = await this.readEdit(id)
+      if (!this.matchesDocumentHash(doc, bundle.afterHash)) return
+      for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+      doc = this.method.parseDocument(doc)
+      if (!this.matchesDocumentHash(doc, bundle.beforeHash)) return
+      yield doc
+    }
+  }
+
   async readEdit(id: string): Promise<EditBundle> {
     return parseEditBundle(await readJson(this.editPath(id)))
   }

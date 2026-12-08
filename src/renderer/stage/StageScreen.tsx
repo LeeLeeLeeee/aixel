@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
+import { CharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
 import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
@@ -49,6 +51,8 @@ export interface StageScreenProps {
   note: string | null
   /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
   cuts?: string[]
+  todoFocus?: TodoFocus
+  onTodo: (todo: CharacterTodo) => void
   onLibrary: () => void
   onStage: (stageId: string) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
@@ -255,6 +259,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [splitOneToOne, setSplitOneToOne] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
+  const checksPanel = useRef<HTMLDivElement>(null)
+  const statusLine = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    const target = p.todoFocus
+    if (target?.kind === 'check' && target.checkKey) {
+      setSelectedCheck(target.checkKey)
+      checksPanel.current?.focus()
+    } else if (target?.kind === 'status') {
+      statusLine.current?.focus()
+    }
+  }, [p.todoFocus])
   const [brush, setBrush] = useState<{ erase: boolean; size: number }>({ erase: false, size: 2 })
   const [result, setResult] = useState<RunResult | null>(null)
   const [resultError, setResultError] = useState<string | null>(null)
@@ -1230,7 +1245,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{titleLine}</span>
           </div>
-          <p className="stage-message" tabIndex={stage.heldWhy || messageLine ? 0 : undefined}>{stage.heldWhy ?? messageLine}</p>
+          <p ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || messageLine ? 0 : -1}>{stage.heldWhy ?? messageLine}</p>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (
@@ -1293,11 +1308,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
+          {graph.kind === 'character' ? <CharacterTodos key={assetId} root={root} assetId={assetId} current={stage.def.id} runs={runs} onOpen={p.onTodo} /> : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
-          <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => {
-            setSelectedCheck(selectedCheck === id ? null : id)
-            setPassReason('')
-          }} recheck={recheck} />
+          <div ref={checksPanel} tabIndex={-1}>
+            <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => {
+              setSelectedCheck(selectedCheck === id ? null : id)
+              setPassReason('')
+            }} recheck={recheck} />
+          </div>
           {stage.kindPanel?.tileSettings ? (
             <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []} selected={activeTile?.id} draftHash={stage.draft?.documentHash}
               why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}

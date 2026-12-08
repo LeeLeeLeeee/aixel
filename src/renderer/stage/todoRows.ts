@@ -1,0 +1,39 @@
+import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
+import type { RunView } from '../../shared/runs'
+import { runAccountText, runLoginText } from '../common/runLogin'
+
+const ORDER = { block: 0, decision: 1, notice: 2 } as const
+
+function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[] {
+  const seen = new Set<string>()
+  return runs.flatMap((run): CharacterTodo[] => {
+    const { stageId } = run.target
+    const stage = view.stageLabels[stageId]
+    if (!stage) return []
+    const task = run.task
+    const job = task.kind === 'stage' ? task.rig?.job : undefined
+    const key = `${stageId}:${job ?? (task.kind === 'redo' ? 'stage' : task.kind)}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    if (run.state !== 'failed' || run.worker.type !== 'cli' || view.poseReviewRuns.includes(run.runId)) return []
+    // Confirmed, edited or started again since it stopped (e.g. the shape drawn by hand): dealt with another way.
+    const changed = view.changedAt[stageId]
+    if (changed && changed > (run.endedAt ?? run.queuedAt)) return []
+    const login = runLoginText(run)
+    const action = task.kind === 'check' ? '그림 검토' : job === 'draw-short' ? '새 모양 그리기' : task.kind === 'redo' ? '다시 요청' : 'AI 실행'
+    return [{
+      id: run.runId, stageId, stage, status: 'block', focus: { kind: 'status' }, runId: run.runId,
+      problem: [`${action} 중 멈췄습니다.`, run.failure?.reason, run.failure?.detail].filter(Boolean).join(' '),
+      remedy: login || `${runAccountText(run)} 원인을 확인한 뒤 다시 하기`
+    }]
+  })
+}
+
+/** The rows to show: the open stage or motion first, then 막힘, 판단 대기, 알림 within each. */
+export function todoRows(view: CharacterTodosView, runs: RunView[], current: string | null): CharacterTodo[] {
+  return [
+    ...view.rows.filter((row) => !row.runId ||
+      runs.find(({ target, task }) => target.stageId === row.stageId && task.kind === 'stage' && !task.rig)?.runId === row.runId),
+    ...stoppedRuns(runs, view)
+  ].sort((a, b) => Number(b.stageId === current) - Number(a.stageId === current) || ORDER[a.status] - ORDER[b.status])
+}
