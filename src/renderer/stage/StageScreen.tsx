@@ -1308,7 +1308,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          {graph.kind === 'character' ? <CharacterTodos key={assetId} root={root} assetId={assetId} runs={runs} onOpen={p.onTodo} /> : null}
+          {graph.kind === 'character' ? <CharacterTodos key={assetId} root={root} assetId={assetId} current={stage.def.id} runs={runs} onOpen={p.onTodo} /> : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           <div ref={checksPanel} tabIndex={-1}>
             <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => {

@@ -9,45 +9,39 @@ import { exists } from '../fsx'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { readHold } from '../migrationHold'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
-import { CLEAN, PARTS, TOUCH, stageAsset } from './character'
+import { stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
 import { pendingHandConflicts } from './modelMotion'
 import { currentRejection, findMotions, modelMotionNotes, readMotionReview, readPoseRejections, readRigMotionChecks, sameSource } from './motions'
-import { rigLookChecks } from './rigLook'
 import { shortShapeStatus } from './shortShapes'
-import { readStageArtifacts } from './state'
+import { stageChecks } from './state'
 
+/**
+ * The checks the stage screen shows for the stage's draft (stageChecks, the same function), as rows. A stage whose
+ * draft is its newest confirmed version, or that has only versions, has nothing left to do.
+ */
 async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterTodo[]> {
+  const ctx = stageContextOf(asset, def)
+  if (!ctx) return []
   const stage = new StageStore<PixelDocument>(asset, def.id)
   const draft = await stage.hasDraft() ? await stage.readDraft() : null
-  const ready = draft?.origin?.pending ? null : draft
-  const confirmed = ready ? null : await stage.latestVersion()
-  const subject = ready ?? confirmed
-  if (!subject) return []
-  let saved = await readStageArtifacts(stage, documentHash(subject.document))
-  if (!saved && ready && await exists(join(stage.dir, 'checks'))) {
-    for (const id of [...ready.history.done].reverse()) {
-      saved = await readStageArtifacts(stage, (await stage.readEdit(id)).beforeHash)
-      if (saved) break
-    }
-  }
-  const input = def.id === TOUCH ? (ready?.origin?.inputs ?? confirmed?.inputs)?.find(({ stageId }) => stageId === CLEAN) : null
-  if (!saved && input) saved = await readStageArtifacts(new StageStore<PixelDocument>(asset, CLEAN), input.hash)
-  const look = def.id === PARTS ? await rigLookChecks(stage.dir, subject.document) : []
-  return [...(saved?.checks ?? []), ...look].flatMap((check: StageCheck): CharacterTodo[] => {
+  if (!draft || draft.origin?.pending) return []
+  const latest = await stage.latestVersion()
+  if (latest?.documentHash === documentHash(draft.document)) return []
+  const { checks } = await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [])
+  const { frames } = draft.document
+  return checks.flatMap((check: StageCheck): CharacterTodo[] => {
     if (check.ok) return []
-    const { frames } = subject.document
     const frameId = check.frameId ?? frames[0]?.id
     const index = frames.findIndex(({ id }) => id === frameId)
     const point = check.cells[0] ?? check.areas?.[0]
-    const editor = def.editable && !!ready
     const checkKey = `${check.id}:${check.frameId ?? ''}`
     return [{
       id: `${def.id}:${checkKey}`, status: check.level, stageId: def.id, stage: def.label,
       ...(index >= 0 && { cut: String(index + 1) }),
-      problem: `${check.label} · ${check.text}`,
-      remedy: editor ? '편집기에서 손질' : '단계에서 검사 결과 보기',
-      focus: { kind: 'check', checkKey, frameId, editor,
+      problem: `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
+      remedy: def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
+      focus: { kind: 'check', checkKey, frameId, editor: def.editable,
         ...(point && frameId && { cell: { frameId, x: point.x, y: point.y, partId: null } }) }
     }]
   })
@@ -90,18 +84,47 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
   const rows: CharacterTodo[] = []
   const rig = settings.plan.kind === 'rig'
   const { checks, review, reviewDoc } = draft ? await lastMotionChecks(stage, draft, used, rig) : {}
+  // The outline check saves one item per cell (`컷 n · 부위 · 칸 (x, y) — 고칠 말`): one row per cut, its first cell opens.
+  const grouped = new Map<string, { row: CharacterTodo; hows: Map<string, number> }>()
+  // Other rules save one item per part: one row per cut and rule, its first item's words.
+  const ruled = new Map<string, { row: CharacterTodo; count: number }>()
   checks?.forEach((check, index) => {
     const targetFrame = check.cell?.frameId ?? check.frameId
     const cut = targetFrame ? frames.findIndex(({ id }) => id === targetFrame) + 1 : savedCut(check.text)
     if (targetFrame && !cut) return
     const frameId = targetFrame ?? (cut ? frames[cut - 1]?.id : undefined)
-    rows.push({
-      ...base, id: `${stage.stageId}:check:${index}`, status: check.notice ? 'notice' : 'block',
+    const status = check.notice ? 'notice' : 'block'
+    const row: CharacterTodo = {
+      ...base, id: `${stage.stageId}:check:${index}`, status,
       ...(cut && { cut: String(cut) }),
       problem: check.text, remedy: '편집기에서 손질한 뒤 다시 검토',
       focus: { kind: 'check', frameId, cell: check.cell, editor: true }
-    })
+    }
+    const cell = check.cell && check.text.match(/^컷 \d+ · .+? · 칸 \(\d+, \d+\) — (.+)$/s)
+    if (!cell && check.rule) {
+      const key = `${status}:${frameId ?? ''}:${check.rule}`
+      const same = ruled.get(key)
+      if (same) return void (same.count += 1)
+      const first = { row: { ...row, id: `${stage.stageId}:rule:${key}` }, count: 1 }
+      ruled.set(key, first)
+      return rows.push(first.row)
+    }
+    if (!cell) return rows.push(row)
+    const how = cell[1]
+    const key = `${status}:${frameId}:outline`
+    const group = grouped.get(key) ?? { row: { ...row, id: `${stage.stageId}:check:${key}` }, hows: new Map<string, number>() }
+    if (!grouped.has(key)) {
+      grouped.set(key, group)
+      rows.push(group.row)
+    }
+    group.hows.set(how, (group.hows.get(how) ?? 0) + 1)
   })
+  for (const { row, hows } of grouped.values()) {
+    const counts = [...hows].sort((a, b) => b[1] - a[1])
+    const cells = counts.reduce((sum, [, n]) => sum + n, 0)
+    row.problem = `외곽선 ${cells}칸 — ${counts[0][0]}${counts.length > 1 ? ` 외 ${counts.length - 1}가지` : ''}`
+  }
+  for (const { row, count } of ruled.values()) if (count > 1) row.problem = `${row.problem} 외 ${count - 1}곳`
 
   if (review && reviewDoc) {
     const issues = new Set<string>()
@@ -167,18 +190,36 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
         problem: `새로 그릴 모양 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key } })
     }
   }
-  return { label, stageId: stage.stageId, rows, poseReviewRuns: poseReviews.map(({ runId }) => runId) }
+  // A confirmed motion keeps its draft: its old checks and notices have nothing left to do.
+  const confirmed = !!draft && (await stage.latestVersion())?.documentHash === documentHash(draft.document)
+  const open = confirmed ? rows.filter((row) => row.status !== 'notice' && row.focus.kind !== 'check') : rows
+  return { label, stageId: stage.stageId, rows: open, poseReviewRuns: poseReviews.map(({ runId }) => runId) }
+}
+
+/** When the stage's draft or versions last changed: a stopped run older than this was dealt with another way. */
+async function lastChange(stage: StageStore<PixelDocument>): Promise<string | null> {
+  const [draft, latest] = await Promise.all([stage.hasDraft().then((has) => has ? stage.readDraft() : null), stage.latestVersion()])
+  const edit = draft?.history.done.at(-1)
+  const times = [draft?.createdAt, edit && (await stage.readEdit(edit)).at, latest?.committedAt]
+  return times.filter((time): time is string => !!time).sort().at(-1) ?? null
 }
 
 export async function listCharacterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView> {
   const asset = await stageAsset(target)
-  if (asset.meta.kind !== 'character' || await readHold(asset.dir)) return { rows: [], stageLabels: {}, poseReviewRuns: [] }
+  if (asset.meta.kind !== 'character' || await readHold(asset.dir)) return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
   const [graph, motions] = await Promise.all([stageGraph(asset), findMotions(asset)])
-  const [stages, motionItems] = await Promise.all([
-    asset.meta.method === 'pixel' ? Promise.all(graph.stages.map((def) => stageTodos(asset, def))) : [],
-    Promise.all(motions.map((motion) => motionTodos(asset, motion)))
+  const stageIds = [...graph.stages.map(({ id }) => id), ...motions.map(({ stage }) => stage.stageId)]
+  const [stages, motionItems, changes] = await Promise.all([
+    asset.meta.method === 'pixel' ? Promise.all(graph.stages.map((def) => stageTodos(asset, def).catch((error: unknown): CharacterTodo[] => [{
+      id: `${def.id}:unread`, status: 'block', stageId: def.id, stage: def.label,
+      problem: `검사를 읽지 못했습니다. ${error instanceof Error ? error.message : String(error)}`,
+      remedy: '단계 화면에서 확인', focus: { kind: 'status' }
+    }]))) : [],
+    Promise.all(motions.map((motion) => motionTodos(asset, motion))),
+    Promise.all(stageIds.map((id) => lastChange(new StageStore<PixelDocument>(asset, id))))
   ])
   return {
+    changedAt: Object.fromEntries(stageIds.flatMap((id, index) => changes[index] ? [[id, changes[index]]] : [])),
     rows: [...stages.flat(), ...motionItems.flatMap(({ rows }) => rows)],
     stageLabels: Object.fromEntries([
       ...graph.stages.map(({ id, label }) => [id, label]),

@@ -395,6 +395,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await shot(page, 'm11e-editor')
       await button('단계 화면에서 확인').click()
       await expect(page.getByRole('heading', { name: /옆걸음 · 오른쪽 위/ })).toBeVisible()
+      // The open motion's rows come first; the rest stay below it.
+      await expect(todos.getByRole('listitem').first()).toContainText('옆걸음 (오른쪽 위)')
+      console.log('할 일 줄 수', await todos.getByRole('listitem').count())
       const preview = page.getByRole('region', { name: '동작 미리보기' })
       const box = async () => ({ preview: await preview.boundingBox(), list: await todos.boundingBox() })
       for (const width of [900, 1440]) {

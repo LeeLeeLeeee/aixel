@@ -107,7 +107,7 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
-    const summary = { text, ...(frame && { frameId: frame.id }) }
+    const summary = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }) }
     if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ ...summary, notice: true }]
     if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [summary]
     const advice = outlineAdvice[issue.kind]

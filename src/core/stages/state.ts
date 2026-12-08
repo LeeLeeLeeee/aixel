@@ -327,7 +327,7 @@ export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, 
   await writeJsonAtomic(artifactPath(store(ctx), judged), { documentHash: judged, ...artifacts })
 }
 
-export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
+async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
   const file = artifactPath(stage, hash)
   if (!await exists(file)) return null
   const saved = await readJson(file) as StageArtifacts
@@ -338,6 +338,21 @@ export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash:
 }
 
 async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
+  const artifacts = await stageChecks(ctx, doc, inputs)
+  const checks = await Promise.all(artifacts.checks.map(async (check) => {
+    if (!check.picture) return check
+    const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
+    return bytes ? { ...check, pictureUrl: pngUrl(bytes) } : check
+  }))
+  return { ...artifacts, checks }
+}
+
+/**
+ * The checks the stage screen shows for `doc`: the saved script results plus the ones worked out from the saved
+ * documents here (관절 검사 필요, 04·07 기준 그림과 다른 칸, 부스러기 다시 검사, 팔레트, …). It runs no Python or AI and
+ * writes nothing, so the 할 일 list reads the very same checks.
+ */
+export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
   const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
   const own = artifacts !== null
@@ -469,12 +484,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
-  const all = await Promise.all([...saved.checks, ...checks].map(async (check) => {
-    if (!check.picture) return check
-    const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
-    return bytes ? { ...check, pictureUrl: pngUrl(bytes) } : check
-  }))
-  return { checks: all, proposals: saved.proposals, kind: saved.kind }
+  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */

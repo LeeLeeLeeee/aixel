@@ -103,7 +103,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
             </>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
-        <CharacterTodos root={root} assetId={assetId} runs={runs} onOpen={props.onTodo} revision={revision} />
+        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision} />
       </div>
     </div>
   )

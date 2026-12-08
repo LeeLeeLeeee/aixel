@@ -22,5 +22,7 @@ export interface CharacterTodo {
 export interface CharacterTodosView {
   rows: CharacterTodo[]
   stageLabels: Record<string, string>
+  /** Per stage, when its draft or versions last changed (ISO time); a run that stopped before that is no longer a todo. */
+  changedAt: Record<string, string>
   poseReviewRuns: string[]
 }

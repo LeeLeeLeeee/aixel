@@ -169,6 +169,8 @@ export interface RigMotionIssue {
   text: string
   frameId?: string
   cell?: RigMotionIssueCell
+  /** The check's rule (`joint`, `cover`, …), saved since M11e: the 할 일 list puts one cut's items of a rule on one row. */
+  rule?: string
   /** A model motion's 디딤·무게 rule: shown, but the pictures-only review judges it and it does not stop confirming. */
   notice?: boolean
 }
