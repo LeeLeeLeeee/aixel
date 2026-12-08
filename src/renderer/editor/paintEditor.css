@@ -1,40 +1,5 @@
-.pe-app {
-  display: grid;
-  grid-template-rows: 56px minmax(0, 1fr);
-  height: 100dvh;
-  overflow: hidden;
-  background: var(--bg, #13151a);
-}
-.pe-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line, #363a42);
-}
-.pe-head h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; font-size: 17px; }
-.pe-head small { margin-inline-start: 8px; font-size: 12px; color: var(--muted, #aaa); font-weight: 400; }
-.pe-head span { font-size: 12px; white-space: nowrap; }
-.pe-main { display: grid; grid-template-columns: clamp(180px, 16vw, 244px) minmax(0, 1fr) clamp(206px, 18vw, 280px); min-height: 0; }
-.pe-side { min-width: 0; overflow: auto; padding: 14px; border-inline-end: 1px solid var(--line, #363a42); }
-.pe-side:last-child { border-inline-start: 1px solid var(--line, #363a42); border-inline-end: 0; }
-.pe-side h2 { font-size: 13px; margin: 0 0 10px; }
-.pe-side h2:not(:first-child) { margin-top: 20px; }
-.pe-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.pe-tools button, .pe-side button { padding-inline: 6px; font-size: 12px; }
-.pe-tools button[aria-pressed="true"], .pe-layers button[aria-pressed="true"], .pe-head button[aria-pressed="true"] {
-  border-color: var(--accent, #eab464); color: var(--accent, #eab464);
-}
-.pe-fields, .pe-layers { display: grid; gap: 8px; margin-bottom: 10px; }
-.pe-fields label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pe-fields input { min-width: 0; max-width: 110px; flex: 1; }
-.pe-fields input[type="color"], .pe-fields input[type="checkbox"] { flex: none; }
-.pe-side label, .pe-footer label { font-size: 12px; }
-.pe-layers button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
-.pe-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.pe-run { margin-top: 14px; }
-.pe-reason { min-height: 1.3em; margin: 5px 0; }
+/* The 2D editor uses the pixel editor's frame (.ed-app, .ed-body, .ed-tools, .ed-side); these rules only add what 2D needs. */
+.pe-head-btn { width: 76px; background: transparent; color: #a3a3a3; cursor: pointer; }
 .pe-center { display: grid; grid-template-rows: minmax(0, 1fr) 39px 32px; min-width: 0; min-height: 0; }
 .pe-view { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 0; min-width: 0; background: #14161b; }
 .pe-view .pic { width: 100%; height: 100%; }
@@ -49,11 +14,37 @@
   box-shadow: 0 0 0 1px #777, 0 8px 28px #0006;
   background: conic-gradient(#737681 25%, #92959d 0 50%, #737681 0 75%, #92959d 0) 0 0 / 22px 22px;
 }
-.pe-footer, .pe-status { padding-inline: 12px; border-top: 1px solid var(--line, #363a42); display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.pe-footer, .pe-status { padding-inline: 12px; border-top: 1px solid #262626; display: flex; align-items: center; gap: 12px; font-size: 12px; }
 .pe-footer > span { flex: 1; white-space: nowrap; }
-.pe-footer label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.pe-footer label { display: flex; gap: 6px; align-items: center; white-space: nowrap; font-size: 12px; }
 .pe-footer input { max-width: 88px; }
 .pe-footer button { font-size: 11px; }
 .pe-status { overflow: auto; }
+/* Every tool's settings fit in one fixed height, so switching tools never moves the sections below. */
+.pe-props { height: 264px; overflow: hidden; }
+.pe-footer > .pe-history-why { width: 190px; flex: none; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pe-line { margin: 0; min-height: calc(2 * 1.45em); }
+.pe-fields, .pe-layers { display: grid; gap: 6px; }
+.pe-fields label, .pe-check { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.pe-fields input { min-width: 0; max-width: 120px; flex: 1; }
+.pe-fields input[type="color"], .pe-fields input[type="checkbox"] { flex: none; }
+.pe-fields > .ed-btn-sm { justify-self: start; }
+.pe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pe-layers { max-height: 132px; overflow: auto; }
+.pe-layer {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pe-run { display: grid; gap: 6px; }
 .pe-run .run-choice { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pe-run textarea, .pe-run select { min-width: 0; max-width: 100%; }
+.pe-reason { min-height: 1.3em; margin: 0; }

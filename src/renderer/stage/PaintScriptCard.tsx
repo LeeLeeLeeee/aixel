@@ -85,7 +85,7 @@ function BackgroundFields({ canvas, preview, busy, run }: {
           <button type="button" className="btn btn-sm" aria-pressed={tool === 'keep'} onClick={() => setTool('keep')}>남길 곳</button>
           <button type="button" className="btn btn-sm" disabled={!points.length} onClick={() => setMarks({})}>표시 지우기</button>
         </div>
-        <p className="hint">{mode === 'keep' ? '배경을 유지하면 표시를 사용하지 않습니다.' : preview ? '자동으로 지울 배경에 표시를 더하거나 남길 곳을 짚을 수 있습니다.' : '입력 그림이 없습니다.'}</p>
+        <p className="hint">{mode === 'keep' ? '배경을 유지하면 표시를 사용하지 않습니다.' : preview ? `지금 표시: ${tool === 'erase' ? '지울 곳' : '남길 곳'}. 누른 곳과 이어진 비슷한 색을 함께 ${tool === 'erase' ? '지웁니다' : '남깁니다'}.` : '입력 그림이 없습니다.'}</p>
         {preview && <div className="paint-mask">
           <img src={preview} alt="지울 곳과 남길 곳을 표시할 입력 그림" draggable={false} onPointerDown={(event) => {
             if (event.button !== 0) return

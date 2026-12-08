@@ -12,6 +12,20 @@ def rgba(path):
         return np.asarray(image.convert("RGBA"))
 
 
+def seeded(image, marks, tolerance=24):
+    """Grow each marked pixel into the 4-connected area whose RGBA is within tolerance of that pixel."""
+    area = np.zeros(marks.shape, dtype=bool)
+    channels = image.astype(np.int16)
+    for y, x in zip(*np.nonzero(marks)):
+        if area[y, x]:
+            continue
+        similar = np.abs(channels - channels[y, x]).max(axis=2) <= tolerance
+        region = Image.fromarray(similar.astype(np.uint8)).copy()
+        ImageDraw.floodfill(region, (int(x), int(y)), 2)
+        area |= np.asarray(region) == 2
+    return area
+
+
 def remove_background(spec):
     image = rgba(spec["composite"])
     opacity = image[:, :, 3]
@@ -40,9 +54,9 @@ def remove_background(spec):
             coverage = (255 * (tolerance + 1 - delta) / (tolerance + 1)).round()
             erase[connected & (opacity > 0)] = coverage[connected & (opacity > 0)]
         if "erase" in spec:
-            erase[rgba(spec["erase"])[:, :, 3] == 255] = 255
+            erase[seeded(image, rgba(spec["erase"])[:, :, 3] == 255) & (opacity > 0)] = 255
         if "keep" in spec:
-            erase[rgba(spec["keep"])[:, :, 3] == 255] = 0
+            erase[seeded(image, rgba(spec["keep"])[:, :, 3] == 255)] = 0
     mask = np.zeros_like(image)
     mask[:, :, 3] = erase
     Image.fromarray(mask).save("out/erase.png")

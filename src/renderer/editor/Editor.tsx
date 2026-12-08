@@ -792,7 +792,7 @@ export function Editor({
   )
 }
 
-function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string; offWord?: string }): React.JSX.Element {
+export function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string; offWord?: string }): React.JSX.Element {
   const disabled = o.disabledWhy !== undefined
   return (
     <button
@@ -809,7 +809,7 @@ function ToggleButton(o: { label: string; on: boolean; w: number; set: () => voi
   )
 }
 
-function EditorHeader({ name, stage, onBack, children }: { name: string; stage: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
+export function EditorHeader({ name, stage, onBack, children }: { name: string; stage: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />

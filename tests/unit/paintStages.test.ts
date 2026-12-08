@@ -87,17 +87,20 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('2D 그림 단계와 묶음', ()
     expect(draft.document.layers).toEqual(doc.layers)
     expect((await openStage(background)).checks?.checks).toMatchObject([{ id: 'paint-edge', level: 'notice', areas: expect.any(Array) }])
 
-    const task = { mode: 'auto', erase: [{ x: 3, y: 2 }, { x: 4, y: 2 }], keep: [{ x: 0, y: 0 }, { x: 4, y: 2 }] }
+    // One erase mark grows over the whole like-coloured square and one keep mark over the same square wins;
+    // the erase mark on the lit pixel (a different colour) removes only that pixel.
+    const task = { mode: 'auto', erase: [{ x: 3, y: 3 }, { x: 4, y: 2 }], keep: [{ x: 4, y: 2 }] }
     const result = await run(runner, background, task)
     const restored = newRunner()
     await restored.assetRuns(background.root, background.assetId)
     await take(restored, result)
     const cleaned = (await store('03-remove-background').readDraft()).document
     const picture = await compositePaint(cleaned, asset.blobs)
-    expect(rgba(picture, 0, 0)).toEqual([255, 255, 255, 255])
+    expect(rgba(picture, 0, 0)).toEqual([0, 0, 0, 0])
     expect(rgba(picture, 0, 1)).toEqual([0, 0, 0, 0])
-    expect(rgba(picture, 3, 2)).toEqual([0, 0, 0, 0])
+    expect(rgba(picture, 3, 3)).toEqual([0, 0, 0, 0])
     expect(rgba(picture, 4, 2)).toEqual([180, 40, 60, 128])
+    expect(rgba(picture, 5, 5)).toEqual([180, 40, 60, 128])
     expect(cleaned.layers.map(({ id }) => id)).toEqual(doc.layers.map(({ id }) => id))
     await confirmStage(background, (await openStage(background)).draft!.documentHash)
 

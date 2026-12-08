@@ -78,8 +78,11 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   if (settings.kind === 'prop' && layout?.kind === 'prop') {
     if (!inside(...layout.anchor, true)) block('paint-anchor', '소품 기준점을 캔버스 안이나 경계에 놓아 주세요.')
     const box = layout.collision
-    if (box.y < settings.prop.heightAllowance * settings.prop.tileSize || !inside(box.x, box.y, false) || !inside(box.x + box.width, box.y + box.height, true)) {
+    const allowance = settings.prop.heightAllowance * settings.prop.tileSize
+    if (!inside(box.x, box.y, false) || !inside(box.x + box.width, box.y + box.height, true)) {
       block('paint-collision', '소품 충돌 영역을 캔버스 안에 놓아 주세요.', [box])
+    } else if (box.y < allowance) {
+      block('paint-collision', `소품 충돌 영역은 위쪽 여유 ${settings.prop.heightAllowance}칸(${allowance}px) 아래에 놓아 주세요.`, [box])
     }
     if (settings.prop.light) {
       if (!layout.lightAt || !inside(...layout.lightAt, false)) block('paint-light', '소품 광원 위치를 캔버스 안에 놓아 주세요.')
