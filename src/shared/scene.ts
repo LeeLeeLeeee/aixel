@@ -6,7 +6,8 @@ export const SCENE_STAGES = {
   model: '01-model',
   materials: '02-materials',
   camera: '03-camera',
-  render: '04-render'
+  render: '04-render',
+  motion: '05-motion'
 } as const
 export type SceneStageId = (typeof SCENE_STAGES)[keyof typeof SCENE_STAGES]
 export type SceneView = NonNullable<PictureSet['view']>
@@ -81,6 +82,7 @@ export interface SceneProjection {
 }
 export interface SceneCutFacts extends SceneCutKey { projection: SceneProjection }
 export interface SceneRendererId { name: string; version: string }
+export interface SceneRenderContext { webglRenderer: string; pixelRatio: 1; antialiasSamples: number }
 export type SceneRenderInputRef = InputVersionRef & { stageId: typeof SCENE_STAGES.camera }
 
 export interface SceneRender {
@@ -88,6 +90,7 @@ export interface SceneRender {
   input: SceneRenderInputRef
   settingsHash: string
   renderer: SceneRendererId
+  context: SceneRenderContext
   pictureSet: PictureSet
   pictureSetHash: string
   cuts: SceneCutFacts[]
@@ -122,6 +125,7 @@ export interface SceneRenderRequest {
 export interface SceneRenderResult {
   schemaVersion: 1
   renderer: SceneRendererId
+  context: SceneRenderContext
   cuts: (SceneCutFacts & { path: string; hash: string })[]
 }
 
