@@ -55,9 +55,7 @@ def body_width(fig):
     return int(cols[-1] - cols[0] + 1) if len(cols) else 0
 
 
-def pixelize(image, spec, run_dir):
-    width, height = spec["width"], spec["height"]
-    want = spec["characterHeight"]
+def check_design_alpha(image):
     opaque = image[..., 3] >= pixel.ALPHA
     if not opaque.any():
         raise empty_design("원본에 불투명한 본체가 없습니다.")
@@ -66,6 +64,22 @@ def pixelize(image, spec, run_dir):
             "design", "02 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
             "본체와 배경을 분리할 수 없습니다.", "01에서 투명한 시안을 골라 주세요.",
         )
+
+
+def probe_grid(file, want):
+    image = np.asarray(Image.open(file).convert("RGBA"))
+    check_design_alpha(image)
+    _, grid = pixel.detect_grid(image, want)
+    h, w = image.shape[:2]
+    lw, lh = grid["logicalSize"]
+    return {"found": grid["gridContrast"] >= 0.06, "source": {"width": w, "height": h},
+            "logical": {"width": lw, "height": lh}}
+
+
+def pixelize(image, spec, run_dir):
+    width, height = spec["width"], spec["height"]
+    want = spec["characterHeight"]
+    check_design_alpha(image)
     fit = spec.get("fit", "stand")
     if fit in ("object", "floor"):
         from kinds_picture import area_sample, place_design, trim
@@ -87,6 +101,26 @@ def pixelize(image, spec, run_dir):
         except ValueError as error:
             raise StageFailure("size", "02에서 그림을 넣지 못했습니다.", str(error),
                                "캔버스에 맞는 그림이 없습니다.", "01에서 다른 시안을 골라 주세요.") from error
+    logical = spec.get("logicalSize")
+    if logical is not None:
+        w, h = logical["width"], logical["height"]
+        if w > image.shape[1] or h > image.shape[0]:
+            raise StageFailure("size", "논리 크기로 줄일 수 없습니다.", "입력한 크기가 원본 PNG보다 큽니다.",
+                               "논리 크기는 원본을 줄일 때 씁니다.", "가로·세로를 원본 이하로 적어 주세요.")
+        figure = np.asarray(Image.fromarray(image).resize((w, h), Image.Resampling.BOX))
+        colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+        figure = pixel.to_palette(figure, colors)
+        recovered = pixel.figure_height(figure)
+        if not recovered:
+            raise empty_design("논리 크기로 줄인 뒤 불투명한 본체가 비었습니다.")
+        if spec.get("widen"):
+            width = max(width, -(-(body_width(figure) + 2) // 8) * 8)
+        placed = pixel.place(figure, (width, height), height - 2, width / 2, center_bounds=True)
+        if placed is None:
+            raise StageFailure("size", "논리 크기로 줄인 본체가 캔버스에 들어가지 않습니다.",
+                               f"캔버스는 {width}×{height}칸입니다.", "그림 둘레에 한 칸을 비워야 합니다.",
+                               "더 작은 논리 크기를 고르거나 캔버스 설정을 확인해 주세요.")
+        return placed, colors, None, recovered, "논리 크기 직접 입력", width
     figure, grid = pixel.detect_grid(image, want)
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
@@ -405,6 +439,12 @@ def main(run_dir):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--grid":
+        try:
+            print(json.dumps(probe_grid(Path(sys.argv[2]), int(sys.argv[3]))))
+        except (StageFailure, OSError, ValueError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
     run_dir = Path(sys.argv[1])
     try:
         try:

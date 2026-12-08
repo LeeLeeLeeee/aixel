@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS } from '../../shared/tileKinds'
@@ -9,7 +10,7 @@ import { tileStageSpec } from '../kinds/tileRun'
 import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
-import type { RunStartRequest, RunTask } from '../../shared/runs'
+import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -94,6 +95,15 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
   let { worker } = request
   const ctx = await stageContext(request.target)
+  if ((task.kind === 'stage' || task.kind === 'redo') && task.logicalSize !== undefined) {
+    const size = task.logicalSize
+    if (!isCharacterPixelStage(ctx) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
+      throw new Error('픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
+    }
+    if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
+      throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
+    }
+  }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   if (task.kind === 'redo') {
@@ -367,6 +377,47 @@ export async function checkPython(pythonPath: string): Promise<{ ok: true; versi
   }
 }
 
+function isCharacterPixelStage(ctx: StageContext): boolean {
+  return ctx.id === PIXEL && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel'
+}
+
+async function designPng(ctx: StageContext, input: InputRef): Promise<Buffer> {
+  const design = (await readPinned(ctx.asset, input)).document.layers.find((layer) => layer.kind === 'reference')
+  if (!design) throw pixelFailure('확정한 디자인 판에 시안 PNG가 없습니다', undefined, {
+    cause: 'design', result: '02 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
+    judgment: '읽을 원본이 없습니다.', next: '01에서 시안 PNG를 확인하고 입력 판을 다시 골라 주세요.'
+  })
+  return ctx.asset.blobs.get(design.image)
+}
+
+export async function probePixelGrid(target: StageTarget, version: number, options: PrepareStageOptions) {
+  const ctx = await stageContext(target)
+  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 02에서 시안 격자를 검사할 수 있습니다.')
+  const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
+  if (!Number.isSafeInteger(version) || !(await design.listVersions()).includes(version)) {
+    throw new Error('검사할 01 확정 판을 골라 주세요.')
+  }
+  const { defaults: { characterHeight } } = await readCharacterSpec(ctx.asset)
+  const png = await designPng(ctx, versionRef(ctx.asset, await design.readVersion(version)))
+  const python = options.pythonPath ?? 'python3'
+  const probe = await checkPython(python)
+  if (!probe.ok) throw new Error(probe.error)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-pixel-grid-'))
+  try {
+    const file = join(dir, 'input.png')
+    await writeFile(file, png)
+    const { stdout } = await runProcess(python, [
+      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, String(characterHeight)
+    ], { timeout: 20_000 })
+    return JSON.parse(stdout) as { found: boolean; source: PixelLogicalSize; logical: PixelLogicalSize }
+  } catch (error) {
+    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
+    throw new Error(detail || '시안의 픽셀 격자를 검사하지 못했습니다.', { cause: error })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 function pixelFailure(reason: string, error?: unknown, report?: unknown): Error {
   const fields = report as Record<string, unknown> | undefined
   if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool') &&
@@ -405,15 +456,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const runDir = resolve(dir)
   await mkdir(runDir, { recursive: true })
   const fromDesign = ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
-  let source = encodePng(await body(ctx.asset, baseDocument))
-  if (fromDesign) {
-    const design = (await readPinned(ctx.asset, prepared.inputs[0])).document.layers.find((layer) => layer.kind === 'reference')
-    if (!design) throw pixelFailure('확정한 디자인 판에 시안 PNG가 없습니다', undefined, {
-      cause: 'design', result: '02 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
-      judgment: '읽을 원본이 없습니다.', next: '01에서 시안 PNG를 확인하고 입력 판을 다시 골라 주세요.'
-    })
-    source = await ctx.asset.blobs.get(design.image)
-  }
+  const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument))
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
@@ -428,6 +471,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
+    logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })

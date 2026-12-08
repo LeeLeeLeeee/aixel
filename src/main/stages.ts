@@ -10,6 +10,7 @@ import { StageStore } from '../core/stage'
 import { getMethod } from '../core/method'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
+import { probePixelGrid } from '../core/stages/runs'
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
@@ -213,6 +214,13 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
+  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number) => {
+    try {
+      return { ok: true, ...await probePixelGrid(target, version, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_IPC.previewTileTransform, async (_event, target: StageTarget, transform: TileTransform, hash: string) => {
     try {
       return { ok: true, ...await previewTileTransform(target, transform, hash, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }) }

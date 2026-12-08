@@ -7,7 +7,7 @@ import type { KindSettings } from '../shared/kinds'
 import type { BlobStore } from './blobs'
 import type { MethodGraph, MethodOutput } from './kinds/tileRegistry'
 import type { EditBundle, EditChange } from './edits'
-import type { InputRef } from './stage'
+import type { DraftFile, InputRef } from './stage'
 
 /**
  * The small seam between the app base and a drawing method (plan 4-2). The base never looks inside a document;
@@ -52,7 +52,14 @@ export interface MethodExport {
   rig: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
 }
 
-export interface MethodStageScriptContext extends MethodContext {
+export interface MethodStageScriptInput {
+  input: InputRef
+  stageDraft: DraftFile<unknown> | null
+  inputVersion?: number
+  explicitTask: boolean
+}
+
+export interface MethodStageScriptContext extends MethodContext, MethodStageScriptInput {
   stage: NonNullable<MethodContext['stage']>
   directory: string
   resourceRoot: string
@@ -62,7 +69,8 @@ export interface MethodStageScriptContext extends MethodContext {
 }
 
 export interface MethodStageScript<D> {
-  prepare(stageId: string, value: unknown): unknown
+  job?: 'script' | 'render'
+  prepare(stageId: string, value: unknown, context: MethodStageScriptInput): unknown
   run(doc: D, value: unknown, ctx: MethodStageScriptContext): Promise<D>
   confirmWarnings?(stageId: string): boolean
   panel?(doc: D, ctx: MethodContext & { stage: NonNullable<MethodContext['stage']> }): Promise<unknown>
@@ -105,6 +113,8 @@ export interface MethodRunComparisonContext extends MethodRunContext {
   scope: unknown
   /** Data reported during completion, independent of acceptance choices. */
   completion?: unknown
+  /** An input changed after the run started. */
+  blockedWhy?: string
   /** Stage edits since the start snapshot, including undo/redo. Null if the history cannot be traced. */
   mineEdits: readonly { bundle: EditBundle; direction: 'forward' | 'backward' }[] | null
 }

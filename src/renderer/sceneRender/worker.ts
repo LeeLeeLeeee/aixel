@@ -22,6 +22,9 @@ const worker = {
     glb = undefined
     await viewer.load(doc, bytes)
   },
+  context() {
+    return viewer.context
+  },
   capture(take: SceneTake, cut: SceneCutKey) {
     return viewer.capture(take, cut)
   }

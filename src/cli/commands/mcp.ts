@@ -4,6 +4,10 @@ import { serveStdio, startAiHttpServer } from '../../core/ai/mcp'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import { exportStageOf } from '../../core/stages/kinds'
+import { SCENE_METHOD } from '../../shared/scene'
+import { registerSceneWorkflow } from '../../core/methods/scene'
+import { sceneRenderScript } from '../../core/methods/scene/renderRuns'
+import { SCENE_STDIO_SCOPE, sceneRuns } from '../../core/methods/scene/runs'
 import { need, type CommandArgs, type Command } from './aiCommon'
 
 async function grant(args: CommandArgs): Promise<KeyGrant> {
@@ -33,7 +37,15 @@ export async function sharedExportStage(assets: AssetHandle[]): Promise<string> 
 
 /** `aixel mcp`: MCP over stdio without the app, limited to the given assets, stage and permission. */
 export const mcpCommand: Command = async (args) => {
-  const key = new KeyRing().issue(await grant(args))
+  const base = await grant(args)
+  const lib = await openLibrary(base.libraryRoot)
+  const assets = await Promise.all(base.assets.map((id) => openAsset(lib, id)))
+  const scenes = assets.filter(({ meta }) => meta.method === SCENE_METHOD)
+  if (scenes.length && scenes.length !== assets.length) throw new Error('3D와 다른 그림 방식은 따로 열어 주세요.')
+  if (scenes.length) registerSceneWorkflow({ stageScript: sceneRenderScript, runs: sceneRuns })
+  const key = new KeyRing().issue(scenes.length
+    ? { ...base, methodId: SCENE_METHOD, methodScope: SCENE_STDIO_SCOPE }
+    : base)
   await serveStdio(key)
 }
 

@@ -773,3 +773,8 @@
 .paint-fit-collision { outline: 1px dashed #8dd9ff; }
 .paint-fit-point { width: 8px; height: 8px; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); }
 .paint-fit-point[data-kind="light"] { background: white; }
+
+.pixel-grid-options > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.pixel-grid-options label { display: inline-flex; align-items: center; gap: 5px; }
+.pixel-grid-options input { width: 5em; }
+.pixel-grid-options .hint { min-block-size: 2.8em; }
