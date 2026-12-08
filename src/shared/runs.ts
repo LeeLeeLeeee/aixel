@@ -6,7 +6,7 @@
  */
 
 import type { FinishChange } from './kinds'
-import type { CellPoint, DesignRedo, RedoRequest, StageId, StageView } from './stages'
+import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 
 // ── 누가 도나 ──────────────────────────────────────────────
@@ -197,6 +197,8 @@ export interface RunResult {
   directionPictures?: DirectionPicture[] | null
   /** Comparison data owned by the drawing method. */
   detail?: unknown
+  /** 흠 12: the AI draft's layout when the before and after previews are sheets of every cut. */
+  frameSheet?: FrameSheet | null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────

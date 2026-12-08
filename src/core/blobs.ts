@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exists, writeFileAtomic } from './fsx'
 import { sha256 } from './hash'
+import { withStageLock } from './stageLock'
 
 /** A file stored once under its content hash: `blobs/<sha256>.<ext>`. Any file type (PNG, GLB, …). */
 export interface BlobRef {
@@ -29,14 +30,27 @@ export class BlobStore {
     return join(this.dir, blobFileName(ref))
   }
 
-  /** Stores bytes once. Writing the same bytes again returns the same ref and touches nothing. */
+  /**
+   * Stores bytes once. Writing the same bytes again returns the same ref and only renews the file time, so library
+   * cleanup's 24-hour grace for blobs not yet referenced (m7a-migrate.md 5절) starts again from this put.
+   */
   async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
     const normalized = ext.toLowerCase().replace(/^\./, '')
     if (!EXT.test(normalized)) throw new Error(`blob 확장자가 올바르지 않습니다: ${ext}`)
     const ref = { hash: sha256(bytes), ext: normalized }
-    if (await exists(this.path(ref))) return ref
-    await writeFileAtomic(this.path(ref), bytes)
-    return ref
+    return this.withLock(async () => {
+      const now = new Date()
+      if (!(await utimes(this.path(ref), now, now).then(() => true, () => false))) {
+        await writeFileAtomic(this.path(ref), bytes)
+      }
+      return ref
+    })
+  }
+
+  /** Serializes puts with cleanup's final age check and removal. */
+  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    await mkdir(this.dir, { recursive: true })
+    return withStageLock(join(this.dir, '.lock'), fn)
   }
 
   /** Reads a blob and checks that its bytes still match its name. */

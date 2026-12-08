@@ -64,6 +64,19 @@ export async function framePng(asset: AssetHandle, doc: PixelDocument, frameId =
   return encodePng(await renderFrame(doc, { blobs: asset.blobs }, frameId, effects ? PREVIEW_KINDS : BODY_KINDS, true))
 }
 
+/** The item's holder (들 캐릭터): its name and, when its export stage has a version, that picture and its drawn height. */
+export async function holderPicture(asset: AssetHandle, madeFor: string): Promise<{ name: string; png: Buffer | null; height: number | null }> {
+  const holder = await openAsset(asset.lib, madeFor)
+  const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
+  const latest = (await stage.listVersions()).at(-1)
+  if (latest === undefined) return { name: holder.meta.name, png: null, height: null }
+  const png = await framePng(holder, (await stage.readVersion(latest)).document)
+  const { data, width } = decodePng(png)
+  const rows = new Set<number>()
+  for (let i = 3; i < data.length; i += 4) if (data[i]) rows.add(Math.floor(i / 4 / width))
+  return { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null }
+}
+
 export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{
   request: KindPyRequest; pictures: Record<string, Uint8Array>; poseIds: Map<string, string>
 }> {
@@ -108,17 +121,10 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
       }
     }
     if (madeFor && (mode === 'item' || mode === 'poses-check')) {
-      const holder = await openAsset(asset.lib, madeFor)
-      const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
-      const latest = (await stage.listVersions()).at(-1)
-      if (latest !== undefined) {
-        const doc = (await stage.readVersion(latest)).document
-        const png = await framePng(holder, doc)
-        const { data, width } = decodePng(png)
-        const rows = new Set<number>()
-        for (let i = 3; i < data.length; i += 4) if (data[i]) rows.add(Math.floor(i / 4 / width))
-        if (rows.size) args.characterHeight = Math.max(...rows) - Math.min(...rows) + 1
-        pictures['character.png'] = png
+      const holder = await holderPicture(asset, madeFor)
+      if (holder.png) {
+        if (holder.height) args.characterHeight = holder.height
+        pictures['character.png'] = holder.png
       }
     }
   }

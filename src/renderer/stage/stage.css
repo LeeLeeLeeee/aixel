@@ -697,7 +697,11 @@
 .tile-cut[aria-pressed="true"] { outline: 1px solid currentColor; }
 .tile-cut img { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
 .tile-island { display: block; max-width: 100%; max-height: 210px; object-fit: contain; image-rendering: pixelated; }
-.tile-orientation img { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
+.tile-orient-box { margin: 6px 0; }
+.tile-orientation { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; min-height: 72px; }
+.tile-orientation img, .tile-orientation-empty { width: 72px; height: 72px; object-fit: contain; image-rendering: pixelated; }
+.tile-orientation-empty { display: block; background: rgba(255, 255, 255, 0.04); }
+.tile-orientation .hint:first-child { min-height: 2.6em; margin: 0 0 4px; }
 .kind-card figure { margin: 8px 0; }
 .kind-card fieldset { min-width: 0; }
 
@@ -778,3 +782,15 @@
 .pixel-grid-options label { display: inline-flex; align-items: center; gap: 5px; }
 .pixel-grid-options input { width: 5em; }
 .pixel-grid-options .hint { min-block-size: 2.8em; }
+/* 06 자세 검토: the other model's answer stays readable on the stage screen. */
+.pose-review h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.pose-review-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 240px;
+  overflow-y: auto;
+}

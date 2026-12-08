@@ -79,3 +79,66 @@ test('tile settings and the pinned material version', async () => {
     await rm(folder, { recursive: true, force: true })
   }
 })
+
+test('tileset sheet: picking a tile keeps the layout and the lower fill is not turned', async () => {
+  test.setTimeout(60_000)
+  registerBuiltinMethods()
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-e2e-sheet-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(folder, 'lib'), '타일 시험')
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '돌섬', request: '돌바닥이 물을 둘러싼 섬', gameId: null,
+      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 47, upper: { source: 'words', description: '돌바닥' }, lower: { source: 'words', description: '물' } } }
+    })
+    const colors = ['#5b6b7a', '#9aa5b8', '#2f5f8f']
+    const tile = (i: number) => {
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x + y + i) % 3])
+      return asset.blobs.put(encodePng(image), 'png')
+    }
+    const touch = new StageStore(asset, '04-touch')
+    await touch.replaceDraft(pixelDocument(16, 16, colors, await tile(0)), 'human', { inputs: [], startedFrom: null }, null)
+    await touch.commitVersion('human')
+    const ids = Array.from({ length: 48 }, (_, i) => `t${i}`)
+    const cels = Object.fromEntries(await Promise.all(ids.map(async (id, i) => [id, { image: await tile(i), x: 0, y: 0, z: 0 }] as const)))
+    const doc = {
+      ...pixelDocument(16, 16, colors), frames: ids.map((id) => ({ id, durationMs: 100 })),
+      layers: [{ id: 'body', name: '기준 그림', visible: true, kind: 'pixel' as const, cels }],
+      finish: { kind: 'tileset' as const, tiles: ids.slice(0, 47), lower: ids[47], variants: { upper: [], lower: [] }, weights: null, harmonized: null }
+    }
+    await new StageStore(asset, '05-tileset').replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, null)
+    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    const dir = process.env.AIXEL_E2E_SHOTS
+    const shot = async (name: string) => { if (dir) await page.screenshot({ path: join(dir, `${name}.png`) }) }
+    await page.getByRole('button', { name: '돌섬', exact: true }).click()
+    const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
+    await card.getByRole('button', { name: '타일 시트', exact: true }).click()
+    const add = card.getByRole('button', { name: '위 변형 더하기' })
+    await expect(card).toContainText('고른 타일 없음')
+    await expect(card.getByRole('button', { name: '좌우 뒤집기' })).toBeDisabled()
+    await expect(card).toContainText('돌리거나 뒤집을 타일을 시트에서 골라 주세요.')
+    // Measured from the card's top: clicking may scroll the side panel, the card's inside must not move.
+    const offset = async () => ((await add.boundingBox())?.y ?? 0) - ((await card.boundingBox())?.y ?? 0)
+    const before = await offset()
+    await card.getByRole('button', { name: '바꾼 타일 적용' }).scrollIntoViewIfNeeded()
+    await shot('6-tileset-sheet-none')
+    await card.getByRole('button', { name: '타일 5', exact: true }).click()
+    await expect(card).toContainText('타일 5 고름')
+    await expect(card.getByRole('button', { name: '좌우 뒤집기' })).toBeEnabled()
+    expect(await offset()).toBe(before)
+    await card.getByRole('button', { name: '바꾼 타일 적용' }).scrollIntoViewIfNeeded()
+    await shot('7-tileset-sheet-tile')
+    await card.getByRole('button', { name: '아래 바탕', exact: true }).click()
+    await expect(card.getByRole('button', { name: '좌우 뒤집기' })).toBeDisabled()
+    await expect(card).toContainText('아래 바탕 고름')
+    await expect(card).toContainText('아래 바탕과 변형은 돌리거나 뒤집지 않습니다.')
+    expect(await offset()).toBe(before)
+    await shot('8-tileset-sheet-lower')
+  } finally {
+    await app?.close()
+    await rm(folder, { recursive: true, force: true })
+  }
+})

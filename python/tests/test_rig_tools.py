@@ -73,6 +73,23 @@ class RigToolsTest(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertFalse((self.root / output).exists())
 
+    def test_part_review_skips_effects_but_checks_weapon_attachments(self):
+        self.rig["bones"].extend([
+            {"name": "flash", "parent": "hand", "pivot": [6, 3], "part": "flash"},
+            {"name": "sword", "parent": "flash", "pivot": [7, 3], "part": "sword"},
+        ])
+        self.rig["slots"].extend([
+            {"name": "flash", "part": "flash", "bone": "flash", "fx": True},
+            {"name": "sword", "part": "sword", "bone": "sword"},
+        ])
+        self.write("rig.json", self.rig)
+        self.write("parts/flash.json", {"at": [6, 2], "rows": ["b"]})
+        self.write("parts/sword.json", {"at": [7, 3], "rows": ["bb"]})
+        run_rig(self, self.root, "look-input")
+        review = next(check for check in self.read("out/checks.json") if check["id"] == "joints")
+        self.assertEqual([(row["part"], row["parent"]) for row in review["joints"]],
+                         [("hand", "torso"), ("sword", "hand")])
+
     def test_build_keeps_timing_order_and_touched_anchors(self):
         self.write("poses.json", {"tag": "attack", "poses": [
             {"frame": 1, "ms": 75}, {"frame": 2, "ms": 145, "order": {"hand": -1}},

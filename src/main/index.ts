@@ -105,3 +105,7 @@ void app.whenReady().then(registerExportIpc)
 // 동작 단계 (M4).
 import { registerMotionsIpc } from './motions'
 void app.whenReady().then(registerMotionsIpc)
+
+// 라이브러리 정리 (M7a).
+import { registerCleanupIpc } from './cleanup'
+void app.whenReady().then(registerCleanupIpc)

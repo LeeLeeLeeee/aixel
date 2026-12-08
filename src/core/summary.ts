@@ -9,9 +9,13 @@ import { documentHash, StageStore } from './stage'
 import { exportStageOf, stageGraph } from './stages/kinds'
 import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
+import { RIG_STAGE_LABELS } from '../shared/rig'
+import { TILE_KIND_STAGE_LABELS } from '../shared/tileKinds'
 
-/** Stage names people read. Kinds and methods add theirs as stages are built (M2). */
-const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', [PICTURE_SET_STAGE]: '01 가져오기' }
+/** Stage names people read, as the stage screen shows them (04 손질, 06 부위, 05 마무리). */
+const STAGE_LABELS: Record<string, string> = {
+  '04-touch': '04 손질', [PICTURE_SET_STAGE]: '01 가져오기', ...RIG_STAGE_LABELS, ...TILE_KIND_STAGE_LABELS, ...KIND_STAGE_LABELS
+}
 
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */
 export interface AssetSummary {

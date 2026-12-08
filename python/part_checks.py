@@ -36,9 +36,9 @@ def compose(images):
     return out
 
 
-def moving_joints(rig):
-    """One moving attachment per slot; skip root and bones grouped into the same rigid part."""
-    slots = [s for s in rig["slots"] if s["part"] is not None]
+def moving_joints(rig, reviewed_parts):
+    """Find attachments between reviewed parts, walking past bones with no reviewed part."""
+    slots = [s for s in rig["slots"] if s["part"] in reviewed_parts]
     owners = {b: s["part"] for s in slots for b in s.get("bones", [s["bone"]])}
     bones = {b["name"]: b for b in rig["bones"]}
     for slot in slots:
@@ -93,7 +93,7 @@ def connection_check(rig, names, images, review):
     padded = np.pad(filled, 1)
     interior = filled & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
     results = []
-    for joint in moving_joints(rig):
+    for joint in moving_joints(rig, masks):
         index = names.index(joint["part"])
         px, py = joint["pivot"]
         mask, parent = masks[joint["part"]], masks[joint["parent"]]

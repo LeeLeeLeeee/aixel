@@ -137,6 +137,8 @@ export interface AssetInputChoice {
   version: InputVersionRef
   /** Only for `picture-set` slots: chosen from `version`. */
   pick?: PictureSetPick
+  /** The source's name when chosen, for the 「찾을 수 없습니다」 line once the source is gone. */
+  name?: string
 }
 
 /** `assets/<assetId>/asset-inputs.json`: written once at 새 에셋 when the person chose any input; missing = none. */

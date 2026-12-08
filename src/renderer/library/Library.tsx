@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CleanupCard } from './CleanupCard'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
@@ -7,6 +8,7 @@ import type { RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
+import { wordJosa } from '../../shared/korean'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { DesignInput } from './InputFields'
@@ -133,6 +135,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
               void window.aixel.currentLibrary().then(onResult)
             }} />
             <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
           </aside>
         ) : null}
       </div>
@@ -384,7 +387,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
     const reason = setWhy(set)
-    return reason ? [`${DIRECTION_SET_LABELS[set]}은 고를 수 없습니다: ${reason}.`] : []
+    return reason ? [`${DIRECTION_SET_LABELS[set]}${wordJosa(DIRECTION_SET_LABELS[set], '은', '는')} 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
   const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
@@ -564,7 +567,7 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
             ))}
           </select>
           <p className="hint" id="new-directions-hint">
-            {topView ? [DIRECTION_OPTIONS[directions ?? ''].hint, blockedText].filter(Boolean).join(' ') : `${chosen ? '옆모습 게임' : '프로필 없이 만드는 캐릭터'}은 방향 세트를 쓰지 않아 고를 수 없습니다.`}
+            {topView ? [DIRECTION_OPTIONS[directions ?? ''].hint, blockedText].filter(Boolean).join(' ') : `${chosen ? '옆모습 게임은' : '프로필 없이 만드는 캐릭터는'} 방향 세트를 쓰지 않아 고를 수 없습니다.`}
           </p>
           <div className="field-label">크기 (비우면 위 기준)</div>
           <div className="size-row">

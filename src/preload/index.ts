@@ -154,3 +154,12 @@ const sceneApi: AixelSceneApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelScene', sceneApi)
+// 라이브러리 정리 (M7a).
+import { CLEANUP_IPC, type AixelCleanupApi } from '../shared/cleanup'
+
+const cleanupApi: AixelCleanupApi = {
+  preview: (root, olderThanDays) => ipcRenderer.invoke(CLEANUP_IPC.preview, root, olderThanDays),
+  apply: (request) => ipcRenderer.invoke(CLEANUP_IPC.apply, request)
+}
+
+contextBridge.exposeInMainWorld('aixelCleanup', cleanupApi)

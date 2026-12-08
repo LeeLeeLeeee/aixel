@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { isAssetKind, openAsset } from '../core/asset'
 import { writeExportBundle } from '../core/exportBundle'
 import { exists } from '../core/fsx'
@@ -13,9 +13,11 @@ import { readPaletteFile } from '../core/palette'
 import { documentHash, StageStore } from '../core/stage'
 import { summarizeAssets } from '../core/summary'
 import { runMigrate } from './commands/migrate'
+import { runMigration } from './commands/migration'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 import { runExportPng } from './commands/export-png'
 import { runImportAseprite } from './commands/import-aseprite'
+import { CLEANUP_USAGE, runCleanup } from './commands/cleanup'
 
 const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
 
@@ -27,8 +29,9 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
       그림 세트를 01 가져오기 작업본으로 들여옵니다. 확정은 하지 않습니다.
   aixel confirm <라이브러리> <assetId>
       사람이 작업본을 확인하고 다음 판으로 확정합니다.
-  aixel export <라이브러리> <assetId>
+  aixel export <라이브러리> <assetId> [--python 경로]
       확정한 마지막 판을 exports/<assetId>/ 내보내기 묶음으로 씁니다.
+      재질, 타일셋, 벽 세트는 Python(Pillow, numpy)으로 검사 값을 다시 셉니다. 기본은 python3입니다.
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
@@ -38,6 +41,11 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel migrate <라이브러리> <partrig 데이터 루트> <캐릭터 폴더 이름> --format partrig [--rig rig.json] [--profile 게임ID]
     라이브러리에 게임 프로필이 하나면 연결합니다. 여러 개면 --profile로 고릅니다.
       partrig 모양과 동작을 옮기고 손수정 Aseprite와 대조합니다.
+  aixel migration <survey|prepare|compare|publish|release> <라이브러리> --request <요청.json>
+      game-workbench 일괄 이전의 한 걸음(docs/contracts/m7a-migrate.md 4절). 결과 JSON을 표준 출력에 씁니다.
+      보류도 결과로 돌려주며, 실패하면 끝 코드 1입니다.
+      재질·타일셋의 비교용 묶음은 Python 검사를 돌립니다(--python, 기본 python3; --resources, 기본 aixel 폴더).
+${CLEANUP_USAGE}
 ${AI_USAGE}`
 
 interface Parsed {
@@ -126,14 +134,18 @@ async function run(argv: string[]): Promise<void> {
     }
     case 'export': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
-      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'))
+      // Material, tileset and wall exports run python/kinds.py: found beside the built CLI (out/main/cli.js), not the shell's folder.
+      const resourceRoot = resolve(dirname(process.argv[1]), '..', '..')
+      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'), { resourceRoot, pythonPath: options.python })
       console.log(`내보냈습니다: ${dir}\n내보내기 판 ${exportJson.exportVersion} · 파일 ${Object.keys(exportJson.files).join(', ')}`)
       return
     }
     case 'migrate':
       return runMigrate(need(positional, 0, '라이브러리 폴더'), need(positional, 1, '게임 사본 또는 partrig 데이터 폴더'), need(positional, 2, '에셋 이름'), options)
+    case 'migration': return runMigration(positional, options)
     case 'import-aseprite': return runImportAseprite(positional, options)
     case 'export-png': return runExportPng(positional, options)
+    case 'cleanup': return runCleanup(need(positional, 0, '라이브러리 폴더'), options)
     case 'list': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const rows = await summarizeAssets(lib)

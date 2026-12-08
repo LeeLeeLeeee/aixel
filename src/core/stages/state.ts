@@ -21,12 +21,13 @@ import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
-import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
-import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
+import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
+import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -140,7 +141,10 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
     const [a, b] = await Promise.all([comparePicture(ctx.asset, before.document), comparePicture(ctx.asset, after.document)])
-    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: changedCells(a, b) })
+    const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
+    const frameTimes = { before: times(before.document), after: times(after.document) }
+    changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: changedCells(a, b),
+      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }) })
   }
   return changes
 }
@@ -172,6 +176,7 @@ export interface CandidateInput {
 }
 
 async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
+  await refuseHeld(ctx.asset.dir, 'edit')
   guard?.()
   const candidates = await readCandidates(ctx.asset)
   const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
@@ -187,7 +192,8 @@ async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], gua
     if (input.fromCandidate && !candidates.some(({ id }) => id === input.fromCandidate)) throw new Error('다시 그릴 시안이 없습니다')
     const blob = await ctx.asset.blobs.put(bytes, 'png')
     added.push({
-      id: randomUUID(), number: candidates.length + added.length + 1, runId: input.runId ?? null,
+      // Cleanup can remove old designs, so the next number follows the highest one left, not the count.
+      id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, note: input.note ?? null,
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
@@ -216,6 +222,7 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
 export async function ensureDesign(ctx: StageContext): Promise<void> {
   if (ctx.id !== DESIGN) return
   await graphLock(ctx.asset, async () => {
+    if (holdWhy(await readHold(ctx.asset.dir), 'edit')) return
     const inputs = await initialDesignInputs(ctx)
     const design = inputs.find(({ slot }) => slot === 'design')
     if (!design || (await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
@@ -314,7 +321,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       })
       // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
       const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
-      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned), new Set(proposals.map(({ id }) => id))) : original.checks
+      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
       saved = { checks, proposals }
     }
   }
@@ -393,6 +400,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
+  checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
 }
 
@@ -401,6 +409,8 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * 04 프레임 holding only the copied 02 picture of a several-frame request. A one-frame request is complete as copied.
  */
 async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDocument | null): Promise<boolean> {
+  // 흠 14: a 05 draft without its values (started again from a new 04) needs 05 run again, confirmed versions or not.
+  if (draft && finishValuesCheck(ctx.def, draft.finish, draft.frames[0].id).some(({ ok }) => !ok)) return true
   if (versions > 0) return false
   // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
   if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
@@ -411,6 +421,13 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 }
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
+  const view = await viewUnheld(ctx)
+  // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
+  const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
+  return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
+}
+
+async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const stage = store(ctx)
   const versions = await Promise.all((await stage.listVersions()).map((n) => stage.readVersion(n)))
   const latest = versions.at(-1)
@@ -445,7 +462,7 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
   const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
-    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = !!ready && latest?.documentHash === hash
@@ -465,6 +482,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   }
   const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
+  // 흠 12: an effect's 04 and 05 show every cut on one sheet.
+  const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
+  const picture = (doc: PixelDocument): Promise<string> => sheet ? sheetPreview(doc, { blobs: ctx.asset.blobs }) : preview(ctx.asset, doc)
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {
@@ -475,13 +495,14 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, confirmNote: version.confirmNote, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
-        preview: await preview(ctx.asset, version.document),
+        preview: await picture(version.document),
         directionPictures: ctx.id === DIRECTIONS_STAGE
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
-    draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
+    draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
     directionPictures: directionPics,
+    ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     upstream, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
@@ -605,6 +626,7 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
   }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
+    await refuseHeld(ctx.asset.dir, 'edit')
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
     if (choice !== 'keep' && choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
@@ -646,7 +668,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
       return
     }
     const inputs = origin.inputs.map((input) => input.stageId === inputStageId ? change.latest : input)
-    const doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), draft?.document ?? version?.document)
+    const old = draft?.document ?? version?.document
+    let doc = await withOldTouch(ctx, await inputDraft(ctx, inputs), old)
+    // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
+    const panel = ctx.def.kindPanel
+    if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }
     await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
   })
   return viewStage(ctx)

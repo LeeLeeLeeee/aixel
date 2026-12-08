@@ -29,6 +29,7 @@ import { body, pixelDocument, reference } from './pictures'
 import { readRigLook } from './rigLook'
 import { rigLayer, runRigStage } from './rigStages'
 import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
+import { refuseHeld } from '../migrationHold'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -85,6 +86,13 @@ export interface PrepareStageOptions {
   agyDesign?: boolean
 }
 
+/** 32×32 → 「1:1」, 144×96 → 「3:2」. */
+function aspect(width: number, height: number): string {
+  const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b)
+  const d = gcd(width, height) || 1
+  return `${width / d}:${height / d}`
+}
+
 function validatePainted(cells: CellPoint[], source: { width: number; height: number }): void {
   if (!cells.length) throw new Error('고칠 곳을 한 칸 이상 칠해 주세요')
   if (cells.some(({ x, y }) => !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= source.width || y >= source.height)) {
@@ -106,6 +114,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
     }
   }
+  await refuseHeld(ctx.asset.dir, 'edit')
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
   if (task.kind === 'redo') {
@@ -267,16 +276,21 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (tileFinish && worker.type === 'cli' && task.kind === 'redo') {
       if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
       runScope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
-      if (ctx.id === '05-tileset' || task.tileCut) {
+      if (ctx.id === '05-tileset') {
         if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
         editableCuts = [task.tileCut]
+      } else if (task.tileCut) {
+        throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
       }
     }
     const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
     const scope = redo?.kind === 'painted' ? `고칠 곳 (x, y)\n${redo.cells.map(({ x, y }) => `(${x}, ${y})`).join(' ')}`
       : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
+    const { width, height } = spec.defaults.canvas
+    // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
+    const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
     const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-      `기준 캔버스 ${spec.defaults.canvas.width}×${spec.defaults.canvas.height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}`,
+      `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}${designSize}`,
       ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
         spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
     return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
@@ -695,7 +709,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const steps = [
     `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${refs.length ? '아래에 적힌 참조 PNG를 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
-    `3. 파일 보기 도구로 생성한 PNG를 열어 아래 기준을 확인합니다. 통과한 PNG는 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+    `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
   return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
