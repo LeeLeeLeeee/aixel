@@ -396,7 +396,7 @@ export class StageStore<D = unknown> {
           throw new Error('이미 확정한 판입니다.')
         }
       }
-      const outputChange = previous && this.method.outputChange?.(previous.document, document)
+      const outputChange = previous && this.stageId === this.method.exportStage && this.method.outputChange?.(previous.document, document)
       const n = (last ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
       const version: VersionFile<D> = {

@@ -25,3 +25,7 @@ export function getSceneRenderer(): SceneRenderer {
   if (!activeRenderer) throw new Error('앱에서 렌더하세요.')
   return activeRenderer
 }
+
+export function sceneRendererId(): SceneRendererId | undefined {
+  return activeRenderer?.id
+}

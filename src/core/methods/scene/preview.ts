@@ -1,37 +1,42 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { SceneDocument } from '../../../shared/scene'
-import type { BlobStore } from '../../blobs'
-import { writeFileAtomic } from '../../fsx'
-import { decodePng } from '../../png'
-import { sceneSettingsHash } from './document'
+import type { SceneDocument, SceneRender } from '../../../shared/scene'
+import { isBlobRef, type BlobStore } from '../../blobs'
+import { writeJsonAtomic } from '../../fsx'
+import { hashJson } from '../../hash'
+import { asRecord } from '../../json'
+import { readScenePng } from './checks'
+import { parseSceneRenderContext, parseSceneRendererId, sceneSettingsHash } from './document'
+import { sceneRendererId } from './renderer'
+
+type ScenePreviewEnvironment = Pick<SceneRender, 'renderer' | 'context'>
+let observed: ScenePreviewEnvironment | undefined
 
 function previewPath(doc: SceneDocument, blobs: BlobStore): string {
-  return join(blobs.dir, 'scene-previews', `${sceneSettingsHash(doc)}.txt`)
+  return join(blobs.dir, 'scene-previews', `${sceneSettingsHash(doc)}.json`)
 }
 
 /** Cache only, independent of the work copy and its versions. Returns the PNG blob hash. */
-export async function writeScenePreview(doc: SceneDocument, blobs: BlobStore, png: Uint8Array): Promise<string> {
-  const bytes = Buffer.from(png)
-  const { width, height } = doc.renderSettings.canvas
-  if (bytes.length < 33 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' || bytes.toString('ascii', 12, 16) !== 'IHDR' ||
-      bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) {
-    throw new Error(`미리보기는 ${width}×${height}px PNG여야 합니다.`)
-  }
-  try {
-    decodePng(bytes)
-  } catch {
-    throw new Error('미리보기 PNG를 읽을 수 없습니다.')
-  }
-  const ref = await blobs.put(bytes, 'png')
-  await writeFileAtomic(previewPath(doc, blobs), `${ref.hash}\n`)
+export async function writeScenePreview(doc: SceneDocument, blobs: BlobStore, png: Uint8Array, environment: ScenePreviewEnvironment): Promise<string> {
+  readScenePng(png, doc.renderSettings.canvas)
+  const renderer = parseSceneRendererId(environment.renderer)
+  const context = parseSceneRenderContext(environment.context)
+  const ref = await blobs.put(png, 'png')
+  await writeJsonAtomic(previewPath(doc, blobs), { ref, renderer, context })
+  observed = { renderer, context }
   return ref.hash
 }
 
 export async function readScenePreview(doc: SceneDocument, blobs: BlobStore): Promise<Buffer | null> {
   try {
-    const hash = (await readFile(previewPath(doc, blobs), 'utf8')).trim()
-    return /^[0-9a-f]{64}$/.test(hash) ? await blobs.get({ hash, ext: 'png' }) : null
+    const row = asRecord(JSON.parse(await readFile(previewPath(doc, blobs), 'utf8')), '3D 미리보기')
+    const renderer = parseSceneRendererId(row.renderer)
+    const context = parseSceneRenderContext(row.context)
+    const active = sceneRendererId()
+    // The app learns the actual WebGL context when it first draws. A renderer-free CLI can read stored pictures.
+    if (active && (hashJson(active) !== hashJson(renderer) ||
+        !observed || hashJson(observed) !== hashJson({ renderer, context }))) return null
+    return isBlobRef(row.ref) && row.ref.ext === 'png' ? await blobs.get(row.ref) : null
   } catch {
     return null
   }

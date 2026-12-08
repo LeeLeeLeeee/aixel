@@ -1,23 +1,27 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, it } from 'vitest'
+import { PNG } from 'pngjs'
+import { expect, it, vi } from 'vitest'
 import { previewCommand } from '../../src/cli/commands/preview'
 import { aiDraftStageId } from '../../src/core/aiDraft'
 import type { AssetHandle } from '../../src/core/asset'
+import type { EditChange } from '../../src/core/edits'
 import { hashJson, sha256 } from '../../src/core/hash'
 import { listAssetIds } from '../../src/core/library'
 import { pixelMethod } from '../../src/core/methods/pixel'
-import { sceneMethod } from '../../src/core/methods/scene'
-import { sceneFieldChange, sceneModelChange } from '../../src/core/methods/scene/changes'
+import type { MethodRunComparisonContext } from '../../src/core/method'
+import { registerSceneWorkflow, sceneMethod } from '../../src/core/methods/scene'
+import { applySceneChange, sceneFieldChange, sceneModelChange } from '../../src/core/methods/scene/changes'
 import { checkSceneDocument } from '../../src/core/methods/scene/checks'
 import { sceneSettingsHash } from '../../src/core/methods/scene/document'
 import { importScene, inspectSceneModel, replaceSceneModel, sceneCameraPreset } from '../../src/core/methods/scene/import'
 import { readScenePreview, writeScenePreview } from '../../src/core/methods/scene/preview'
+import * as renderer from '../../src/core/methods/scene/renderer'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import {
-  acceptPixelStage, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage
+  acceptPixelStage, chooseUpstream, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
 import { readAssetOutput } from '../../src/core/stages/assetInputs'
 import type { PictureSet } from '../../src/shared/assetInputs'
@@ -29,6 +33,7 @@ const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/m9-3d/${nam
 const target = (asset: AssetHandle, stageId: string) => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
 const sceneStore = (asset: AssetHandle, stageId: string) => new StageStore<SceneDocument>(asset, stageId)
 const pythonPath = process.env.AIXEL_TEST_PYTHON
+const previewEnv = { renderer: { name: 'fixture', version: '1' }, context: { webglRenderer: 'fixture', pixelRatio: 1 as const, antialiasSamples: 0 } }
 
 async function confirm(asset: AssetHandle, stageId: string) {
   const where = target(asset, stageId)
@@ -43,11 +48,11 @@ async function makeScene(file = 'Fox.glb') {
   return { lib, asset }
 }
 
-function figure(doc: SceneDocument) {
+function figure(doc: SceneDocument, color = RED) {
   const { width, height } = doc.renderSettings.canvas
   const image = blankImage(width, height)
   for (let y = 10; y < 85; y++) {
-    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || x === 54 || y === 84 ? DARK : RED)
+    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || x === 54 || y === 84 ? DARK : color)
   }
   return encodePng(image)
 }
@@ -130,11 +135,14 @@ it('CLI와 앱은 설정별로 저장한 미리보기만 읽고 작업본을 고
   const png = figure(doc)
   const out = join(await tempDir(), 'preview.png')
   const args = { positional: [lib.root, asset.meta.assetId], options: { stage: model, out } }
+  expect(await openStage(target(asset, model))).toMatchObject({ draft: { preview: null }, scene: { settingsHash: sceneSettingsHash(doc) } })
   await expect(previewCommand(args)).rejects.toThrow('앱에서 열면 미리보기를 그립니다.')
   await expect(previewCommand({ ...args, options: { stage: render, out } })).rejects.toThrow('앱에서 렌더하세요.')
-  await expect(writeScenePreview(doc, asset.blobs, encodePng(blankImage(1, 1)))).rejects.toThrow('128×128px')
+  await expect(writeScenePreview(doc, asset.blobs, encodePng(blankImage(1, 1)), previewEnv)).rejects.toThrow('128×128px')
+  const rgb = PNG.sync.write(PNG.sync.read(png), { colorType: 2 })
+  await expect(writeScenePreview(doc, asset.blobs, rgb, previewEnv)).rejects.toThrow('8비트 RGBA PNG')
   expect(await readScenePreview(doc, asset.blobs)).toBeNull()
-  expect(await writeScenePreview(doc, asset.blobs, png)).toBe(sha256(png))
+  expect(await writeScenePreview(doc, asset.blobs, png, previewEnv)).toBe(sha256(png))
   expect((await stage.readDraft()).document).toEqual(doc)
   expect(await sceneMethod.renderPreview(doc, { blobs: asset.blobs })).toEqual(png)
   await previewCommand(args)
@@ -147,10 +155,124 @@ it('CLI와 앱은 설정별로 저장한 미리보기만 읽고 작업본을 고
   await expect(previewCommand(args)).rejects.toThrow('앱에서 열면 미리보기를 그립니다.')
   expect(await readScenePreview((await stage.readDraft()).document, asset.blobs)).toBeNull()
   expect(await readScenePreview(doc, asset.blobs)).toEqual(png)
+  const active = vi.spyOn(renderer, 'sceneRendererId').mockReturnValue({ ...previewEnv.renderer, version: '2' })
+  try {
+    expect(await readScenePreview(doc, asset.blobs)).toBeNull()
+    active.mockReturnValue(previewEnv.renderer)
+    expect(await readScenePreview(doc, asset.blobs)).toEqual(png)
+    await writeScenePreview((await stage.readDraft()).document, asset.blobs, png, {
+      ...previewEnv, context: { ...previewEnv.context, webglRenderer: '다른 GPU' }
+    })
+    expect(await readScenePreview(doc, asset.blobs)).toBeNull()
+  } finally {
+    active.mockRestore()
+  }
 })
 
-async function rendered(asset: AssetHandle, doc: SceneDocument, input: SceneRenderInputRef, take: SceneTake) {
-  const { hash } = await asset.blobs.put(figure(doc), 'png')
+
+it.each(['Fox.glb', 'Kenney-character-a.glb'])('%s 경계로 기본 배율, 바닥 기준점과 카메라를 잡는다', async (file) => {
+  const { asset } = await makeScene(file)
+  const doc = (await sceneStore(asset, model).readDraft()).document
+  const get = vi.spyOn(asset.blobs, 'get')
+  const [info, same] = await Promise.all([inspectSceneModel(doc, asset.blobs), inspectSceneModel(doc, asset.blobs)])
+  expect(same).toBe(info)
+  expect(get).toHaveBeenCalledTimes(1)
+  const { min, max } = info.scenes[doc.model.sceneIndex].bounds!
+  expect(doc.model.scale * Math.max(max.x - min.x, max.y - min.y, max.z - min.z)).toBeCloseTo(1)
+  expect(doc.model.ground.y).toBeCloseTo(min.y * doc.model.scale)
+  expect(doc.model.ground.z).toBeCloseTo((max.z + min.z) * doc.model.scale / 2)
+  expect(doc.camera.target.y).toBeCloseTo((max.y + min.y) * doc.model.scale / 2)
+  expect(Object.fromEntries(sceneCameraPreset('top-down', true).directions.map(({ id, azimuthDeg }) => [id, azimuthDeg])))
+    .toEqual({ s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315 })
+  await writeFile(asset.blobs.path(doc.model.blob), Buffer.from('다른 파일'))
+  await expect(inspectSceneModel(doc, asset.blobs)).rejects.toThrow('모델 GLB를 열 수 없습니다.')
+})
+
+it('새 01 판에서 시작해도 02 재질과 03 구도를 남기며 GLB 교체로 빠진 값만 알린다', async () => {
+  const { asset } = await makeScene()
+  const stage01 = sceneStore(asset, model)
+  const stage02 = sceneStore(asset, materials)
+  const stage03 = sceneStore(asset, camera)
+  const edit = async (stage: StageStore<SceneDocument>, changes: (doc: SceneDocument) => EditChange[]) => {
+    const { document } = await stage.readDraft()
+    await stage.saveEdit({ author: 'human', reason: '시험 편집', baseHash: documentHash(document), changes: changes(document) })
+  }
+  await confirm(asset, model)
+  await openStage(target(asset, materials))
+  await edit(stage02, (doc) => [sceneFieldChange(doc, 'materials', [{ modelHash: doc.model.blob.hash, materialIndex: 0, roughness: 0.5 }])])
+  await confirm(asset, materials)
+  await openStage(target(asset, camera))
+  const customCamera = sceneCameraPreset('quarter')
+  await edit(stage03, (doc) => [
+    sceneFieldChange(doc, 'camera', customCamera),
+    sceneFieldChange(doc, 'takes', [...doc.takes, {
+      id: 'walk', kind: 'motion', clip: { modelHash: doc.model.blob.hash, clipIndex: 1 },
+      frames: [{ takenAtMs: 0, durationMs: 100 }], loop: true
+    }])
+  ])
+  await confirm(asset, camera)
+  await edit(stage01, (doc) => [sceneFieldChange(doc, 'model', { ...doc.model, scale: 0.02 })])
+  await confirm(asset, model)
+  expect((await chooseUpstream(target(asset, materials), model, 'restart')).inputCopyWarnings).toBeUndefined()
+  expect((await stage02.readDraft()).document.materials[0].roughness).toBe(0.5)
+  await confirm(asset, materials)
+  expect((await chooseUpstream(target(asset, camera), materials, 'restart')).inputCopyWarnings).toBeUndefined()
+  expect((await stage03.readDraft()).document).toMatchObject({
+    model: { scale: 0.02 }, camera: customCamera, takes: [{ id: 'still' }, { id: 'walk' }]
+  })
+  await confirm(asset, camera)
+
+  await replaceSceneModel(asset, { file: fixture('Kenney-character-a.glb'), baseHash: documentHash((await stage01.readDraft()).document) })
+  await confirm(asset, model)
+  expect((await chooseUpstream(target(asset, materials), model, 'restart')).inputCopyWarnings).toEqual([expect.stringContaining('재질 번호 0')])
+  expect((await stage02.readDraft()).document.materials).toEqual([])
+  await confirm(asset, materials)
+  expect((await chooseUpstream(target(asset, camera), materials, 'restart')).inputCopyWarnings).toEqual([
+    expect.stringContaining('재질 번호 0'), expect.stringContaining('「walk」')
+  ])
+  expect((await stage03.readDraft()).document).toMatchObject({ materials: [], camera: customCamera, takes: [{ id: 'still' }] })
+})
+
+it('AI 사본과 받아들이기는 단계별 허용 경로와 고른 범위를 각각 지킨다', async () => {
+  const { asset } = await makeScene()
+  const { document: base } = await sceneStore(asset, model).readDraft()
+  const change = sceneFieldChange(base, 'lighting', { ...base.lighting, ambientIntensity: 1 })
+  const cameraContext = { blobs: asset.blobs, stage: { asset, id: camera } }
+  await expect(applySceneChange(base, change, { blobs: asset.blobs }, 'forward')).rejects.toThrow('이 단계에서는')
+  const ai = sceneStore(asset, aiDraftStageId(camera, 'scope'))
+  await ai.createDraft(base, 'run:scope')
+  const save = (changes: [typeof change]) => ai.saveEdit({ author: 'run:scope', reason: '범위 시험', baseHash: documentHash(base), changes })
+  await expect(save([sceneFieldChange(base, 'renderSettings', { ...base.renderSettings, outline: true })])).rejects.toThrow('AI는 장면 설정')
+  await expect(save([sceneFieldChange(base, 'camera', { ...base.camera, projection: { kind: 'orthographic', span: 3 } })])).rejects.toThrow('카메라 구도')
+  await save([change])
+  const updated = (await ai.readDraft()).document
+
+  const originalRuns = sceneMethod.runs
+  const ctx: MethodRunComparisonContext = {
+    ...cameraContext, run: { target: target(asset, camera), runId: 'scope', worker: { type: 'app', job: 'script', name: '시험' }, baseHash: documentHash(base) },
+    inputs: [], directory: asset.dir, resourceRoot: asset.dir, mineEdits: [],
+    scope: { kind: 'scene-edit', paths: [['lighting', 'ambientIntensity']] }
+  }
+  try {
+    const take = vi.fn(async () => [change])
+    registerSceneWorkflow({ runs: {
+      take, tools: () => [], prepare: async () => { throw new Error('시험에서 호출하지 않습니다.') },
+      compare: async () => ({ summary: { beforePreview: null, afterPreview: null }, detail: null })
+    } })
+    await expect(sceneMethod.runs!.take(base, updated, base, null, {
+      ...ctx, scope: { kind: 'scene-edit', paths: [['lighting', 'key', 'intensity']] }
+    })).rejects.toThrow('범위 밖')
+    expect(take).not.toHaveBeenCalled()
+    await expect(sceneMethod.runs!.take(base, updated, base, null, ctx)).resolves.toEqual([change])
+    take.mockResolvedValueOnce([sceneFieldChange(base, 'lighting', { ...base.lighting, key: { ...base.lighting.key, intensity: 3 } })])
+    await expect(sceneMethod.runs!.take(base, updated, base, null, ctx)).rejects.toThrow('범위 밖')
+  } finally {
+    sceneMethod.runs = originalRuns
+  }
+})
+
+async function rendered(asset: AssetHandle, doc: SceneDocument, input: SceneRenderInputRef, take: SceneTake, color = RED) {
+  const { hash } = await asset.blobs.put(figure(doc, color), 'png')
   const blob = { hash, ext: 'png' as const }
   const { canvas, anchor } = doc.renderSettings
   const pictureSet: PictureSet = {
@@ -203,6 +325,15 @@ it('04와 05는 03 입력 판과 서로 다른 계획 종류로 검증하고 04�
     const saved = (await sceneStore(asset, stageId).latestVersion())!
     return { slot: 'design', assetId: asset.meta.assetId, stageId, version: saved.version, hash: saved.documentHash }
   }
+  const get = vi.spyOn(asset.blobs, 'get')
+  const renderCtx = ctx(render)
+  await expect(checkSceneDocument(stillDoc, renderCtx)).resolves.toEqual([])
+  expect(get).not.toHaveBeenCalled()
+  await expect(checkSceneDocument(stillDoc, renderCtx, { pngs: true })).resolves.toEqual([])
+  expect(get).toHaveBeenCalledTimes(stillDoc.render.pictureSet.directions.length)
+  get.mockClear()
+  expect(await sceneMethod.output!(stillDoc, renderCtx)).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
+  expect(get).not.toHaveBeenCalled()
   expect((await readAssetOutput(lib.root, await outputPin(render))).output).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
   await expect(readAssetOutput(lib.root, await outputPin(motion))).rejects.toThrow('04 렌더 세트')
 })
@@ -244,6 +375,14 @@ it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 04 렌더의 �
   expect(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(figure(doc))
   await pickCandidate(design, candidate.id)
   await confirm(asset, '01-design')
+  const rerendered = await rendered(source, confirmed.document, input, confirmed.document.takes[0], DARK)
+  await stage04.replaceDraft(rerendered, 'tool:scene-test', { inputs: [input], startedFrom: input }, await stage04.readDraft())
+  const v2 = await confirm(source, render)
+  expect(v2.versions.at(-1)?.outputChange).toBe('same-settings-rerender')
+  const receiving = await openStage(design)
+  expect(receiving.upstream).toEqual([expect.objectContaining({ stageId: render, outputChange: 'same-settings-rerender' })])
+  expect(receiving.draft?.startedFrom).toMatchObject({ version: saved.version })
+  await chooseUpstream(design, receiving.upstream[0].key!, 'keep')
   const prepared = await prepareStageRun({
     target: target(asset, '02-pixel'), worker: { type: 'app', job: 'script', name: '픽셀 변환' },
     task: { kind: 'stage' }, seenDraftHash: null
