@@ -7,6 +7,8 @@ import { Editor } from './editor/Editor'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
+import { PoseMotionEditor } from './mannequin/PoseMotionEditor'
+import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type OpenTarget } from './library/Library'
@@ -25,6 +27,7 @@ type Screen =
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[] }
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[] }
+  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -57,6 +60,9 @@ function Screens(): React.JSX.Element {
   // The asset name, from the library list; an asset made a moment ago is listed after the next read.
   const nameOf = (assetId: string): string => library?.assets.find((a) => a.assetId === assetId)?.name ?? '새 에셋'
 
+  if (library && screen.kind === 'mannequinDoc') {
+    return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} onBack={toLibrary} />
+  }
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
@@ -111,5 +117,5 @@ function Screens(): React.JSX.Element {
       />
     )
   }
-  return <Library result={result} onResult={setResult} onOpen={open} />
+  return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })} />
 }

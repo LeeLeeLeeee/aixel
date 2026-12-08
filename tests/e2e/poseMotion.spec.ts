@@ -1,0 +1,222 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLibrary, type Library } from '../../src/core/library'
+import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import type { SheetJson } from '../../src/shared/mannequinLibrary'
+import { flipPose, type MotionDoc, type PoseSetDoc } from '../../src/shared/mannequinMotion'
+
+const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
+
+function figure(): Buffer {
+  const image = blankImage(64, 64)
+  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, x === 26 ? '#14121a' : '#c0602e')
+  return encodePng(image)
+}
+
+/** A character with a confirmed 04 and a confirmed 모형 (its body values changed first when given). */
+async function withModel(lib: Library, name: string, partRig: 'biped' | 'quadruped', png: Buffer, body: Record<string, number> = {}): Promise<string> {
+  const { asset } = await createCharacter(lib.root, { name, request: name, gameId: null, partRig, mannequin: true })
+  const image = decodePng(png)
+  const colors = new Set<string>()
+  for (let i = 0; i < image.data.length; i += 4) {
+    if (image.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => image.data[i + c].toString(16).padStart(2, '0')).join('')}`)
+  }
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.createDraft(pixelDocument(image.width, image.height, [...colors], await asset.blobs.put(png, 'png')), 'human', { inputs: [], startedFrom: null })
+  await touch.commitVersion('human')
+  const target = { root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE }
+  await openStage(target)
+  const store = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+  let doc = (await store.readDraft()).document
+  const fit = mannequinLayer(doc)!.layer.mannequin
+  const edits = Object.entries(body).map(([id, after]) => ({ path: ['body', id] as ['body', string], before: fit.body[id] ?? null, after }))
+  if (edits.length) {
+    await store.applyEdit({ author: 'human', reason: '체형', baseHash: documentHash(doc), changes: mannequinChanges(doc, edits) })
+    doc = (await store.readDraft()).document
+  }
+  await confirmStage(target, documentHash(doc))
+  return asset.meta.assetId
+}
+
+async function draftOf<T>(lib: Library, kind: 'poses' | 'motion', id: string): Promise<T> {
+  return (await openLibraryDoc(lib, kind, id)).document as T
+}
+
+test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재생, PNG 시트, 다시 열기', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m10b-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), 'M10b 시험')
+    await withModel(lib, '머리 큰 사람', 'biped', figure(), { head: 0.2 })
+    await withModel(lib, '머리 작은 사람', 'biped', figure(), { head: 0.125 })
+    await withModel(lib, '생쥐', 'quadruped', await readFile(MOUSE))
+    const out = shots ?? join(temp, 'out')
+
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const pickFolder = async (folder: string): Promise<void> => {
+        await app.evaluate(({ dialog }, path) => {
+          dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as unknown as typeof dialog.showOpenDialog
+        }, folder)
+      }
+
+      // 라이브러리: 「자세와 동작」 card with a default set per template.
+      const card = page.locator('.mannequin-card')
+      await expect(card).toContainText('사람형 기본 자세')
+      await expect(card).toContainText('네발짐승 기본 자세')
+      await shot(page, '01-library-card')
+
+      // 자세 모음: 겨누기를 다른 이름으로 저장하고 뒤집는다.
+      await card.getByRole('button', { name: '사람형 기본 자세', exact: true }).click()
+      await expect(page.locator('.ed-title')).toHaveText('자세 모음 · 손질 화면')
+      await page.locator('.pm-item', { hasText: '겨누기' }).click()
+      await shot(page, '02-poses-aim')
+      const nameField = page.getByLabel('자세 이름')
+      await nameField.fill('겨누기')
+      await button('자세로 저장').click()
+      await expect(page.locator('.pm-why').last()).toContainText('「겨누기」 자세가 이미 있습니다')
+      await expect(button('덮어쓰기')).toBeVisible()
+      await nameField.fill('겨누기 왼손')
+      await button('자세로 저장').click()
+      await expect(page.locator('.pm-item', { hasText: '겨누기 왼손' })).toContainText('고름')
+      await button('좌우 뒤집기').click()
+      await expect(page.locator('.pm-history').first()).toContainText('겨누기 왼손 · 좌우 뒤집기')
+      let set = await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')
+      const aim = set.poses.find((p) => p.name === '겨누기')!.pose
+      expect(set.poses.find((p) => p.name === '겨누기 왼손')!.pose).toEqual(flipPose('humanoid', aim))
+      await shot(page, '03-poses-flipped')
+      // 자세에서 부위 위치 옮기기: the left upper arm moved outward 0.02 키 in this pose only.
+      await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
+      const outward = page.locator('.mq-row', { hasText: '바깥으로 옮기기' }).locator('input')
+      await outward.fill('0.02')
+      await outward.press('Enter')
+      await expect.poll(async () => (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose['arm_l_up.x']).toBe(0.02)
+      await shot(page, '04-poses-part-moved')
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      set = (await readLibraryVersion(lib, 'poses', 'humanoid-poses', 1)) as PoseSetDoc
+      expect(set.poses.map((p) => p.name)).toContain('겨누기 왼손')
+
+      // 동작: 사람형 걷기 6컷에서 시작, 첫 컷에 자세 불러오기, ms가 다른 컷, 키 풀기와 되돌리기.
+      await page.locator('.ed-crumb-link').click()
+      await page.getByLabel('기본 동작').selectOption('humanoid-walk')
+      await button('기본 동작에서 시작').click()
+      await expect(page.locator('.ed-title')).toHaveText('모형 동작 · 손질 화면')
+      await expect(page.locator('.pm-cut')).toHaveCount(6)
+      await page.locator('.pm-item', { hasText: '걷기 한 발' }).click()
+      await button('이 컷에 불러오기').click()
+      await expect(page.locator('.pm-cut').first()).toContainText('자세: 걷기 한 발')
+      await page.getByRole('listitem', { name: '컷 2' }).click()
+      const ms = page.locator('.pm-ms', { hasText: '시간' }).locator('input')
+      await ms.fill('200')
+      await ms.press('Enter')
+      await expect(page.locator('.pm-cut').nth(1)).toContainText('200ms')
+      await button('키 풀기').click()
+      await expect(page.locator('.pm-cut').nth(1)).toContainText('계산')
+      await shot(page, '05-motion-computed-cut')
+      await button('되돌리기').click()
+      await expect(page.locator('.pm-cut').nth(1)).toContainText('키')
+      const motionId = (await readdir(join(lib.root, 'mannequin', 'motions')))[0]
+      const motion = await draftOf<MotionDoc>(lib, 'motion', motionId)
+      expect(motion.cuts.map((c) => c.ms)).toEqual([120, 200, 120, 120, 90, 120])
+
+      // 재생: two bodies (머리 0.20, 0.125); the playback steps through the cuts by their ms.
+      for (const [label, name] of [['머리 큰 사람 · 모형 v1', 'big'], ['머리 작은 사람 · 모형 v1', 'small']] as const) {
+        await page.getByLabel('미리보기 모형').selectOption({ label })
+        await page.getByRole('listitem', { name: '컷 1' }).click()
+        await button('재생').click()
+        await expect(page.locator('.pm-play-state')).toContainText('재생 중 · 컷 2/6 · 200ms')
+        await shot(page, `06-play-${name}`)
+        // Every cut shows in turn, each with its own ms (looping back to cut 1).
+        const seen = new Set<string>()
+        await expect.poll(async () => {
+          const text = (await page.locator('.pm-play-state').textContent()) ?? ''
+          const m = /컷 (\d)\/6 · (\d+)ms/.exec(text)
+          if (m) seen.add(`${m[1]}:${m[2]}`)
+          return [...seen].sort()
+        }, { intervals: [10], timeout: 8000 }).toEqual(['1:120', '2:200', '3:120', '4:120', '5:90', '6:120'])
+        await button('멈춤').click()
+        await expect(page.locator('.pm-play-state')).toContainText('멈춤')
+      }
+      await page.getByLabel('미리보기 모형').selectOption({ label: '사람형 기본 체형' })
+
+      // PNG 시트: 옆모습, 쿼터뷰, 탑다운. The JSON and the picture agree on cut order, ms, canvas and ground.
+      const sheets: Record<string, SheetJson> = {}
+      for (const [preset, dir] of [['옆모습', 'e'], ['쿼터뷰', 'se'], ['탑다운', 's']] as const) {
+        await button(preset).click()
+        await pickFolder(join(out, 'sheets-1'))
+        await button('PNG로 저장').click()
+        await expect(page.locator('.pm-saved')).toContainText('저장함:')
+        const json = JSON.parse(await readFile(join(out, 'sheets-1', `걷기-${dir}.json`), 'utf8')) as SheetJson
+        const png = decodePng(await readFile(join(out, 'sheets-1', `걷기-${dir}.png`)))
+        expect(json.cuts.map((c) => c.ms)).toEqual([120, 200, 120, 120, 90, 120])
+        expect(json.cuts.map((c) => c.id)).toEqual(motion.cuts.map((c) => c.id))
+        expect([png.width, png.height]).toEqual([json.frameWidth * 6, json.frameHeight])
+        const one = decodePng(await readFile(join(out, 'sheets-1', `걷기-${dir}`, '6.png')))
+        expect([one.width, one.height]).toEqual([json.frameWidth, json.frameHeight])
+        // The floor line is on the ground row of every cut.
+        for (let i = 0; i < 6; i++) expect(png.data[(json.ground.y * png.width + i * json.frameWidth) * 4 + 3]).toBe(255)
+        sheets[dir] = json
+        await shot(page, `07-sheet-${dir}`)
+      }
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+
+      // 닫고 다시 열기: the same sheet comes out.
+      await page.locator('.ed-crumb-link').click()
+      await page.locator('.mannequin-card').getByRole('button', { name: '걷기', exact: true }).click()
+      await button('옆모습').click()
+      await pickFolder(join(out, 'sheets-2'))
+      await button('PNG로 저장').click()
+      await expect(page.locator('.pm-saved')).toContainText('저장함:')
+      expect((await readFile(join(out, 'sheets-2', '걷기-e.png'))).equals(await readFile(join(out, 'sheets-1', '걷기-e.png')))).toBe(true)
+      expect(JSON.parse(await readFile(join(out, 'sheets-2', '걷기-e.json'), 'utf8'))).toEqual(sheets.e)
+      await shot(page, '08-reopened')
+
+      // 생쥐: 한 방향 걷기 4컷을 생쥐 모형으로, 1배 시트.
+      await page.locator('.ed-crumb-link').click()
+      await page.getByLabel('기본 동작').selectOption('quadruped-walk')
+      await button('기본 동작에서 시작').click()
+      await expect(page.locator('.pm-cut')).toHaveCount(4)
+      await page.getByLabel('미리보기 모형').selectOption({ label: '생쥐 · 모형 v1' })
+      await button('옆모습').click()
+      await button('재생').click()
+      await expect(page.locator('.pm-play-state')).toContainText('재생 중')
+      await shot(page, '09-mouse-playing')
+      await button('멈춤').click()
+      await pickFolder(join(out, 'mouse'))
+      await button('PNG로 저장').click()
+      await expect(page.locator('.pm-saved')).toContainText('저장함:')
+      const mouse = JSON.parse(await readFile(join(out, 'mouse', '걷기-e.json'), 'utf8')) as SheetJson
+      expect(mouse.cuts).toHaveLength(4)
+      expect(mouse.zoom).toBe(1)
+      await shot(page, '10-mouse-sheet')
+      // The app's own window size: the strip, key row and the pose list all stay on screen.
+      await page.setViewportSize({ width: 1280, height: 820 })
+      await expect(button('PNG로 저장')).toBeInViewport()
+      await expect(button('이 컷에 불러오기')).toBeInViewport()
+      await shot(page, '11-motion-1280')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

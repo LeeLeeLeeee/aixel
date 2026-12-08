@@ -1,0 +1,41 @@
+/* 자세 모음과 모형 동작 편집기 (M10b): the 모형 editor's frame, a guide row under the 3D view and, for a motion, the
+   cut strip with the key, playback and PNG rows. Every box keeps its size while playing or picking. */
+.pm-center { display: grid; grid-template-rows: minmax(0, 1fr) 236px 39px; min-width: 0; min-height: 0; }
+.pm-guide { display: flex; align-items: flex-start; gap: 14px; padding: 10px 12px; border-top: 1px solid #262626; overflow: hidden; }
+.pm-box-small { width: 120px; height: 120px; }
+.pm-guide-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.pm-tools { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.pm-history { margin: 0; min-height: calc(2 * 1.45em); overflow-wrap: anywhere; }
+.pm-props { height: 330px; overflow: hidden; }
+.pm-sets { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
+.pm-list { display: flex; flex-direction: column; gap: 1px; min-height: 60px; flex: 1; overflow: auto; }
+.pm-item {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 4px 8px; border: 0; border-radius: 5px;
+  font: inherit; font-size: 12px; color: #e5e5e5; text-align: start; cursor: pointer;
+}
+.pm-item-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-item-note { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; font-size: 12px; }
+.pm-actions > .dim-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-why { margin: 0; min-height: calc(2 * 1.45em); font-size: 11px; }
+.pm-text {
+  width: 120px; min-width: 0; height: 24px; padding: 0 6px; border: 1px solid #333; border-radius: 4px;
+  background: #111; color: #fff; font: inherit; font-size: 12px;
+}
+.pm-bottom { flex: none; display: grid; grid-template-rows: 96px 39px 39px 39px; border-top: 1px solid #262626; }
+.pm-strip { display: flex; gap: 4px; padding: 6px 12px; overflow-x: auto; overflow-y: hidden; }
+.pm-cut {
+  flex: none; width: 132px; height: 82px; display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; border: 0;
+  border-radius: 6px; font: inherit; font-size: 12px; color: #e5e5e5; text-align: start; cursor: pointer;
+}
+.pm-cut-head { font-weight: 600; }
+.pm-cut-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.45em; }
+.pm-row { min-width: 0; }
+.pm-inline { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #8f8f8f; flex: none; }
+.pm-ms { flex: none; width: 190px; }
+.pm-ms .sc-field { grid-template-columns: auto 72px auto; }
+.pm-play-state { color: #d4d4d4; font-variant-numeric: tabular-nums; }
+.pm-saved { flex: 1; min-width: 0; }
+/* A motion has the cut strip below: the fields box gives room to the pose list. */
+.pm-motion .pm-props { height: 250px; }
+.pm-list { min-height: 100px; }

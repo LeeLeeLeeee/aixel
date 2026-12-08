@@ -1,0 +1,47 @@
+/**
+ * M10b 모형 PNG 시트, the part both the editor (playback guide) and the main process (saved PNGs) use: one canvas
+ * and ground for every cut of a motion, and each cut's guide cells.
+ */
+import type { MannequinFit, MannequinPose } from './mannequin'
+import { guideRgba, partMask, posedModel, projectJoints, screenBounds } from './mannequinModel'
+
+const MARGIN = 2
+const FLOOR: readonly number[] = [110, 110, 110, 255]
+
+/**
+ * The canvas every cut is drawn on. A character's own 04 canvas and ground when every cut fits on it; otherwise one
+ * box that holds every cut, worked out once (cuts are never cropped one by one), with whole-cell ground.
+ */
+export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null): { fit: MannequinFit; width: number; height: number } {
+  if (canvas) {
+    const inside = poses.every((pose) => {
+      const b = screenBounds(fit, posedModel(fit, pose))
+      return b.left >= 0 && b.top >= 0 && b.right <= canvas.width && b.bottom <= canvas.height
+    })
+    if (inside && fit.ground.y < canvas.height) return { fit, ...canvas }
+  }
+  const zero = { ...fit, ground: { x: 0, y: 0 } }
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = 0
+  for (const pose of poses) {
+    const b = screenBounds(zero, posedModel(zero, pose))
+    left = Math.min(left, b.left)
+    top = Math.min(top, b.top)
+    right = Math.max(right, b.right)
+    bottom = Math.max(bottom, b.bottom)
+  }
+  const x0 = Math.floor(left) - MARGIN
+  const y0 = Math.floor(top) - MARGIN
+  // One row under the floor for the floor line.
+  return { fit: { ...fit, ground: { x: -x0, y: -y0 } }, width: Math.ceil(right) + MARGIN - x0, height: Math.ceil(bottom) + 1 + MARGIN - y0 }
+}
+
+/** One cut's guide: part colours, and with `joints` the joint dots and the floor line (the row under the floor). */
+export function cutRgba(fit: MannequinFit, pose: MannequinPose, width: number, height: number, joints: boolean): Uint8Array {
+  const model = posedModel(fit, pose)
+  const rgba = guideRgba(partMask(fit, model, width, height), joints ? projectJoints(fit, model) : null)
+  const floor = Math.round(fit.ground.y)
+  if (joints && floor >= 0 && floor < height) {
+    for (let x = 0; x < width; x++) if (rgba[(floor * width + x) * 4 + 3] === 0) rgba.set(FLOOR, (floor * width + x) * 4)
+  }
+  return rgba
+}

@@ -503,3 +503,9 @@ h1 {
 .cleanup-card .why-slot {
   min-height: 3lh;
 }
+/* 자세와 동작 card (M10b) */
+.mannequin-card { margin-top: 16px; }
+.mannequin-group { display: flex; flex-direction: column; gap: 2px; }
+.mannequin-row { display: flex; flex-direction: column; align-items: flex-start; }
+.mannequin-start { display: flex; gap: 8px; align-items: center; }
+.mannequin-start .input { flex: 1; min-width: 0; }

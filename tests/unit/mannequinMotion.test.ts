@@ -1,0 +1,163 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  actLibraryDoc, ensureMannequinDefaults, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion
+} from '../../src/core/mannequinLibrary'
+import { motionSheet } from '../../src/core/mannequinSheet'
+import { decodePng } from '../../src/core/png'
+import { DIRECTION_AZIMUTH, type MannequinPose, type MannequinTemplateId } from '../../src/shared/mannequin'
+import {
+  copyToOtherSide, cutInAir, cutPose, defaultMotions, defaultPoseSet, flipPose, libraryDocProblem, plantedParts, previewFit,
+  type MotionDoc
+} from '../../src/shared/mannequinMotion'
+import { partMask, posedModel } from '../../src/shared/mannequinModel'
+import { tempLibrary } from './helpers'
+
+const VIEWS = { side: { direction: 'e', elevation: 0 }, top: { direction: 's', elevation: 50 }, quarter: { direction: 'se', elevation: 30 } } as const
+const fitFor = (template: MannequinTemplateId, view: { direction: string; elevation: number }, body: Record<string, number> = {}) =>
+  previewFit(template, { azimuth: DIRECTION_AZIMUTH[view.direction], elevation: view.elevation }, body)
+const walk = (template: MannequinTemplateId): MotionDoc => defaultMotions(template).find((m) => m.id.endsWith('walk'))!.doc
+
+describe('자세 뒤집기 (M10b)', () => {
+  const human: MannequinPose = { 'arm_l_up.raise': 40, 'arm_l_up.spread': 30, 'arm_l_up.twist': 20, 'neck.turn': 25, 'neck.tilt': -10, 'neck.nod': 15, 'torso.side': 12, 'root.yaw': 30, 'root.x': 0.2 }
+  const quad: MannequinPose = { 'tail_1.swing': 40, 'tail_1.raise': 30, 'tail_2.swing': -20, 'fl_l_up.raise': 30, 'neck.turn': 20 }
+
+  it('한쪽 어깨, 목, 꼬리를 움직인 자세는 두 번 뒤집으면 원래 값이다', () => {
+    expect(flipPose('humanoid', flipPose('humanoid', human))).toEqual(human)
+    expect(flipPose('quadruped', flipPose('quadruped', quad))).toEqual(quad)
+    expect(flipPose('humanoid', human)).toMatchObject({ 'arm_r_up.raise': 40, 'arm_r_up.spread': 30, 'arm_r_up.twist': 20, 'neck.turn': -25, 'neck.tilt': 10, 'neck.nod': 15, 'root.x': -0.2 })
+  })
+
+  it('한 번 뒤집으면 앞에서 본 가이드가 좌우로 반사된다 (부위도 반대쪽 짝)', () => {
+    for (const [template, pose] of [['humanoid', human], ['quadruped', quad]] as const) {
+      const W = 96
+      const fit = { ...fitFor(template, { direction: 's', elevation: 0 }), ground: { x: W / 2, y: 80 } }
+      const a = partMask(fit, posedModel(fit, pose), W, 96)
+      const b = partMask(fit, posedModel(fit, flipPose(template, pose)), W, 96)
+      const swap = (id: string): string => id.replace(/_(l|r)(?=_|$)/, (m) => (m === '_l' ? '_r' : '_l'))
+      let painted = 0, wrong = 0
+      for (let y = 0; y < 96; y++) {
+        for (let x = 0; x < W; x++) {
+          const p = a.cells[y * W + x]
+          const q = b.cells[y * W + (W - 1 - x)]
+          if (p) painted++
+          // Same silhouette mirrored, and each cell belongs to the other side's part.
+          if ((p === 0) !== (q === 0) || (p && swap(a.parts[p - 1]) !== b.parts[q - 1])) wrong++
+        }
+      }
+      expect(painted).toBeGreaterThan(300)
+      expect(wrong / painted).toBeLessThan(0.02)
+    }
+  })
+
+  it('반대쪽으로 복사는 고른 짝 부위 값만 반대쪽에 넣는다', () => {
+    const pose = { 'arm_l_up.raise': 40, 'arm_l_up.x': 0.02, 'arm_r_up.spread': 10, 'neck.turn': 5 }
+    expect(copyToOtherSide('humanoid', pose, 'arm_l_up')).toEqual({ 'arm_l_up.raise': 40, 'arm_l_up.x': 0.02, 'arm_r_up.raise': 40, 'arm_r_up.x': 0.02, 'neck.turn': 5 })
+    expect(copyToOtherSide('humanoid', pose, 'neck')).toBeNull()
+  })
+})
+
+describe('동작 컷 (M10b)', () => {
+  const motion = (ease: 'step' | 'linear' | 'smooth', loop = false): MotionDoc => ({
+    kind: 'motion', name: '시험', template: 'humanoid', templateVersion: 1, loop, travel: 0, hit: null,
+    cuts: [{ id: 'a', label: '', ms: 80 }, { id: 'b', label: '', ms: 160 }, { id: 'c', label: '', ms: 100 }, { id: 'd', label: '', ms: 100 }],
+    keys: { a: { pose: { 'leg_l_lo.bend': 0 }, ease }, c: { pose: { 'leg_l_lo.bend': 90 }, ease } }
+  })
+
+  it('키가 아닌 컷은 경과 시간으로 보간한다 (0, 80, 240ms → 1/3)', () => {
+    expect(cutPose(motion('linear'), 1)['leg_l_lo.bend']).toBe(30)
+    expect(cutPose(motion('step'), 1)['leg_l_lo.bend'] ?? 0).toBe(0)
+    const smooth = cutPose(motion('smooth'), 1)['leg_l_lo.bend']
+    expect(smooth).toBeCloseTo(90 * (3 / 9 - 2 / 27) * 1, 2)
+    // After the last key: a loop heads back to the first key at the full length (340 → 440ms), otherwise holds.
+    expect(cutPose(motion('linear', true), 3)['leg_l_lo.bend']).toBe(45)
+    expect(cutPose(motion('linear', false), 3)['leg_l_lo.bend']).toBe(90)
+  })
+
+  it('잘못된 동작은 까닭을 말하고 받지 않는다', () => {
+    const ok = motion('linear')
+    expect(libraryDocProblem(ok)).toBeNull()
+    expect(libraryDocProblem({ ...ok, cuts: ok.cuts.map((c, i) => i === 1 ? { ...c, ms: 19 } : c) })).toBe('컷 2: 컷 시간은 20–60000ms 정수입니다')
+    expect(libraryDocProblem({ ...ok, keys: { c: ok.keys.c } })).toBe('첫 컷은 키입니다')
+    expect(libraryDocProblem({ ...ok, cuts: Array.from({ length: 25 }, (_, i) => ({ id: `c${i}`, label: '', ms: 100 })) })).toBe('컷은 1–24개입니다')
+    expect(libraryDocProblem({ ...ok, keys: { ...ok.keys, a: { pose: { 'leg_l_lo.bend': 170 }, ease: 'step' } } })).toBe('컷 1: 왼 정강이 굽히기는 0–150°입니다')
+  })
+
+  it('사람형 걷기를 두 체형(머리 0.20, 0.125)에 붙여도 모든 컷에서 디딘 발이 바닥에 닿는다', () => {
+    const doc = walk('humanoid')
+    for (const head of [0.2, 0.125]) {
+      const fit = fitFor('humanoid', VIEWS.side, { head })
+      doc.cuts.forEach((cut, i) => {
+        const pose = cutPose(doc, i)
+        expect(cutInAir(cut, pose)).toBe(false)
+        expect(plantedParts(fit, pose).length, `머리 ${head} 컷 ${i + 1}`).toBeGreaterThan(0)
+      })
+    }
+    // The jump pose stands off the floor: no foot is planted.
+    const jump = defaultPoseSet('humanoid').poses.find((p) => p.name === '뛰어오르기')!.pose
+    expect(plantedParts(fitFor('humanoid', VIEWS.side), jump)).toEqual([])
+  })
+})
+
+describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
+  it('ms가 다른 컷을 세 시점으로 찍고, 컷 순서, ms, 캔버스, 기준점이 JSON과 그림에서 같다', async () => {
+    const out = process.env.AIXEL_SHEET_OUT
+    for (const template of ['humanoid', 'quadruped'] as const) {
+      const doc = walk(template)
+      for (const [name, view] of Object.entries(VIEWS)) {
+        const result = motionSheet(doc, fitFor(template, view), view.direction, null, { zoom: 1, joints: true })
+        const sheet = decodePng(result.sheet)
+        expect(result.json.cuts.map((c) => [c.id, c.ms])).toEqual(doc.cuts.map((c) => [c.id, c.ms]))
+        expect(sheet.width).toBe(result.json.frameWidth * doc.cuts.length)
+        expect(sheet.height).toBe(result.json.frameHeight)
+        result.cuts.forEach((png, i) => {
+          const one = decodePng(png)
+          expect([one.width, one.height]).toEqual([result.json.frameWidth, result.json.frameHeight])
+          // The cut in the sheet is the cut file, and the floor line sits on the ground row.
+          for (let y = 0; y < one.height; y++) {
+            expect(Buffer.from(sheet.data.subarray((y * sheet.width + i * one.width) * 4, (y * sheet.width + (i + 1) * one.width) * 4)))
+              .toEqual(Buffer.from(one.data.subarray(y * one.width * 4, (y + 1) * one.width * 4)))
+          }
+          expect(one.data[(result.json.ground.y * one.width + 0) * 4 + 3]).toBe(255)
+          // Nothing is cut off: the outer ring of cells is empty above the floor row.
+          for (let x = 0; x < one.width; x++) expect(one.data[x * 4 + 3]).toBe(0)
+        })
+        const zoom2 = motionSheet(doc, fitFor(template, view), view.direction, null, { zoom: 2, joints: true })
+        expect([zoom2.json.frameWidth, zoom2.json.ground.y]).toEqual([result.json.frameWidth * 2, result.json.ground.y * 2])
+        if (out) {
+          await mkdir(out, { recursive: true })
+          await writeFile(join(out, `${template}-walk-${name}.png`), motionSheet(doc, fitFor(template, view), view.direction, null, { zoom: 4, joints: true }).sheet)
+        }
+      }
+    }
+  })
+
+  it('기본 자세 모음, 동작 시작, 편집과 되돌리기, 확정, 다시 열면 같은 시트', async () => {
+    const lib = await tempLibrary()
+    await ensureMannequinDefaults(lib)
+    const id = await startMotion(lib, 'humanoid-walk')
+    const items = await listMannequinLibrary(lib)
+    expect(items.map((i) => [i.kind, i.id, i.count, i.version])).toEqual([
+      ['poses', 'humanoid-poses', 6, null], ['poses', 'quadruped-poses', 5, null], ['motion', id, 6, null]
+    ])
+    let view = await openLibraryDoc(lib, 'motion', id)
+    const doc = view.document as MotionDoc
+    const changed: MotionDoc = { ...doc, cuts: doc.cuts.map((c, i) => i === 1 ? { ...c, ms: 200 } : c) }
+    await expect(actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: 'old', reason: 'ms', document: changed })).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+    await expect(actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: view.hash, reason: 'ms', document: { ...changed, cuts: [] } })).rejects.toThrow('컷은 1–24개입니다')
+    view = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: view.hash, reason: '컷 2 · 90ms → 200ms', document: changed })
+    expect(view.undoReason).toBe('컷 2 · 90ms → 200ms')
+    view = await actLibraryDoc(lib, 'motion', id, { type: 'undo', hash: view.hash })
+    expect((view.document as MotionDoc).cuts[1].ms).toBe(90)
+    view = await actLibraryDoc(lib, 'motion', id, { type: 'redo', hash: view.hash })
+    view = await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: view.hash })
+    expect([view.version, view.confirmWhy]).toEqual([1, '이미 확정한 판입니다.'])
+    await expect(actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: view.hash })).rejects.toThrow('이미 확정한 판입니다.')
+    const fit = fitFor('humanoid', VIEWS.quarter)
+    const first = motionSheet(view.document as MotionDoc, fit, 'se', null, { zoom: 1, joints: true })
+    const again = motionSheet((await readLibraryVersion(lib, 'motion', id, 1)) as MotionDoc, fit, 'se', null, { zoom: 1, joints: true })
+    expect(again.sheet.equals(first.sheet)).toBe(true)
+    expect(again.json).toEqual(first.json)
+  })
+})

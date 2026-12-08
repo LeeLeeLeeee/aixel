@@ -1,0 +1,227 @@
+/**
+ * M10b: 자세 모음과 모형 동작 in the library's `mannequin/` folder. Each document has a draft (with its own undo and
+ * redo steps) and confirmed versions, like a stage, but lives outside any asset: it never goes to the game.
+ *
+ *   mannequin/poses/<id>/draft.json, versions/v<N>.json
+ *   mannequin/motions/<id>/draft.json, versions/v<N>.json
+ */
+import { mkdir, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { MANNEQUIN_TEMPLATES, type MannequinTemplateId } from '../shared/mannequin'
+import {
+  defaultMotions, defaultPoseSet, libraryDocProblem, motionLength,
+  type MannequinLibraryDoc, type MotionCut, type MotionDoc, type MotionKey, type PoseEntry, type PoseSetDoc
+} from '../shared/mannequinMotion'
+import type { MannequinDocAction, MannequinDocKind, MannequinDocView, MannequinLibraryItem } from '../shared/mannequinLibrary'
+import { exists, readJson, writeJsonAtomic } from './fsx'
+import { hashJson } from './hash'
+import { asArray, asRecord, asString } from './json'
+import type { Library } from './library'
+
+const FOLDER: Record<MannequinDocKind, string> = { poses: 'poses', motion: 'motions' }
+
+interface Step {
+  reason: string
+  before: MannequinLibraryDoc
+  after: MannequinLibraryDoc
+}
+
+interface DraftFile {
+  schemaVersion: 1
+  document: MannequinLibraryDoc
+  done: Step[]
+  undone: Step[]
+}
+
+interface VersionFile {
+  schemaVersion: 1
+  version: number
+  confirmedAt: string
+  hash: string
+  document: MannequinLibraryDoc
+}
+
+const docDir = (lib: Library, kind: MannequinDocKind, id: string): string => join(lib.root, 'mannequin', FOLDER[kind], id)
+const draftPath = (lib: Library, kind: MannequinDocKind, id: string): string => join(docDir(lib, kind, id), 'draft.json')
+const versionPath = (lib: Library, kind: MannequinDocKind, id: string, n: number): string => join(docDir(lib, kind, id), 'versions', `v${n}.json`)
+
+function finite(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
+  return value
+}
+
+function pose(value: unknown, what: string): Record<string, number> {
+  const raw = asRecord(value, what)
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, finite(v, `${what}.${k}`)]))
+}
+
+function template(value: unknown, what: string): MannequinTemplateId {
+  if (value === 'humanoid' || value === 'quadruped') return value
+  throw new Error(`${what}: 모르는 틀 ${String(value)}`)
+}
+
+/** Reads a library document; shapes first, then the same value rules every edit uses. */
+export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryDoc {
+  const raw = asRecord(value, what)
+  const base = { name: asString(raw.name, `${what}.name`), template: template(raw.template, `${what}.template`), templateVersion: finite(raw.templateVersion, `${what}.templateVersion`) }
+  let doc: MannequinLibraryDoc
+  if (raw.kind === 'poses') {
+    const poses = asArray(raw.poses, `${what}.poses`).map((item, i): PoseEntry => {
+      const e = asRecord(item, `${what}.poses[${i}]`)
+      return { id: asString(e.id, `${what}.poses[${i}].id`), name: asString(e.name, `${what}.poses[${i}].name`), note: typeof e.note === 'string' ? e.note : '', pose: pose(e.pose, `${what}.poses[${i}].pose`) }
+    })
+    doc = { kind: 'poses', ...base, poses } satisfies PoseSetDoc
+  } else if (raw.kind === 'motion') {
+    const cuts = asArray(raw.cuts, `${what}.cuts`).map((item, i): MotionCut => {
+      const c = asRecord(item, `${what}.cuts[${i}]`)
+      return { id: asString(c.id, `${what}.cuts[${i}].id`), label: typeof c.label === 'string' ? c.label : '', ms: finite(c.ms, `${what}.cuts[${i}].ms`), ...(typeof c.air === 'boolean' ? { air: c.air } : {}) }
+    })
+    const keys = Object.fromEntries(Object.entries(asRecord(raw.keys, `${what}.keys`)).map(([id, item]): [string, MotionKey] => {
+      const k = asRecord(item, `${what}.keys.${id}`)
+      const ease = k.ease === 'linear' || k.ease === 'smooth' ? k.ease : 'step'
+      return [id, { pose: pose(k.pose, `${what}.keys.${id}.pose`), ease, ...(typeof k.note === 'string' ? { note: k.note } : {}) }]
+    }))
+    const hit = raw.hit === null || raw.hit === undefined ? null : asRecord(raw.hit, `${what}.hit`)
+    doc = {
+      kind: 'motion', ...base, cuts, keys, loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
+      hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null
+    } satisfies MotionDoc
+  } else throw new Error(`${what}: 모르는 종류 ${String(raw.kind)}`)
+  const problem = libraryDocProblem(doc)
+  if (problem) throw new Error(`${what}: ${problem}`)
+  return doc
+}
+
+async function readDraft(lib: Library, kind: MannequinDocKind, id: string): Promise<DraftFile> {
+  const path = draftPath(lib, kind, id)
+  if (!(await exists(path))) throw new Error(`${kind === 'poses' ? '자세 모음' : '동작'}이 없습니다: ${id}`)
+  const raw = asRecord(await readJson(path), path)
+  const steps = (value: unknown, what: string): Step[] => asArray(value, what).map((s, i) => {
+    const r = asRecord(s, `${what}[${i}]`)
+    return { reason: asString(r.reason, `${what}[${i}].reason`), before: parseLibraryDoc(r.before, `${what}[${i}].before`), after: parseLibraryDoc(r.after, `${what}[${i}].after`) }
+  })
+  const document = parseLibraryDoc(raw.document, `${path} document`)
+  if (document.kind !== kind) throw new Error(`${path}: 종류가 다릅니다`)
+  return { schemaVersion: 1, document, done: steps(raw.done, `${path} done`), undone: steps(raw.undone, `${path} undone`) }
+}
+
+async function versions(lib: Library, kind: MannequinDocKind, id: string): Promise<number[]> {
+  const dir = join(docDir(lib, kind, id), 'versions')
+  if (!(await exists(dir))) return []
+  return (await readdir(dir)).map((n) => /^v(\d+)\.json$/.exec(n)).filter((m): m is RegExpExecArray => m !== null).map((m) => Number(m[1])).sort((a, b) => a - b)
+}
+
+export async function readLibraryVersion(lib: Library, kind: MannequinDocKind, id: string, n: number): Promise<MannequinLibraryDoc> {
+  const path = versionPath(lib, kind, id, n)
+  return parseLibraryDoc(asRecord(await readJson(path), path).document, `${path} document`)
+}
+
+async function newDoc(lib: Library, kind: MannequinDocKind, id: string, document: MannequinLibraryDoc): Promise<void> {
+  const problem = libraryDocProblem(document)
+  if (problem) throw new Error(problem)
+  await mkdir(join(docDir(lib, kind, id), 'versions'), { recursive: true })
+  const draft: DraftFile = { schemaVersion: 1, document, done: [], undone: [] }
+  await writeJsonAtomic(draftPath(lib, kind, id), draft)
+}
+
+/** On first open: one default 자세 모음 per template (a draft; a person confirms it). */
+export async function ensureMannequinDefaults(lib: Library): Promise<void> {
+  const dir = join(lib.root, 'mannequin', 'poses')
+  if (await exists(dir)) return
+  for (const t of Object.keys(MANNEQUIN_TEMPLATES) as MannequinTemplateId[]) await newDoc(lib, 'poses', `${t}-poses`, defaultPoseSet(t))
+}
+
+async function ids(lib: Library, kind: MannequinDocKind): Promise<string[]> {
+  const dir = join(lib.root, 'mannequin', FOLDER[kind])
+  if (!(await exists(dir))) return []
+  return (await readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort()
+}
+
+/** The 「자세와 동작」 card rows; a document that cannot be read shows why instead. */
+export async function listMannequinLibrary(lib: Library): Promise<MannequinLibraryItem[]> {
+  await ensureMannequinDefaults(lib)
+  const out: MannequinLibraryItem[] = []
+  for (const kind of ['poses', 'motion'] as const) {
+    for (const id of await ids(lib, kind)) {
+      try {
+        const { document } = await readDraft(lib, kind, id)
+        const version = (await versions(lib, kind, id)).at(-1) ?? null
+        out.push({
+          kind, id, name: document.name, template: document.template, version, problem: null,
+          count: document.kind === 'poses' ? document.poses.length : document.cuts.length,
+          totalMs: document.kind === 'motion' ? motionLength(document.cuts) : null
+        })
+      } catch (error) {
+        out.push({ kind, id, name: id, template: null, version: null, problem: error instanceof Error ? error.message : String(error), count: 0, totalMs: null })
+      }
+    }
+  }
+  return out
+}
+
+/** 「기본 동작에서 시작」: a copy of one default motion as a new motion draft. */
+export async function startMotion(lib: Library, defaultId: string): Promise<string> {
+  const source = (Object.keys(MANNEQUIN_TEMPLATES) as MannequinTemplateId[]).flatMap(defaultMotions).find((m) => m.id === defaultId)
+  if (!source) throw new Error(`기본 동작이 없습니다: ${defaultId}`)
+  const used = new Set(await ids(lib, 'motion'))
+  let n = 1
+  while (used.has(`${defaultId}-${n}`)) n++
+  const id = `${defaultId}-${n}`
+  await newDoc(lib, 'motion', id, n === 1 ? source.doc : { ...source.doc, name: `${source.doc.name} ${n}` })
+  return id
+}
+
+export async function openLibraryDoc(lib: Library, kind: MannequinDocKind, id: string): Promise<MannequinDocView> {
+  const draft = await readDraft(lib, kind, id)
+  const list = await versions(lib, kind, id)
+  const version = list.at(-1) ?? null
+  const hash = hashJson(draft.document)
+  const latest = version === null ? null : hashJson(await readLibraryVersion(lib, kind, id, version))
+  return {
+    kind, id, document: draft.document, hash, version,
+    undoReason: draft.done.at(-1)?.reason ?? null, redoReason: draft.undone.at(-1)?.reason ?? null,
+    confirmWhy: latest === hash ? '이미 확정한 판입니다.' : null
+  }
+}
+
+/** One edit (one undo step), undo, redo or confirm, against the draft the person saw (`hash`). */
+export async function actLibraryDoc(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<MannequinDocView> {
+  const draft = await readDraft(lib, kind, id)
+  if (hashJson(draft.document) !== action.hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
+  switch (action.type) {
+    case 'edit': {
+      const next = parseLibraryDoc(action.document, '고친 값')
+      if (next.kind !== kind || next.template !== draft.document.template) throw new Error('종류와 틀은 바꾸지 않습니다.')
+      if (hashJson(next) === action.hash) return openLibraryDoc(lib, kind, id)
+      draft.done.push({ reason: action.reason, before: draft.document, after: next })
+      draft.undone = []
+      draft.document = next
+      break
+    }
+    case 'undo': {
+      const step = draft.done.pop()
+      if (!step) throw new Error('되돌릴 편집이 없습니다.')
+      draft.undone.push(step)
+      draft.document = step.before
+      break
+    }
+    case 'redo': {
+      const step = draft.undone.pop()
+      if (!step) throw new Error('다시 할 편집이 없습니다.')
+      draft.done.push(step)
+      draft.document = step.after
+      break
+    }
+    case 'confirm': {
+      const list = await versions(lib, kind, id)
+      const last = list.at(-1)
+      if (last !== undefined && hashJson(await readLibraryVersion(lib, kind, id, last)) === action.hash) throw new Error('이미 확정한 판입니다.')
+      const version = (last ?? 0) + 1
+      const file: VersionFile = { schemaVersion: 1, version, confirmedAt: new Date().toISOString(), hash: action.hash, document: draft.document }
+      await writeJsonAtomic(versionPath(lib, kind, id, version), file)
+      return openLibraryDoc(lib, kind, id)
+    }
+  }
+  await writeJsonAtomic(draftPath(lib, kind, id), draft)
+  return openLibraryDoc(lib, kind, id)
+}

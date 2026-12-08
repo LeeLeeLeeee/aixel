@@ -216,6 +216,14 @@ function yRange(parts: PartGeometry[], world: Map<string, Matrix4>): { min: numb
   return { min, max }
 }
 
+/** The lowest point of one part in model coordinates (y), or null for a part not in the model. */
+export function partLowest(model: PosedModel, id: string): number | null {
+  const part = model.parts.find((p) => p.id === id)
+  const m = model.world.get(id)
+  if (!part || !m) return null
+  return yRange([part], model.world).min
+}
+
 export interface PosedModel {
   template: MannequinTemplate
   parts: PartGeometry[]

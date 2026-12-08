@@ -166,6 +166,20 @@ const mannequinApi: AixelMannequinApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelMannequin', mannequinApi)
+
+// 자세 모음과 모형 동작 (M10b).
+import { MANNEQUIN_LIBRARY_IPC, type AixelMannequinLibraryApi } from '../shared/mannequinLibrary'
+
+const mannequinLibraryApi: AixelMannequinLibraryApi = {
+  list: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.list, root),
+  startMotion: (root, defaultId) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startMotion, root, defaultId),
+  open: (root, kind, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.open, root, kind, id),
+  act: (root, kind, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.act, root, kind, id, action),
+  previews: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.previews, root),
+  saveSheet: (root, id, request) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.saveSheet, root, id, request)
+}
+
+contextBridge.exposeInMainWorld('aixelMannequinLibrary', mannequinLibraryApi)
 // 라이브러리 정리 (M7a).
 import { CLEANUP_IPC, type AixelCleanupApi } from '../shared/cleanup'
 

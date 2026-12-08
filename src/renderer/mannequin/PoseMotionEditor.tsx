@@ -1,0 +1,781 @@
+/**
+ * M10b 자세 모음과 모형 동작 편집기. The same part editing as the 모형 stage (part tree, 3D view with one ring per
+ * angle, number fields, ranges, undo), on a library document: a 자세 모음 (one pose at a time) or a 모형 동작 (one key
+ * cut at a time, with the cut strip, key fields, stepped playback and 「PNG로 저장」).
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Matrix4, Vector3, type Object3D } from 'three'
+import {
+  DIRECTION_AZIMUTH, ELEVATION_RANGE, MANNEQUIN_TEMPLATES, ROOT_LABEL, numberText, partDef, poseKeys, rangeText, rootAngles,
+  type MannequinFit, type MannequinPose, type PartDef
+} from '../../shared/mannequin'
+import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
+import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetSaved } from '../../shared/mannequinLibrary'
+import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
+import {
+  EASES, EASE_WORDS, MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
+  type MotionDoc, type PoseEntry, type PoseSetDoc
+} from '../../shared/mannequinMotion'
+import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
+import { EditorHeader } from '../editor/Editor'
+import { NumberField, OnOff } from '../scene/SceneFields'
+import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import '../editor/editor.css'
+import '../scene/sceneEditor.css'
+import './mannequinEditor.css'
+import './poseMotion.css'
+
+const ROOT = 'root'
+const ZOOM_BOX = 200
+const DIRECTION_WORDS: Record<string, string> = { s: '앞', sw: '왼앞', w: '왼옆', nw: '왼뒤', n: '뒤', ne: '오른뒤', e: '오른옆', se: '오른앞' }
+const VIEW_PRESETS = [{ label: '옆모습', direction: 'e', elevation: 0 }, { label: '쿼터뷰', direction: 'se', elevation: 30 }, { label: '탑다운', direction: 's', elevation: 50 }] as const
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** 「왼 위팔 앞으로 들기 0° → 30°」, or how many values changed. */
+function poseWords(template: MotionDoc['template'], before: MannequinPose, after: MannequinPose): string {
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => (before[k] ?? 0) !== (after[k] ?? 0))
+  if (changed.length !== 1) return `값 ${changed.length}개`
+  const info = poseKeys(MANNEQUIN_TEMPLATES[template]).find((k) => k.key === changed[0])
+  if (!info) return changed[0]
+  return `${info.partLabel} ${info.label} ${numberText(before[changed[0]] ?? 0)}${info.unit} → ${numberText(after[changed[0]] ?? 0)}${info.unit}`
+}
+
+interface DragStart {
+  pose: MannequinPose
+  standIn: Vector3
+  /** World → the part's parent frame (rotation only), for moving a part. */
+  toParent: Matrix4
+}
+
+export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kind: MannequinDocKind; id: string; onBack: () => void }): React.JSX.Element {
+  const [view, setView] = useState<MannequinDocView | null>(null)
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+  const [error, setError] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [preview, setPreview] = useState<MannequinPose | null>(null)
+  const [selected, setSelected] = useState(ROOT)
+  const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
+  const [ring, setRing] = useState<string | null>(null)
+  const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
+  const [poseId, setPoseId] = useState<string | null>(null)
+  const [cutIndex, setCutIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>({ direction: 'e', elevation: 0 })
+  const [zoom, setZoom] = useState<1 | 2 | 4>(1)
+  const [joints, setJoints] = useState(true)
+  const [previews, setPreviews] = useState<PreviewModel[]>([])
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [saved, setSaved] = useState<SheetSaved | null>(null)
+  const [saveNote, setSaveNote] = useState<string | null>(null)
+  const [items, setItems] = useState<MannequinLibraryItem[]>([])
+  const [setId, setSetId] = useState<string | null>(kind === 'poses' ? id : null)
+  const [setView2, setSetView2] = useState<MannequinDocView | null>(null)
+  const [listPose, setListPose] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [conflict, setConflict] = useState<string | null>(null)
+  const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
+  const live = useRef<HTMLCanvasElement>(null)
+  const liveBox = useRef<HTMLDivElement>(null)
+  const small = useRef<HTMLCanvasElement>(null)
+  const zoomed = useRef<HTMLCanvasElement>(null)
+  const viewer = useRef<MannequinView | null>(null)
+  const turn = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const dragStart = useRef<DragStart | null>(null)
+
+  const doc = view?.document ?? null
+  const motion = doc?.kind === 'motion' ? doc : null
+  const poseSet = doc?.kind === 'poses' ? doc : null
+  const templateId = doc?.template ?? 'humanoid'
+  const template = MANNEQUIN_TEMPLATES[templateId]
+  const part: PartDef | null = selected === ROOT ? null : partDef(template, selected) ?? null
+  const partLabel = part?.label ?? ROOT_LABEL
+  const partAngles = part ? part.angles : rootAngles()
+  const ringAngle = partAngles.find((a) => a.name === ring) ?? partAngles[0] ?? null
+
+  // ── 읽기와 편집 ──
+
+  const perform = useCallback(async (work: () => Promise<void>): Promise<void> => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await work()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }, [])
+  const readItems = useCallback(async () => {
+    const list = await window.aixelMannequinLibrary.list(root)
+    if (list.ok) setItems(list.value)
+  }, [root])
+  useEffect(() => {
+    void perform(async () => {
+      const opened = await window.aixelMannequinLibrary.open(root, kind, id)
+      if (!opened.ok) throw new Error(opened.error)
+      setView(opened.value)
+      const models = await window.aixelMannequinLibrary.previews(root)
+      if (models.ok) setPreviews(models.value)
+      await readItems()
+    })
+  }, [root, kind, id, perform, readItems])
+
+  const act = (action: Parameters<typeof window.aixelMannequinLibrary.act>[3]): void => {
+    setPreview(null)
+    void perform(async () => {
+      const result = await window.aixelMannequinLibrary.act(root, kind, id, action)
+      if (!result.ok) throw new Error(result.error)
+      setView(result.value)
+      if (kind === 'poses') setSetView2(result.value)
+      await readItems()
+    })
+  }
+  const edit = (next: MotionDoc | PoseSetDoc, reason: string): void => {
+    if (!view) return
+    act({ type: 'edit', hash: view.hash, reason, document: next })
+  }
+
+  // The 자세 모음 the pose panel works on: this document, or (in a motion) one chosen set of the same template.
+  const sets = items.filter((i) => i.kind === 'poses' && i.template === templateId && !i.problem)
+  useEffect(() => {
+    if (kind === 'poses' || setId || !sets.length) return
+    setSetId(sets[0].id)
+  }, [kind, setId, sets])
+  useEffect(() => {
+    if (kind === 'poses' || !setId) return
+    void window.aixelMannequinLibrary.open(root, 'poses', setId).then((r) => setSetView2(r.ok ? r.value : null))
+  }, [kind, root, setId])
+  const panelSet = kind === 'poses' ? view : setView2
+  const panelDoc = panelSet?.document.kind === 'poses' ? panelSet.document : null
+
+  // ── 지금 자세 ──
+
+  const cuts = motion?.cuts ?? []
+  const cut = motion ? cuts[Math.min(cutIndex, cuts.length - 1)] ?? null : null
+  const isKey = !!(motion && cut && motion.keys[cut.id])
+  const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
+  const current: MannequinPose = motion ? cutPose(motion, Math.min(cutIndex, cuts.length - 1)) : entry?.pose ?? {}
+  const shown = preview ?? current
+  const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
+  const editWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : playing ? '재생을 멈추면 고칠 수 있습니다.'
+    : motion && !isKey ? `컷 ${cutIndex + 1}은 계산 컷입니다. 「키로 만들기」를 누르면 고칠 수 있습니다.` : poseSet && !entry ? '자세를 하나 더해 주세요.' : null
+
+  const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
+    if (motion && cut) {
+      const key = motion.keys[cut.id]
+      const nextNote = note === undefined ? key?.note : note ?? undefined
+      return { ...motion, keys: { ...motion.keys, [cut.id]: { pose, ease: key?.ease ?? 'step', ...(nextNote ? { note: nextNote } : {}) } } }
+    }
+    if (poseSet && entry) return { ...poseSet, poses: poseSet.poses.map((p) => (p.id === entry.id ? { ...p, pose } : p)) }
+    return null
+  }
+  const commitPose = (pose: MannequinPose, words?: string): void => {
+    const next = withPose(pose)
+    if (!next) return setPreview(null)
+    if (JSON.stringify(pose) === JSON.stringify(current)) return setPreview(null)
+    edit(next, `${where} · ${words ?? poseWords(templateId, current, pose)}`)
+  }
+  const commitRef = useRef(commitPose)
+  commitRef.current = commitPose
+
+  // ── 모형과 보기 ──
+
+  const previewModel = previews.find((p) => p.assetId === previewId && p.fit.template === templateId) ?? null
+  const view3d = useMemo(() => ({ azimuth: DIRECTION_AZIMUTH[sheetView.direction] ?? 270, elevation: sheetView.elevation }), [sheetView])
+  const baseFit: MannequinFit = useMemo(() => previewModel ? { ...previewModel.fit, view: view3d } : previewFit(templateId, view3d), [previewModel, templateId, view3d])
+  const fit: MannequinFit = useMemo(() => ({ ...baseFit, rest: shown }), [baseFit, shown])
+  const model = useMemo(() => posedModel(fit), [fit])
+  const latest = useRef(fit)
+  latest.current = fit
+  // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
+  const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => cutPose(motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [motion, poseSet])
+  const own = !!previewModel && previewModel.fit.view.azimuth === view3d.azimuth && previewModel.fit.view.elevation === view3d.elevation
+  const frame = useMemo(() => sheetFrame(baseFit, [...allPoses, shown], own && previewModel ? previewModel.canvas : null), [baseFit, allPoses, shown, own, previewModel])
+
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const ringRef = useRef(ringAngle?.name ?? null)
+  ringRef.current = ringAngle?.name ?? null
+  const lockRef = useRef(editWhy)
+  lockRef.current = editWhy
+
+  const onDrag = useCallback((standIn: Object3D, turned: RingTurn): void => {
+    const start = dragStart.current
+    const now = latest.current
+    if (!start || lockRef.current) return
+    const t = MANNEQUIN_TEMPLATES[now.template]
+    const pid = selectedRef.current === ROOT ? null : selectedRef.current
+    const def = pid ? partDef(t, pid) ?? null : null
+    if (modeRef.current === 'rotate') {
+      const name = ringRef.current
+      const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
+      if (!name || !angle || turned.axis !== angle.axis) return
+      const { rest, stopped } = ringValue({ ...now, rest: start.pose }, pid, name, start.pose[`${pid ?? ROOT}.${name}`] ?? 0, turned.degrees, turned.snap)
+      setPreview(rest)
+      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
+      return
+    }
+    standIn.updateMatrixWorld(true)
+    const delta = new Vector3().setFromMatrixPosition(standIn.matrixWorld).sub(start.standIn)
+    if (!def) {
+      const from = (axis: 'x' | 'y' | 'z'): number => start.pose[`root.${axis}`] ?? 0
+      const { rest, stopped } = clampRootMove(start.pose, { x: from('x') + delta.x, y: from('y') + delta.y, z: from('z') + delta.z })
+      setPreview(rest)
+      setProblem(stopped ? '몸 전체는 옆과 앞뒤로 ±2 키, 바닥에서 0–2 키까지 옮깁니다 · 끝에서 멈췄습니다' : null)
+      return
+    }
+    // A part's own move, in its parent's frame (+x outward on both sides), kept within its range.
+    const local = delta.applyMatrix4(start.toParent)
+    const next = { ...start.pose }
+    let stopped = false
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const key = `${def.id}.${axis}`
+      const raw = (start.pose[key] ?? 0) + (axis === 'x' && def.side === 'r' ? -local.x : local[axis])
+      const value = Math.round(Math.min(def.move, Math.max(-def.move, raw)) * 1000) / 1000
+      if (Math.abs(raw) > def.move + 1e-9) stopped = true
+      if (value === 0) delete next[key]
+      else next[key] = value
+    }
+    setPreview(next)
+    setProblem(stopped ? `${def.label} 위치는 ±${def.move} 키 안입니다 · 끝에서 멈췄습니다` : null)
+  }, [])
+
+  useLayoutEffect(() => {
+    const canvas = live.current
+    const box = liveBox.current
+    if (!canvas || !box) return
+    const created = createMannequinView(canvas, {
+      dragStart: () => {
+        const now = latest.current
+        const pid = selectedRef.current === ROOT ? null : selectedRef.current
+        const posed = posedModel(now)
+        const parent = parentFrame(now, posed, now.rest, pid)
+        const world = pid ? posed.world.get(pid) ?? parent : parent
+        dragStart.current = { pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert() }
+      },
+      drag: (standIn, turned) => onDrag(standIn, turned),
+      dragEnd: () => {
+        const start = dragStart.current
+        dragStart.current = null
+        if (start && !lockRef.current) commitRef.current(latest.current.rest)
+      }
+    })
+    viewer.current = created
+    const resize = (): void => {
+      created.resize(box.clientWidth, box.clientHeight)
+      setViewSize({ width: box.clientWidth, height: box.clientHeight })
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(box)
+    return () => {
+      observer.disconnect()
+      created.dispose()
+      viewer.current = null
+    }
+  }, [onDrag])
+
+  useEffect(() => viewer.current?.setModel(model, selected === ROOT ? null : selected), [model, selected])
+  useEffect(() => viewer.current?.setOrbit(orbit), [orbit])
+  useEffect(() => viewer.current?.setGizmo(gizmoFor(fit, model, selected, mode, !!editWhy, ringAngle?.name ?? null)), [fit, model, selected, mode, editWhy, ringAngle])
+  const [ringLabel, setRingLabel] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const v = viewer.current
+    if (!v || mode !== 'rotate' || !ringAngle || editWhy) return setRingLabel(null)
+    setRingLabel(v.project(new Vector3().setFromMatrixPosition(angleFrame(fit, model, fit.rest, selected === ROOT ? null : selected, ringAngle.name))))
+  }, [fit, model, selected, mode, editWhy, ringAngle, orbit, viewSize])
+
+  // ── 가이드 ──
+
+  const guideZoom = Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(frame.width, frame.height))))
+  useEffect(() => {
+    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, shown, frame.width, frame.height, joints)), frame.width, frame.height)
+    for (const [canvas, k] of [[small.current, 1], [zoomed.current, guideZoom]] as const) {
+      if (!canvas) continue
+      canvas.width = frame.width * k
+      canvas.height = frame.height * k
+      const context = canvas.getContext('2d')
+      if (!context) continue
+      const one = document.createElement('canvas')
+      one.width = frame.width
+      one.height = frame.height
+      one.getContext('2d')?.putImageData(cells, 0, 0)
+      context.imageSmoothingEnabled = false
+      context.clearRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(one, 0, 0, frame.width * k, frame.height * k)
+    }
+  }, [frame, shown, joints, guideZoom])
+
+  // ── 재생 ──
+
+  useEffect(() => {
+    if (!playing || !motion) return
+    const at = Math.min(cutIndex, motion.cuts.length - 1)
+    const timer = window.setTimeout(() => {
+      if (at + 1 < motion.cuts.length) setCutIndex(at + 1)
+      else if (motion.loop) setCutIndex(0)
+      else setPlaying(false)
+    }, motion.cuts[at].ms)
+    return () => window.clearTimeout(timer)
+  }, [playing, motion, cutIndex])
+
+  // ── 값 칸 ──
+
+  const fieldWhy = editWhy
+  const keys = poseKeys(template).filter((k) => k.part === (part?.id ?? ROOT))
+  const previewValue = (key: string, value: number | null): void => {
+    if (value === null) return setPreview(null)
+    setPreview({ ...shown, [key]: value })
+  }
+  const commitValue = (key: string, value: number): void => {
+    const next = { ...current }
+    if (value === 0) delete next[key]
+    else next[key] = value
+    commitPose(next)
+  }
+  const fields = (
+    <>
+      {[{ title: '돌리기 · 범위 안에서', list: keys.filter((k) => k.unit === '°') }, { title: part ? '이 자세에서 옮기기' : '몸 전체 옮기기', list: keys.filter((k) => k.unit === '키') }].map((group) => group.list.length ? (
+        <div key={group.title} className="mq-group">
+          <span className="mq-group-label">{group.title}</span>
+          {group.title.startsWith('돌리기') ? (
+            <div className="mq-rings" role="group" aria-label="손잡이로 돌릴 각도">
+              <span className="dim-text">손잡이</span>
+              {partAngles.map((a) => (
+                <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={a.name === ringAngle?.name}
+                  style={{ background: a.name === ringAngle?.name ? '#404040' : 'transparent', color: a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
+                  onClick={() => { setRing(a.name); setMode('rotate') }}>{a.label}</button>
+              ))}
+            </div>
+          ) : null}
+          {group.list.map((k) => (
+            <div key={k.key} className="mq-row">
+              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={k.unit === '°' ? '°' : '키'}
+                disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
+              <span className="dim-text mq-range">{rangeText(k)}</span>
+            </div>
+          ))}
+        </div>
+      ) : <p key={group.title} className="dim-text">{partLabel}는 돌리지 않습니다. 옮기기나 아래 부위를 씁니다.</p>)}
+      <div className="mq-group">
+        <span className="mq-group-label">크기와 관절 자리</span>
+        <p className="dim-text pm-why">길이, 굵기, 관절 자리는 캐릭터의 모형 단계에서 고칩니다.</p>
+      </div>
+    </>
+  )
+
+  // ── 자세 모음 칸 ──
+
+  const otherLabel = part ? otherSideLabel(templateId, part.id) : null
+  const flipWhy = editWhy
+  const copyWhy = editWhy ?? (!part ? '부위를 고르면 반대쪽으로 복사합니다.' : !otherLabel ? `${part.label}는 가운데 부위라 반대쪽이 없습니다.` : null)
+  const flip = (): void => commitPose(flipPose(templateId, current), '좌우 뒤집기')
+  const copy = (): void => {
+    if (!part) return
+    const next = copyToOtherSide(templateId, current, part.id)
+    if (next) commitPose(next, `${part.label} 값을 ${otherLabel}에 복사`)
+  }
+  const chosen = panelDoc?.poses.find((p) => p.id === listPose) ?? null
+  const actOnSet = (next: PoseSetDoc, reason: string, select?: string): void => {
+    if (!panelSet || !setId) return
+    if (kind === 'poses') {
+      edit(next, reason)
+      if (select) setPoseId(select)
+      return
+    }
+    void perform(async () => {
+      const result = await window.aixelMannequinLibrary.act(root, 'poses', setId, { type: 'edit', hash: panelSet.hash, reason, document: next })
+      if (!result.ok) throw new Error(result.error)
+      setSetView2(result.value)
+      if (select) setListPose(select)
+      await readItems()
+    })
+  }
+  const newPoseId = (list: PoseEntry[]): string => {
+    let n = list.length + 1
+    while (list.some((p) => p.id === `p${n}`)) n++
+    return `p${n}`
+  }
+  /** 「자세로 저장」: the pose shown now under a name; an existing name asks first (덮어쓰기 or a new name). */
+  const savePose = (overwrite: boolean): void => {
+    if (!panelDoc) return
+    const trimmed = name.trim()
+    if (!trimmed) return setProblem('저장할 자세 이름을 적어 주세요.')
+    const same = panelDoc.poses.find((p) => p.name === trimmed)
+    if (same && !overwrite) return setConflict(trimmed)
+    setConflict(null)
+    const source = motion ? `컷 ${cutIndex + 1}` : entry?.name ?? ''
+    if (same) return actOnSet({ ...panelDoc, poses: panelDoc.poses.map((p) => (p.id === same.id ? { ...p, pose: shown } : p)) }, `자세 「${trimmed}」 덮어쓰기 · ${source}에서`, same.id)
+    const added: PoseEntry = { id: newPoseId(panelDoc.poses), name: trimmed, note: source ? `${source}에서 저장` : '', pose: shown }
+    actOnSet({ ...panelDoc, poses: [...panelDoc.poses, added] }, `자세 「${trimmed}」 저장 · ${source}에서`, added.id)
+  }
+  const loadPose = (): void => {
+    if (!chosen || !motion || !cut) return
+    const next: MotionDoc = { ...motion, keys: { ...motion.keys, [cut.id]: { pose: chosen.pose, ease: motion.keys[cut.id]?.ease ?? 'step', note: `자세: ${chosen.name}` } } }
+    edit(next, `컷 ${cutIndex + 1} · 자세 「${chosen.name}」 불러오기`)
+  }
+  const saveWhy = busy ? '저장 중입니다.' : !panelDoc ? '자세 모음을 읽는 중입니다.' : playing ? '재생을 멈추면 저장할 수 있습니다.' : null
+  const loadWhy = busy ? '저장 중입니다.' : playing ? '재생을 멈추면 불러올 수 있습니다.' : !chosen ? '목록에서 자세를 골라 주세요.' : null
+
+  const posePanel = kind === 'poses' && poseSet ? (
+    <>
+      <div className="pm-list" role="list" aria-label="자세 목록">
+        {poseSet.poses.map((p) => (
+          <button key={p.id} type="button" role="listitem" className="pm-item" aria-pressed={p.id === entry?.id}
+            style={{ background: p.id === entry?.id ? '#262626' : 'transparent' }} onClick={() => { setPoseId(p.id); setPreview(null); setProblem(null) }}>
+            <span className="pm-item-name">{p.name}</span>
+            <span className="dim-text pm-item-note">{p.id === entry?.id ? '고름 · ' : ''}{p.note || '메모 없음'}</span>
+          </button>
+        ))}
+      </div>
+      <div className="pm-actions">
+        <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => {
+          const added: PoseEntry = { id: newPoseId(poseSet.poses), name: `새 자세 ${poseSet.poses.length + 1}`, note: '', pose: {} }
+          actOnSet({ ...poseSet, poses: [...poseSet.poses, added] }, `자세 「${added.name}」 더하기`, added.id)
+        }}>새 자세</button>
+        <button type="button" className="ed-btn-sm" disabled={!!saveWhy || !entry} onClick={() => {
+          if (!entry) return
+          const rest = poseSet.poses.filter((p) => p.id !== entry.id)
+          edit({ ...poseSet, poses: rest }, `자세 「${entry.name}」 지우기`)
+          setPoseId(rest[0]?.id ?? null)
+        }}>지우기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!saveWhy || !entry || !name.trim() || poseSet.poses.some((p) => p.name === name.trim())} onClick={() => {
+          if (!entry) return
+          edit({ ...poseSet, poses: poseSet.poses.map((p) => (p.id === entry.id ? { ...p, name: name.trim() } : p)) }, `자세 「${entry.name}」 이름을 「${name.trim()}」로`)
+        }}>이름 바꾸기</button>
+      </div>
+    </>
+  ) : panelDoc ? (
+    <>
+      <label className="sc-field"><span>자세 모음</span>
+        <select value={setId ?? ''} onChange={(e) => { setSetId(e.target.value); setListPose(null) }}>
+          {sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <span />
+      </label>
+      <div className="pm-list" role="list" aria-label="자세 목록">
+        {panelDoc.poses.map((p) => (
+          <button key={p.id} type="button" role="listitem" className="pm-item" aria-pressed={p.id === listPose}
+            style={{ background: p.id === listPose ? '#262626' : 'transparent' }} onClick={() => setListPose(p.id)}>
+            <span className="pm-item-name">{p.name}</span>
+            <span className="dim-text pm-item-note">{p.id === listPose ? '고름 · ' : ''}{p.note || '메모 없음'}</span>
+          </button>
+        ))}
+      </div>
+      <div className="pm-actions">
+        <button type="button" className="ed-btn-sm" disabled={!!loadWhy} onClick={loadPose}>이 컷에 불러오기</button>
+        <span className="dim-text">{loadWhy ?? `컷 ${cutIndex + 1}이 「${chosen?.name ?? ''}」 자세의 키가 됩니다.`}</span>
+      </div>
+    </>
+  ) : <p className="dim-text">자세 모음을 읽는 중입니다…</p>
+
+  // ── 컷 띠와 키 칸 ──
+
+  const cutWhy = busy ? '저장 중입니다.' : playing ? '재생을 멈추면 고칠 수 있습니다.' : null
+  const setCuts = (next: MotionDoc, reason: string, select?: number): void => {
+    edit(next, reason)
+    if (select !== undefined) setCutIndex(select)
+  }
+  const addCut = (): void => {
+    if (!motion || !cut) return
+    const added = { id: newCutId(motion.cuts), label: '', ms: cut.ms }
+    const list = [...motion.cuts.slice(0, cutIndex + 1), added, ...motion.cuts.slice(cutIndex + 1)]
+    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 2} 더하기`, cutIndex + 1)
+  }
+  const removeCut = (): void => {
+    if (!motion || !cut) return
+    const list = motion.cuts.filter((c) => c.id !== cut.id)
+    const keys = Object.fromEntries(Object.entries(motion.keys).filter(([k]) => k !== cut.id))
+    // The new first cut keeps the pose it had, as a key.
+    if (cutIndex === 0 && !keys[list[0].id]) keys[list[0].id] = { pose: cutPose(motion, 1), ease: motion.keys[cut.id]?.ease ?? 'step' }
+    setCuts({ ...motion, cuts: list, keys, hit: motion.hit?.cutId === cut.id ? null : motion.hit }, `컷 ${cutIndex + 1} 지우기`, Math.min(cutIndex, list.length - 1))
+  }
+  const moveCut = (by: -1 | 1): void => {
+    if (!motion || !cut) return
+    const to = cutIndex + by
+    const list = [...motion.cuts]
+    ;[list[cutIndex], list[to]] = [list[to], list[cutIndex]]
+    setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 1}을 ${to + 1}번째로`, to)
+  }
+  const firstWhy = (to: number): string | null => {
+    if (!motion) return null
+    const list = [...motion.cuts]
+    ;[list[cutIndex], list[to]] = [list[to], list[cutIndex]]
+    return motion.keys[list[0].id] ? null : '첫 컷은 키여야 합니다.'
+  }
+  const removeWhy = cutWhy ?? (cuts.length <= 1 ? '컷이 하나뿐입니다.' : null)
+  const addWhy = cutWhy ?? (cuts.length >= 24 ? '컷은 24개까지입니다.' : null)
+  const backWhy = cutWhy ?? (cutIndex === 0 ? '맨 앞 컷입니다.' : firstWhy(cutIndex - 1))
+  const forwardWhy = cutWhy ?? (cutIndex >= cuts.length - 1 ? '맨 뒤 컷입니다.' : firstWhy(cutIndex + 1))
+  const keyWhy = cutWhy ?? (isKey && cutIndex === 0 ? '첫 컷은 키입니다.' : null)
+  const toggleKey = (): void => {
+    if (!motion || !cut) return
+    if (isKey) {
+      const keys = Object.fromEntries(Object.entries(motion.keys).filter(([k]) => k !== cut.id))
+      return setCuts({ ...motion, keys }, `컷 ${cutIndex + 1} 키 풀기`)
+    }
+    setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { pose: current, ease: 'step' } } }, `컷 ${cutIndex + 1}을 키로`)
+  }
+
+  const strip = motion ? (
+    <div className="pm-strip" role="list" aria-label="컷 띠">
+      {motion.cuts.map((c, i) => {
+        const key = motion.keys[c.id]
+        return (
+          <button key={c.id} type="button" role="listitem" className="pm-cut" aria-pressed={i === cutIndex} aria-label={`컷 ${i + 1}`}
+            style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { setCutIndex(i); setPreview(null); setProblem(null) }}>
+            <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
+            <span className="pm-cut-line">{c.label || '이름 없음'}</span>
+            <span className="pm-cut-line">{c.ms}ms · {key ? `키 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
+            <span className="pm-cut-line dim-text">{key?.note ?? ''}</span>
+          </button>
+        )
+      })}
+    </div>
+  ) : null
+
+  const keyPanel = motion && cut ? (
+    <footer className="sc-footer pm-row">
+      <label className="pm-inline">이름
+        <input key={`${cut.id}-${cut.label}`} className="pm-text" defaultValue={cut.label} disabled={!!cutWhy} aria-label="컷 이름"
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          onBlur={(e) => { const label = e.currentTarget.value.trim(); if (label !== cut.label) setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === cut.id ? { ...c, label } : c)) }, `컷 ${cutIndex + 1} 이름 「${label}」`) }} />
+      </label>
+      <div className="pm-ms">
+        <NumberField label="시간" value={cut.ms} min={MS_LIMIT.min} max={MS_LIMIT.max} integer unit="ms" disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined}
+          onCommit={(ms) => setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === cut.id ? { ...c, ms } : c)) }, `컷 ${cutIndex + 1} · ${cut.ms}ms → ${ms}ms`)} />
+      </div>
+      <label className="pm-inline">보간
+        <select value={motion.keys[cut.id]?.ease ?? ''} disabled={!!cutWhy || !isKey} aria-label="보간"
+          onChange={(e) => { const ease = e.target.value as MotionDoc['keys'][string]['ease']; setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { ...motion.keys[cut.id], ease } } }, `컷 ${cutIndex + 1} 보간 ${EASE_WORDS[ease]}`) }}>
+          {isKey ? null : <option value="">계산 컷</option>}
+          {EASES.map((e) => <option key={e} value={e}>{EASE_WORDS[e]}</option>)}
+        </select>
+      </label>
+      <button type="button" className="ed-btn-sm" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '키 풀기' : '키로 만들기'}</button>
+      <span className="sc-footer-label">컷</span>
+      <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
+      <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
+      <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
+      <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
+      <span className="sc-footer-why">{keyWhy && isKey ? keyWhy : removeWhy ?? backWhy ?? forwardWhy ?? ''}</span>
+    </footer>
+  ) : null
+
+  const playRow = motion ? (
+    <footer className="sc-footer pm-row">
+      <button type="button" className="ed-btn-sm" disabled={busy || !!preview} onClick={() => { setPreview(null); setPlaying((p) => !p) }}>{playing ? '멈춤' : '재생'}</button>
+      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex === 0} onClick={() => setCutIndex((i) => i - 1)}>한 컷 뒤</button>
+      <button type="button" className="ed-btn-sm" disabled={playing || cutIndex >= cuts.length - 1} onClick={() => setCutIndex((i) => i + 1)}>한 컷 앞</button>
+      <OnOff label="반복" on={motion.loop} disabledWhy={cutWhy} set={(loop) => edit({ ...motion, loop }, loop ? '반복 켬' : '반복 끔')} />
+      <span className="pm-play-state">{playing ? '재생 중' : '멈춤'} · 컷 {cutIndex + 1}/{cuts.length} · {cut?.ms ?? 0}ms · 전체 {motionLength(cuts)}ms</span>
+    </footer>
+  ) : null
+
+  // ── PNG 시트 ──
+
+  const sheetWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 먼저 저장해 주세요.' : null
+  const saveSheet = (): void => {
+    if (!view || !motion) return
+    setSaved(null)
+    setSaveNote(null)
+    void perform(async () => {
+      const result = await window.aixelMannequinLibrary.saveSheet(root, id, { hash: view.hash, direction: sheetView.direction, elevation: sheetView.elevation, zoom, joints, preview: previewModel?.assetId ?? null })
+      if (!result.ok) throw new Error(result.error)
+      setSaved(result.value)
+      setSaveNote(result.value ? null : '저장을 그만뒀습니다.')
+    })
+  }
+  const viewRow = (
+    <footer className="sc-footer pm-row">
+      <span className="sc-footer-label">시점</span>
+      {VIEW_PRESETS.map((p) => (
+        <button key={p.label} type="button" className="ed-btn-sm" aria-pressed={sheetView.direction === p.direction && sheetView.elevation === p.elevation}
+          style={{ background: sheetView.direction === p.direction && sheetView.elevation === p.elevation ? '#404040' : 'transparent' }}
+          onClick={() => { setSheetView({ direction: p.direction, elevation: p.elevation }); setOrbit((o) => ({ ...o, azimuth: DIRECTION_AZIMUTH[p.direction], elevation: p.elevation })) }}>{p.label}</button>
+      ))}
+      <label className="pm-inline">방향
+        <select value={sheetView.direction} aria-label="방향" onChange={(e) => setSheetView((v) => ({ ...v, direction: e.target.value }))}>
+          {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]} ({d})</option>)}
+        </select>
+      </label>
+      <div className="pm-ms">
+        <NumberField label="내려다보기" value={sheetView.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} integer unit="°" onProblem={setProblem} onPreview={() => undefined}
+          onCommit={(elevation) => setSheetView((v) => ({ ...v, elevation }))} />
+      </div>
+      <label className="pm-inline">모형
+        <select value={previewModel?.assetId ?? ''} aria-label="미리보기 모형" onChange={(e) => setPreviewId(e.target.value || null)}>
+          <option value="">{template.label} 기본 체형</option>
+          {previews.filter((p) => p.fit.template === templateId).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 v{p.version}</option>)}
+        </select>
+      </label>
+    </footer>
+  )
+  const sheetRow = motion ? (
+    <footer className="sc-footer pm-row">
+      <span className="sc-footer-label">PNG</span>
+      {([1, 2, 4] as const).map((k) => (
+        <button key={k} type="button" className="ed-btn-sm" aria-pressed={zoom === k} style={{ background: zoom === k ? '#404040' : 'transparent' }} onClick={() => setZoom(k)}>{k}배</button>
+      ))}
+      <OnOff label="관절 점" on={joints} set={setJoints} />
+      <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={saveSheet}>PNG로 저장</button>
+      <span className="sc-footer-why pm-saved">{sheetWhy ?? saveNote ?? (saved ? `저장함: ${saved.folder} · ${saved.files.length}개 파일` : `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`)}</span>
+    </footer>
+  ) : null
+
+  // ── 머리글 ──
+
+  const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
+  const undoWhy = busy ? '저장 중입니다.' : !view?.undoReason ? '되돌릴 편집이 없습니다.' : null
+  const redoWhy = busy ? '저장 중입니다.' : !view?.redoReason ? '다시 할 편집이 없습니다.' : null
+  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
+  function key(event: React.KeyboardEvent): void {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
+    if (event.key === 'Escape' && !typing && preview) {
+      setPreview(null)
+      setProblem(null)
+      return
+    }
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || typing || !view) return
+    event.preventDefault()
+    if (event.shiftKey ? !redoWhy : !undoWhy) act({ type: event.shiftKey ? 'redo' : 'undo', hash: view.hash })
+  }
+  const depth = (def: PartDef): number => (def.parent ? 1 + depth(partDef(template, def.parent) ?? { ...def, parent: null }) : 1)
+  const title = kind === 'poses' ? '자세 모음' : '모형 동작'
+
+  return (
+    <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack}>
+        <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
+        <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
+      </EditorHeader>
+      <div className="ed-body mq-body pm-body">
+        <nav className="mq-parts" aria-label="부위">
+          <span className="mq-group-label">부위 · {template.label}</span>
+          {[{ id: ROOT, label: ROOT_LABEL, level: 0 }, ...template.parts.map((def) => ({ id: def.id, label: def.label, level: depth(def) }))].map((row) => (
+            <button key={row.id} type="button" className="mq-part" aria-pressed={row.id === selected} style={{ paddingLeft: 8 + row.level * 8,
+              background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
+              onClick={() => { setSelected(row.id); setProblem(null) }}>
+              <span>{row.label}</span>
+              <span className="mq-part-state">{row.id === selected ? '고름' : ''}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="pm-center">
+          <div className="sc-live" ref={liveBox}>
+            <canvas ref={live} className="sc-live-canvas" aria-label="3D 모형 보기"
+              onPointerDown={(e) => {
+                if (viewer.current?.onHandle()) return
+                turn.current = { x: e.clientX, y: e.clientY, moved: false }
+              }}
+              onPointerMove={(e) => {
+                const t = turn.current
+                if (!t) return
+                const dx = e.clientX - t.x
+                const dy = e.clientY - t.y
+                if (!t.moved && Math.abs(dx) + Math.abs(dy) < 3) return
+                if (!t.moved) e.currentTarget.setPointerCapture(e.pointerId)
+                turn.current = { x: e.clientX, y: e.clientY, moved: true }
+                setOrbit((o) => ({ ...o, azimuth: (o.azimuth - dx * 0.5 + 360) % 360, elevation: Math.max(-80, Math.min(89, o.elevation + dy * 0.5)) }))
+              }}
+              onPointerUp={(e) => {
+                const t = turn.current
+                turn.current = null
+                if (t && !t.moved) {
+                  const hit = viewer.current?.pick(e.clientX, e.clientY)
+                  if (hit) { setSelected(hit); setProblem(null) }
+                }
+              }}
+              onPointerCancel={() => { turn.current = null }}
+              onWheel={(e) => setOrbit((o) => ({ ...o, zoom: Math.max(0.3, Math.min(8, o.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }))} />
+            {ringLabel && ringAngle ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ringLabel.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ringLabel.y - 26)) }}>
+              {ringAngle.label} {numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°
+            </span> : null}
+            <span className="sc-view-label">{where || title} · {partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : '옮기기'}</span>
+            <span className="sc-view-note">{editWhy ?? '빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. Shift를 누르고 끌면 5°씩 돕니다.'}</span>
+          </div>
+          <div className="pm-guide">
+            <div className="mq-overlay-one">
+              <div className="mq-box pm-box-small"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>
+              <span className="dim-text">1배</span>
+            </div>
+            <div className="mq-overlay-one">
+              <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}><canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} /></div>
+              <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}칸</span>
+            </div>
+            <div className="pm-guide-side">
+              <footer className="pm-tools">
+                <span className="sc-footer-label">손잡이</span>
+                {(['rotate', 'translate'] as const).map((value) => (
+                  <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value} onClick={() => setMode(value)}
+                    style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
+                    {value === 'rotate' ? '돌리기' : '옮기기'}
+                  </button>
+                ))}
+              </footer>
+              <div className="pm-tools">
+                <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
+                <button className="ed-btn-sm" type="button" disabled={!!redoWhy} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
+              </div>
+              <p className="dim-text pm-history">{undoWhy ?? `마지막 편집: ${view?.undoReason ?? ''}`}{redoWhy && redoWhy !== undoWhy ? ` · ${redoWhy}` : ''}</p>
+              <p className="dim-text pm-history">{error || (busy ? '저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</p>
+            </div>
+          </div>
+          {viewRow}
+        </section>
+        <aside className="ed-side">
+          <section className="ed-side-sec pm-props">
+            <h2>{where ? `${where} · ` : ''}{partLabel}</h2>
+            <div className="mq-fields">{fields}</div>
+            <p className="dim-text sc-line mq-problem">{problem ?? ''}</p>
+          </section>
+          <section className="ed-side-sec ed-side-grow pm-sets">
+            <div className="ed-side-head"><h2>자세 모음</h2><span className="dim-text">{panelDoc ? `자세 ${panelDoc.poses.length}개` : ''}</span></div>
+            {posePanel}
+            <div className="pm-actions">
+              <button type="button" className="ed-btn-sm" disabled={!!flipWhy} onClick={flip}>좌우 뒤집기</button>
+              <button type="button" className="ed-btn-sm" disabled={!!copyWhy} onClick={copy}>{otherLabel ? `${otherLabel}에 복사` : '반대쪽으로 복사'}</button>
+            </div>
+            <p className="dim-text pm-why">{flipWhy ?? copyWhy ?? '좌우 뒤집기는 지금 자세를, 복사는 고른 부위 값을 반대쪽에 넣습니다.'}</p>
+            <div className="pm-actions">
+              <input className="pm-text" placeholder="자세 이름" value={name} aria-label="자세 이름" onChange={(e) => { setName(e.target.value); setConflict(null) }} />
+              <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePose(false)}>자세로 저장</button>
+              {conflict ? <button type="button" className="ed-btn-sm" onClick={() => savePose(true)}>덮어쓰기</button> : null}
+            </div>
+            <p className="dim-text pm-why">{saveWhy ?? (conflict ? `「${conflict}」 자세가 이미 있습니다. 덮어쓰거나 다른 이름을 적어 주세요.` : '지금 보이는 자세를 이 이름으로 자세 모음에 더합니다.')}</p>
+          </section>
+        </aside>
+      </div>
+      {motion ? (
+        <div className="pm-bottom">
+          {strip}
+          {keyPanel}
+          {playRow}
+          {sheetRow}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** For rotate, the chosen angle's own frame with only its ring; for move, the part's frame (or the root's). */
+function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 'rotate' | 'translate', locked: boolean, ring: string | null) {
+  if (locked) return null
+  const def = selected === ROOT ? null : model.template.parts.find((p) => p.id === selected) ?? null
+  if (mode === 'rotate') {
+    const angle = (def ? def.angles : rootAngles()).find((a) => a.name === ring)
+    if (!angle) return null
+    return { mode, world: angleFrame(fit, model, fit.rest, def?.id ?? null, angle.name), axes: { x: angle.axis === 'x', y: angle.axis === 'y', z: angle.axis === 'z' } }
+  }
+  const world = def ? model.world.get(def.id) ?? null : parentFrame(fit, model, fit.rest, null)
+  return world ? { mode, world, axes: { x: true, y: true, z: true } } : null
+}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
+import { MannequinCard } from './MannequinCard'
+import type { MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
@@ -63,7 +65,7 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages }
 }
 
-export function Library({ result, onResult, onOpen }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void }): React.JSX.Element {
+export function Library({ result, onResult, onOpen, onOpenDoc }: { result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
@@ -137,6 +139,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
               void window.aixel.currentLibrary().then(onResult)
             }} />
             <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <MannequinCard root={library.root} onOpen={onOpenDoc} />
             <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
           </aside>
         ) : null}
