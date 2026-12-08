@@ -447,6 +447,15 @@ function MotionDetail({
               <p id="motion-restart-why" className="hint hint-warn why-slot">{restartWhy ?? ''}</p>
             </section>
           ) : null}
+          {view.model?.shapes.length ? (
+            <ShortShapesCard view={view} pick={pick} why={runWhy ?? (needsFrames ? '먼저 컷을 지어 주세요. 새 모양은 지은 컷에 붙입니다.' : null)}
+              onAttach={() => act(async () => {
+                setView(await window.aixelMotions.attachShort(target))
+                setStatus('새 모양을 붙여 그 컷들을 다시 지었습니다. 그림 검토를 다시 받은 뒤 확정해 주세요.')
+                onSummaryChange()
+              })}
+              onDraw={(parts) => act(() => start({ kind: 'stage', rig: { job: 'draw-short', parts } }, picked, view))} />
+          ) : null}
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
@@ -615,6 +624,53 @@ function MotionPreview({ view }: { view: MotionView }) {
           </div>
         </>
       ) : null}
+    </section>
+  )
+}
+
+/**
+ * M10e 「새로 그릴 모양」: the parts the model shows shortened or from another side, a shape per group shared by its
+ * cuts. Attaching makes the missing shapes (the rest shape pulled to the group's length) and builds the cuts again;
+ * the AI then draws them over the guide and a person touches them up in the editor.
+ */
+function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
+  view: MotionView
+  pick: ReturnType<typeof useRunChoice>
+  why: string | null
+  onAttach: () => Promise<void>
+  onDraw: (parts: string[]) => Promise<void>
+}) {
+  const shapes = view.model?.shapes ?? []
+  const parts = [...new Set(shapes.map((shape) => shape.shapeId.split('.')[0]))]
+  const attachWhy = why
+  const drawWhy = why ?? (shapes.some((shape) => !shape.made) ? '먼저 「모양 붙여 다시 짓기」로 새 모양을 만들어 주세요.' : pick.why)
+  const state = (shape: (typeof shapes)[number]): string =>
+    !shape.made ? '아직 만들지 않음 · 처음 그림을 미리 보여 줍니다' : `${shape.touched ? '그림 손질함' : '처음 그림'} · ${shape.attached ? '모든 컷에 붙임' : '아직 붙이지 않은 컷이 있음'}`
+  return (
+    <section className="motion-card" aria-label="새로 그릴 모양">
+      <h2>새로 그릴 모양 {shapes.length}개</h2>
+      <p className="hint">모형에서 짧아 보이거나 다른 면이 보이는 부위입니다. 묶음마다 모양 하나를 기준 자세 방향으로 그리고, 그 묶음의 컷이 같이 씁니다. 짓기가 컷마다 뼈 각도만큼 돌리고 아래 부위를 짧아진 끝에 붙입니다.</p>
+      <ol className="motion-short-list">
+        {shapes.map((shape) => (
+          <li key={shape.key}>
+            <p><strong>{shape.label}</strong> · 컷 {shape.cuts.join(', ')} · {state(shape)}</p>
+            <div className="motion-short-pictures">
+              <figure><img src={shape.guide} alt={`${shape.label} 가이드 1배`} className="pixel" /><figcaption>가이드 1배</figcaption></figure>
+              <figure><img src={shape.guide4x} alt={`${shape.label} 가이드 4배`} className="pixel" /><figcaption>가이드 4배</figcaption></figure>
+              <figure><img src={shape.shape4x} alt={`${shape.label} 모양 4배`} className="pixel" /><figcaption>{shape.made ? '지금 모양 4배' : '처음 그림 4배'}</figcaption></figure>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="motion-actions">
+        <button type="button" className="btn" disabled={attachWhy !== null} aria-describedby="motion-short-why" onClick={() => void onAttach()}>모양 붙여 다시 짓기</button>
+      </div>
+      <p className="hint">「AI가 먼저 그리기」는 고른 모델이 가이드 위에 모양을 칠합니다. 받아들이면 그 컷들을 다시 짓고, 그다음 편집기에서 손질합니다.</p>
+      <RunChoiceFields pick={pick} />
+      <div className="motion-actions">
+        <button type="button" className="btn" disabled={drawWhy !== null} aria-describedby="motion-short-why" onClick={() => void onDraw(parts)}>AI가 먼저 그리기</button>
+      </div>
+      <p id="motion-short-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
     </section>
   )
 }

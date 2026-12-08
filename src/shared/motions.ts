@@ -1,6 +1,6 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { MannequinTemplateId } from './mannequin'
-import type { RigMotionPlan } from './rig'
+import type { RigMotionPlan, RigPose } from './rig'
 import type { StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
@@ -45,6 +45,54 @@ export interface ModelSource {
   cutNotes: Record<string, string[]>
   /** What the plan check still stops on after fitting (reach, ground): the cuts cannot be built until it is fixed. */
   blocks?: string[]
+  /** M10e: the parts the model shows shortened or from another side, grouped (design 5-5). */
+  shapes?: ShortGroup[]
+  /** M10e: each cut's projected pose before its new shapes were attached, so attaching again starts from it. */
+  shortBase?: Record<string, RigPose>
+}
+
+/** M10e: one 「새로 그릴 모양」 group on the motion screen. */
+export interface ShortShapeView {
+  key: string
+  /** 「왼 위팔 50% · 옆」. */
+  label: string
+  shapeId: string
+  /** 1-based plan cut numbers. */
+  cuts: number[]
+  /** The shape is in the draft (else the pictures show the first drawing it will start from). */
+  made: boolean
+  /** Painted after it was made (by a person or the drawing run). */
+  touched: boolean
+  /** Every cut of the group is built with it. */
+  attached: boolean
+  /** The guide 1× and 4×, and the shape over the guide 4×, in the shape's cells. */
+  guide: string
+  guide4x: string
+  shape4x: string
+}
+
+/**
+ * M10e 「새로 그릴 모양」: one part shortened to the same step and seen from the same side in some cuts. The cuts of a
+ * group share one shape, drawn in the rest pose's direction and turned with the bone by the build.
+ */
+export interface ShortGroup {
+  /** `<bone>:<step>:<face>`. */
+  key: string
+  /** Rig bone and the part drawn on it. */
+  bone: string
+  part: string
+  /** The share of the full length shown, rounded to 25, 50, 75 or 100. */
+  step: number
+  face: 'front' | 'back' | 'side'
+  /** Under 2 cells on screen: the bone points at the camera and keeps the cut before's angle. */
+  endOn: boolean
+  /** The drawn shape's length against the part's rest shape (step ÷ the rest pose's share). */
+  scale: number
+  /** Cut ids in plan order. */
+  cutIds: string[]
+  /** The cut the guide is taken from (the first one) and the bone's screen turn there, degrees as `rig2d`. */
+  guideCut: string
+  turn: number
 }
 
 /** A hand-placed cut whose pose the new 판 changes: keep it as placed (`keep`) or build it from the model. */
@@ -165,13 +213,16 @@ export interface MotionView extends MotionSummary {
     cutNotes: string[][]
     /** The plan check's failures that stop building (reach, ground). */
     blocks: string[]
+    /** M10e 「새로 그릴 모양」. */
+    shapes: ShortShapeView[]
   }
 }
 
 export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
-  fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review'
+  fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
+  attachShort: 'motions:attach-short'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -191,6 +242,8 @@ export interface AixelMotionsApi {
   takeModel(target: StageTarget, choices: ModelMotionChoice[]): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
   buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null): Promise<MotionView>
+  /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
+  attachShort(target: StageTarget): Promise<MotionView>
 }
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */

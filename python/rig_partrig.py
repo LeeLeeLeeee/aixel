@@ -126,6 +126,10 @@ def setup(root, scratch):
             elif shape["angle"] is not None and attachment is not None:
                 known.setdefault((name, attachment, shape["angle"]), shape)
     data = read_json(root / "poses.json")
+    children = {}
+    for layer in rig_ops.layers_for(rig):
+        if layer["parent"] is not None:
+            children.setdefault(layer["parent"], {})[layer["part"]] = layer["pivot"]
     for pose in data["poses"]:
         for field in ("move", "ik"):
             pose[field] = {key: [p["x"], p["y"]] if isinstance(p, dict) else p
@@ -135,11 +139,18 @@ def setup(root, scratch):
             if shape is None:
                 continue
             stem = part_name(f"__{name}.{variant}")
+            x, y = bones[slots[name]["bone"]]
+            rx, ry = shape["ref"]
             if not (source / "parts" / f"{stem}.json").exists():
-                x, y = bones[slots[name]["bone"]]
-                rx, ry = shape["ref"]
                 write_json(source / "parts" / f"{stem}.json", {"at": [x - rx, y - ry], "rows": shape["rows"]})
             pose["attach"][name] = stem
+            if shape.get("turns"):
+                # M10e: a foreshortened shape is drawn in the rest direction and turns with its bone like a base
+                # shape: as drawn at 0 degrees, turned for the other angles. Children follow the pose's moves, so its
+                # anchors are where the rest children hang (the drawn ends would move them a second time).
+                rest = {child: [cx - x + rx, cy - y + ry] for child, (cx, cy) in children.get(name, {}).items()}
+                known[name, stem, 0.0] = {**shape, "anchors": rest}
+                continue
             known[name, stem, None] = shape
             # Explicitly selected drawings already have their turn baked in.
     write_json(source / "rig.json", rig)

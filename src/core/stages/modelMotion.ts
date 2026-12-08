@@ -164,7 +164,8 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     plan,
     notes: projected.notes,
     cutNotes: Object.fromEntries(motion.cuts.map((cut, i) => [cut.id, projected.cuts[i].notes])),
-    blocks
+    blocks,
+    shapes: projected.shapes
   }
 }
 
@@ -192,7 +193,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
     const stage = new StageStore<PixelDocument>(asset, id)
     const model: ModelSource = {
       motionId: input.motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
-      notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks
+      notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes
     }
     const settings: MotionSettings = {
       request: { name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.`, frameCount: doc.cuts.length, loop: doc.loop },
@@ -305,7 +306,9 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
         await rm(folder, { recursive: true, force: true })
       }
     }
-    const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks }
+    // Kept cuts keep their poses, attached shapes included; the new shapes are attached again from the screen.
+    const keptBase = Object.fromEntries(Object.entries(model.shortBase ?? {}).filter(([id]) => newIds.includes(id) && !diff.posed.includes(id)))
+    const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes, shortBase: keptBase }
     if (oldPlan.rig.hit && diff.removed.includes(oldPlan.rig.hit.cutId)) nextModel.notes.push('타격 컷이 지워져 타격을 비웠습니다')
     const next: MotionSettings = {
       ...settings,
@@ -391,7 +394,7 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
     const made = await planFromModel(asset, latest.document, fit, doc, options)
     const next: MotionSettings = {
       ...settings, source: versionRef(asset, latest), plan: made.plan,
-      model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks }
+      model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes, shortBase: {} }
     }
     await writeJsonAtomic(settingsPath(stage), next)
   })

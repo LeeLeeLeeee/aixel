@@ -105,6 +105,20 @@ export function variantForAngle(angle: number): string {
   return `${angle < 0 ? 'n' : 'p'}${String(Math.floor(tenths / 10)).padStart(3, '0')}_${tenths % 10}`
 }
 
+/**
+ * The shape a built variant was turned from when a pose attached it (Python names those `<angle>_<hex of
+ * "__<part>.<variant>">`), else null. M10e: turns of a foreshortened shape are rebuilt when it is redrawn, and they
+ * never stand in for the base shape's turn at the same angle.
+ */
+export function turnedFrom(variant: string): { part: string; variant: string } | null {
+  const match = /^(?:base|[pn]\d{3}_\d)_((?:[0-9a-f]{2})+)$/.exec(variant)
+  if (!match) return null
+  const stem = Buffer.from(match[1], 'hex').toString('utf8')
+  const at = stem.indexOf('.')
+  if (!stem.startsWith('__') || at < 0) return null
+  return { part: stem.slice(2, at), variant: stem.slice(at + 1) }
+}
+
 /** Shape ids are `<part>.<variant>`; a shape made by hand under another id keeps its id as the variant name. */
 export function variantOf(shape: Pick<RigShape, 'id' | 'partId'>): string {
   const prefix = `${shape.partId}.`
@@ -562,7 +576,8 @@ export async function writePartrig(
       ref: shape.pivot ? xy(shape.pivot) : [0, 0],
       anchors: xyMap(shape.anchors ?? {}),
       rows: imageToRows(image, symbols, `모양 ${shape.id}`),
-      angle: shape.angle ?? null
+      angle: shape.angle ?? null,
+      ...(shape.short ? { turns: true } : {})
     })
   }
   const ground = layer.skeleton?.groundY ?? doc.height - 1

@@ -16,6 +16,7 @@ import { pinnedAssetInputs } from './assetInputs'
 import { PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { modelOptions, modelUpdate } from './modelOffer'
+import { shortView } from './shortShapes'
 import { graphLock, readPinned, versionRef } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -163,7 +164,8 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     motionId: settings.model.motionId, version: settings.model.version,
     latest: newer && { name: newer.name, version: newer.latest }, notes: settings.model.notes,
     cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
-    blocks: settings.model.blocks ?? []
+    blocks: settings.model.blocks ?? [],
+    shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => [])
   }
   return {
     ...(model && { model }),

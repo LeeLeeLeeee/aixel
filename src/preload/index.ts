@@ -116,6 +116,7 @@ const motionsApi: AixelMotionsApi = {
   confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
   takeModel: (target, choices) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices),
+  attachShort: (target) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target),
   buildPastReview: (target, runId, seenDraftHash) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash)
 }
 

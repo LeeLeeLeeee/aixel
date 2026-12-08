@@ -161,6 +161,8 @@ export interface PartrigVariantJson {
   /** Degrees this variant was turned from the base (null for base and hand-made variants). The core keeps it as
    * `RigShape.angle`. Not in old partrig files: the core reads it from names like `p035_1` (+35.1°). */
   angle?: number | null
+  /** M10e: a foreshortened shape, drawn in the rest direction: an attached cut turns it with its bone. */
+  turns?: boolean
 }
 
 /** `motions/<tag>.json` (partrig): cuts with placed shapes. `pos` is the shape's top-left on the canvas. */

@@ -72,8 +72,9 @@ export interface MethodRunTask {
  * M5: what a 05/06 run does beyond the stage's first run. `parts` limits the run key to those parts (06).
  * - `draw-hidden`: a picture AI completes those parts and only hidden cells are taken (가려진 곳 그리기).
  * - `fix-look`: fix what the second model found on those parts.
+ * - `draw-short` (M10e, a model motion): the AI draws those parts' 「새로 그릴 모양」 with `rig_shape_cells`.
  */
-export type RigRunJob = { job: 'draw-hidden' | 'fix-look'; parts: string[] }
+export type RigRunJob = { job: 'draw-hidden' | 'fix-look' | 'draw-short'; parts: string[] }
 
 export interface RunStartRequest {
   target: RunTarget

@@ -15,7 +15,7 @@ import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShap
 import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
 import { solveSkeleton, solvedCell } from './rigSolve'
-import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, variantOf, variantToShape } from './rigFolderIo'
+import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
 const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b)
@@ -590,7 +590,9 @@ export async function rebuildCuts(
   const shift = new Map<string, Point>()
   for (const v of resolveCopies(opts.built.variants, opts.built.parts.symbols)) {
     const key = `${v.part}.${v.variant}`
-    const angle = v.angle ?? angleFromVariant(v.variant)
+    // A turn of an attached shape (M10e) is its own drawing: it neither takes nor gives the base turn's angle.
+    const turned = turnedFrom(v.variant) !== null
+    const angle = turned ? null : v.angle ?? angleFromVariant(v.variant)
     const sameAngle = angle === null ? undefined : layer.shapes.find((s) => s.partId === v.part && s.angle === angle)
     const sameName = layer.shapes.find((s) => s.partId === v.part && variantOf(s) === v.variant)
     const reuse = sameName ?? sameAngle
@@ -605,6 +607,7 @@ export async function rebuildCuts(
       continue
     }
     const shape = await variantToShape(v, colors, childByAttach, ctx)
+    if (turned) shape.angle = null
     shapes.push(shape)
     byVariant.set(key, shape.id)
   }

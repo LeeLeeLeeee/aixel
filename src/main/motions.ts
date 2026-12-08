@@ -1,5 +1,6 @@
 import { app, ipcMain } from 'electron'
 import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
+import { attachShortShapes } from '../core/stages/shortShapes'
 import { confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest } from '../shared/motions'
@@ -21,6 +22,10 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[]) => {
     const answer = await takeModelVersion(target, choices, await python())
     return { ...answer, view: await openMotion(target) }
+  })
+  ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget) => {
+    await attachShortShapes(target, await python())
+    return openMotion(target)
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null) => {

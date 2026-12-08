@@ -112,6 +112,19 @@ export interface RigShape {
   touched?: boolean
   /** M5. Hidden-cell completion. Only on setup shapes of body parts. */
   hidden?: HiddenFill
+  /**
+   * M10e. A foreshortened shape (줄어든 모양, design 5-5): the part as it looks shortened to `step` % on `face`,
+   * drawn in the rest pose's direction. The build turns it with the bone like the base shape.
+   */
+  short?: ShortShapeOf
+}
+
+/** M10e. Which group of a model motion a foreshortened shape was drawn for. */
+export interface ShortShapeOf {
+  bone: string
+  /** 25, 50, 75 or 100: the share of the part's full length it shows. */
+  step: number
+  face: 'front' | 'back' | 'side'
 }
 
 /**
@@ -505,6 +518,12 @@ function parseRigShape(raw: Record<string, unknown>, partId: string, at: string)
     const state = (['open', 'rule', 'drawn', 'hand'] as const).find((s) => s === hidden.state)
     if (!state) throw new Error(`${at}.hidden.state: 모르는 상태 ${String(hidden.state)}`)
     shape.hidden = { state, hiddenCells: asInt(hidden.hiddenCells, `${at}.hidden.hiddenCells`, 0), emptyCells: asInt(hidden.emptyCells, `${at}.hidden.emptyCells`, 0) }
+  }
+  if (raw.short !== undefined) {
+    const short = asRecord(raw.short, `${at}.short`)
+    const face = (['front', 'back', 'side'] as const).find((f) => f === short.face)
+    if (!face) throw new Error(`${at}.short.face: front, back, side 중 하나여야 합니다`)
+    shape.short = { bone: asString(short.bone, `${at}.short.bone`), step: asInt(short.step, `${at}.short.step`, 1), face }
   }
   return shape
 }

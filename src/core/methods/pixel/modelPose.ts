@@ -9,6 +9,7 @@ import { Vector3 } from 'three'
 import { MANNEQUIN_TEMPLATES, type MannequinFit, type MannequinPose, type MannequinTemplate } from '../../../shared/mannequin'
 import { cameraFor, partLowest, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
 import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
+import type { ShortGroup } from '../../../shared/motions'
 import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
 import type { Point, RigPart, RigSkeleton } from './document'
 import { partLabel } from './rigNames'
@@ -16,10 +17,15 @@ import { rotate, solveSkeleton } from './rigSolve'
 
 /** Depth differences below this (키 단위) keep the rig's own order (design 6-4). */
 const SAME_DEPTH = 0.02
-/** A bone seen at under this share of its length points at the camera: its screen angle is not used (5-5). */
-const END_ON = 0.2
-/** A part whose screen length changes by this many cells is a 「새로 그릴 모양」 (5-5, drawn in M10e). */
+/** A bone under this many cells on screen points at the camera: its screen angle is not used (5-5). */
+const END_ON_CELLS = 2
+/** A part whose screen length changes by this many cells is a 「새로 그릴 모양」 (5-5, M10e's first value). */
 const NEW_SHAPE_CELLS = 2
+/** The steps a foreshortened part is rounded to (5-5): cuts with the same step and face share one shape. */
+const STEPS = [100, 75, 50, 25]
+/** A drawn shape is never stretched past these (a part drawn almost end-on in the rest pose). */
+const SCALE_MIN = 0.15
+const SCALE_MAX = 4
 /** A part moved off its joint by more than this many cells is said (관절 벌어짐). */
 const GAP_CELLS = 2
 /** IK targets stay this far inside the two bones' reach, so the Python reach check (0.5 cell) passes. */
@@ -45,6 +51,8 @@ export interface ModelCut {
    * whose lower part the pose does not move. Arms and moved joints stay as the pose puts them.
    */
   free: string[]
+  /** M10e: rig bone → the 「새로 그릴 모양」 group key it uses in this cut. */
+  short: Record<string, string>
 }
 
 export interface ModelPlan {
@@ -55,15 +63,24 @@ export interface ModelPlan {
   hit: RigMotionPlan['hit']
   /** Notes for the whole motion (뼈 대응, 제자리 이동). */
   notes: string[]
+  /** M10e: the foreshortened parts, grouped by bone, step and face (design 5-5). */
+  shapes: ShortGroup[]
 }
 
 /** The rig side of a model motion: its skeleton and its parts back to front (06's layer order). */
 export interface ModelRig {
   skeleton: RigSkeleton
-  parts: Pick<RigPart, 'id' | 'parent' | 'joint'>[]
+  parts: Pick<RigPart, 'id' | 'parent' | 'joint' | 'role'>[]
 }
 
 const round1 = (n: number): number => Math.round(n * 10) / 10
+const nearestStep = (ratio: number): number => STEPS.reduce((best, step) => Math.abs(step / 100 - ratio) < Math.abs(best / 100 - ratio) ? step : best)
+const FACE_WORD = { front: '앞', back: '뒤', side: '옆' } as const
+
+/** 「왼 위팔 50% · 옆」: a group as the screen says it. */
+export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn'>): string {
+  return `${partLabel(group.bone)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
+}
 const wrap = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180
 
 function jointAt(model: PosedModel, id: string): Vector3 {
@@ -231,6 +248,11 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
   if (motion.hit && !hitChain) notes.push(`타격 사슬 ${motion.hit.chain}에 맞는 리그 사슬이 없어 타격을 비웁니다`)
   const rootParts = new Set(rig.parts.filter((p) => p.parent === null).map((p) => p.id))
   const lastAngle = new Map<string, number>()
+  /** Rig bone → the drawn (non-effect) part on it: only a drawn part gets a new shape. */
+  const drawnPart = new Map<string, string>()
+  for (const p of rig.parts) if (p.role !== 'fx' && !drawnPart.has(p.joint ?? p.id)) drawnPart.set(p.joint ?? p.id, p.id)
+  const groups = new Map<string, ShortGroup>()
+  const guideAt = new Map<string, number>()
   const cuts: ModelCut[] = []
   const planted: Set<string>[] = []
   /** `cut:chain` → the standing foot's screen x in the model. */
@@ -258,17 +280,28 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
     const cutNotes: string[] = []
     // Screen angle change per mapped bone; an end-on bone keeps the previous cut's.
     const turned = new Map<string, number>()
-    const endOn: string[] = []
-    const newShapes: string[] = []
+    const short: Record<string, string> = {}
     for (const [bone, part] of map) {
       const a = rest.get(part)!
       const b = now.get(part)!
-      const fore = a.ratio < END_ON || b.ratio < END_ON
+      const fore = a.cells < END_ON_CELLS || b.cells < END_ON_CELLS
       const delta = fore ? lastAngle.get(bone) ?? 0 : wrap(b.angle - a.angle)
-      if (fore) endOn.push(bone)
-      else if (Math.abs(b.cells - a.cells) >= NEW_SHAPE_CELLS || a.face !== b.face) newShapes.push(bone)
       lastAngle.set(bone, delta)
       turned.set(bone, delta)
+      // 5-5: a new shape when the screen length moved 2 cells or another side shows, unless it rounds to the rest's.
+      const drawn = drawnPart.get(bone)
+      if (!drawn || (Math.abs(b.cells - a.cells) < NEW_SHAPE_CELLS && a.face === b.face)) continue
+      const step = b.cells < END_ON_CELLS ? STEPS.at(-1)! : nearestStep(b.ratio)
+      if (step === nearestStep(a.ratio) && b.face === a.face) continue
+      const key = `${bone}:${step}:${b.face}`
+      short[bone] = key
+      const group = groups.get(key)
+      if (group) group.cutIds.push(cut.id)
+      else {
+        const scale = Math.min(SCALE_MAX, Math.max(SCALE_MIN, a.ratio > 0 ? step / 100 / a.ratio : SCALE_MAX))
+        groups.set(key, { key, bone, part: drawn, step, face: b.face, endOn: b.cells < END_ON_CELLS, scale: round1(scale * 10) / 10, cutIds: [cut.id], guideCut: cut.id, turn: 0 })
+        guideAt.set(key, index)
+      }
     }
     const world = new Map<string, number>()
     const rot: Record<string, number> = {}
@@ -343,14 +376,16 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
       })
     }) : []
     if (crossed.length) cutNotes.push(`몸 앞뒤가 바뀜(모형 기준): ${crossed.map((p) => partLabel(p.id)).join(', ')}`)
-    if (endOn.length) cutNotes.push(`새로 그릴 모양(카메라 쪽) ${endOn.length}개: ${endOn.map(partLabel).join(', ')}. 앞 컷의 각도를 씁니다`)
-    if (newShapes.length) cutNotes.push(`새로 그릴 모양 ${newShapes.length}개: ${newShapes.map(partLabel).join(', ')}. 지금은 기준 모양을 돌려서 짓습니다`)
+    const shortKeys = Object.values(short)
+    if (shortKeys.length) cutNotes.push(`새로 그릴 모양 ${shortKeys.length}개: ${shortKeys.map((key) => shortLabel(groups.get(key)!)).join(', ')}`)
+    for (const key of shortKeys) if (guideAt.get(key) === index) groups.get(key)!.turn = world.get(groups.get(key)!.bone) ?? 0
     cuts.push({
       pose: { rot, world: flat, move, ik, attach: {}, order: changedOrder ? order : {} },
       cut: { ...(air ? { air: true } : {}), ...(crossed.length ? { turn: true } : {}) },
       notes: cutNotes,
       standing: [...down].map((name) => chains.get(name)!),
-      free: legs.filter((name) => !hasMove(pose, template.chains[name][1])).map((name) => chains.get(name)!)
+      free: legs.filter((name) => !hasMove(pose, template.chains[name][1])).map((name) => chains.get(name)!),
+      short
     })
   })
   const n = motion.cuts.length
@@ -377,7 +412,8 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
   return {
     cuts, loop: motion.loop, travel,
     hit: motion.hit && hitChain ? { cutId: motion.hit.cutId, chain: hitChain } : null,
-    notes
+    notes,
+    shapes: [...groups.values()]
   }
 }
 

@@ -26,6 +26,7 @@ import {
   type MotionSettings, type MotionTool, type PoseRejection
 } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
+import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
 import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
@@ -54,6 +55,8 @@ export interface PreparedMotionRun extends MotionRunSnapshot {
 
 const runProcess = promisify(execFile)
 const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : []
+/** M10e: the parts whose 「새로 그릴 모양」 a drawing run paints, or null for other runs. */
+const shortParts = (task: RunTask): string[] | null => task.kind === 'stage' && task.rig?.job === 'draw-short' ? task.rig.parts : null
 const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
 
@@ -116,6 +119,12 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
       if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       return snapshot
+    }
+    const short = shortParts(task)
+    if (short) {
+      if (!draft || !tool) throw new Error('새로 그릴 모양은 지은 작업본에서 모델을 골라 그립니다.')
+      drawableGroups(settings, draft.document, short)
+      return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
     }
     if (task.kind === 'redo' && task.redo.kind === 'cuts') {
       if (!draft || !tool) throw new Error('동작 편집기에서 컷을 골라 다시 요청해 주세요.')
@@ -271,6 +280,12 @@ export async function runHoldMotion(prepared: PreparedMotionRun, folder: string,
 }
 
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
+  const short = shortParts(prepared.task)
+  if (short) {
+    if (!prepared.draft) throw new Error('새 모양을 그릴 작업본이 없습니다.')
+    const { prompt, images } = await prepareShortDraw(prepared.asset, prepared.settings, prepared.draft.document, short, folder)
+    return { prompt: `${prepared.prompt}\n\n${prompt}`, images, withMcp: true }
+  }
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
     return {
@@ -331,6 +346,8 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
 export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string
 ) {
+  // The drawing run painted its shapes through the tools: the AI draft is the result.
+  if (shortParts(prepared.task)) return null
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
     if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
@@ -440,6 +457,12 @@ export async function acceptMotion(
     await assertMotionStart(prepared)
     const selected = cutIds(prepared.task)
     const { stage, draft } = prepared
+    const short = shortParts(prepared.task)
+    if (short) {
+      if (!draft) throw new Error('새 모양을 넣을 작업본이 없습니다.')
+      await acceptShortDraw(prepared.asset, stage, prepared.settings, draft.document, document, short, runId, prepared, guard)
+      return
+    }
     if (selected.length) {
       if (!draft) throw new Error('고칠 작업본을 찾을 수 없습니다.')
       if (prepared.generationKind === 'rig') {

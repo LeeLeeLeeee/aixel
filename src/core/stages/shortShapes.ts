@@ -1,0 +1,330 @@
+/**
+ * M10e 「새로 그릴 모양」 (design 5-5): the foreshortened parts of a model motion. Each group (a part at one length
+ * step, seen from one side) gets one shape, first pulled from the part's rest shape to the group's length and drawn
+ * over the model's guide; the group's cuts attach it (`attach`) and their child joints move to its ends (`move`,
+ * computed with `rigSolve` as `rig2d` places them), and only those cuts are built again.
+ */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import type { MannequinFit } from '../../shared/mannequin'
+import type { MotionDoc } from '../../shared/mannequinMotion'
+import type { MotionPlan, ShortGroup, ShortShapeView } from '../../shared/motions'
+import type { RigMotionPlan, RigPose } from '../../shared/rig'
+import type { StageTarget } from '../../shared/stages'
+import type { AssetHandle } from '../asset'
+import { applyValueChange, isValueChange, type Author, type EditChange } from '../edits'
+import type { JsonValue } from '../json'
+import { readLibraryVersion } from '../mannequinLibrary'
+import type { PixelDocument, Point, RigPartLayer, RigShape, RigSkeleton } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { shortLabel } from '../methods/pixel/modelPose'
+import { findRigLayer } from '../methods/pixel/rigChanges'
+import { turnedFrom, variantOf } from '../methods/pixel/rigFolderIo'
+import { partLabel } from '../methods/pixel/rigNames'
+import { rotate, solveSkeleton } from '../methods/pixel/rigSolve'
+import { guideInShape, pullShape, shortGuide, shortPictures, widenShape } from '../methods/pixel/shortShape'
+import { decodePng, encodePng, type Rgba } from '../png'
+import { documentHash, StageStore } from '../stage'
+import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
+import { pngUrl } from './pictures'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
+import { graphLock, readPinned } from './state'
+
+type PythonOptions = { resourceRoot: string; pythonPath?: string }
+
+export const shortShapeId = (group: Pick<ShortGroup, 'part' | 'step' | 'face'>): string => `${group.part}.short${group.step}_${group.face}`
+
+const rigOf = (doc: PixelDocument): RigPartLayer => {
+  const layer = findRigLayer(doc)
+  if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  return layer
+}
+
+/** What every group needs: the 모형 and motion the plan was projected from, and the rig's skeleton and canvas. */
+async function shortContext(asset: AssetHandle, settings: MotionSettings) {
+  const model = settings.model
+  if (!model?.shapes?.length) throw new Error('이 동작에는 새로 그릴 모양이 없습니다')
+  const fit: MannequinFit | undefined = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
+  if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
+  const motion = await readLibraryVersion(asset.lib, 'motion', model.motionId, model.version)
+  if (motion.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
+  const setup = (await readPinned(asset, settings.source)).document
+  return { model, fit, motion: motion as MotionDoc, skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
+}
+
+type Context = Awaited<ReturnType<typeof shortContext>>
+
+/** The bone's rest direction on screen (unit): to its first child joint, its IK end, or its tip; down otherwise. */
+function boneAxis(skeleton: RigSkeleton, bone: string): Point {
+  const at = skeleton.bones.find((b) => b.id === bone)!.pivot
+  const child = skeleton.bones.find((b) => b.parent === bone)?.pivot
+  const end = Object.values(skeleton.ik).find((chain) => chain.bones[1] === bone)?.end
+  const to = child ?? end ?? skeleton.tips[bone] ?? { x: at.x, y: at.y + 1 }
+  const length = Math.hypot(to.x - at.x, to.y - at.y)
+  return length > 0 ? { x: (to.x - at.x) / length, y: (to.y - at.y) / length } : { x: 0, y: 1 }
+}
+
+/** The bone's rest length on screen: to its first child joint or IK end (null for an end bone: the drawing's). */
+function boneLength(skeleton: RigSkeleton, bone: string): number | undefined {
+  const at = skeleton.bones.find((b) => b.id === bone)!.pivot
+  const to = skeleton.bones.find((b) => b.parent === bone)?.pivot ?? Object.values(skeleton.ik).find((chain) => chain.bones[1] === bone)?.end
+  return to ? Math.hypot(to.x - at.x, to.y - at.y) : undefined
+}
+
+/** The part's rest drawing: its base shape. */
+function restShape(layer: RigPartLayer, part: string): RigShape {
+  const base = layer.parts.find((p) => p.id === part)?.baseShape
+  const shape = layer.shapes.find((s) => s.id === base) ?? layer.shapes.find((s) => s.partId === part && !s.short && (s.angle ?? null) === null)
+  if (!shape) throw new Error(`${partLabel(part)}의 기준 모양이 없습니다`)
+  return shape
+}
+
+/** A group's first drawing (not stored): the rest shape pulled to the group's length, grown to hold its guide. */
+async function seedShape(asset: AssetHandle, ctx: Context, layer: RigPartLayer, group: ShortGroup) {
+  const rest = restShape(layer, group.part)
+  const pivot = rest.pivot ?? { x: 0, y: 0 }
+  const axis = boneAxis(ctx.skeleton, group.bone)
+  const pulled = pullShape(decodePng(await asset.blobs.get(rest.image)), pivot, rest.anchors ?? {}, axis, group.scale, boneLength(ctx.skeleton, group.bone))
+  const cells = guideCells(ctx, group, pulled.pivot)
+  return widenShape(pulled.image, pulled.pivot, pulled.anchors, cells)
+}
+
+function guideCells(ctx: Context, group: ShortGroup, shapePivot: Point): Point[] {
+  const bone = ctx.skeleton.bones.find((b) => b.id === group.bone)!
+  return guideInShape(shortGuide(ctx.fit, ctx.motion, ctx.skeleton, group, ctx.width, ctx.height), ctx.width, ctx.height, bone.pivot, shapePivot)
+}
+
+/**
+ * A cut's pose with its groups' shapes attached: the chains through a shortened bone turn without IK (IK would
+ * stretch them to the rest length again), and each child joint moves by how far the shape's anchor for it is from
+ * where the rest shape hangs it, turned as the bone turns in this cut.
+ */
+export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], base: RigPose, attached: { group: ShortGroup; shape: RigShape }[]): { pose: RigPose; notes: string[] } {
+  const pose: RigPose = structuredClone(base)
+  const notes: string[] = []
+  const order = new Map(skeleton.bones.map((b, i) => [b.id, i]))
+  const list = [...attached].sort((a, b) => order.get(a.group.bone)! - order.get(b.group.bone)!)
+  for (const { group, shape } of list) {
+    pose.attach = { ...pose.attach, [group.part]: shape.id }
+    for (const [name, chain] of Object.entries(skeleton.ik)) {
+      if (!chain.bones.includes(group.bone) || !pose.ik[name]) continue
+      const { [name]: _dropped, ...rest } = pose.ik
+      pose.ik = rest
+      notes.push(`${partLabel(chain.bones[1])}은 새로 그린 모양을 붙여 IK 없이 돌립니다`)
+    }
+  }
+  const drawnOn = new Map(parts.map((p) => [p.joint ?? p.id, p.id]))
+  for (const { group, shape } of list) {
+    const bone = skeleton.bones.find((b) => b.id === group.bone)!
+    const angle = solveSkeleton(skeleton, pose).get(bone.id)!.angle
+    const axis = boneAxis(skeleton, bone.id)
+    const pivot = shape.pivot ?? { x: 0, y: 0 }
+    for (const child of skeleton.bones.filter((b) => b.parent === bone.id)) {
+      const restOff = { x: child.pivot.x - bone.pivot.x, y: child.pivot.y - bone.pivot.y }
+      const anchor = shape.anchors?.[drawnOn.get(child.id) ?? child.id]
+      const along = restOff.x * axis.x + restOff.y * axis.y
+      const now = anchor ? { x: anchor.x - pivot.x, y: anchor.y - pivot.y }
+        : { x: restOff.x + along * (group.scale - 1) * axis.x, y: restOff.y + along * (group.scale - 1) * axis.y }
+      const d = rotate({ x: now.x - restOff.x, y: now.y - restOff.y }, angle)
+      const was = pose.move[child.id] ?? { x: 0, y: 0 }
+      const moved = { x: Math.round(was.x + d.x), y: Math.round(was.y + d.y) }
+      const { [child.id]: _old, ...others } = pose.move
+      pose.move = moved.x || moved.y ? { ...others, [child.id]: moved } : others
+    }
+  }
+  return { pose, notes: [...new Set(notes)] }
+}
+
+/**
+ * 「모양 붙여 다시 짓기」 inside the graph lock: makes each group's shape when missing, drops the turns built from a
+ * shape since redrawn (they are turned again), attaches the shapes and builds the groups' cuts. One undo step with
+ * the plan, as a person's edit (or the run's, when an accepted drawing run calls it).
+ */
+export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelDocument>, options: PythonOptions, by: { author: Author; reason: string }): Promise<void> {
+  const settings = await readMotion(stage)
+  const ctx = await shortContext(asset, settings)
+  const groups = ctx.model.shapes!
+  if (!(await stage.hasDraft())) throw new Error('먼저 컷을 지어 주세요. 새 모양은 지은 컷에 붙입니다')
+  const draft = await stage.readDraft()
+  const before = draft.document
+  const layer = rigOf(before)
+  const index = before.layers.indexOf(layer)
+  const unbuilt = groups.flatMap((g) => g.cutIds).filter((id) => !layer.frames[id]?.length)
+  if (unbuilt.length) throw new Error('새 모양을 붙일 컷이 아직 지어지지 않았습니다. 먼저 컷을 지어 주세요')
+  let shapes = [...layer.shapes]
+  for (const group of groups) {
+    if (shapes.some((s) => s.id === shortShapeId(group))) continue
+    const seed = await seedShape(asset, ctx, layer, group)
+    shapes.push({
+      id: shortShapeId(group), partId: group.part, name: `줄어든 ${group.step}% ${group.face}`,
+      image: await asset.blobs.put(encodePng(seed.image), 'png'), pivot: seed.pivot, anchors: seed.anchors, angle: null,
+      short: { bone: group.bone, step: group.step, face: group.face }
+    })
+  }
+  const groupShapes = new Set(groups.map(shortShapeId))
+  // Turns of a group shape are made again from its drawing as it is now; a turn a person touched stays.
+  shapes = shapes.filter((s) => {
+    const from = turnedFrom(variantOf(s))
+    return s.touched || !from || !groupShapes.has(`${from.part}.${from.variant}`)
+  })
+  const plan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
+  const ids = ctx.model.cutIds
+  const base = { ...(ctx.model.shortBase ?? {}) }
+  const poses = [...plan.rig.poses]
+  const cutNotes = { ...ctx.model.cutNotes }
+  const cuts = [...new Set(groups.flatMap((g) => g.cutIds))]
+  for (const id of cuts) {
+    const i = ids.indexOf(id)
+    if (i < 0) continue
+    base[id] ??= poses[i]
+    const attached = groups.filter((g) => g.cutIds.includes(id)).map((group) => ({ group, shape: shapes.find((s) => s.id === shortShapeId(group))! }))
+    const made = shortPose(ctx.skeleton, layer.parts, base[id], attached)
+    poses[i] = made.pose
+    cutNotes[id] = [...new Set([...(cutNotes[id] ?? []).filter((n) => !n.includes('IK 없이 돌립니다')), ...made.notes])]
+  }
+  const nextPlan: MotionPlan & { rig: RigMotionPlan } = { ...plan, rig: { ...plan.rig, poses } }
+  const next: MotionSettings = { ...settings, plan: nextPlan, model: { ...ctx.model, shortBase: base, cutNotes } }
+  const shaped: PixelDocument = { ...before, layers: before.layers.map((item, i) => i === index ? { ...layer, shapes } : item) }
+  const setup = (await readPinned(asset, settings.source)).document
+  const confirmed = (await stage.latestVersion())?.document
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-short-'))
+  try {
+    const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES }, join(folder, 'build'), options, confirmed)).document
+    const changes = [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }] as EditChange[]
+    const result = changes.reduce((doc, change) => {
+      if (!isValueChange(change)) throw new Error('지원하지 않는 변경입니다')
+      return applyValueChange(doc, change, 'forward')
+    }, before)
+    if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 모양을 붙이지 않았습니다')
+    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+    const saved = (await stage.readDraft()).document
+    const failures = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES }, join(folder, 'inspect'), options, confirmed)
+    await recordRigMotionChecks(stage, saved, settings.source, failures)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+/** 「모양 붙여 다시 짓기」 from the motion screen. */
+export async function attachShortShapes(target: StageTarget, options: PythonOptions): Promise<void> {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '새로 그릴 모양 붙여 다시 짓기' }))
+}
+
+const png = (image: Rgba): string => pngUrl(encodePng(image))
+
+/** What the motion screen shows per group: its cuts, guide and shape (the stored one, or the first drawing to come). */
+export async function shortView(asset: AssetHandle, settings: MotionSettings, draft: PixelDocument | null): Promise<ShortShapeView[]> {
+  if (!settings.model?.shapes?.length) return []
+  const ctx = await shortContext(asset, settings)
+  const layer = draft ? findRigLayer(draft) : null
+  const setupLayer = rigOf((await readPinned(asset, settings.source)).document)
+  return Promise.all(ctx.model.shapes!.map(async (group) => {
+    const stored = layer?.shapes.find((s) => s.id === shortShapeId(group))
+    const shape = stored
+      ? { image: decodePng(await asset.blobs.get(stored.image)), pivot: stored.pivot ?? { x: 0, y: 0 } }
+      : await seedShape(asset, ctx, layer ?? setupLayer, group)
+    const cells = guideCells(ctx, group, shape.pivot)
+    const one = shortPictures(cells, shape, 1)
+    const four = shortPictures(cells, shape, 4)
+    // A cut uses the shape when it places it, as drawn (angle 0) or as a turn the build derived from it.
+    const id = shortShapeId(group)
+    const placesIt = (shapeId: string): boolean => {
+      if (shapeId === id) return true
+      const shape = layer?.shapes.find((s) => s.id === shapeId)
+      const from = shape && turnedFrom(variantOf(shape))
+      return !!from && `${from.part}.${from.variant}` === id
+    }
+    const used = layer ? group.cutIds.filter((cut) => (layer.frames[cut] ?? []).some((p) => p.partId === group.part && placesIt(p.shapeId))) : []
+    return {
+      key: group.key, label: shortLabel(group), shapeId: shortShapeId(group),
+      cuts: group.cutIds.map((id) => ctx.model.cutIds.indexOf(id) + 1),
+      made: !!stored, touched: !!stored?.touched, attached: used.length === group.cutIds.length,
+      guide: png(one.guide), guide4x: png(four.guide), shape4x: png(four.over)
+    }
+  }))
+}
+
+/** The groups a drawing run may paint: those of `parts`, each with its shape made. */
+export function drawableGroups(settings: MotionSettings, draft: PixelDocument, parts: string[]): ShortGroup[] {
+  const groups = (settings.model?.shapes ?? []).filter((g) => parts.includes(g.part))
+  if (!parts.length || parts.some((part) => !groups.some((g) => g.part === part))) throw new Error('새로 그릴 모양이 있는 부위를 골라 주세요.')
+  const layer = rigOf(draft)
+  if (groups.some((g) => !layer.shapes.some((s) => s.id === shortShapeId(g)))) throw new Error('먼저 「모양 붙여 다시 짓기」로 새 모양을 만들어 주세요.')
+  return groups
+}
+
+/**
+ * The drawing run's pictures and prompt (design 5-5: the AI draws first with `rig_shape_cells`, a person touches up):
+ * per shape its guide, the shape over the guide and the part's rest shape, 4×, and the guide as cell rows.
+ */
+export async function prepareShortDraw(asset: AssetHandle, settings: MotionSettings, draft: PixelDocument, parts: string[], folder: string): Promise<{ prompt: string; images: string[] }> {
+  const ctx = await shortContext(asset, settings)
+  const layer = rigOf(draft)
+  const images: string[] = []
+  const blocks: string[] = []
+  for (const [i, group] of drawableGroups(settings, draft, parts).entries()) {
+    const stored = layer.shapes.find((s) => s.id === shortShapeId(group))!
+    const shape = { image: decodePng(await asset.blobs.get(stored.image)), pivot: stored.pivot ?? { x: 0, y: 0 } }
+    const cells = guideCells(ctx, group, shape.pivot)
+    const four = shortPictures(cells, shape, 4)
+    const rest = restShape(layer, group.part)
+    const restFour = shortPictures([], { image: decodePng(await asset.blobs.get(rest.image)), pivot: rest.pivot ?? { x: 0, y: 0 } }, 4)
+    const names = [`short-${i + 1}-guide.png`, `short-${i + 1}-shape.png`, `short-${i + 1}-rest.png`]
+    await writeFile(join(folder, names[0]), encodePng(four.guide))
+    await writeFile(join(folder, names[1]), encodePng(four.over))
+    await writeFile(join(folder, names[2]), encodePng(restFour.over))
+    images.push(...names.map((name) => join(folder, name)))
+    const rows = guideRowsFor(cells, shape.image.width, shape.image.height)
+    const cuts = group.cutIds.map((id) => ctx.model.cutIds.indexOf(id) + 1).join(', ')
+    blocks.push([
+      `## ${i + 1}. ${shortLabel(group)} · 모양 ${stored.id} · 컷 ${cuts}`,
+      `${names[0]}: 가이드(모형에서 이 부위만 찍어 기준 자세 방향으로 돌린 실루엣, 4배, 짙은 칸이 관절). ${names[1]}: 지금 모양을 가이드 위에 놓은 그림(4배). ${names[2]}: 이 부위의 기준 모양(4배, 색과 무늬의 기준).`,
+      `모양 그림은 ${shape.image.width}×${shape.image.height}칸이고 관절 칸은 (${shape.pivot.x}, ${shape.pivot.y})입니다. 가이드 칸(#)을 모양 칸 좌표 그대로 적습니다.`,
+      '```', ...rows, '```'
+    ].join('\n'))
+  }
+  const prompt = [
+    `모형 동작 「${settings.request.name}」에서 짧아 보이거나 다른 면이 보이는 부위의 새 모양을 그립니다. 그림 AI로 컷을 다시 그리지 않고, 아래 모양만 aixel MCP 도구로 칠합니다.`,
+    '모양은 기준 자세의 방향으로 그립니다. 짓기가 컷마다 뼈의 각도만큼 돌리고, 이 묶음의 모든 컷이 이 모양 하나를 같이 씁니다.',
+    '순서:',
+    '1. rig_read에 shapeIds로 모양을 주어 칸 표와 baseHash를 받습니다.',
+    '2. 가이드(#) 안을 기준 모양의 색으로 채우고, 실루엣 바깥 한 줄을 기준 모양의 외곽선 색으로 둡니다. 가이드 밖에 남은 팔다리 칸은 지웁니다. 부위가 든 물건(무기, 도구, 등불 등)은 가이드 밖이어도 지우지 말고, 짧아진 끝(손이 매달리는 곳)을 따라 옮겨 그대로 둡니다. 짧아진 만큼 무늬와 마디를 줄이되, 기준 모양과 같은 부위로 보이게 합니다.',
+    '3. 관절 칸은 비우지 않습니다. 자식 부위(아래팔, 손 등)는 가이드의 먼 끝에 매달립니다.',
+    '4. rig_shape_cells로 칸을 고칩니다. before는 지금 색입니다. 아래 모양 밖은 고치지 않습니다.',
+    '5. 고친 뒤 rig_read로 모양을 다시 보고, 가이드와 맞는지 확인합니다.',
+    '',
+    ...blocks
+  ].join('\n')
+  await writeFile(join(folder, 'prompt.txt'), prompt)
+  return { prompt, images }
+}
+
+function guideRowsFor(cells: Point[], width: number, height: number): string[] {
+  const rows = Array.from({ length: height }, () => Array.from({ length: width }, () => '.'))
+  for (const c of cells) if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height) rows[c.y][c.x] = '#'
+  return rows.map((row) => row.join(''))
+}
+
+/**
+ * Taking a drawing run: only the run's shapes may differ from the draft. They are saved as one edit, then the groups
+ * are attached and built again so every cut shows the new drawing.
+ */
+export async function acceptShortDraw(asset: AssetHandle, stage: StageStore<PixelDocument>, settings: MotionSettings, draft: PixelDocument, document: PixelDocument, parts: string[], runId: string, options: PythonOptions, guard?: () => void): Promise<void> {
+  const allowed = new Set(drawableGroups(settings, draft, parts).map(shortShapeId))
+  const layer = rigOf(draft)
+  const index = draft.layers.indexOf(layer)
+  const after = document.layers[index]
+  if (after?.kind !== 'rig-part' || after.id !== layer.id) throw new Error('새 모양을 넣을 리그 레이어가 없습니다.')
+  const shapes = layer.shapes.map((s) => allowed.has(s.id) ? after.shapes.find((t) => t.id === s.id) ?? s : s)
+  const expected: PixelDocument = { ...draft, layers: draft.layers.map((item, i) => i === index ? { ...layer, shapes } : item) }
+  if (documentHash(expected) !== documentHash(document)) throw new Error('새 모양 밖의 작업본이 바뀌어 결과를 넣지 않았습니다.')
+  if (documentHash(document) === documentHash(draft)) return
+  guard?.()
+  await stage.saveEdit({
+    author: `run:${runId}`, reason: 'AI가 새로 그릴 모양을 그림', baseHash: documentHash(draft),
+    changes: [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: after as unknown as JsonValue }], guard
+  })
+  await attachShortIn(asset, stage, options, { author: `run:${runId}`, reason: '그린 새 모양으로 컷 다시 짓기' })
+}
