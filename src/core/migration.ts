@@ -8,7 +8,7 @@ import { basename, join, relative, resolve, sep } from 'node:path'
 import type {
   MigrationBundle, MigrationCheck, MigrationCheckResult, MigrationCheckSite, MigrationCommandResult, MigrationCompareRequest,
   MigrationComparison, MigrationDeferReason, MigrationDeferred, MigrationEntryRequest, MigrationEntrySource, MigrationExistingOwner,
-  MigrationHold, MigrationPlannedCheck, MigrationPrepared, MigrationPreparedHead, MigrationPrepareRequest, MigrationPublishRequest,
+  MigrationBasis, MigrationHold, MigrationPlannedCheck, MigrationPrepared, MigrationPreparedHead, MigrationPrepareRequest, MigrationPublishRequest,
   MigrationReleaseRequest, MigrationSurveyRequest, MigrationSurveyResult
 } from '../shared/migration'
 import { MIGRATION_DRAFT_MARKER } from '../shared/migration'
@@ -25,6 +25,7 @@ import {
   buildGameCharacter, compareCharacterBundle, countDifferentCells, findRegisteredDir, LOCK_FILE, MigrationDeferred as Deferred,
   readGameCharacter, type GameCharacterRead, type GameCharacterSource, type MigrationDifference
 } from './migrate'
+import { buildGameKind, compareKindBundle, findMaterial, isMigratedKind, readGameKind, type KindFinding, type KindRead } from './migrateKinds'
 import { buildPartrig, comparePartrig, partrigFiles, type PartrigSource } from './migratePartrig'
 import { readHold, writeHold } from './migrationHold'
 import { StageStore } from './stage'
@@ -89,12 +90,12 @@ function characterChecks(read: GameCharacterRead): MigrationPlannedCheck[] {
   const where = read.registeredDir ?? slash(relative(read.game, join(read.makeDir, '04-touch')))
   const out: MigrationPlannedCheck[] = []
   for (const motion of read.motions) {
-    const sheet = read.registeredDir === null ? `${where}/base.png` : `${where}/${motion.name}.png`
+    const sheet = motion.source ?? (read.registeredDir === null ? `${where}/base.png` : `${where}/${motion.name}.png`)
     const site: MigrationCheckSite = { originalPath: sheet, motion: motion.name }
     for (const check of ['canvas', 'cut-count', 'pixels'] as const) out.push({ check, site })
     if (read.registeredDir !== null) for (const check of ['durations', 'loop'] as const) out.push({ check, site })
     // Labels after the first are hand edits; the 06 rig's Aseprite file is checked part by part.
-    for (const label of (read.checked.get(motion.name) ?? []).slice(1)) {
+    for (const label of (read.checked.get(motion.name) ?? []).slice(1).filter((label) => label !== motion.source)) {
       out.push({ check: label.endsWith(`06-parts/${read.name}.aseprite`) ? 'rig-parts' : 'pixels', site: { originalPath: label, motion: motion.name } })
     }
   }
@@ -120,6 +121,13 @@ function characterSource(read: GameCharacterRead, originalPath: string, makerDir
   }
 }
 
+/** Sheet and hand edit of each motion that disagree: the person picks the last valid one on 「다시 조사」. */
+function characterDiffers(read: GameCharacterRead): MigrationDeferred {
+  const candidates = [...new Set(read.differences.flatMap((d) => [read.checked.get(d.motion)?.[0] ?? '', d.against]).filter(Boolean))]
+  return deferred('prepare', 'comparison-differs', `게임 그림과 마지막 손수정본이 다릅니다.\n${differencesText(read.differences)}`,
+    '게임 PNG와 손수정본 중 마지막으로 맞는 쪽을 골라 「다시 조사」를 누르세요.', candidates)
+}
+
 function differencesText(differences: MigrationDifference[]): string {
   return differences.slice(0, 20).map((d) => `${d.motion}${d.frame === null ? '' : ` ${d.frame}번째 컷`} · ${d.against}: ${d.text}`).join('\n') +
     (differences.length > 20 ? `\n외 ${differences.length - 20}곳` : '')
@@ -134,11 +142,44 @@ async function surveyCharacter(source: GameCharacterSource, originalPath: string
     return { failed: errorText(error) }
   }
   const entry = characterSource(read, originalPath, makerDir)
-  if (read.differences.length) {
-    return { source: entry, status: deferred('prepare', 'comparison-differs', `게임 그림과 마지막 손수정본이 다릅니다.\n${differencesText(read.differences)}`,
-      '손수정 Aseprite와 게임 PNG 중 맞는 쪽으로 맞춘 뒤 「다시 조사」를 누르세요.') }
-  }
+  if (read.differences.length) return { source: entry, status: characterDiffers(read) }
   return { source: entry, status: { state: 'pending' } }
+}
+
+function kindSource(read: KindRead): MigrationEntrySource {
+  return {
+    originalPath: read.registeredDir, kind: read.kind, name: read.name, references: read.references, files: read.files, absentPaths: [],
+    destination: { mode: 'registered', registeredDir: read.registeredDir, makerDir: read.makeDir },
+    basis: {
+      checks: read.checks,
+      inputs: [
+        { purpose: 'registered', paths: [read.registeredDir], reason: '게임이 읽는 등록 폴더' },
+        ...(read.makeDir ? [{ purpose: 'last-edit' as const, paths: [read.makeDir], reason: '제작 설정과 마지막 손질본' }] : [])
+      ],
+      evidence: ['status.json', 'decisions.json'].map((file) => `${read.makeDir}/${file}`).filter((path) => read.files[path] !== undefined)
+    }
+  }
+}
+
+function kindDiffers(read: KindRead): MigrationDeferred {
+  return deferred('prepare', 'comparison-differs', `등록 그림과 마지막 손질본이 다릅니다.\n${read.differences.slice(0, 20).map((d) => `${d.site.originalPath}: ${d.message}`).join('\n')}`,
+    '등록 그림과 손질본 중 맞는 쪽을 고친 뒤 「다시 조사」를 누르거나, 등록 그림을 마지막 손질본으로 골라 주세요.', read.candidates)
+}
+
+async function surveyKind(game: string, dir: string, kind: MigrationEntrySource['kind'], name: string, make: string | null): Promise<SurveyEntry> {
+  const makeDir = make && `art/make/${make}`
+  const blank = blankSource(dir, kind, name, { mode: 'registered', registeredDir: dir, makerDir: makeDir })
+  if (!makeDir || !(await exists(join(game, makeDir, 'spec.json')))) {
+    return { source: { ...blank, absentPaths: [`art/make/${make ?? name}/spec.json`] },
+      status: deferred('prepare', 'missing-source', '제작 설정(spec.json)이 없어 시점과 설정을 알 수 없습니다', '제작 폴더를 사본에 되살린 뒤 「다시 조사」를 누르세요.') }
+  }
+  try {
+    const read = await readGameKind(game, dir, makeDir)
+    return { source: kindSource(read), status: read.differences.length ? kindDiffers(read) : { state: 'pending' } }
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error) throw error
+    return { source: blank, status: deferred('prepare', 'unreadable-source', errorText(error), '읽지 못한 값을 고친 뒤 「다시 조사」를 누르세요.') }
+  }
 }
 
 function blankSource(originalPath: string, kind: MigrationEntrySource['kind'], name: string, destination: MigrationEntrySource['destination']): MigrationEntrySource {
@@ -173,7 +214,11 @@ async function surveyGame(game: string): Promise<MigrationSurveyResult> {
     const owner = await existingOwner(game, make, dir)
     const makeName = make ?? name
     if (owner) {
-      entries.push({ source: blankSource(dir, kind === 'character' ? 'character' : 'prop', makeName, { mode: 'registered', registeredDir: dir, makerDir: make && `art/make/${make}` }), status: { state: 'managed', owner } })
+      entries.push({ source: blankSource(dir, kind === 'character' || isMigratedKind(kind) ? kind : 'prop', makeName, { mode: 'registered', registeredDir: dir, makerDir: make && `art/make/${make}` }), status: { state: 'managed', owner } })
+      continue
+    }
+    if (isMigratedKind(kind)) {
+      entries.push(await surveyKind(game, dir, kind, makeName, make))
       continue
     }
     if (kind !== 'character') {
@@ -201,6 +246,11 @@ async function surveyGame(game: string): Promise<MigrationSurveyResult> {
     const owner = await existingOwner(game, make, null)
     if (owner) {
       entries.push({ source: blankSource(makeDir, 'character', make, { mode: 'draft', makerDir: makeDir }), status: { state: 'managed', owner } })
+      continue
+    }
+    if (typeof spec?.kind === 'string' && spec.kind !== 'character') {
+      entries.push({ source: blankSource(makeDir, isMigratedKind(spec.kind) ? spec.kind : 'prop', make, { mode: 'draft', makerDir: makeDir }),
+        status: deferred('prepare', 'unsupported-data', `등록하지 않은 ${spec.kind} 제작 폴더는 옮기지 않습니다`, 'game-workbench에서 등록한 뒤 「다시 조사」를 누르세요.') })
       continue
     }
     if (!(await exists(join(game, makeDir, '04-touch', 'base.png')))) {
@@ -324,10 +374,13 @@ async function headsOf(asset: AssetHandle): Promise<MigrationPreparedHead[]> {
 
 const headText = (head: MigrationPreparedHead): string => head.state === 'confirmed' ? `${head.stageId} v${head.version}` : `${head.stageId} 작업본`
 
-type SourceRead = { kind: 'character'; read: GameCharacterRead } | { kind: 'partrig'; source: PartrigSource }
+type SourceRead = { kind: 'character'; read: GameCharacterRead } | { kind: 'partrig'; source: PartrigSource } | { kind: 'kind'; read: KindRead }
+
+const changedFiles = (now: Record<string, string>, then: Record<string, string>): string[] =>
+  Object.keys({ ...now, ...then }).filter((key) => now[key] !== then[key]).sort()
 
 /** Reads the entry's sources again and checks they are the bytes the survey recorded. */
-async function readSource(request: MigrationEntryRequest): Promise<{ read: SourceRead } | { changed: string[] }> {
+async function readSource(request: MigrationEntryRequest, lastEdit?: string): Promise<{ read: SourceRead } | { changed: string[] }> {
   const root = await realpath(resolve(request.sourceRoot))
   const { source } = request
   if (source.destination.mode === 'rehearsal') {
@@ -337,39 +390,99 @@ async function readSource(request: MigrationEntryRequest): Promise<{ read: Sourc
     if (!sameHashes(now, source.files)) return { changed: Object.keys({ ...now, ...source.files }).filter((key) => now[key] !== source.files[key]).sort() }
     return { read: { kind: 'partrig', source: found } }
   }
+  if (isMigratedKind(source.kind) && source.destination.mode === 'registered') {
+    const read = await readGameKind(root, source.destination.registeredDir, source.destination.makerDir, { lastEdit })
+    if (!sameHashes(read.files, source.files)) return { changed: changedFiles(read.files, source.files) }
+    return { read: { kind: 'kind', read } }
+  }
   const from: GameCharacterSource = source.destination.mode === 'registered'
     ? { kind: 'registered', game: root, name: source.name, registeredDir: source.destination.registeredDir }
     : { kind: 'draft', game: root, name: source.name }
-  const read = await readGameCharacter(from)
-  if (!sameHashes(read.files, source.files)) return { changed: Object.keys({ ...read.files, ...source.files }).filter((key) => read.files[key] !== source.files[key]).sort() }
+  const read = await readGameCharacter(from, { lastEdit })
+  if (!sameHashes(read.files, source.files)) return { changed: changedFiles(read.files, source.files) }
   return { read: { kind: 'character', read } }
 }
 
-async function writeComparisonBundle(lib: Library, asset: AssetHandle, hold: MigrationHold): Promise<MigrationBundle> {
+/** Where the Python tools are, for the tile kinds' bundle checks (`aixel migration` passes the package root). */
+export interface MigrationRunOptions {
+  resourceRoot?: string
+  pythonPath?: string
+}
+
+async function writeComparisonBundle(lib: Library, asset: AssetHandle, hold: MigrationHold, options: MigrationRunOptions): Promise<MigrationBundle> {
   const dir = join(asset.dir, 'migration', 'bundle')
-  const written = await writeExportBundle(lib, asset.meta.assetId, { migration: { dir, exportVersion: hold.exportVersion } })
+  const written = await writeExportBundle(lib, asset.meta.assetId, { ...options, migration: { dir, exportVersion: hold.exportVersion } })
   if (!written.unrecorded) throw new Error('비교용 묶음의 기록을 남기지 못했습니다')
   await writeJsonAtomic(pendingNote(asset.dir), { stageDir: slash(relative(asset.dir, written.unrecorded.stageDir)), pending: written.unrecorded.pending })
   return { dir: bundleDir(asset.meta.assetId), exportVersion: hold.exportVersion, files: await fileHashes(dir) }
 }
 
+/** `migration/choice.json`: the person's hand-edit pick the asset was built from, and the checks that pick leaves. */
+const choicePath = (assetDir: string): string => join(assetDir, 'migration', 'choice.json')
+interface Choice { lastEdit: string; basis: MigrationBasis }
+const readChoice = async (assetDir: string): Promise<Choice | null> => (await jsonOrNull(choicePath(assetDir))) as Choice | null // written by prepare below
+
 async function prepared(lib: Library, asset: AssetHandle, registered: boolean): Promise<MigrationPrepared> {
   const dir = join(asset.dir, 'migration', 'bundle')
   const hold = await readHold(asset.dir)
+  const choice = await readChoice(asset.dir)
   return {
     preparedAt: new Date().toISOString(),
     heads: await headsOf(asset),
-    bundle: registered && hold && await exists(join(dir, 'export.json')) ? { dir: bundleDir(asset.meta.assetId), exportVersion: hold.exportVersion, files: await fileHashes(dir) } : null
+    bundle: registered && hold && await exists(join(dir, 'export.json')) ? { dir: bundleDir(asset.meta.assetId), exportVersion: hold.exportVersion, files: await fileHashes(dir) } : null,
+    ...(choice ? { lastEdit: choice.lastEdit, basis: choice.basis } : {})
   }
 }
 
-export async function prepare(request: MigrationPrepareRequest): Promise<MigrationCommandResult<MigrationPrepared>> {
+const isFileError = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error
+
+/** The comparison bundle, or why aixel's own checks refuse the prepared asset (the tile kinds run their 05 checks). */
+async function bundleOrWhy(lib: Library, asset: AssetHandle, hold: MigrationHold, options: MigrationRunOptions): Promise<MigrationDeferred | null> {
+  try {
+    await writeComparisonBundle(lib, asset, hold, options)
+    return null
+  } catch (error) {
+    if (isFileError(error)) throw error
+    return deferred('prepare', 'unsupported-data', `옮긴 에셋의 비교용 묶음을 만들지 못했습니다: ${errorText(error)}`, 'aixel에서 그 까닭을 고친 뒤 「다시 조사」를 누르세요.')
+  }
+}
+
+/** The library assets a tileset's sides name by make name, or the first one this library does not have yet. */
+async function tileMaterials(lib: Library, read: KindRead, root: string, planId: string): Promise<{ found: Partial<Record<'upper' | 'lower', AssetHandle>> } | { missing: string }> {
+  const found: Partial<Record<'upper' | 'lower', AssetHandle>> = {}
+  if (read.data.kind !== 'tileset') return { found }
+  for (const slot of ['upper', 'lower'] as const) {
+    const side = read.data.sides[slot]
+    if (side.source !== 'make') continue
+    const material = await findMaterial(lib, root, side.name, planId)
+    if (!material) return { missing: side.name }
+    found[slot] = material
+  }
+  return { found }
+}
+
+/** Checks the pick names one of the candidates a plain read offers. Null when it does. */
+async function badPick(request: MigrationEntryRequest, lastEdit: string): Promise<MigrationCommandResult<MigrationPrepared> | null> {
+  const plain = await readSource(request)
+  if ('changed' in plain) return null
+  const candidates = plain.read.kind === 'character' ? characterDiffers(plain.read.read).candidates ?? []
+    : plain.read.kind === 'kind' ? plain.read.read.candidates : []
+  if (!candidates.includes(lastEdit)) {
+    return defer('prepare', 'ambiguous-source', `고른 손질본 ${lastEdit}은 이 항목의 후보가 아닙니다`, '후보 가운데 하나를 골라 「다시 조사」를 누르세요.', candidates)
+  }
+  // Kinds keep their registered pictures: a hand edit that differs from them would need new registered bytes.
+  const registered = plain.read.kind === 'kind' ? plain.read.read.registeredDir : null
+  if (registered !== null && !(lastEdit.startsWith(`${registered}/`) && lastEdit.endsWith('.png'))) {
+    return defer('prepare', 'unsupported-data', '소품, 재질, 타일셋은 등록 그림을 마지막 손질본으로 고를 때만 옮깁니다', `손질본을 게임에 다시 등록하거나 ${registered}의 PNG를 골라 「다시 조사」를 누르세요.`)
+  }
+  return null
+}
+
+export async function prepare(request: MigrationPrepareRequest, options: MigrationRunOptions = {}): Promise<MigrationCommandResult<MigrationPrepared>> {
   const lib = await library(request.library)
   const { assetId, planId, entryId } = request
   if (!/^[0-9a-f-]{36}$/.test(assetId)) throw new Error(`예약한 에셋 ID가 UUID가 아닙니다: ${assetId}`)
-  if (request.recheck?.lastEdit) {
-    return defer('prepare', 'unsupported-data', '손질본을 골라 다시 준비하는 길은 아직 없습니다', '손질본 하나만 남긴 뒤 「다시 조사」를 누르세요.')
-  }
+  const lastEdit = request.recheck?.lastEdit
   const registered = request.source.destination.mode === 'registered'
   const dir = libraryPaths.asset(lib.root, assetId)
   // A stop while the staged folder was being filled leaves it hidden; it never became the asset.
@@ -378,6 +491,9 @@ export async function prepare(request: MigrationPrepareRequest): Promise<Migrati
     const hold = await readHold(dir)
     if (!hold || hold.planId !== planId || hold.entryId !== entryId) {
       return defer('prepare', 'target-conflict', `예약한 ID ${assetId}에 이 항목이 만들지 않은 에셋이 있습니다`, '계획에서 이 항목의 예약 ID를 지우고 「다시 조사」를 누르세요.')
+    }
+    if (lastEdit && (await readChoice(dir))?.lastEdit !== lastEdit) {
+      return defer('prepare', 'prepared-changed', `이 에셋은 다른 손질본 기준으로 준비했습니다. ${lastEdit} 기준으로 다시 만들지 않습니다`, '이 항목의 이전을 그만두고 다시 조사하세요.')
     }
     const asset = await openAsset(lib, assetId)
     if (hold.state === 'deferred') {
@@ -388,47 +504,68 @@ export async function prepare(request: MigrationPrepareRequest): Promise<Migrati
       }
     }
     const bundle = join(dir, 'migration', 'bundle')
-    if (registered && (hold.state !== 'prepared' || !(await exists(join(bundle, 'export.json'))))) await writeComparisonBundle(lib, asset, hold)
+    if (registered && (hold.state !== 'prepared' || !(await exists(join(bundle, 'export.json'))))) {
+      const why = await bundleOrWhy(lib, asset, hold, options)
+      if (why) return { ok: false, deferred: why }
+    }
     if (hold.state !== 'prepared') await writeHold(dir, { ...hold, state: 'prepared' })
     return ok(await prepared(lib, asset, registered))
   }
-  const source = await readSource(request)
+  if (lastEdit) {
+    const bad = await badPick(request, lastEdit)
+    if (bad) return bad
+  }
+  const source = await readSource(request, lastEdit)
   if ('changed' in source) {
     return defer('prepare', 'source-changed', `조사한 뒤 원본이 바뀌었습니다: ${source.changed.slice(0, 10).join(', ')}`, '바뀐 것이 맞으면 「다시 조사」를 누르세요.', source.changed)
   }
-  const hold: MigrationHold = { planId, entryId, sourceRoot: await realpath(resolve(request.sourceRoot)), state: 'preparing', heldAt: new Date().toISOString(), exportVersion: 1 }
+  const root = await realpath(resolve(request.sourceRoot))
+  const hold: MigrationHold = { planId, entryId, sourceRoot: root, state: 'preparing', heldAt: new Date().toISOString(), exportVersion: 1 }
   const reserved = { assetId, migration: hold }
+  let basis: MigrationBasis | null = null
   try {
     if (source.read.kind === 'partrig') await buildPartrig(lib, source.read.source, reserved)
-    else {
-      if (source.read.read.differences.length) {
-        return defer('prepare', 'comparison-differs', `게임 그림과 마지막 손수정본이 다릅니다.\n${differencesText(source.read.read.differences)}`, '손수정 Aseprite와 게임 PNG 중 맞는 쪽으로 맞춘 뒤 「다시 조사」를 누르세요.')
+    else if (source.read.kind === 'kind') {
+      const { read } = source.read
+      if (read.differences.length) return { ok: false, deferred: kindDiffers(read) }
+      const materials = await tileMaterials(lib, read, root, planId)
+      if ('missing' in materials) {
+        return defer('prepare', 'missing-source', `타일셋이 쓰는 재질 「${materials.missing}」이 아직 이 라이브러리에 없습니다`, '그 재질 항목을 먼저 준비한 뒤 「다시 조사」를 누르세요.')
       }
+      await buildGameKind(lib, read, materials.found, { reserved })
+      basis = kindSource(read).basis
+    } else {
+      const { read } = source.read
+      if (read.differences.length) return { ok: false, deferred: characterDiffers(read) }
       // The library's one game profile is linked, as `aixel migrate` does; several profiles stop with a reason.
-      await buildGameCharacter(lib, source.read.read, { reserved })
+      await buildGameCharacter(lib, read, { reserved })
+      const { destination } = request.source
+      basis = characterSource(read, request.source.originalPath, destination.mode === 'registered' ? destination.makerDir : null).basis
     }
   } catch (error) {
     if (error instanceof Deferred) {
       return defer('prepare', 'comparison-differs', `옮긴 결과가 마지막 손수정본과 다릅니다.\n${differencesText(error.differences)}`, '손수정본과 맞지 않는 부위·컷을 고친 뒤 「다시 조사」를 누르세요.')
     }
     // A file system error (ENOENT, ENOSPC…) can be tried again as it is; anything else is a value the conversion cannot hold.
-    if (typeof error === 'object' && error !== null && 'code' in error) throw error
+    if (isFileError(error)) throw error
     return defer('prepare', 'unsupported-data', `옮길 수 없는 값이 있습니다: ${errorText(error)}`, '원본에서 그 값을 고친 뒤 「다시 조사」를 누르세요.')
   }
+  if (lastEdit && basis) {
+    await mkdir(join(dir, 'migration'), { recursive: true })
+    await writeJsonAtomic(choicePath(dir), { lastEdit, basis } satisfies Choice)
+  }
   const asset = await openAsset(lib, assetId)
-  if (registered) await writeComparisonBundle(lib, asset, hold)
+  if (registered) {
+    const why = await bundleOrWhy(lib, asset, hold, options)
+    if (why) return { ok: false, deferred: why }
+  }
   await writeHold(dir, { ...hold, state: 'prepared' })
   return ok(await prepared(lib, asset, registered))
 }
 
 // ── 비교 ──────────────────────────────────────────────
 
-interface Found {
-  check: MigrationCheck
-  site: MigrationCheckSite
-  message: string
-  changedCells?: number
-}
+type Found = KindFinding
 
 /** The check a difference line answers, from its words (the M3/M5 comparisons say it in text). */
 function foundOf(d: MigrationDifference, originalPath: string): Found {
@@ -478,7 +615,8 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
   if (request.prepared.bundle && !sameHashes(await fileHashes(bundlePath).catch(() => ({})), request.prepared.bundle.files)) {
     return defer('compare', 'prepared-changed', '비교용 묶음이 준비한 때와 다릅니다', '「다시 조사」로 묶음을 다시 만드세요.')
   }
-  const source = await readSource(request)
+  const choice = await readChoice(dir)
+  const source = await readSource(request, choice?.lastEdit)
   if ('changed' in source) {
     return defer('compare', 'source-changed', `조사한 뒤 원본이 바뀌었습니다: ${source.changed.slice(0, 10).join(', ')}`, '바뀐 것이 맞으면 「다시 조사」를 누르세요.', source.changed)
   }
@@ -486,6 +624,15 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
   if (source.read.kind === 'partrig') {
     const against = `${request.source.originalPath}/${source.read.source.against}`
     for (const d of await comparePartrig(asset, source.read.source)) found.push(foundOf(d, against))
+  } else if (source.read.kind === 'kind') {
+    const { read } = source.read
+    found.push(...read.differences)
+    const materials = await tileMaterials(lib, read, await realpath(resolve(request.sourceRoot)), request.planId)
+    if (!request.prepared.bundle) found.push({ check: 'pixels', site: { originalPath: read.registeredDir }, message: '비교용 묶음이 없습니다' })
+    else {
+      const exportJson = await readJson(join(bundlePath, 'export.json')) as ExportJson
+      found.push(...await compareKindBundle(read, bundlePath, exportJson, 'found' in materials ? materials.found : {}))
+    }
   } else {
     const { read } = source.read
     const where = read.registeredDir
@@ -494,14 +641,14 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
       for (const d of await compareDraft(asset, read)) found.push(foundOf(d, d.against))
     } else if (request.prepared.bundle) {
       const exportJson = await readJson(join(bundlePath, 'export.json')) as ExportJson
-      for (const d of await compareCharacterBundle(read, bundlePath, exportJson)) found.push(foundOf(d, `${where}/${d.motion}.png`))
+      for (const d of await compareCharacterBundle(read, bundlePath, exportJson)) found.push(foundOf(d, read.motions.find((m) => m.name === d.motion)?.source ?? `${where}/${d.motion}.png`))
     } else {
       found.push({ check: 'pixels', site: { originalPath: where }, message: '비교용 묶음이 없습니다' })
     }
     // The rig composite and parts were compared with the hand edit while preparing (it refuses to build otherwise),
     // from these same source bytes.
   }
-  return ok({ checkedAt: new Date().toISOString(), prepared: { heads, bundleFiles: request.prepared.bundle?.files ?? null }, results: judge(request.source.basis.checks, found) })
+  return ok({ checkedAt: new Date().toISOString(), prepared: { heads, bundleFiles: request.prepared.bundle?.files ?? null }, results: judge(choice?.basis.checks ?? request.source.basis.checks, found) })
 }
 
 // ── 발행과 풀기 ─────────────────────────────────────────
@@ -566,10 +713,10 @@ export async function release(request: MigrationReleaseRequest): Promise<Migrati
 }
 
 /** `aixel migration <command>`: reads the request file and answers with a MigrationCommandResult. */
-export async function runMigrationCommand(command: string, requestJson: unknown): Promise<MigrationCommandResult<unknown>> {
+export async function runMigrationCommand(command: string, requestJson: unknown, options: MigrationRunOptions = {}): Promise<MigrationCommandResult<unknown>> {
   switch (command) {
     case 'survey': return survey(requestJson as MigrationSurveyRequest)
-    case 'prepare': return prepare(requestJson as MigrationPrepareRequest)
+    case 'prepare': return prepare(requestJson as MigrationPrepareRequest, options)
     case 'compare': return compare(requestJson as MigrationCompareRequest)
     case 'publish': return publish(requestJson as MigrationPublishRequest)
     case 'release': return release(requestJson as MigrationReleaseRequest)

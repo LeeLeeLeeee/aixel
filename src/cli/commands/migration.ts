@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { MIGRATION_COMMANDS, runMigrationCommand } from '../../core/migration'
 
 /**
@@ -15,7 +15,9 @@ export async function runMigration(positional: string[], options: Record<string,
   const target = request.library as { root?: unknown } | undefined
   if (!target || resolve(String(target.root)) !== resolve(library)) throw new Error('요청의 library.root가 명령의 라이브러리와 다릅니다')
   try {
-    const result = await runMigrationCommand(command, request)
+    // The tile kinds' bundle checks run the package's Python tools: out/main/cli.js → the package root.
+    const resourceRoot = resolve(options.resources ?? resolve(dirname(process.argv[1] ?? '.'), '..', '..'))
+    const result = await runMigrationCommand(command, request, { resourceRoot, pythonPath: options.python ?? 'python3' })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) {
     console.log(JSON.stringify({ ok: false, failed: error instanceof Error ? error.message : String(error) }, null, 2))

@@ -106,6 +106,8 @@ export interface GameMotion {
   frames: Rgba[]
   /** The hand edit's times, used by the document when the game leaves `durations` out. */
   editDurations?: number[]
+  /** M7a: the hand edit the person picked over the registered sheet (`recheck.lastEdit`); `frames` are its cuts. */
+  source?: string
 }
 
 interface HandEdit {
@@ -206,7 +208,7 @@ export interface GameCharacterRead {
 }
 
 /** Reads a character from the game copy and compares it with its last hand edits. Writes nothing. */
-export async function readGameCharacter(source: GameCharacterSource): Promise<GameCharacterRead> {
+export async function readGameCharacter(source: GameCharacterSource, options: { lastEdit?: string } = {}): Promise<GameCharacterRead> {
   const { game, name } = source
   const makeDir = join(game, 'art', 'make', name)
   // Registered folder path → SHA-256 of the bytes this read used: the lock's base for the files the bundle uses.
@@ -244,9 +246,24 @@ export async function readGameCharacter(source: GameCharacterSource): Promise<Ga
       notes.push(`${motion.name}: 손수정 Aseprite 파일이 없어 게임 PNG와만 비교했습니다`)
       continue
     }
-    checked.get(motion.name)?.push(edit.label)
-    differences.push(...compareHandEdit(motion, edit))
     motion.editDurations = edit.durations
+    const found = compareHandEdit(motion, edit)
+    const sheet = checked.get(motion.name)?.[0]
+    // The person's pick on 「다시 조사」: the registered sheet over a stale hand edit, or the hand edit over the sheet.
+    if (found.length && options.lastEdit === sheet) {
+      notes.push(`${motion.name}: ${sheet}을 마지막 손질본으로 골라 ${edit.label}와 견주지 않았습니다`)
+      continue
+    }
+    checked.get(motion.name)?.push(edit.label)
+    if (found.length && options.lastEdit === edit.label && edit.frames.every((f) => f.width === motion.width && f.height === motion.height)) {
+      notes.push(`${motion.name}: ${edit.label}을 마지막 손질본으로 골라 그 컷 ${edit.frames.length}장으로 옮겼습니다. 게임의 ${sheet}과는 다릅니다`)
+      motion.frames = edit.frames
+      motion.count = edit.frames.length
+      if (motion.durations) motion.durations = edit.durations
+      motion.source = edit.label
+      continue
+    }
+    differences.push(...found)
   }
 
   const carried = registeredDir === null ? new Map<string, Buffer>() : await readCarriedFiles(dir, registeredDir, motions, seen)
@@ -628,7 +645,7 @@ async function readGameRig(dir: string, seen: Map<string, string>): Promise<Asse
   return { body, weaponPart, hasPartRig: slots.some((s) => typeof s.part === 'string') }
 }
 
-function crop(src: Rgba, x0: number, y0: number, width: number, height: number): Rgba {
+export function crop(src: Rgba, x0: number, y0: number, width: number, height: number): Rgba {
   const out = blankImage(width, height)
   for (let y = 0; y < height; y++) {
     const from = ((y0 + y) * src.width + x0) * 4

@@ -148,6 +148,10 @@ export interface MigrationPrepared {
   heads: MigrationPreparedHead[]
   /** Registered entries only. */
   bundle: MigrationBundle | null
+  /** The hand edit the person picked on 「다시 조사」 (`MigrationRecheck.lastEdit`), when the asset was built from that pick. */
+  lastEdit?: string
+  /** With `lastEdit`: the checks and inputs the pick leaves. They replace the survey's `basis` for this entry's comparison. */
+  basis?: MigrationBasis
 }
 
 /**
