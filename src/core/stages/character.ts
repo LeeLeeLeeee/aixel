@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
@@ -96,6 +97,16 @@ export async function directionDefaults(asset: AssetHandle): Promise<DirectionDe
   if (gameId === null) return defaults
   const camera = await readProfile(asset.lib, gameId).then((profile) => profile.camera, () => undefined)
   return camera === undefined ? defaults : { view: defaults.view, camera }
+}
+
+/**
+ * M10f (design 6-6): a part character with a 모형 draws 07 from the confirmed 모형, even when an older 06 is there
+ * (「모형 단계 더하기」 keeps 05 and 06). The stage screen and the run share this answer.
+ */
+export async function directionsModelWhy(ctx: StageContext): Promise<string | null> {
+  const { meta } = ctx.asset
+  if (ctx.id !== DIRECTIONS_STAGE || !meta.mannequin || !meta.partRig) return null
+  return await new StageStore(ctx.asset, MANNEQUIN_STAGE).latestVersion() ? null : '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.'
 }
 
 /** 「방향 그림 더하기」: gives the asset a direction set, so 07 joins its stages after 04 (or 06). */

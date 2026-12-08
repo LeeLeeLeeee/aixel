@@ -17,9 +17,10 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
+import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, isDirectionParts, mannequinProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { drawnPicture, flipNotice } from './directionParts'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { directionInputChange, drawnPicture, flipNotice } from './directionParts'
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
@@ -31,6 +32,7 @@ import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mann
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
+import { readCharacterElevation, saveCharacterElevation } from '../library'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -140,6 +142,15 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
         changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: [], ...(outputChange && { outputChange }),
           asset: { slot: used.slot, source: { name, assetId }, text: `${input.label} 「${name}」 v${used.version} → v${latest.version}` } })
       }
+      continue
+    }
+    // M10f: an 08 compares only its own direction's picture in the two 07 versions.
+    const direction = partsStageDirection(ctx.id)
+    if (direction && used.stageId === DIRECTIONS_STAGE) {
+      const change = await directionInputChange(ctx.asset, direction, used, latest)
+      if (change.same) continue
+      changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: change.cells,
+        ...(change.gone && { note: `새 07 판에는 ${direction} 방향 그림이 없습니다` }) })
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
@@ -282,7 +293,11 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   const template = templateForBody(ctx.asset.meta.partRig)
   if (!template) throw new Error('두발이나 네발 리그만 모형을 씁니다')
   const { camera } = await directionDefaults(ctx.asset)
-  const fit = initialFit(template, defaultView(camera, undefined), await body(ctx.asset, touch))
+  const view = defaultView(camera, undefined)
+  // M10f: the height angle last picked for this game's characters, when there is one (design 6-3).
+  const gameId = ctx.asset.meta.profile?.gameId
+  const picked = gameId ? await readCharacterElevation(ctx.asset.lib, gameId) : null
+  const fit = initialFit(template, picked === null ? view : { ...view, elevation: picked }, await body(ctx.asset, touch))
   const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
   return { ...touch, layers: [...touch.layers, layer] }
 }
@@ -585,14 +600,14 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     } : null,
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
+    sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
     confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
       !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
         duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
           sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked && !confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
-    redoWhy: inputProblem ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
-      missingInput && !ready ? (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && !(await store({ ...ctx, id: MANNEQUIN_STAGE }).latestVersion())
-        ? '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.' : '앞 단계를 먼저 확정해 주세요.') : null),
+    redoWhy: inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+      missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
         lastFinishEdit: ready ? (await lastFinishEdit(ctx, ready))?.reason ?? null : null,
@@ -686,6 +701,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
       ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
       await saveAssetMeta(ctx.asset)
     }
+    // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
+    const gameId = ctx.asset.meta.profile?.gameId
+    const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
+    if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
   })
   return viewStage(ctx)
 }

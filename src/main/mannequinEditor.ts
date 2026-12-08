@@ -1,10 +1,10 @@
 import { writeFile } from 'node:fs/promises'
 import { dialog, ipcMain } from 'electron'
 import type { EditorTarget } from '../shared/editor'
-import { MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, poseValueProblem } from '../shared/mannequin'
+import { defaultView, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, poseValueProblem } from '../shared/mannequin'
 import { MANNEQUIN_IPC, type MannequinEditorAction, type MannequinEditorView, type MannequinPngRequest } from '../shared/mannequinEditor'
 import { openAsset } from '../core/asset'
-import { openLibrary } from '../core/library'
+import { openLibrary, readCharacterElevation } from '../core/library'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../core/methods/pixel/mannequin'
 import { encodePng } from '../core/png'
@@ -37,6 +37,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   const picture = await body(stage.asset, doc)
   const undoId = draft.history.done.at(-1) ?? null
   const last = undoId ? await stage.readEdit(undoId) : null
+  const gameId = stage.asset.meta.profile?.gameId
   return {
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
@@ -44,7 +45,8 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
-    directionSet: stage.asset.meta.directionSet ?? null
+    directionSet: stage.asset.meta.directionSet ?? null,
+    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(stage.asset.meta.directionSet ?? 'quarter', undefined).elevation
   }
 }
 

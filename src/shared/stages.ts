@@ -135,6 +135,8 @@ export interface UpstreamChange {
   changedCells: CellPoint[]
   /** Frame times (ms, in cut order) of the two input versions, when they differ: a new version may change only times. */
   frameTimes?: { before: number[]; after: number[] }
+  /** M10f: said instead of the cell count, e.g. an 08's direction the new 07 no longer draws. */
+  note?: string
 }
 
 /**
@@ -324,6 +326,8 @@ export interface StageView {
   methodScript?: { inputs: { version: number; preview: string | null; panel: unknown }[] }
   assetInputs?: AssetInputView[]
   confirmReason?: { checks: string[]; text: string }
+  /** M10f fix: why the newest version cannot go to the game (a confirmed 07 drawn on a 06 with another picture). */
+  sendWhy?: string | null
   assetId: string
   def: StageDef
   state: StageState

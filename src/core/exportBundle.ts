@@ -16,9 +16,11 @@ import { blankImage, encodePng, paste } from './png'
 import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
 import { StageStore, type VersionFile } from './stage'
+import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
 import type { KindExportFields } from '../shared/kinds'
+import { josa } from '../shared/korean'
 import type { TilesetExportFields } from '../shared/tileKinds'
 
 export const EXPORT_BUNDLE_VERSION = 2
@@ -27,11 +29,34 @@ const PARTS = RIG_STAGES[1]
 /** The stage a character's bundle is made from (06 부위 with a part rig). Kinds use `exportStageOf`, which calls this. */
 export { bundleStage } from './stages/kinds'
 
+/**
+ * The confirmed 07 that goes into a bundle made from `source` (06), or null when there is none or it does not fit.
+ * M10f fix: a 07 fits a 06 it was not drawn on when both 06 draw the same picture (a renamed layer keeps the
+ * directions); what goes in the bundle hangs on this one answer: direction pictures, flips and direction motions.
+ */
 export async function bundleDirections(asset: AssetHandle, source: VersionFile<unknown>) {
-  if (asset.meta.method !== 'pixel') return null
+  return (await directionsLink(asset, source)).directions
+}
+
+/** `directions`: the 07 to bundle. `stale`: why a confirmed 07 no longer fits `source` (its drawn directions named). */
+export async function directionsLink(asset: AssetHandle, source: VersionFile<unknown>): Promise<{ directions: VersionFile<PixelDocument> | null; stale: string | null }> {
+  const none = { directions: null, stale: null }
+  if (asset.meta.method !== 'pixel') return none
   const latest = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
   const input = latest?.inputs[0]
-  return input?.stageId === source.stageId && sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash }) ? latest : null
+  if (!latest || input?.stageId !== source.stageId) return none
+  if (sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) return { directions: latest, stale: null }
+  const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
+  if (used?.documentHash === input.hash) {
+    const [before, after] = await Promise.all([body(asset, used.document), body(asset, source.document as PixelDocument)])
+    if (before.width === after.width && before.height === after.height && !changedCells(before, after).length) return { directions: latest, stale: null }
+  }
+  const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
+  return {
+    directions: null,
+    stale: `06 v${source.version}의 그림이 07 v${latest.version}${josa(latest.version, '이', '가')} 쓴 06 v${input.version}${josa(input.version, '과', '와')} 달라, 07에서 그린 방향(${drawn})과 뒤집기가 맞지 않습니다. ` +
+      '07을 새 06에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.'
+  }
 }
 
 /** `exports/<assetId>/export.json` (export bundle spec v1–v2). */
@@ -177,7 +202,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
-  const directions = kindOut ? null : await bundleDirections(asset, version)
+  const link = kindOut ? { directions: null, stale: null } : await directionsLink(asset, version)
+  if (link.stale) throw new Error(link.stale)
+  const { directions } = link
   if (directions) await writeDirections(asset, out, directions.document)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
@@ -199,6 +226,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     const found = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
     for (const { stage, settings, latest } of found) {
       if (!latest || (settings.of && !motions[settings.of])) continue
+      // M10f fix: a direction's motion goes only with the 07 that drew its direction.
+      if (settings.dir && !(directions?.document.directions?.drawn[settings.dir])) continue
       const { name, loop } = settings.request
       // M10f: a direction's motion is built on that direction's 08, and is old when a newer 08 is confirmed.
       const source = settings.plan.kind !== 'rig' ? baseSource : settings.dir

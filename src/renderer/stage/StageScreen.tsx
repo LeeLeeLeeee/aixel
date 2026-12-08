@@ -306,11 +306,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const startedFrom = stage.draft?.startedFrom ?? null
   const startedPreview = (() => {
     if (!startedFrom) return null
-    const from = stages.find((s) => s.def.id === startedFrom.stageId)
-    const version = from?.versions.find((v) => v.version === startedFrom.version)
-    // An 08 stage starts from one direction of 07: compare with that picture, not 07's first cut.
-    const dir = partsStageDirection(stage.def.id)
-    return (dir && version?.directionPictures?.find((d) => d.direction === dir)?.preview) ?? version?.preview ?? null
+    return inputPreview(stages, stage.def.id, startedFrom.stageId, startedFrom.version)
   })()
   const latest = stage.versions.at(-1) ?? null
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
@@ -905,9 +901,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
-      const from = stages.find((s) => s.def.id === c.stageId)
-      const used = from?.versions.find((v) => v.version === c.used.version)?.preview ?? null
-      const fresh = from?.versions.find((v) => v.version === c.latest.version)?.preview ?? null
+      const used = inputPreview(stages, stage.def.id, c.stageId, c.used.version)
+      const fresh = inputPreview(stages, stage.def.id, c.stageId, c.latest.version)
       const name = p.labels.get(c.stageId) ?? c.stageId
       const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
       return (
@@ -999,7 +994,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const times = frameTimeChange(c)
       return p.graph.method === 'paint' || scene
         ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} 새 판 v${c.latest.version} 비교`
-        : `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
+        : c.note ?? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
@@ -1387,6 +1382,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               why={sendable.exportVersion
                 ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다(게임에 보낸 판 v${sendable.exportVersion}). 내보내기 폴더에 썼고, game-workbench가 가져갈 수 있습니다.`
+                : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
               busy={p.busy}
@@ -1467,6 +1463,14 @@ function AddMannequin(p: { root: string; assetId: string; setMessage: (m: string
       {adding ? ' 더하는 중…' : null}
     </span>
   )
+}
+
+/** An input version's picture; an 08 stage sees its own direction of 07, not 07's first cut (M10f). */
+function inputPreview(stages: StageView[], stageId: string, inputStage: string, version: number): string | null {
+  const found = stages.find((s) => s.def.id === inputStage)?.versions.find((v) => v.version === version)
+  const dir = partsStageDirection(stageId)
+  if (dir && inputStage === DIRECTIONS_STAGE) return found?.directionPictures?.find((d) => d.direction === dir)?.preview ?? null
+  return found?.preview ?? null
 }
 
 /** 방향 그림 3장 · 기준 그림과 나란히: the base is counted apart, as on the result card. */

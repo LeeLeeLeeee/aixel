@@ -9,6 +9,7 @@ import { Vector3 } from 'three'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
 import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
+import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import type { StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -22,7 +23,7 @@ import { encodePng, type Rgba } from '../png'
 import { documentHash, type InputRef } from '../stage'
 import { isPartsStage } from './character'
 import { characterModel } from './modelOffer'
-import { pixelDocument, reference } from './pictures'
+import { changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigChecks, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
@@ -110,6 +111,19 @@ export async function drawnPicture(asset: AssetHandle, doc: PixelDocument, direc
   return renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS)
 }
 
+/**
+ * M10f: how a newer 07 changed one direction's picture. A new 07 that only redrew another direction leaves an 08 as it
+ * is (`same`); otherwise the changed cells, or `gone` when the new 07 no longer draws that direction.
+ */
+export async function directionInputChange(asset: AssetHandle, direction: Direction, used: InputRef, latest: InputRef): Promise<{ same: true } | { same: false; cells: ReturnType<typeof changedCells>; gone: boolean }> {
+  const [before, after] = await Promise.all([readPinned(asset, used), readPinned(asset, latest)])
+  const old = await drawnPicture(asset, before.document as PixelDocument, direction)
+  const fresh = await drawnPicture(asset, after.document as PixelDocument, direction).catch(() => null)
+  if (!fresh) return { same: false, cells: changedCells(old, { width: old.width, height: old.height, data: new Uint8Array(old.data.length) }), gone: true }
+  const cells = changedCells(old, fresh)
+  return cells.length ? { same: false, cells, gone: false } : { same: true }
+}
+
 /** An 08 stage's inputs: the direction's 07 picture and the 모형 turned to it. */
 export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[], direction: Direction) {
   const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
@@ -190,18 +204,18 @@ const HELD = /weapon|sword|blade|dagger|axe|pick|spear|staff|bow|club|hammer|mac
 
 /**
  * 「w를 e에서 뒤집으면 칼이 반대 손으로 갑니다」 (design 6-6, 알림): the game mirrors flipped directions, so a held
- * item changes hands there. Only when the confirmed 06 has an `equip` part or a part named like a held item.
+ * item changes hands there. Said for every flip, since an item may be drawn on the arm itself; the confirmed 06's
+ * `equip` part, or a part named like a held item, gives the item's name. Never blocks.
  */
 export async function flipNotice(asset: AssetHandle, doc: PixelDocument, inputs: InputRef[]): Promise<StageCheck | null> {
   const flips = Object.entries(doc.directions?.flip ?? {}) as [Direction, Direction][]
+  if (!flips.length) return null
   const partsRef = inputs.find(({ stageId }) => isPartsStage(stageId))
-  if (!flips.length || !partsRef) return null
-  const layer = rigLayer((await readPinned(asset, partsRef)).document)
-  const held = layer?.parts.filter(({ id, name, role }) => role === 'equip' || (role !== 'fx' && HELD.test(`${id} ${name}`))) ?? []
-  if (!held.length) return null
-  const item = held[0].name || held[0].id
+  const layer = partsRef ? rigLayer((await readPinned(asset, partsRef)).document) : null
+  const held = layer?.parts.find(({ id, name, role }) => role === 'equip' || (role !== 'fx' && HELD.test(`${id} ${name}`)))
+  const item = held ? `${held.name || held.id}${wordJosa(held.name || held.id, '이', '가')}` : '든 물건과 쓰는 손이'
   return {
-    ...rigCheck('flipHand', false, `${flips.map(([to, from]) => `${to}를 ${from}에서 뒤집으면 ${item}이 반대 손으로 갑니다`).join('. ')}. 무기 손이 중요하면 그 방향을 따로 그리세요.`),
+    ...rigCheck('flipHand', false, `${flips.map(([to, from]) => `${DIRECTION_WORDS[to]}(${to})${wordJosa(DIRECTION_WORDS[to], '은', '는')} ${DIRECTION_WORDS[from]}(${from}) 그림을 뒤집으므로 ${item} 반대 손으로 갑니다`).join('. ')}. 손이 중요하면 그 방향을 따로 그리세요.`),
     amount: `뒤집기 ${flips.length}개`
   }
 }

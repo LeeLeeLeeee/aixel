@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Matrix4, Vector3, type Object3D } from 'three'
 import type { EditorTarget } from '../../shared/editor'
 import {
-  defaultView, DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
+  DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
@@ -442,7 +442,7 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
         </div>
         {view?.directionSet ? (
           <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
-            defaultElevation={defaultView(view.directionSet, undefined).elevation} onPreview={setPreview} onPick={commit} />
+            defaultElevation={view.defaultElevation} onPreview={setPreview} onPick={commit} />
         ) : null}
       </> : null}
     </>

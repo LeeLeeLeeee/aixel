@@ -25,6 +25,8 @@ export interface MannequinEditorView {
   lastEdit: { reason: string; author: string } | null
   /** M10f: the character's direction set, when it draws more directions (the height angle is picked for them). */
   directionSet: 'top-down' | 'quarter' | null
+  /** M10f: the 「기본」 height angle: the one last picked for this game's characters, else the direction set's. */
+  defaultElevation: number
 }
 
 export type MannequinEditorAction =

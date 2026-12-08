@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS } from '../../shared/tileKinds'
-import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset } from '../asset'
@@ -21,8 +21,8 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
-import { CLEAN, DESIGN, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
-import { runDirectionParts } from './directionParts'
+import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
@@ -181,6 +181,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   }
   await ensureDesign(ctx)
   await ensureTouch(ctx)
+  const modelWhy = task.kind === 'check' ? null : await directionsModelWhy(ctx)
+  if (modelWhy) throw new Error(modelWhy)
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
   const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
@@ -206,10 +208,14 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     if (!freshInput && ctx.id !== DESIGN) {
       const restart = await selectedRestartInput(ctx, old, latestAtStart)
       if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')
-      if (!restart && old?.inputs.some((input) => {
+      const direction = partsStageDirection(ctx.id)
+      for (const input of restart ? [] : old?.inputs ?? []) {
         const latest = latestAtStart.find((latest) => inputKey(latest) === inputKey(input))
-        return latest && latest.version > input.version && !old.kept?.some((kept) => hashJson(kept) === hashJson(latest))
-      })) throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
+        if (!latest || latest.version <= input.version || old?.kept?.some((kept) => hashJson(kept) === hashJson(latest))) continue
+        // M10f: a new 07 that left this 08's direction as it was does not hold the 08 up.
+        if (direction && input.stageId === DIRECTIONS_STAGE && (await directionInputChange(ctx.asset, direction, input, latest)).same) continue
+        throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
+      }
     }
     const reason = redo?.reason?.trim() ?? ''
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')

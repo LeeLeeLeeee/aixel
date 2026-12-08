@@ -5,22 +5,24 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { writeExportBundle } from '../../src/core/exportBundle'
-import { createLibrary, openLibrary, type Library } from '../../src/core/library'
+import { createLibrary, openLibrary, readCharacterElevation, saveCharacterElevation, type Library } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import type { InputRef } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { directionTargets, nearSides } from '../../src/core/stages/directionParts'
+import { directionTargets, flipNotice, nearSides } from '../../src/core/stages/directionParts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { findMotions, readMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
 import { readPinned, versionRef } from '../../src/core/stages/state'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
 
@@ -201,5 +203,122 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(written.exportJson.motions['걷기-ne'].cutIds).toEqual(['c1', 'c2'])
     expect(Object.keys(written.exportJson.files)).toEqual(expect.arrayContaining(['걷기.png', '걷기-ne.png', '기준그림-ne.png']))
     expect(written.olderSourceMotions).toEqual([])
+    // M10f fix: the height angle of the confirmed 모형 is kept for the game.
+    expect(await readCharacterElevation(await openLibrary(root), 'q')).toBe(30)
   }, 600_000)
+
+  /** Commits `doc` as the next version of `stageId`, on `inputs` (the draft is replaced first). */
+  async function commit(stageId: string, doc: PixelDocument, inputs: InputRef[]): Promise<void> {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const store = new StageStore<PixelDocument>(asset, stageId)
+    await store.replaceDraft(doc, 'human', { inputs, startedFrom: null }, await store.hasDraft() ? await store.readDraft() : null)
+    await store.commitVersion('human')
+  }
+
+  async function directionsDoc(drawn: Direction[]): Promise<PixelDocument> {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    const fit = quarterFit()
+    const doc = pixelDocument(64, 64, parts.document.palette)
+    doc.frames = drawn.map((d) => ({ id: `dir-${d}`, durationMs: 100 }))
+    doc.layers = [{ id: 'generated-directions', kind: 'pixel', visible: true, name: '방향 그림', cels: Object.fromEntries(await Promise.all(drawn.map(async (d) =>
+      [`dir-${d}`, { image: await asset.blobs.put(encodePng(guideImage(fitFacing(fit, 'se', d), fit.rest, 64, 64, { joints: false })), 'png'), x: 0, y: 0, z: 0 }]))) }]
+    doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: Object.fromEntries(drawn.map((d) => [d, `dir-${d}`])), flip: {} })
+    return doc
+  }
+
+  it('06의 레이어 이름만 바꾼 새 판으로 보내도 방향 그림, 뒤집기, 방향 동작이 함께 간다', async () => {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    const doc = structuredClone(parts.document)
+    rigIn(doc).name = '이름만 바꾼 부위'
+    await commit('06-parts', doc, parts.inputs)
+    expect((await openStage(target('06-parts'))).sendWhy).toBeNull()
+    const written = await writeExportBundle(await openLibrary(root), assetId, options)
+    const assetJson = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8'))
+    expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' } })
+    expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne' })
+  }, 600_000)
+
+  it('06 그림이 바뀌면 07을 다시 확정할 때까지 보내기를 막고 07에서 그린 방향을 말한다', async () => {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    const doc = structuredClone(parts.document)
+    const dot = blankImage(64, 64)
+    setPixel(dot, 1, 1, doc.palette[0])
+    doc.layers.push({ id: 'dot', kind: 'pixel', visible: true, name: '점', cels: { [doc.frames[0].id]: { image: await asset.blobs.put(encodePng(dot), 'png'), x: 0, y: 0, z: 0 } } })
+    await commit('06-parts', doc, parts.inputs)
+    const why = (await openStage(target('06-parts'))).sendWhy
+    expect(why).toMatch(/07에서 그린 방향\(ne\)/)
+    await expect(writeExportBundle(await openLibrary(root), assetId, options)).rejects.toThrow(/07에서 그린 방향\(ne\)/)
+  }, 600_000)
+
+  it('08은 다른 방향만 바뀐 07에는 막히지 않고, 제 방향이 빠지면 그렇다고 말한다', async () => {
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    await commit(DIRECTIONS_STAGE, await directionsDoc(['ne', 'nw']), [versionRef(asset, parts)])
+    let view = await openStage(target('08-parts-ne'))
+    expect(view.upstream).toEqual([])
+    expect(view.redoWhy).toBeNull()
+    const written = await writeExportBundle(await openLibrary(root), assetId, options)
+    expect(JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8')).directions.drawn).toEqual(['se', 'ne', 'nw'])
+
+    await commit(DIRECTIONS_STAGE, await directionsDoc(['nw']), [versionRef(asset, parts)])
+    view = await openStage(target('08-parts-ne'))
+    expect(view.upstream).toMatchObject([{ stageId: DIRECTIONS_STAGE, note: '새 07 판에는 ne 방향 그림이 없습니다' }])
+    expect(view.redoWhy).toBe('바뀐 앞 판을 어떻게 쓸지 골라 주세요.')
+    // The 07 that goes to the game no longer draws ne: 걷기-ne stays out, and the game turns 걷기 for ne.
+    const again = JSON.parse(await readFile(join((await writeExportBundle(await openLibrary(root), assetId, options)).dir, 'asset.json'), 'utf8'))
+    expect(again.directions.drawn).toEqual(['se', 'nw'])
+    expect(again.motions).not.toHaveProperty('걷기-ne')
+  }, 600_000)
+})
+
+describe('방향 세트의 모형과 뒤집기 알림 (M10f 고침)', () => {
+  let root: string
+  afterAll(async () => {
+    if (root) await rm(root, { recursive: true, force: true })
+  })
+
+  it('게임에 고른 높이각이 다음 모형의 기본이 되고, 모형을 확정하기 전에는 07을 시작하지 않는다', async () => {
+    registerBuiltinMethods()
+    root = await mkdtemp(join(tmpdir(), 'aixel-m10f-fix-'))
+    const lib = await createLibrary(root)
+    await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', 'q.json'), {
+      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+      palette: null, style: null, characters: [], items: []
+    }))
+    expect(await readCharacterElevation(lib, 'q')).toBeNull()
+    await saveCharacterElevation(lib, 'q', 40)
+    const { asset } = await createCharacter(root, { name: '두 번째', request: '사람', gameId: 'q', partRig: 'biped', mannequin: true, directionSet: 'quarter' })
+    const target = (stageId: string) => ({ root, assetId: asset.meta.assetId, stageId })
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(box()), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    await openStage(target(MANNEQUIN_STAGE))
+    const model = mannequinLayer((await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()).document)!
+    expect(model.layer.mannequin.view).toEqual({ azimuth: 315, elevation: 40 })
+
+    // An older 06 (made before the 모형) does not open 07.
+    const parts = new StageStore<PixelDocument>(asset, '06-parts')
+    await parts.createDraft(pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(box()), 'png')), 'human', { inputs: [], startedFrom: null })
+    await parts.commitVersion('human')
+    const why = '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.'
+    expect((await openStage(target(DIRECTIONS_STAGE))).redoWhy).toBe(why)
+    await expect(prepareStageRun({ target: target(DIRECTIONS_STAGE), worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath }))
+      .rejects.toThrow(why)
+
+    // Confirming the 모형 keeps its angle for the game.
+    await saveCharacterElevation(lib, 'q', 10)
+    await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
+    expect(await readCharacterElevation(lib, 'q')).toBe(40)
+  })
+
+  it('뒤집는 방향이 있으면 든 물건을 찾지 못해도 쓰는 손이 바뀐다고 알린다', async () => {
+    const doc = pixelDocument(8, 8, [])
+    doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: {}, flip: {} })
+    const check = await flipNotice(undefined as never, doc, [])
+    expect(check).toMatchObject({ level: 'notice', amount: '뒤집기 1개' })
+    expect(check!.text).toContain('든 물건과 쓰는 손이 반대 손으로 갑니다')
+  })
 })

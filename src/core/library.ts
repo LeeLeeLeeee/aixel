@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { AssetHandle } from './asset'
 import { ro } from '../shared/korean'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -27,6 +27,8 @@ export const libraryPaths = {
   assets: (root: string) => join(root, 'assets'),
   asset: (root: string, assetId: string) => join(root, 'assets', assetId),
   profiles: (root: string) => join(root, 'profiles'),
+  /** M10f: aixel's own per-game choices; `profiles/` is the game app's and is rewritten from the game. */
+  gameChoices: (root: string, gameId: string) => join(root, 'game-choices', `${gameId}.json`),
   exports: (root: string) => join(root, 'exports'),
   export: (root: string, assetId: string) => join(root, 'exports', assetId)
 }
@@ -70,6 +72,23 @@ export async function listAssetIds(lib: Library): Promise<string[]> {
 
 export async function readProfile(lib: Library, gameId: string): Promise<GameProfile> {
   return parseGameProfile(await readJson(join(libraryPaths.profiles(lib.root), `${gameId}.json`)))
+}
+
+/**
+ * M10f (design 6-3): the height angle picked for this game's characters, the next 모형's default. Kept beside the game
+ * profile, not in it: the game app writes `profiles/<gameId>.json` again from the game whenever the game changes.
+ */
+export async function readCharacterElevation(lib: Library, gameId: string): Promise<number | null> {
+  const path = libraryPaths.gameChoices(lib.root, gameId)
+  if (!(await exists(path))) return null
+  const value = (await readJson(path) as { characterElevation?: unknown }).characterElevation
+  return typeof value === 'number' && value >= 0 && value <= 90 ? value : null
+}
+
+export async function saveCharacterElevation(lib: Library, gameId: string, elevation: number): Promise<void> {
+  const path = libraryPaths.gameChoices(lib.root, gameId)
+  await mkdir(dirname(path), { recursive: true })
+  await writeJsonAtomic(path, { schemaVersion: 1, gameId, characterElevation: elevation })
 }
 
 export async function listProfiles(lib: Library): Promise<GameProfile[]> {
