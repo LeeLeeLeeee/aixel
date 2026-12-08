@@ -143,10 +143,10 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
       const reopen = async (): Promise<void> => {
         await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
-        await expect(page.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기 2')
+        await expect(page.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
-      const banner = page.getByRole('group', { name: '모형 동작의 새 판' })
+      const banner = page.getByRole('group', { name: '내 동작의 새 판' })
       /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
       const take = async (words: RegExp): Promise<void> => {
         await reopen()
@@ -156,18 +156,19 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(banner).toBeHidden()
       }
 
-      // 계획: 「모형 동작에서」 the confirmed 걷기 v1 on this character.
+      // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
       await button('모형 두발').click()
       await button('동작').first().click()
-      const form = page.getByRole('form', { name: '모형 동작에서' })
-      await expect(form.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기')
-      await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
+      const picker = page.getByRole('region', { name: '동작 고르기' })
+      await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
+      await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기')
+      await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
+      // 짓기: the pose review (stand-in Codex) says no and nothing is built; the press stops there and says why.
+      await expect(picker.locator('.pick-stop')).toContainText('3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 180_000 })
+      await tab().click()
       await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
       await shot(page, '01-plan')
-
-      // 짓기: the pose review (stand-in Codex) says no and nothing is built; the reason shows with 「그래도 짓기」.
-      await button('계획 승인하고 컷 만들기').click()
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       expect(await (await stage()).hasDraft()).toBe(false)

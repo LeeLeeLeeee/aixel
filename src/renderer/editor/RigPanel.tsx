@@ -26,7 +26,7 @@ const STAGE_WORDS: Record<EditorRig['stage'], string> = {
   joints: '05 관절',
   parts: '06 부위',
   directions: '07 방향',
-  motion: '리그 동작',
+  motion: '캐릭터 동작',
   other: '부위'
 }
 

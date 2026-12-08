@@ -14,6 +14,7 @@ import {
   type MannequinLibraryDoc, type MotionCut, type MotionDoc, type MotionKey, type PoseEntry, type PoseSetDoc
 } from '../shared/mannequinMotion'
 import type { MannequinDocAction, MannequinDocKind, MannequinDocView, MannequinLibraryItem } from '../shared/mannequinLibrary'
+import type { TemplateSource } from '../shared/motionTemplates'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asRecord, asString } from './json'
@@ -63,6 +64,17 @@ function template(value: unknown, what: string): MannequinTemplateId {
   throw new Error(`${what}: 모르는 틀 ${String(value)}`)
 }
 
+/** M11d-2: which 동작 틀, version and values a motion was made from (kept as written; the app may not know it). */
+function templateSource(value: unknown, what: string): TemplateSource {
+  const raw = asRecord(value, what)
+  const basis = asRecord(raw.basis, `${what}.basis`)
+  return {
+    template: asString(raw.template, `${what}.template`), version: finite(raw.version, `${what}.version`),
+    values: pose(raw.values, `${what}.values`),
+    basis: { leg: finite(basis.leg, `${what}.basis.leg`), scale: finite(basis.scale, `${what}.basis.scale`) }
+  }
+}
+
 /** Reads a library document; shapes first, then the same value rules every edit uses. */
 export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryDoc {
   const raw = asRecord(value, what)
@@ -87,7 +99,8 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
     const hit = raw.hit === null || raw.hit === undefined ? null : asRecord(raw.hit, `${what}.hit`)
     doc = {
       kind: 'motion', ...base, cuts, keys, loop: raw.loop === true, travel: typeof raw.travel === 'number' ? raw.travel : 0,
-      hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null
+      hit: hit ? { cutId: asString(hit.cutId, `${what}.hit.cutId`), chain: asString(hit.chain, `${what}.hit.chain`) } : null,
+      ...(raw.from === undefined ? {} : { from: templateSource(raw.from, `${what}.from`) })
     } satisfies MotionDoc
   } else throw new Error(`${what}: 모르는 종류 ${String(raw.kind)}`)
   const problem = libraryDocProblem(doc)
@@ -264,4 +277,24 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
   guard?.()
   await writeJsonAtomic(draftPath(lib, kind, id), draft)
   return openLibraryDoc(lib, kind, id)
+}
+
+/**
+ * M11d-2 「동작 고르기」: a motion made on the character screen (a 동작 틀 with its values) becomes a library motion,
+ * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
+ * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
+ */
+export async function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean): Promise<{ id: string; version: number | null }> {
+  if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)
+  const used = new Set(await ids(lib, 'motion'))
+  let n = 1
+  while (used.has(`${base}-${n}`)) n++
+  const id = `${base}-${n}`
+  const doc = parseLibraryDoc(document, '새 동작')
+  return locked(lib, 'motion', id, async () => {
+    await newDoc(lib, 'motion', id, doc)
+    if (!confirm) return { id, version: null }
+    await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) })
+    return { id, version: 1 }
+  })
 }

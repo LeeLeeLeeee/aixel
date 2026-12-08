@@ -1,0 +1,213 @@
+/**
+ * M11d-2 「동작 고르기」 (design v4 6-2, 리뷰 8): what the character's motion screen needs to pick a motion and build
+ * it in one press, the record of a press (`pick.json`, its inputs fixed at the start), and one cut built before the
+ * motion is (6-6 「이 컷만 지어 보기」). The runs themselves are started by the main process (`src/main/motionPick.ts`).
+ */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction } from '../../shared/rig'
+import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
+import { cutPose, motionLength, type MotionDoc } from '../../shared/mannequinMotion'
+import { followsValues, matchedParts, templateById } from '../../shared/motionTemplates'
+import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../shared/motions'
+import type { AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { addLibraryMotion, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import type { PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { encodePng } from '../png'
+import { StageStore } from '../stage'
+import { JOINTS, PARTS, stageAsset } from './character'
+import { createModelMotion, planFromModel } from './modelMotion'
+import { characterModel, modelOptions } from './modelOffer'
+import { latestReference, motionStageId, readMotion, sameSource, settingsPath } from './motions'
+import { pixelDocument, pngUrl } from './pictures'
+import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
+
+type PythonOptions = { resourceRoot: string; pythonPath?: string }
+type AssetTarget = { root: string; assetId: string }
+
+const pickPath = (stage: StageStore<PixelDocument>): string => join(dirname(settingsPath(stage)), 'pick.json')
+
+/** The base motion stage of a name (its direction motions are `<name>-<dir>`), or null when there is none. */
+function baseStage(asset: AssetHandle, name: string): StageStore<PixelDocument> | null {
+  const id = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())?.[1]
+  return id ? new StageStore<PixelDocument>(asset, motionStageId(id)) : null
+}
+
+async function readJob(asset: AssetHandle, name: string): Promise<PickJob | null> {
+  const stage = baseStage(asset, name)
+  return stage && await exists(pickPath(stage)) ? await readJson(pickPath(stage)) as PickJob : null
+}
+
+/** The 모형 the screen shows: the one the 06 was jointed from, else the newest confirmed 모형. */
+async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; canvas: { width: number; height: number } } | null> {
+  const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
+  const model = rig ? await characterModel(asset, rig).catch(() => null) : null
+  const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+  const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
+  return fit && version ? { fit, canvas: { width: version.document.width, height: version.document.height } } : null
+}
+
+/** What runs a step through: 05, 06 and each drawn direction's 08, with their confirmed 판. */
+async function readySteps(asset: AssetHandle): Promise<PickInfo['ready']> {
+  const latest = async (stageId: string) => (await new StageStore<PixelDocument>(asset, stageId).latestVersion())?.version ?? null
+  const steps: PickInfo['ready'] = [
+    { stageId: MANNEQUIN_STAGE, label: MANNEQUIN_STAGE_LABEL, version: await latest(MANNEQUIN_STAGE) },
+    { stageId: JOINTS, label: RIG_STAGE_LABELS[JOINTS], version: await latest(JOINTS) },
+    { stageId: PARTS, label: RIG_STAGE_LABELS[PARTS], version: await latest(PARTS) }
+  ]
+  for (const dir of asset.meta.directionParts ?? []) {
+    steps.push({ stageId: directionPartsStage(dir), label: directionPartsLabel(dir), version: await latest(directionPartsStage(dir)) })
+  }
+  return steps
+}
+
+/**
+ * Each step of a press: built (its cuts are there for the inputs fixed at the start), or what it waits on. The run
+ * state (queued, running) is added by the main process, which knows the queue.
+ */
+async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
+  return Promise.all(job.stages.map(async ({ stageId, dir }) => {
+    const stage = new StageStore<PixelDocument>(asset, stageId)
+    const label = dir ? DIRECTION_WORDS[dir] : '기준 방향'
+    if (!(await exists(settingsPath(stage)))) return { stageId, dir, label, state: 'stopped' as const, text: '동작이 지워졌습니다' }
+    const settings = await readMotion(stage)
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source)) return { stageId, dir, label, state: 'built' as const, text: '지음' }
+    if (settings.model?.blocks?.length) return { stageId, dir, label, state: 'stopped' as const, text: `계획 검사에서 막힘: ${settings.model.blocks.join(' / ')}` }
+    return { stageId, dir, label, state: 'waiting' as const, text: '짓기 전' }
+  }))
+}
+
+export async function pickStatus(asset: AssetHandle, job: PickJob): Promise<PickJob & { steps: PickStep[] }> {
+  return { ...job, steps: await jobSteps(asset, job) }
+}
+
+/** The 「동작 고르기」 part of the motion list, or undefined for a character without a 모형. */
+export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined> {
+  if (!asset.meta.partRig || !asset.meta.mannequin) return undefined
+  const ready = await readySteps(asset)
+  const model = await screenModel(asset)
+  if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [] }
+  const { fit, canvas } = model
+  // M10f: the drawn directions turn the model from the direction 07 drew first (its base).
+  const pictures = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+  const base = pictures?.document.directions?.base
+  const directions: PickInfo['directions'] = [{ dir: null, label: '기준 방향', fit }]
+  for (const dir of asset.meta.directionParts ?? []) {
+    if (base) directions.push({ dir, label: DIRECTION_WORDS[dir], fit: fitFacing(fit, base, dir) })
+  }
+  const offered = await modelOptions(asset)
+  const options = await Promise.all(offered.options.map(async (option) => {
+    const doc = await readLibraryVersion(asset.lib, 'motion', option.id, option.version) as MotionDoc
+    return { ...option, doc, totalMs: motionLength(doc.cuts), parts: matchedParts(doc, fit), fromTemplate: !!doc.from && followsValues(doc) }
+  }))
+  const jobs: PickInfo['jobs'] = []
+  for (const name of Object.keys(asset.meta.motions)) {
+    const job = await readJob(asset, name)
+    if (job && job.name === name) jobs.push(await pickStatus(asset, job))
+  }
+  return { fit, canvas, directions, ready, options, why: ready[2].version === null ? '06 부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs }
+}
+
+/**
+ * 「이 캐릭터에 짓기」, the part that writes: a template's motion is saved as a confirmed library motion, then one
+ * character motion per direction with a confirmed 06 or 08 is made (design 6-2), and the press is recorded with its
+ * inputs fixed (리뷰 8). Pressing again with the same name takes the record as it is: built directions are kept and
+ * only the rest run again.
+ */
+export async function startPick(target: AssetTarget, request: PickRequest, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
+  const name = request.name.trim().normalize('NFC')
+  const before = await stageAsset(target)
+  const kept = await readJob(before, name)
+  if (kept) return { job: kept, resumed: true }
+  if (baseStage(before, name)) throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
+  if (!(await latestReference(before, 'rig'))) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
+  let motion: PickJob['motion']
+  if (request.motion.kind === 'template') {
+    const doc = request.motion.doc
+    const template = doc.from && templateById(doc.from.template, doc.from.version)
+    if (!template || !followsValues(doc)) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
+    const saved = await addLibraryMotion(before.lib, template.id, { ...doc, name }, true)
+    motion = { id: saved.id, version: saved.version!, template: template.id, values: doc.from!.values }
+  } else {
+    const version = (await libraryVersions(before.lib, 'motion', request.motion.id)).at(-1)
+    if (version === undefined) throw new Error('라이브러리 동작을 먼저 판으로 확정해 주세요')
+    motion = { id: request.motion.id, version, template: null, values: null }
+  }
+  await createModelMotion(target, { motionId: motion.id, name }, options)
+  const asset = await stageAsset(target)
+  const stages: PickJob['stages'] = []
+  const later: Direction[] = []
+  const base = baseStage(asset, name)!
+  stages.push({ stageId: base.stageId, dir: null })
+  for (const dir of asset.meta.directionParts ?? []) {
+    const stage = baseStage(asset, `${name}-${dir}`)
+    if (stage) stages.push({ stageId: stage.stageId, dir })
+    else later.push(dir)
+  }
+  const job: PickJob = { name, motion, stages, later, startedAt: new Date().toISOString(), stop: null }
+  await writeJsonAtomic(pickPath(base), job)
+  return { job, resumed: false }
+}
+
+/** Writes why the press stopped (or null when it goes on), so the screen says it after the app opens again. */
+export async function notePickStop(target: AssetTarget, name: string, stop: PickJob['stop']): Promise<void> {
+  const asset = await stageAsset(target)
+  const job = await readJob(asset, name)
+  const stage = baseStage(asset, name)
+  if (!job || !stage) return
+  await writeJsonAtomic(pickPath(stage), { ...job, stop })
+}
+
+export async function readPick(target: AssetTarget, name: string): Promise<(PickJob & { steps: PickStep[] }) | null> {
+  const asset = await stageAsset(target)
+  const job = await readJob(asset, name)
+  return job ? pickStatus(asset, job) : null
+}
+
+/**
+ * 「이 컷만 지어 보기」 (design 6-6): one cut of a motion not built yet, projected onto this character's 06 (or a
+ * direction's 08) and built by `rig2d` the same way, shown and thrown away. Nothing of the asset changes but its
+ * blob store (the cut's shapes).
+ */
+export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut: number; dir: Direction | null }, options: PythonOptions): Promise<PickTry> {
+  const asset = await stageAsset(target)
+  const { doc } = request
+  const cut = doc.cuts[request.cut]
+  if (!cut) throw new Error('지어 볼 컷이 없습니다')
+  const source = await latestReference(asset, 'rig', request.dir ?? undefined)
+  if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '06 부위'}를 먼저 확정해 주세요`)
+  const { fit } = await characterModel(asset, source)
+  const one: MotionDoc = { ...doc, cuts: [{ ...cut }], keys: { [cut.id]: { pose: cutPose(doc, request.cut), ease: 'step' } }, hit: null, loop: false }
+  const made = await planFromModel(asset, source.document, fit, one, options)
+  if (made.blocks.length) return { image: null, text: `계획 검사에서 막힘: ${made.blocks.join(' / ')}` }
+  const setup = source.document
+  const document = pixelDocument(setup.width, setup.height, setup.palette)
+  document.frames = [{ id: cut.id, durationMs: cut.ms }]
+  const layer = setup.layers.find((item) => item.kind === 'rig-part' && 'skeleton' in item && item.skeleton)
+  if (!layer || layer.kind !== 'rig-part') throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
+  document.ramps = setup.ramps
+  document.tags = [{ name: doc.name, from: cut.id, to: cut.id, direction: 'forward', repeat: 1 }]
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-try-cut-'))
+  try {
+    const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES }, folder, options)
+    const image = pngUrl(encodePng(await renderFrame(built.document, { blobs: asset.blobs }, cut.id, PREVIEW_KINDS)))
+    const issues = built.failures.filter(({ notice }) => !notice).map(({ text }) => text)
+    return { image, text: issues.length ? `검사 걸림: ${issues.join(' / ')}` : null }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+/** 「키 편집으로 열기」: a template's motion as a library draft (not confirmed), its id to open in the key editor. */
+export async function keyEditDraft(target: AssetTarget, doc: MotionDoc): Promise<string> {
+  const asset = await stageAsset(target)
+  const template = doc.from && templateById(doc.from.template, doc.from.version)
+  if (!template) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
+  return (await addLibraryMotion(asset.lib, template.id, doc, false)).id
+}

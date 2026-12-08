@@ -47,7 +47,7 @@ const rigOf = (doc: PixelDocument): RigPartLayer => {
 
 async function libraryMotion(asset: AssetHandle, motionId: string, version?: number): Promise<{ doc: MotionDoc; version: number }> {
   const n = version ?? (await libraryVersions(asset.lib, 'motion', motionId)).at(-1)
-  if (n === undefined) throw new Error('모형 동작을 먼저 판으로 확정해 주세요')
+  if (n === undefined) throw new Error('라이브러리 동작을 먼저 판으로 확정해 주세요')
   const doc = await readLibraryVersion(asset.lib, 'motion', motionId, n)
   if (doc.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
   return { doc, version: n }
@@ -182,7 +182,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    if (!asset.meta.partRig) throw new Error('모형 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
+    if (!asset.meta.partRig) throw new Error('라이브러리 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
     const source = await latestReference(asset, 'rig')
     if (!source) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
     const base = await latestReference(asset)
@@ -215,7 +215,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
         notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
       }
       const settings: MotionSettings = {
-        request: { name: item.name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${name}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+        request: { name: item.name, description: `라이브러리 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${name}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
         source: versionRef(asset, item.source), plan: built.plan, model,
         ...(item.dir && { dir: item.dir, of: name })
       }
@@ -307,7 +307,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const model = settings.model
-    if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('모형 동작에서 만든 동작이 아닙니다')
+    if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('라이브러리 동작에서 만든 동작이 아닙니다')
     const { doc, version } = await libraryMotion(asset, model.motionId)
     if (version <= model.version) throw new Error('받을 새 판이 없습니다')
     const setup = (await readPinned(asset, settings.source)).document
