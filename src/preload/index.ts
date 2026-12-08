@@ -195,7 +195,8 @@ const mannequinLibraryApi: AixelMannequinLibraryApi = {
   bodies: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.bodies, root),
   startBody: (root, source, label) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startBody, root, source, label),
   openBody: (root, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.openBody, root, id),
-  actBody: (root, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.actBody, root, id, action)
+  actBody: (root, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.actBody, root, id, action),
+  useBody: (root, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.useBody, root, id)
 }
 
 contextBridge.exposeInMainWorld('aixelMannequinLibrary', mannequinLibraryApi)

@@ -31,7 +31,8 @@ type Screen =
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
-  | { kind: 'bodyPlan'; id: string }
+  /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
+  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string } }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -79,7 +80,10 @@ function Screens(): React.JSX.Element {
     return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀을 읽지 못했습니다 · ${bodies.error}` : '몸 틀을 읽는 중입니다…'}</p></main>
   }
   if (library && screen.kind === 'bodyPlan') {
-    return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onBack={() => { bodies.reload(); toLibrary() }} onChanged={bodies.reload} />
+    const from = screen.from
+    return <BodyPlanEditor key={screen.id} root={library.root} id={screen.id} onChanged={bodies.reload}
+      onBack={() => { bodies.reload(); if (from) setScreen({ kind: 'stage', ...from, note: null }); else toLibrary() }}
+      onUsed={(assetId, message) => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: message })} />
   }
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
@@ -148,6 +152,7 @@ function Screens(): React.JSX.Element {
         onStage={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null })}
         onEditor={(stageId, method, note) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}) })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
+        onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
       />
     )
   }

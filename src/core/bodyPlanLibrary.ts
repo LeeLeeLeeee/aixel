@@ -21,7 +21,9 @@ import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
 import { buildBodyPlan } from '../shared/partsToBody'
-import { readPartsSource } from './partsToBody'
+import { draftPlan, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
+import type { AssetHandle } from './asset'
+import type { PartsBodyStatus } from '../shared/stages'
 
 type Raw = Record<string, unknown>
 
@@ -94,7 +96,7 @@ async function readDraft(lib: Library, id: string): Promise<DraftFile> {
 }
 
 /** The plan already started from this character's 06, or null. */
-async function planForAsset(lib: Library, assetId: string): Promise<string | null> {
+export async function planForAsset(lib: Library, assetId: string): Promise<string | null> {
   for (const id of await planIds(lib)) {
     const draft = await readDraft(lib, id).catch(() => null)
     if (draft?.forAsset?.assetId === assetId) return id
@@ -304,5 +306,24 @@ function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' 
       else part.size = { length, thick }
       return out
     }
+  }
+}
+
+/** M12d: what the 06 card says about 「부위로 몸 틀 초안 만들기」, with the draft's one line once there is one. */
+export async function partsBodyStatus(asset: AssetHandle): Promise<PartsBodyStatus> {
+  const why = await partsSourceProblem(asset)
+  const id = await planForAsset(asset.lib, asset.meta.assetId)
+  let parts = 0
+  try {
+    const source = why ? null : await readPartsSource(asset)
+    parts = source?.input.parts.length ?? 0
+    if (!id) return { why, parts, plan: null }
+    const view = await openBodyPlan(asset.lib, id)
+    if (!source) return { why, parts, plan: { id, label: view.draft.label, summary: '06을 읽을 수 없어 초안을 검사하지 않았습니다' } }
+    const plan = draftPlan(view)
+    return { why, parts, plan: { id, label: view.draft.label, summary: partsDraftReport(plan, partsFit(plan, source), source).summary } }
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error)
+    return id ? { why, parts, plan: { id, label: id, summary: `초안을 읽지 못했습니다: ${text}` } } : { why: why ?? `06을 읽지 못했습니다: ${text}`, parts, plan: null }
   }
 }

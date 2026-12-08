@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
@@ -673,7 +674,8 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
-  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null }, stages }
+  const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
+  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null, ...(partsBody ? { partsBody } : {}) }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {

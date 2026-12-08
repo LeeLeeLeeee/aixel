@@ -13,14 +13,20 @@ import { actBodyPlan, loadLibraryBodyPlans, openBodyPlan, startBodyPlan } from '
 import { planDir, readVersion } from './bodyPlanStore'
 import type { PixelDocument } from './methods/pixel/document'
 import { mannequinLayer } from './methods/pixel/mannequin'
-import { documentHash, type StageStore } from './stage'
+import { documentHash, StageStore } from './stage'
+import { hashJson } from './hash'
+import { openAsset, saveAssetMeta } from './asset'
+import type { Library } from './library'
+import { partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
+import { stageContext } from './stages/character'
+import { ensureTouch } from './stages/state'
 
 /** What the 모형 editor says about the plan, and the plan document the window reads the model with. */
 export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<MannequinPlanView> {
   const latest = latestBodyPlan(fit.template)
   const newer = latest && latest.version > fit.templateVersion ? latest.version : null
   const copyWhy = asset.meta.partRig !== 'custom' || !asset.meta.bodyPlan
-    ? '두발, 네발 부위 리그 캐릭터는 05, 06이 앱의 사람형, 네발 부위로 정해져 있어 몸 틀을 바꾸지 않습니다. 부위를 더하려면 라이브러리에서 몸 틀을 만든 뒤 「직접 구성」으로 새 캐릭터를 만들어 주세요'
+    ? '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
     : null
   const document = isBuiltInBodyPlan(fit.template) ? null : await readVersion(asset.lib, fit.template, fit.templateVersion).catch(() => null)
   const newerDocument = newer && !isBuiltInBodyPlan(fit.template) ? await readVersion(asset.lib, fit.template, newer).catch(() => null) : null
@@ -88,4 +94,36 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
     throw error
   }
   return id
+}
+
+/**
+ * M12d 「확정하고 캐릭터에 쓰기」 (design-m12d 1-4): the plan drafted from a character's 06 is confirmed (unless that
+ * draft is confirmed already), the character names it and gets the 모형 stage, and the 모형 draft takes the fit worked
+ * out again from the confirmed plan, 06 and 04 (made, or changed in one undo step). 05 and 06 stay as they are.
+ */
+export async function usePlanForCharacter(lib: Library, id: string): Promise<string> {
+  let view = await openBodyPlan(lib, id)
+  if (!view.forAsset) throw new Error('이 몸 틀은 캐릭터의 06에서 시작하지 않았습니다. 라이브러리에서 확정해 주세요')
+  const asset = await openAsset(lib, view.forAsset.assetId)
+  const problem = await partsSourceProblem(asset)
+  if (problem) throw new Error(problem)
+  if (!view.confirmWhy) view = await actBodyPlan(lib, id, { type: 'confirm', hash: view.hash })
+  const version = view.version!
+  const plan = bodyPlan(id, version)
+  if (!plan) throw new Error(`몸 틀 ${id} v${version}을 읽지 못했습니다`)
+  const fit = partsFit(plan, await readPartsSource(asset))
+  asset.meta.bodyPlan = { id, version }
+  asset.meta.mannequin = true
+  await saveAssetMeta(asset)
+  const ctx = await stageContext({ root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+  await ensureTouch(ctx)
+  const stage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+  const draft = await stage.readDraft()
+  const found = mannequinLayer(draft.document)
+  if (!found) throw new Error('모형 작업본에 모형이 없습니다')
+  if (hashJson(found.layer.mannequin) !== hashJson(fit)) await stage.applyEdit({
+    author: 'human', reason: `부위로 지은 몸 틀: ${bodyPlanName(fit)}`, baseHash: documentHash(draft.document),
+    changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }]
+  })
+  return `몸 틀 v${version}을 확정하고 ${asset.meta.name} 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인해 주세요`
 }

@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
-import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { actBodyPlan, openBodyPlan, partsBodyStatus, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
+import { prepareStageRun } from '../../src/core/stages/runs'
+import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { assetBodyPlan } from '../../src/shared/bodyPlan'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
@@ -99,5 +104,59 @@ describe('M12d 몸 틀 도구 (D2)', () => {
     await ring.revoke(key.token)
     await expect(callTool(ctx, 'body_preview', {})).rejects.toThrow('끊긴 열쇠')
     expect(() => ring.issue({ runId: 'r3', libraryRoot: lib.root, assets: ['other'], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })).toThrow('몸 틀 열쇠')
+  })
+})
+
+describe('M12d 06에서 몸 틀까지 (D4)', () => {
+  const claude = { type: 'cli' as const, choice: { tool: 'claude' as const, account: null, model: null, effort: null } }
+
+  it('06의 실행은 몸 틀만 고치고, 확정하고 캐릭터에 쓰면 모형 작업본이 그 몸 틀을 읽음', async () => {
+    const lib = await tempLibrary()
+    const assetId = await mouse(lib)
+    const target = { root: lib.root, assetId, stageId: PARTS }
+    const before = await partsBodyStatus(await openAsset(lib, assetId))
+    expect(before.why).toBeNull()
+    expect(before.parts).toBeGreaterThan(5)
+    expect(before.plan).toBeNull()
+
+    await expect(prepareStageRun({ target, task: { kind: 'body' }, worker: { type: 'app', job: 'script', name: '시험' }, seenDraftHash: null }))
+      .rejects.toThrow('06 부위에서 AI로')
+    await expect(prepareStageRun({ target: { ...target, stageId: TOUCH }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
+      .rejects.toThrow('06 부위에서 AI로')
+    const prepared = await prepareStageRun({ target, task: { kind: 'body' }, worker: claude, seenDraftHash: null })
+    expect(prepared.aiDraft).toBeNull()
+    expect(prepared.bodyPlan).toBeTruthy()
+    expect(prepared.prompt).toContain('# 부위로 몸 틀 초안 만들기')
+    expect(prepared.prompt).toContain('hl_far_shin → hl_l_shin')
+    const id = prepared.bodyPlan!
+    // Pressed again: the same plan, its draft back at the rules as one more undo step.
+    expect((await prepareStageRun({ target, task: { kind: 'body' }, worker: claude, seenDraftHash: null })).bodyPlan).toBe(id)
+
+    const status = await partsBodyStatus(await openAsset(lib, assetId))
+    expect(status.plan).toMatchObject({ id, label: '생쥐 몸' })
+    expect(status.plan?.summary).toMatch(/^초안: 부위 \d+개/)
+
+    const message = await usePlanForCharacter(lib, id)
+    expect(message).toBe('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인해 주세요')
+    const asset = await openAsset(lib, assetId)
+    expect(asset.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(asset.meta.mannequin).toBe(true)
+    expect(assetBodyPlan(asset.meta)).toEqual({ template: id, templateVersion: 1 })
+    const model = mannequinLayer((await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
+    expect([model.template, model.templateVersion]).toEqual([id, 1])
+    expect(Object.keys(model.rest).length).toBeGreaterThan(0)
+    // Again on the confirmed plan: nothing new to confirm, the 모형 stays on it.
+    await usePlanForCharacter(lib, id)
+    expect((await openBodyPlan(lib, id)).version).toBe(1)
+  })
+
+  it('06을 확정하지 않은 캐릭터는 까닭을 말하고 실행하지 않음', async () => {
+    const lib = await tempLibrary()
+    const { assetId } = await importPicture(lib, join(MOUSE, 'base.png'), { name: '생쥐' })
+    const meta = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
+    expect((await partsBodyStatus(await openAsset(lib, assetId))).why).toBe('06 부위를 확정하면 만들 수 있습니다')
+    await expect(prepareStageRun({ target: { root: lib.root, assetId, stageId: PARTS }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
+      .rejects.toThrow('06 부위를 확정하면 만들 수 있습니다')
   })
 })

@@ -74,6 +74,16 @@ export interface StageGraph {
   directionSetsBlocked?: { set: DirectionSetName; why: string }[]
   /** M10a. 「모형 단계 더하기」 may add the 모형 stage (a biped or quadruped part rig without it). */
   mannequinAddable?: boolean
+  /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
+  partsBody?: PartsBodyStatus
+}
+
+/** Why the 06 button waits (null: it may run), and the character's 몸 틀 drafted from its 06 with the draft's one line. */
+export interface PartsBodyStatus {
+  why: string | null
+  /** 06 parts the run reads (0 while 06 cannot be read). */
+  parts: number
+  plan: { id: string; label: string; summary: string } | null
 }
 
 // ── 판 ────────────────────────────────────────────────────

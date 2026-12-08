@@ -11,16 +11,13 @@ import { actBodyPlan, openBodyPlan } from '../bodyPlanLibrary'
 import { openLibrary } from '../library'
 import { guideImage } from '../methods/pixel/mannequin'
 import { blankImage, type Rgba } from '../png'
-import { partsDraftReport, readPartsSource, type PartsSource } from '../partsToBody'
-import { readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
+import { COLOURS, draftPlan, partsDraftReport, partsFit, partsText, readPartsSource, type PartsSource } from '../partsToBody'
 import { PART_SHAPES } from '../../shared/bodyPlanEdit'
-import { CHAIN_KINDS, JOINT_KINDS, otherSidePart, type MannequinFit, type MannequinTemplate } from '../../shared/mannequin'
+import { CHAIN_KINDS, JOINT_KINDS, type MannequinFit, type MannequinTemplate } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
 import { previewFit } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
-import {
-  BEND_WORDS, buildBodyPlan, defaultChains, fitFromParts, lowestParts, measureParts, partDefaults, partTargets, type BodyChoices
-} from '../../shared/partsToBody'
+import { buildBodyPlan, type BodyChoices } from '../../shared/partsToBody'
 import { assertLive, baseHashArg, defineTool, png, reasonArg, requireEdit, save, type AiTool, type ToolContext, type ToolImage, type ToolOutput } from './toolBase'
 import { autoScale, enlarge, sideBySide } from './view'
 
@@ -39,26 +36,6 @@ async function opened(ctx: ToolContext): Promise<Opened> {
   if (view.forAsset?.assetId !== grant.assetId) throw new Error(`몸 틀 ${grant.id}은 이 캐릭터의 06에서 시작한 몸 틀이 아닙니다`)
   const source = await readPartsSource(await openAsset(lib, grant.assetId))
   return { root: ctx.key.libraryRoot, view, source }
-}
-
-/** The draft as the window reads it (`~draft-<id>`), registered so its model can be posed. */
-function draftPlan(view: BodyPlanView): MannequinTemplate {
-  const plan = readBodyPlan({ ...view.document, id: `~draft-${view.id}`, version: 1 }, '작업본')
-  registerBodyPlans([plan])
-  return plan
-}
-
-/** 한쪽만 그려짐: plan pairs of which 06 shows one side (the hidden one takes the drawn one's angles). */
-function oneSide(plan: MannequinTemplate, source: PartsSource): string[] {
-  const targets = partTargets(measureParts(source.input), source.input.view, plan)
-  return plan.parts.filter((p) => p.side === 'l').flatMap((p) => {
-    const other = otherSidePart(plan.parts, p)
-    return other && targets.has(p.id) !== targets.has(other) ? [p.id] : []
-  })
-}
-
-function fitOf(plan: MannequinTemplate, source: PartsSource): MannequinFit {
-  return fitFromParts(plan, source.input, oneSide(plan, source))
 }
 
 function checkLines(plan: MannequinTemplate, fit: MannequinFit, source: PartsSource): string[] {
@@ -86,11 +63,6 @@ function otherViews(plan: MannequinTemplate, fit: MannequinFit): ToolImage[] {
   return [{ label: '방위각 +90°와 위에서', png: png(enlarge(sideBySide([turned, above], 4), 2)) }]
 }
 
-const COLOURS: [number, number, number][] = [
-  [230, 25, 75], [60, 180, 75], [255, 225, 25], [0, 130, 200], [245, 130, 48], [145, 30, 180], [70, 240, 240], [240, 50, 230],
-  [210, 245, 60], [250, 190, 190], [0, 128, 128], [170, 110, 40], [128, 0, 0], [128, 128, 0], [0, 0, 128], [128, 128, 128]
-]
-
 /** Each 06 part in its own colour (the list says which), 1x and enlarged. */
 function partsPicture(source: PartsSource): ToolImage[] {
   const { width, height, parts } = source.input
@@ -104,37 +76,6 @@ function partsPicture(source: PartsSource): ToolImage[] {
   })
   const s = autoScale(width, height, 384)
   return [{ label: '06 부위 ×1', png: png(image) }, { label: `06 부위 ×${s}`, png: png(enlarge(image, s)) }]
-}
-
-const colourName = (i: number): string => `rgb(${COLOURS[i % COLOURS.length].join(',')})`
-const cell = (p: { x: number; y: number }): string => `(${p.x},${p.y})`
-const n3 = (n: number): string => String(Math.round(n * 1000) / 1000)
-
-/** body_read_parts' text: what the rules read from 06 and what they choose when the AI leaves a value out. */
-export function partsText(view: BodyPlanView, source: PartsSource): string[] {
-  const measured = measureParts(source.input)
-  const chains = defaultChains(source.input, measured)
-  const defaults = partDefaults(measured, chains, lowestParts(measured))
-  const lines = [
-    `몸 틀 「${String(view.document.label)}」(${view.id}) · 문서 해시(baseHash): ${view.hash} · ${source.start ? `틀에서 시작: ${source.start.template}` : '빈 몸에서 시작'}`,
-    `06 ${source.parts.version}판, 캔버스 ${source.input.width}×${source.input.height}, 1키 = ${n3(measured.unit)}칸, 보는 방향 방위각 ${source.input.view.azimuth}° 높이각 ${source.input.view.elevation}°`,
-    '06 부위(그림 색은 이 순서). 길이와 굵기는 키 단위, 몸 틀 id의 near/far는 l로 읽습니다:'
-  ]
-  measured.parts.forEach((m) => {
-    const i = source.input.parts.findIndex((p) => p.id === m.id)
-    const d = defaults[m.planId]
-    const rule = d ? ` · 규칙 기본값: 뻗는 쪽 ${d.reach}, 관절 ${d.kind}${d.bend ? ` ${BEND_WORDS[d.bend]} 굽힘` : ''}, 모양 ${d.shape}, 깊이 ${d.depth}` : ''
-    lines.push(`- ${m.id} → ${m.planId} 「${m.label}」 색 ${colourName(i)} · 부모 ${m.planParent ?? '없음(맨 위)'} · 관절 ${cell(m.joint)} 끝 ${cell(m.tip)} · 길이 ${n3(m.length)} 굵기 ${n3(m.thick)}${m.lowest ? ' · 맨 아랫줄' : ''}${m.side ? ` · ${m.side}` : ''}${rule}`)
-  })
-  lines.push(`규칙 사슬: ${chains.map((c) => `${c.name}(${c.kind}: ${c.parts.join(', ')})`).join(' · ') || '없음'}`)
-  lines.push(`규칙 닿는 곳(맨 아랫줄): ${lowestParts(measured).join(', ') || '없음'}`)
-  if (source.start) {
-    const template = readBodyPlan(view.document, '작업본')
-    const own = new Set(template.parts.map((p) => p.id))
-    lines.push(`틀에 없어 더할 부위: ${measured.order.filter((id) => !own.has(id)).join(', ') || '없음'}`)
-    lines.push('틀에서 시작: body_propose의 parts는 틀에 없어 더할 부위만 고릅니다. 틀 부위의 치수, 사슬, 닿는 곳은 body_edit로 고칩니다.')
-  }
-  return lines
 }
 
 const partChoice = z.object({
@@ -166,7 +107,7 @@ async function answer(root: string, id: string, source: PartsSource, head: strin
   const text = [...head, `새 문서 해시(다음 편집의 baseHash): ${view.hash}`, '되돌리려면 사람이 몸 틀 편집기의 되돌리기를 누릅니다.']
   try {
     const plan = draftPlan(view)
-    const fit = fitOf(plan, source)
+    const fit = partsFit(plan, source)
     return { text: [...text, ...checkLines(plan, fit, source)].join('\n'), images: overPicture(fit, source) }
   } catch (error) {
     return { text: [...text, `편집은 저장했지만 검사와 그림을 만들지 못했습니다(${error instanceof Error ? error.message : String(error)}). body_preview로 확인해 주세요.`].join('\n'), images: [] }
@@ -241,7 +182,7 @@ const previewTool = defineTool({
   async run(ctx) {
     const { view, source } = await opened(ctx)
     const plan = draftPlan(view)
-    const fit = fitOf(plan, source)
+    const fit = partsFit(plan, source)
     return {
       text: [`몸 틀 「${String(view.document.label)}」(${view.id}) · 문서 해시(baseHash): ${view.hash}`, ...checkLines(plan, fit, source)].join('\n'),
       images: [...overPicture(fit, source), ...otherViews(plan, fit)]

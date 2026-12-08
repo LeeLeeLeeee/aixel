@@ -61,6 +61,8 @@ export type RunTask =
   | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize }
   | { kind: 'check'; question: string }
+  /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
+  | { kind: 'body' }
   | MethodRunTask
 
 export interface MethodRunTask {

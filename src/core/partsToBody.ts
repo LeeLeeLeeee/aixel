@@ -2,8 +2,12 @@
  * M12d (design-m12d 2판 1-1, 5절): a character's confirmed 06 rig read for the body-plan rules (`shared/partsToBody`),
  * and the checks a draft plan's model gets over it: 04 위 겹침, 부위별 벗어남, 떨어진 부위, 이어진 뼈와 사슬.
  */
-import { defaultView, MANNEQUIN_STAGE, type MannequinFit, type MannequinTemplate } from '../shared/mannequin'
-import { detachedParts, type BodyStart, type PartsInput, type PartsPart } from '../shared/partsToBody'
+import { defaultView, MANNEQUIN_STAGE, otherSidePart, type MannequinFit, type MannequinTemplate } from '../shared/mannequin'
+import {
+  BEND_WORDS, defaultChains, detachedParts, fitFromParts, lowestParts, measureParts, partDefaults, partTargets, type BodyStart, type PartsInput, type PartsPart
+} from '../shared/partsToBody'
+import { readBodyPlan, registerBodyPlans } from '../shared/bodyPlan'
+import type { BodyPlanView } from '../shared/mannequinLibrary'
 import type { AssetHandle } from './asset'
 import type { BlobStore } from './blobs'
 import { readCharacterElevation } from './library'
@@ -142,4 +146,63 @@ export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, sou
   const chainCount = plan.chainKinds?.length ?? Object.keys(plan.chains).length
   const summary = `초안: 부위 ${plan.parts.length}개, 사슬 ${chainCount}개, 닿는 곳 ${contacts}개 · 모형 칸 ${share}%가 04 위 · 떨어진 부위 ${detached.length}개 · 이어진 06 부위 ${total - unmet.length}/${total}`
   return { checks, summary }
+}
+
+/** One colour per 06 part (body_read_parts' picture; the list names them in the same order). */
+export const COLOURS: [number, number, number][] = [
+  [230, 25, 75], [60, 180, 75], [255, 225, 25], [0, 130, 200], [245, 130, 48], [145, 30, 180], [70, 240, 240], [240, 50, 230],
+  [210, 245, 60], [250, 190, 190], [0, 128, 128], [170, 110, 40], [128, 0, 0], [128, 128, 0], [0, 0, 128], [128, 128, 128]
+]
+
+const colourName = (i: number): string => `rgb(${COLOURS[i % COLOURS.length].join(',')})`
+const cell = (p: { x: number; y: number }): string => `(${p.x},${p.y})`
+const n3 = (n: number): string => String(Math.round(n * 1000) / 1000)
+
+/** body_read_parts' text: what the rules read from 06 and what they choose when the AI leaves a value out. */
+export function partsText(view: Pick<BodyPlanView, 'id' | 'hash' | 'document'>, source: PartsSource): string[] {
+  const measured = measureParts(source.input)
+  const chains = defaultChains(source.input, measured)
+  const defaults = partDefaults(measured, chains, lowestParts(measured))
+  const lines = [
+    `몸 틀 「${String(view.document.label)}」(${view.id}) · 문서 해시(baseHash): ${view.hash} · ${source.start ? `틀에서 시작: ${source.start.template}` : '빈 몸에서 시작'}`,
+    `06 ${source.parts.version}판, 캔버스 ${source.input.width}×${source.input.height}, 1키 = ${n3(measured.unit)}칸, 보는 방향 방위각 ${source.input.view.azimuth}° 높이각 ${source.input.view.elevation}°`,
+    '06 부위(그림 색은 이 순서). 길이와 굵기는 키 단위, 몸 틀 id의 near/far는 l로 읽습니다:'
+  ]
+  measured.parts.forEach((m) => {
+    const i = source.input.parts.findIndex((p) => p.id === m.id)
+    const d = defaults[m.planId]
+    const rule = d ? ` · 규칙 기본값: 뻗는 쪽 ${d.reach}, 관절 ${d.kind}${d.bend ? ` ${BEND_WORDS[d.bend]} 굽힘` : ''}, 모양 ${d.shape}, 깊이 ${d.depth}` : ''
+    lines.push(`- ${m.id} → ${m.planId} 「${m.label}」 색 ${colourName(i)} · 부모 ${m.planParent ?? '없음(맨 위)'} · 관절 ${cell(m.joint)} 끝 ${cell(m.tip)} · 길이 ${n3(m.length)} 굵기 ${n3(m.thick)}${m.lowest ? ' · 맨 아랫줄' : ''}${m.side ? ` · ${m.side}` : ''}${rule}`)
+  })
+  lines.push(`규칙 사슬: ${chains.map((c) => `${c.name}(${c.kind}: ${c.parts.join(', ')})`).join(' · ') || '없음'}`)
+  lines.push(`규칙 닿는 곳(맨 아랫줄): ${lowestParts(measured).join(', ') || '없음'}`)
+  if (source.start) {
+    const template = readBodyPlan(view.document, '작업본')
+    const own = new Set(template.parts.map((p) => p.id))
+    lines.push(`틀에 없어 더할 부위: ${measured.order.filter((id) => !own.has(id)).join(', ') || '없음'}`)
+    lines.push('틀에서 시작: body_propose의 parts는 틀에 없어 더할 부위만 고릅니다. 틀 부위의 치수, 사슬, 닿는 곳은 body_edit로 고칩니다.')
+  }
+  return lines
+}
+
+
+/** 한쪽만 그려짐: plan pairs of which 06 shows one side (the hidden one takes the drawn one's angles). */
+function oneSide(plan: MannequinTemplate, source: Pick<PartsSource, 'input'>): string[] {
+  const targets = partTargets(measureParts(source.input), source.input.view, plan)
+  return plan.parts.filter((p) => p.side === 'l').flatMap((p) => {
+    const other = otherSidePart(plan.parts, p)
+    return other && targets.has(p.id) !== targets.has(other) ? [p.id] : []
+  })
+}
+
+/** The model fit of a plan (registered under its id) over this 06: 보는 방향, 배율, 바닥, 기준 자세 (design 1-4의 3). */
+export function partsFit(plan: MannequinTemplate, source: Pick<PartsSource, 'input'>): MannequinFit {
+  return fitFromParts(plan, source.input, oneSide(plan, source))
+}
+
+/** A 몸 틀 draft as the window reads it (`~draft-<id>`), registered so its model can be posed. */
+export function draftPlan(view: Pick<BodyPlanView, 'id' | 'document'>): MannequinTemplate {
+  const plan = readBodyPlan({ ...view.document, id: `~draft-${view.id}`, version: 1 }, '작업본')
+  registerBodyPlans([plan])
+  return plan
 }

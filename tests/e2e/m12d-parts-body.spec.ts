@@ -1,0 +1,115 @@
+import { _electron as electron, expect, test, type Locator } from '@playwright/test'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary, openLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import type { RigFolderPart } from '../../src/core/methods/pixel/rigFolder'
+import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
+import { StageStore } from '../../src/core/stage'
+import { JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
+import { versionRef } from '../../src/core/stages/state'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+
+// M12d 끝난 흐름을 앱에서: 06을 확정한 네발 생쥐의 06 카드에서 「부위로 몸 틀 초안 만들기」를 누르면 가짜 AI가 몸 틀
+// 도구로 초안을 짓고, 카드에 초안 한 줄과 「몸 틀 열기」가 나온다. 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」는 판을
+// 확정하고 모형 작업본을 그 몸 틀로 만든 뒤 모형 단계로 간다. 카드 자리는 1440과 900 창에서 실행 전후 그대로다.
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+const MOUSE = resolve('python/tests/fixtures/mouse_2')
+
+test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 캐릭터에 쓰기 → 모형 작업본', async () => {
+  test.setTimeout(300_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m12d-'))
+  try {
+    const root = join(temp, 'lib')
+    await createLibrary(root, 'M12d 시험')
+    const lib = await openLibrary(root)
+    // The mouse fixture as a 네발 character with 04, 05 and 06 confirmed (as in tests/unit/bodyTools.test.ts).
+    const { assetId } = await importPicture(lib, join(MOUSE, 'base.png'), { name: '생쥐' })
+    const metaFile = join(root, 'assets', assetId, 'meta.json')
+    await writeFile(metaFile, JSON.stringify({ ...JSON.parse(await readFile(metaFile, 'utf8')), partRig: 'quadruped' }))
+    const asset = await openAsset(lib, assetId)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    const { palette } = (await touch.readDraft()).document
+    await touch.commitVersion('human')
+    const rig = JSON.parse(await readFile(join(MOUSE, 'rig.json'), 'utf8'))
+    const parts: Record<string, RigFolderPart> = {}
+    for (const f of await readdir(join(MOUSE, 'parts'))) parts[f.replace(/\.json$/, '')] = JSON.parse(await readFile(join(MOUSE, 'parts', f), 'utf8'))
+    const { layer } = await readRigFolder({ rig, parts }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+    const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: rig.canvas[0], height: rig.canvas[1], palette, frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    await joints.createDraft(doc, 'tool:test')
+    const five = await joints.commitVersion('human')
+    const six = new StageStore<PixelDocument>(asset, PARTS)
+    await six.createDraft(doc, 'tool:test')
+    await six.commitVersion('human', [versionRef(asset, five)])
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const bin = join(temp, 'bin')
+    await mkdir(bin)
+    const plan = { body: { choices: { label: '꼬리 생쥐' }, reason: '시험 초안', waitMs: 2500 } }
+    for (const tool of ['claude', 'codex']) {
+      const file = join(bin, tool)
+      await writeFile(file, `#!/bin/sh\nFAKE_PLAN='${JSON.stringify(plan)}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)
+      await chmod(file, 0o755)
+    }
+    const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[0] !== 'CLAUDE_CONFIG_DIR' && entry[1] !== undefined)
+    const env = { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const card = page.getByRole('region', { name: '부위로 몸 틀' })
+      const make = card.getByRole('button', { name: '부위로 몸 틀 초안 만들기' })
+      const open = card.getByRole('button', { name: '몸 틀 열기' })
+      const line = card.getByRole('status')
+      /** The card's button stays where it was through the run (사용자 방침: 화면이 움직이지 않음). */
+      const at = async (l: Locator) => (await l.boundingBox())!
+
+      await button('생쥐').click()
+      await page.locator('.strip-box[title="06 부위"]').click()
+      await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)')
+      await expect(card).toContainText('아직 몸 틀 초안이 없습니다')
+      await expect(open).toBeDisabled()
+      for (const width of [900, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await make.scrollIntoViewIfNeeded()
+        const before = await at(make)
+        if (width === 900) {
+          await make.click()
+          await expect(line).toHaveText(/^AI가 부위 \d+개를 읽고 몸 틀 초안을 만드는 중입니다$/)
+          expect(await at(make)).toEqual(before)
+          await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)', { timeout: 60_000 })
+          await expect(card).toContainText(/꼬리 생쥐 · 초안: 부위 \d+개/)
+        }
+        expect(await at(make)).toEqual(before)
+      }
+      await expect(open).toBeEnabled()
+
+      await open.click()
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(button('되돌리기')).toHaveAttribute('title', '되돌리기: AI 초안: 시험 초안')
+      await button('확정하고 캐릭터에 쓰기').click()
+      await expect(page.getByText('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인해 주세요')).toBeVisible()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+    } finally {
+      await app.close()
+    }
+    const after = await openAsset(await openLibrary(root), assetId)
+    const id = after.meta.bodyPlan?.id
+    expect(after.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(after.meta.mannequin).toBe(true)
+    const model = mannequinLayer((await new StageStore<PixelDocument>(after, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
+    expect([model.template, model.templateVersion]).toEqual([id, 1])
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

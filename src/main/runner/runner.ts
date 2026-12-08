@@ -603,7 +603,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       request.task.kind === 'check'
         ? []
         : libraryRuns(root).filter(
-            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target)
+            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) &&
+              (o.record.view.task.kind === 'body') === (request.task.kind === 'body')
           )
     runs.set(runId, l)
     if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
@@ -661,8 +662,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         libraryRoot: view.target.root,
         assets: [view.target.assetId],
         stageId: view.target.stageId,
-        permission: l.record.aiDraft ? 'edit' : 'read',
+        permission: l.record.aiDraft || prepared.bodyPlan ? 'edit' : 'read',
         ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
+        ...(prepared.bodyPlan ? { bodyPlan: { id: prepared.bodyPlan, assetId: view.target.assetId } } : {}),
         ...(prepared.scope ? { scope: prepared.scope } : {}),
         ...(cuts ? { cuts } : {}),
         ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})

@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
+import { partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -54,6 +56,8 @@ export interface PreparedStageRun {
   scope?: RunScope
   editableCuts?: string[]
   workerOverride?: RunStartRequest['worker']
+  /** M12d: the library 몸 틀 a `body` run edits. */
+  bodyPlan?: string
 }
 
 type PreparedStageSnapshot = Omit<PreparedStageRun, 'asset' | 'ctx'>
@@ -135,6 +139,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
   }
   await refuseHeld(ctx.asset.dir, 'edit')
+  if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
   // M10c: the 모형 stage takes an AI request on its draft only, as 「이유만 적고 다시」; the AI uses the mannequin tools.
   if (ctx.id === MANNEQUIN_STAGE && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
     throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
@@ -326,6 +331,27 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
     return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
   })
+}
+
+/**
+ * M12d (design-m12d 3-3): 「부위로 몸 틀 초안 만들기」 starts (or goes on with) the character's own 몸 틀 from the rule
+ * draft of its confirmed 06, and the run's AI edits that plan only. No AI draft of 06: the run ends without waiting.
+ */
+async function prepareBodyRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
+  if (ctx.id !== PARTS || request.worker.type !== 'cli') throw new Error('부위로 몸 틀 초안 만들기는 06 부위에서 AI로 실행합니다')
+  const problem = await partsSourceProblem(ctx.asset)
+  if (problem) throw new Error(problem)
+  const bodyPlan = await startBodyPlan(ctx.asset.lib, { parts: ctx.asset.meta.assetId }, '')
+  const view = await openBodyPlan(ctx.asset.lib, bodyPlan)
+  const source = await readPartsSource(ctx.asset)
+  const resourceRoot = options.resourceRoot ?? process.cwd()
+  const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'body-from-parts.md'), 'utf8')
+  const prompt = [guide, `에셋 요청 글\n${(await readCharacterSpec(ctx.asset)).request}`, `body_read_parts가 줄 내용(그림은 도구로 봅니다)\n${partsText(view, source).join('\n')}`].join('\n\n')
+  return {
+    asset: ctx.asset, ctx, target: request.target, task: request.task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
+    inputs: [source.parts], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot, design: null,
+    pythonPath: options.pythonPath, bodyPlan
+  }
 }
 
 async function assertPinned(asset: PreparedStageRun['asset'], inputs: InputRef[]): Promise<void> {

@@ -58,6 +58,8 @@ export interface StageScreenProps {
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string, method: string, note?: string) => void
   onMotions: () => void
+  /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
+  onOpenBody: (id: string, stageId: string) => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -635,6 +637,36 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
+  // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
+  const partsBody = partsStage ? p.graph.partsBody ?? null : null
+  const bodyRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'body').sort((a, b) => b.number - a.number)[0] ?? null
+  const bodyGoing = bodyRun !== null && !isEnded(bodyRun)
+  const bodyEnded = bodyRun && isEnded(bodyRun) ? `${bodyRun.runId}:${bodyRun.state}` : null
+  const graphChanged = useRef(p.onGraphChanged)
+  graphChanged.current = p.onGraphChanged
+  // The draft's line is read again once the run ends (the run changes the library plan, not this stage).
+  useEffect(() => {
+    if (bodyEnded) graphChanged.current()
+  }, [bodyEnded])
+  const bodyWhy = partsBody?.why ?? (bodyGoing ? `AI가 부위 ${partsBody?.parts ?? 0}개를 읽고 몸 틀 초안을 만드는 중입니다`
+    : p.busy ? '처리하는 중입니다…' : pickedWorker.why)
+  const bodyFailed = bodyRun && (bodyRun.state === 'failed' || bodyRun.state === 'canceled')
+    ? `실행 ${bodyRun.number} ${bodyRun.state === 'failed' ? '실패' : '취소'} · ${bodyRun.failure?.reason ?? bodyRun.cancelReason ?? '까닭을 남기지 않았습니다.'}` : null
+  const runBody = async (): Promise<void> => {
+    if (sending.current || bodyWhy) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      saveTool(pickedTool)
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'body' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft?.documentHash ?? null
+      })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
     if (!stage.draft || sending.current || pickedWorker.why) return
     sending.current = true
@@ -1386,6 +1418,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
                 </>
               ) : null}
+            </section>
+          ) : null}
+          {partsBody ? (
+            <section className="card rig-actions" aria-label="부위로 몸 틀">
+              <div>
+                <button type="button" className="btn btn-sm" disabled={bodyWhy !== null} onClick={() => void runBody()}>부위로 몸 틀 초안 만들기</button>
+                {' '}
+                <button type="button" className="btn btn-sm" disabled={!partsBody.plan || bodyGoing}
+                  onClick={() => partsBody.plan && p.onOpenBody(partsBody.plan.id, stage.def.id)}>몸 틀 열기</button>
+              </div>
+              <p className={!bodyWhy && bodyFailed ? 'hint hint-warn' : 'hint'} role="status">{bodyWhy ?? bodyFailed ?? '이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)'}</p>
+              <p className="hint">{partsBody.plan ? `${partsBody.plan.label} · ${partsBody.plan.summary}` : '아직 몸 틀 초안이 없습니다'}</p>
             </section>
           ) : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
