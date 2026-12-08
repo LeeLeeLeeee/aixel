@@ -171,10 +171,6 @@ function kindDiffers(read: KindRead): MigrationDeferred {
 async function surveyKind(game: string, dir: string, kind: MigrationEntrySource['kind'], name: string, make: string | null): Promise<SurveyEntry> {
   const makeDir = make && `art/make/${make}`
   const blank = blankSource(dir, kind, name, { mode: 'registered', registeredDir: dir, makerDir: makeDir })
-  if (!makeDir || !(await exists(join(game, makeDir, 'spec.json')))) {
-    return { source: { ...blank, absentPaths: [`art/make/${make ?? name}/spec.json`] },
-      status: deferred('prepare', 'missing-source', '제작 설정(spec.json)이 없어 시점과 설정을 알 수 없습니다', '제작 폴더를 사본에 되살린 뒤 「다시 조사」를 누르세요.') }
-  }
   try {
     const read = await readGameKind(game, dir, makeDir)
     return { source: kindSource(read), status: read.differences.length ? kindDiffers(read) : { state: 'pending' } }
