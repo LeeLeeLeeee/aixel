@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
-import { MANNEQUIN_TEMPLATES, MANNEQUIN_TEMPLATE_VERSION, clampPoseValue, defaultView, poseKeys, poseValueProblem, type MannequinFit, type MannequinTemplateId } from '../../src/shared/mannequin'
+import { bodyPlanFor, bodyPlanIds } from '../../src/shared/bodyPlan'
+import { clampPoseValue, defaultView, poseKeys, poseValueProblem, type MannequinFit, type MannequinTemplateId } from '../../src/shared/mannequin'
 import { fitToBox, partMask, posedModel, projectJoints, screenBounds, templateGeometry } from '../../src/shared/mannequinModel'
+
+const v1 = (template: string) => bodyPlanFor({ template, templateVersion: 1 })
 
 function fit(template: MannequinTemplateId, over: Partial<MannequinFit> = {}): MannequinFit {
   return {
-    template, templateVersion: MANNEQUIN_TEMPLATE_VERSION, body: {}, joints: {}, extras: [], rest: {},
+    template, templateVersion: 1, body: {}, joints: {}, extras: [], rest: {},
     view: defaultView('side', 'e'), scale: 40, ground: { x: 24, y: 46 }, ...over
   }
 }
@@ -17,7 +20,7 @@ function worldOf(f: MannequinFit, part: string, local = new Vector3()): Vector3 
 
 describe('mannequin templates', () => {
   it('names every part once, parents first, and every pose value has a range', () => {
-    for (const template of Object.values(MANNEQUIN_TEMPLATES)) {
+    for (const template of bodyPlanIds().map(v1)) {
       const seen = new Set<string>()
       for (const part of template.parts) {
         expect(seen.has(part.id)).toBe(false)
@@ -43,7 +46,7 @@ describe('mannequin templates', () => {
         }
         expect(min).toBeGreaterThanOrEqual(-1e-9)
         expect(max).toBeLessThanOrEqual(1 + 1e-9)
-        expect(templateGeometry(MANNEQUIN_TEMPLATES[id], body).length).toBe(MANNEQUIN_TEMPLATES[id].parts.length)
+        expect(templateGeometry(v1(id), body).length).toBe(v1(id).parts.length)
       }
     }
     // A bigger head leaves less of the height for the legs.
@@ -91,7 +94,7 @@ describe('mannequin templates', () => {
   })
 
   it('refuses values out of range with the range in words, and clamps for handles', () => {
-    const t = MANNEQUIN_TEMPLATES.humanoid
+    const t = v1('humanoid')
     expect(poseValueProblem(t, 'leg_l_lo.bend', 30)).toBeNull()
     expect(poseValueProblem(t, 'leg_l_lo.bend', 170)).toBe('왼 정강이 굽히기는 0–150°입니다')
     expect(poseValueProblem(t, 'leg_l_lo.spread', 10)).toContain('값이 없습니다')
@@ -125,7 +128,7 @@ describe('mannequin projection', () => {
   it('shows the near arm over the body from the side and the face from the front', () => {
     const f = fit('humanoid', { scale: 40, ground: { x: 24, y: 46 }, view: { azimuth: 270, elevation: 0 } })
     const mask = partMask(f, posedModel(f), 48, 48)
-    const t = MANNEQUIN_TEMPLATES.humanoid
+    const t = v1('humanoid')
     const ids = new Set([...mask.cells].filter(Boolean).map((c) => t.parts[c - 1].id))
     // Facing right (e), the camera is on the character's right: the right arm covers the left one.
     expect(ids.has('arm_r_up')).toBe(true)
@@ -144,7 +147,7 @@ describe('±10° 가이드 (설계 4-6 확인용)', () => {
     const sheet = process.env.AIXEL_GUIDE_SHEET
     const rows: string[] = []
     for (const id of ['humanoid', 'quadruped'] as const) {
-      const template = MANNEQUIN_TEMPLATES[id]
+      const template = v1(id)
       const axisOf = (key: string): 'x' | 'y' | 'z' => {
         const [part, name] = key.split('.')
         const angles = part === 'root' ? [{ name: 'yaw', axis: 'y' as const }, { name: 'pitch', axis: 'x' as const }, { name: 'roll', axis: 'z' as const }] : template.parts.find((p) => p.id === part)!.angles

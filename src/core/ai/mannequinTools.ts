@@ -8,12 +8,13 @@
  * drops a tool whose schema holds `prefixItems` (M9 `scene_set`).
  */
 import { z } from 'zod'
+import { bodyPlanFor } from '../../shared/bodyPlan'
 import { mannequinChanges, mannequinChecks, mannequinLayer, guideImage } from '../methods/pixel/mannequin'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { documentHash } from '../stage'
 import {
-  MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, ROOT_LABEL, numberText, poseKeys, poseValueProblem, rangeText,
+  MANNEQUIN_STAGE, ROOT_LABEL, numberText, poseKeys, poseValueProblem, rangeText,
   type MannequinEdit, type MannequinFit, type MannequinPose, type MannequinTemplate
 } from '../../shared/mannequin'
 import { bodyValues } from '../../shared/mannequinModel'
@@ -60,7 +61,7 @@ export function valueNames(template: MannequinTemplate): string[] {
 }
 
 function describe(fit: MannequinFit): string[] {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const body = bodyValues(template, fit.body)
   const set = Object.entries(fit.rest).filter(([, v]) => v !== 0)
   return [
@@ -144,7 +145,7 @@ const poseTool = defineTool({
   },
   async run(ctx, args) {
     const { t, doc, fit } = await modelDoc(ctx, args.asset, 'mannequin_pose')
-    const template = MANNEQUIN_TEMPLATES[fit.template]
+    const template = bodyPlanFor(fit)
     const refused = Object.entries(args.values).flatMap(([key, e]) => {
       const problem = poseValueProblem(template, key, e.after)
       return problem ? [`${key} ${numberText(e.after)} → ${problem}`] : []
@@ -180,7 +181,7 @@ const setBodyTool = defineTool({
   },
   async run(ctx, args) {
     const { t, doc, fit } = await modelDoc(ctx, args.asset, 'mannequin_set_body')
-    const template = MANNEQUIN_TEMPLATES[fit.template]
+    const template = bodyPlanFor(fit)
     const shown = bodyValues(template, fit.body)
     const edits: MannequinEdit[] = [
       // A body value never set reads as its default; that default or null is the value now.
@@ -210,7 +211,7 @@ const previewTool = defineTool({
   },
   async run(ctx, args) {
     const { t, doc, fit } = await modelDoc(ctx, args.asset, 'mannequin_preview')
-    const template = MANNEQUIN_TEMPLATES[fit.template]
+    const template = bodyPlanFor(fit)
     const refused = Object.entries(args.values ?? {}).flatMap(([key, value]) => {
       const problem = poseValueProblem(template, key, value)
       return problem ? [`${key} ${numberText(value)} → ${problem}`] : []

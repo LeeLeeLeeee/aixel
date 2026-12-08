@@ -18,7 +18,7 @@ import { tempLibrary } from './helpers'
 
 const VIEWS = { side: { direction: 'e', elevation: 0 }, top: { direction: 's', elevation: 50 }, quarter: { direction: 'se', elevation: 30 } } as const
 const fitFor = (template: MannequinTemplateId, view: { direction: string; elevation: number }, body: Record<string, number> = {}) =>
-  previewFit(template, { azimuth: DIRECTION_AZIMUTH[view.direction], elevation: view.elevation }, body)
+  previewFit({ template, templateVersion: 1 }, { azimuth: DIRECTION_AZIMUTH[view.direction], elevation: view.elevation }, body)
 const walk = (template: MannequinTemplateId): MotionDoc => defaultMotions(template).find((m) => m.id.endsWith('walk'))!.doc
 
 describe('자세 뒤집기 (M10b)', () => {
@@ -26,9 +26,9 @@ describe('자세 뒤집기 (M10b)', () => {
   const quad: MannequinPose = { 'tail_1.swing': 40, 'tail_1.raise': 30, 'tail_2.swing': -20, 'fl_l_up.raise': 30, 'neck.turn': 20 }
 
   it('한쪽 어깨, 목, 꼬리를 움직인 자세는 두 번 뒤집으면 원래 값이다', () => {
-    expect(flipPose('humanoid', flipPose('humanoid', human))).toEqual(human)
-    expect(flipPose('quadruped', flipPose('quadruped', quad))).toEqual(quad)
-    expect(flipPose('humanoid', human)).toMatchObject({ 'arm_r_up.raise': 40, 'arm_r_up.spread': 30, 'arm_r_up.twist': 20, 'neck.turn': -25, 'neck.tilt': 10, 'neck.nod': 15, 'root.x': -0.2 })
+    expect(flipPose({ template: 'humanoid', templateVersion: 1 }, flipPose({ template: 'humanoid', templateVersion: 1 }, human))).toEqual(human)
+    expect(flipPose({ template: 'quadruped', templateVersion: 1 }, flipPose({ template: 'quadruped', templateVersion: 1 }, quad))).toEqual(quad)
+    expect(flipPose({ template: 'humanoid', templateVersion: 1 }, human)).toMatchObject({ 'arm_r_up.raise': 40, 'arm_r_up.spread': 30, 'arm_r_up.twist': 20, 'neck.turn': -25, 'neck.tilt': 10, 'neck.nod': 15, 'root.x': -0.2 })
   })
 
   it('한 번 뒤집으면 앞에서 본 가이드가 좌우로 반사된다 (부위도 반대쪽 짝)', () => {
@@ -36,7 +36,7 @@ describe('자세 뒤집기 (M10b)', () => {
       const W = 96
       const fit = { ...fitFor(template, { direction: 's', elevation: 0 }), ground: { x: W / 2, y: 80 } }
       const a = partMask(fit, posedModel(fit, pose), W, 96)
-      const b = partMask(fit, posedModel(fit, flipPose(template, pose)), W, 96)
+      const b = partMask(fit, posedModel(fit, flipPose({ template, templateVersion: 1 }, pose)), W, 96)
       const swap = (id: string): string => id.replace(/_(l|r)(?=_|$)/, (m) => (m === '_l' ? '_r' : '_l'))
       let painted = 0, wrong = 0
       for (let y = 0; y < 96; y++) {
@@ -55,8 +55,8 @@ describe('자세 뒤집기 (M10b)', () => {
 
   it('반대쪽으로 복사는 고른 짝 부위 값만 반대쪽에 넣는다', () => {
     const pose = { 'arm_l_up.raise': 40, 'arm_l_up.x': 0.02, 'arm_r_up.spread': 10, 'neck.turn': 5 }
-    expect(copyToOtherSide('humanoid', pose, 'arm_l_up')).toEqual({ 'arm_l_up.raise': 40, 'arm_l_up.x': 0.02, 'arm_r_up.raise': 40, 'arm_r_up.x': 0.02, 'neck.turn': 5 })
-    expect(copyToOtherSide('humanoid', pose, 'neck')).toBeNull()
+    expect(copyToOtherSide({ template: 'humanoid', templateVersion: 1 }, pose, 'arm_l_up')).toEqual({ 'arm_l_up.raise': 40, 'arm_l_up.x': 0.02, 'arm_r_up.raise': 40, 'arm_r_up.x': 0.02, 'neck.turn': 5 })
+    expect(copyToOtherSide({ template: 'humanoid', templateVersion: 1 }, pose, 'neck')).toBeNull()
   })
 })
 

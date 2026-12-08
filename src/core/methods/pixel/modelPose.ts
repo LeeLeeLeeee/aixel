@@ -6,7 +6,8 @@
  * ground fit (one build, then the body moved onto the floor row) is done by the stage, which can run Python.
  */
 import { Vector3 } from 'three'
-import { MANNEQUIN_TEMPLATES, type MannequinFit, type MannequinPose, type MannequinTemplate } from '../../../shared/mannequin'
+import { bodyPlanFor } from '../../../shared/bodyPlan'
+import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
 import { cameraFor, partLowest, posedModel, toScreen, type Camera, type PosedModel } from '../../../shared/mannequinModel'
 import { cutInAir, cutPose, type MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
@@ -119,7 +120,7 @@ function nearSide(fit: MannequinFit, model: PosedModel, camera: Camera, left: st
  * angle and follow their parent.
  */
 export function modelBoneMap(skeleton: RigSkeleton, fit: MannequinFit): Map<string, string> {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const ids = new Set(template.parts.map((p) => p.id))
   const model = posedModel(fit)
   const camera = cameraFor(fit.view)
@@ -237,8 +238,8 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
 export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): ModelPlan {
-  if (motion.template !== fit.template) throw new Error(`이 동작은 ${MANNEQUIN_TEMPLATES[motion.template].label} 틀이고 캐릭터 모형은 ${MANNEQUIN_TEMPLATES[fit.template].label} 틀입니다`)
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  if (motion.template !== fit.template) throw new Error(`이 동작은 ${bodyPlanFor(motion).label} 틀이고 캐릭터 모형은 ${bodyPlanFor(fit).label} 틀입니다`)
+  const template = bodyPlanFor(fit)
   const { skeleton } = rig
   const camera = cameraFor(fit.view)
   const map = modelBoneMap(skeleton, fit)

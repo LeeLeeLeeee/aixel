@@ -6,7 +6,8 @@ import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addMannequin, confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../src/shared/mannequin'
+import { bodyPlanFor } from '../../src/shared/bodyPlan'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { clampShift, fitEdits, ringValue } from '../../src/shared/mannequinHandles'
 import { angleFrame, angleMatrix, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
@@ -157,7 +158,7 @@ describe('모형 손잡이', () => {
     for (const id of ['arm_l_up', 'arm_r_up']) {
       for (const [from, deg] of [[80, 20], [100, 15], [100, -15], [120, 30]]) {
         const fit = { ...SIDE, rest: { [`${id}.spread`]: from, [`${id}.raise`]: 30, [`${id}.twist`]: -20 } }
-        const angle = MANNEQUIN_TEMPLATES.humanoid.parts.find((p) => p.id === id)!.angles.find((a) => a.name === 'spread')!
+        const angle = bodyPlanFor({ template: 'humanoid', templateVersion: 1 }).parts.find((p) => p.id === id)!.angles.find((a) => a.name === 'spread')!
         const mirror = id === 'arm_r_up' ? -1 : 1
         const turned = angle.sign * mirror * deg
         const { rest, stopped } = ringValue(fit, id, 'spread', from, turned, false)
@@ -170,7 +171,7 @@ describe('모형 손잡이', () => {
     // The other angles of a limb turn about their own frames too.
     for (const [id, name] of [['arm_l_up', 'raise'], ['arm_r_up', 'twist'], ['torso', 'side'], ['leg_r_up', 'twist']]) {
       const fit = { ...SIDE, rest: { [`${id}.raise`]: 40, [`${id}.spread`]: 60, [`${id}.bend`]: 20 } }
-      const angle = MANNEQUIN_TEMPLATES.humanoid.parts.find((p) => p.id === id)!.angles.find((a) => a.name === name)!
+      const angle = bodyPlanFor({ template: 'humanoid', templateVersion: 1 }).parts.find((p) => p.id === id)!.angles.find((a) => a.name === name)!
       const mirror = id.includes('_r_') && angle.axis !== 'x' ? -1 : 1
       const { rest } = ringValue(fit, id, name, fit.rest[`${id}.${name}`] ?? 0, angle.sign * mirror * 10, false)
       near(localOf({ ...fit, rest }, id), turnedLocal(fit, id, name, angle.sign * mirror * 10))

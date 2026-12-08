@@ -1,16 +1,17 @@
 import { wordJosa } from './korean'
 
 /**
- * M10a 3D 모형(마네킹): the two templates (부위 나무, 각도 이름·축·순서·범위, 체형 값), the fit stored in the 모형
- * stage's rig layer, and the value rules every input (handles, number fields, later AI tools) shares.
+ * M10a 3D 모형(마네킹): the template shape (부위 나무, 각도 이름·축·순서·범위, 체형 값), the fit stored in the 모형
+ * stage's rig layer, and the value rules every input (handles, number fields, later AI tools) shares. M11a: the
+ * templates themselves are body-plan documents read by id and version (`bodyPlan.ts`).
  * Model coordinates: +X = the character's left, +Y = up, +Z = the character's front. Lengths in 키 단위 (rest height 1).
  */
 
 export const MANNEQUIN_STAGE = 'mannequin'
 export const MANNEQUIN_STAGE_LABEL = '모형'
-export const MANNEQUIN_TEMPLATE_VERSION = 1
 
-export type MannequinTemplateId = 'humanoid' | 'quadruped'
+/** A body plan's id (`humanoid`, `quadruped`; M11b adds others). */
+export type MannequinTemplateId = string
 export type Axis = 'x' | 'y' | 'z'
 
 export interface Vec3 {
@@ -84,6 +85,8 @@ export interface MannequinTemplate {
   id: MannequinTemplateId
   label: string
   version: number
+  /** The code that sizes the parts from the body values (`humanoid-v1`): the built-in v1 plans keep their old math. */
+  geometry: string
   body: BodyValueDef[]
   /** Parents first. */
   parts: PartDef[]
@@ -91,6 +94,10 @@ export interface MannequinTemplate {
   chains: Record<string, [string, string]>
   /** Parts whose lowest point stands on the floor in the rest pose. */
   contacts: string[]
+  /** 2D slot of a part drawn with another (주둥이 → 머리); a part not listed is its own slot. */
+  slots: Record<string, string>
+  /** Left–right pairs whose nearer side 07 names (「이 방향에서 카메라에 가까운 쪽: 오른팔」). */
+  sidePairs: { left: string; right: string; word: string }[]
 }
 
 const ROOT_ANGLES: AngleDef[] = [
@@ -102,82 +109,6 @@ const ROOT_ANGLES: AngleDef[] = [
 export const ROOT_MOVE = { x: [-2, 2], y: [0, 2], z: [-2, 2] } as const
 /** ± range of 관절 위치 보정 (키 단위). */
 export const JOINT_SHIFT = 0.15
-const LIMB_MOVE = 0.03
-const BODY_MOVE = 0.05
-
-const a = (name: string, label: string, axis: Axis, sign: 1 | -1, min: number, max: number): AngleDef => ({ name, label, axis, sign, min, max })
-const raise = (min: number, max: number) => a('raise', '앞으로 들기', 'x', -1, min, max)
-const spread = (min: number, max: number) => a('spread', '옆으로 벌리기', 'z', 1, min, max)
-const twist = a('twist', '바깥으로 돌리기', 'y', 1, -90, 90)
-const headAngles = [a('nod', '숙이기', 'x', 1, -40, 60), a('tilt', '왼쪽으로 갸웃', 'z', -1, -40, 40), a('turn', '왼쪽 보기', 'y', 1, -80, 80)]
-
-const SIDE_WORD = { l: '왼', r: '오른' } as const
-
-/** Both sides of a limb part; `label` is the part word after 왼/오른. */
-function pair(id: string, label: string, parent: (side: 'l' | 'r') => string, angles: AngleDef[], move = LIMB_MOVE): PartDef[] {
-  return (['l', 'r'] as const).map((side) => ({ id: id.replace('*', side), label: `${SIDE_WORD[side]}${label.length === 1 ? '' : ' '}${label}`, parent: parent(side), side, angles, move }))
-}
-
-const HUMANOID: MannequinTemplate = {
-  id: 'humanoid', label: '사람형', version: MANNEQUIN_TEMPLATE_VERSION,
-  body: [
-    { id: 'head', label: '머리 높이', min: 0.1, max: 0.4, value: 0.18 },
-    { id: 'shoulder', label: '어깨 폭', min: 0.12, max: 0.45, value: 0.26 },
-    { id: 'torso', label: '몸통 길이', min: 0.15, max: 0.45, value: 0.3 },
-    { id: 'arm', label: '팔 길이', min: 0.2, max: 0.6, value: 0.42 },
-    { id: 'leg', label: '다리 길이', min: 0.2, max: 0.65, value: 0.48 },
-    { id: 'limb', label: '팔다리 굵기', min: 0.03, max: 0.14, value: 0.06 },
-    { id: 'depth', label: '몸통 두께', min: 0.06, max: 0.3, value: 0.14 }
-  ],
-  parts: [
-    { id: 'pelvis', label: '골반', parent: null, side: null, angles: [], move: BODY_MOVE },
-    { id: 'torso', label: '몸통', parent: 'pelvis', side: null, move: BODY_MOVE,
-      angles: [a('bend', '앞으로 숙이기', 'x', 1, -30, 90), a('side', '왼쪽으로 기울이기', 'z', -1, -40, 40), a('twist', '왼쪽으로 비틀기', 'y', 1, -60, 60)] },
-    { id: 'neck', label: '목', parent: 'torso', side: null, angles: headAngles, move: BODY_MOVE },
-    { id: 'head', label: '머리', parent: 'neck', side: null, angles: headAngles, move: BODY_MOVE },
-    ...pair('arm_*_up', '위팔', () => 'torso', [raise(-60, 180), spread(-20, 170), twist]),
-    ...pair('arm_*_lo', '아래팔', (s) => `arm_${s}_up`, [a('bend', '굽히기', 'x', -1, 0, 150)]),
-    ...pair('hand_*', '손', (s) => `arm_${s}_lo`, [a('bend', '굽히기', 'x', -1, -80, 80), a('tilt', '바깥으로 꺾기', 'z', 1, -40, 40)]),
-    ...pair('leg_*_up', '허벅지', () => 'pelvis', [raise(-45, 120), spread(-20, 80), twist]),
-    ...pair('leg_*_lo', '정강이', (s) => `leg_${s}_up`, [a('bend', '굽히기', 'x', 1, 0, 150)]),
-    ...pair('foot_*', '발', (s) => `leg_${s}_lo`, [a('bend', '발끝 들기', 'x', -1, -45, 45), a('tilt', '바깥으로 꺾기', 'z', 1, -30, 30)])
-  ],
-  chains: { arm_l: ['arm_l_up', 'arm_l_lo'], arm_r: ['arm_r_up', 'arm_r_lo'], leg_l: ['leg_l_up', 'leg_l_lo'], leg_r: ['leg_r_up', 'leg_r_lo'] },
-  contacts: ['foot_l', 'foot_r']
-}
-
-const QUADRUPED: MannequinTemplate = {
-  id: 'quadruped', label: '네발짐승', version: MANNEQUIN_TEMPLATE_VERSION,
-  body: [
-    { id: 'body', label: '몸길이', min: 0.6, max: 3, value: 1.6 },
-    { id: 'leg', label: '다리 길이', min: 0.15, max: 1.2, value: 0.55 },
-    { id: 'neck', label: '목 길이', min: 0.05, max: 0.8, value: 0.25 },
-    { id: 'head', label: '머리 크기', min: 0.12, max: 0.7, value: 0.3 },
-    { id: 'muzzle', label: '주둥이 길이', min: 0.02, max: 0.5, value: 0.15 },
-    { id: 'tail', label: '꼬리 길이', min: 0.05, max: 1.6, value: 0.6 },
-    { id: 'depth', label: '몸통 두께', min: 0.15, max: 0.8, value: 0.35 }
-  ],
-  parts: [
-    { id: 'spine', label: '허리', parent: null, side: null, angles: [], move: BODY_MOVE },
-    { id: 'chest', label: '가슴', parent: 'spine', side: null, move: BODY_MOVE,
-      angles: [a('bend', '아래로 숙이기', 'x', 1, -30, 30), a('side', '앞쪽을 왼쪽으로', 'y', 1, -30, 30), a('twist', '왼쪽으로 비틀기', 'z', -1, -30, 30)] },
-    { id: 'neck', label: '목', parent: 'chest', side: null, angles: headAngles, move: BODY_MOVE },
-    { id: 'head', label: '머리', parent: 'neck', side: null, angles: headAngles, move: BODY_MOVE },
-    { id: 'muzzle', label: '주둥이', parent: 'head', side: null, angles: [], move: BODY_MOVE },
-    { id: 'tail_1', label: '꼬리 1', parent: 'spine', side: null, angles: [a('raise', '위로 들기', 'x', 1, -60, 90), a('swing', '끝을 왼쪽으로', 'y', -1, -80, 80)], move: BODY_MOVE },
-    { id: 'tail_2', label: '꼬리 2', parent: 'tail_1', side: null, angles: [a('raise', '위로 들기', 'x', 1, -60, 90), a('swing', '끝을 왼쪽으로', 'y', -1, -80, 80)], move: BODY_MOVE },
-    { id: 'tail_3', label: '꼬리 3', parent: 'tail_2', side: null, angles: [a('raise', '위로 들기', 'x', 1, -60, 90), a('swing', '끝을 왼쪽으로', 'y', -1, -80, 80)], move: BODY_MOVE },
-    ...pair('fl_*_up', '앞다리 위', () => 'chest', [raise(-60, 90), spread(-20, 45), twist]),
-    ...pair('fl_*_lo', '앞다리 아래', (s) => `fl_${s}_up`, [a('bend', '앞으로 접기', 'x', -1, 0, 150)]),
-    ...pair('fl_*_foot', '앞발', (s) => `fl_${s}_lo`, [a('bend', '뒤로 접기', 'x', 1, 0, 150)]),
-    ...pair('hl_*_thigh', '뒷허벅지', () => 'spine', [raise(-60, 90), spread(-20, 45), twist]),
-    ...pair('hl_*_shin', '뒷정강이', (s) => `hl_${s}_thigh`, [a('bend', '뒤로 접기', 'x', 1, 0, 150)]),
-    ...pair('hl_*_foot', '뒷발', (s) => `hl_${s}_shin`, [a('bend', '앞으로 접기', 'x', -1, 0, 150)])
-  ],
-  chains: { fl_l: ['fl_l_up', 'fl_l_lo'], fl_r: ['fl_r_up', 'fl_r_lo'], hl_l: ['hl_l_thigh', 'hl_l_shin'], hl_r: ['hl_r_thigh', 'hl_r_shin'] },
-  contacts: ['fl_l_foot', 'fl_r_foot', 'hl_l_foot', 'hl_r_foot']
-}
-
 /** A value of the fit the editor may change, under `layers[i].mannequin`. */
 export type MannequinPath = ['rest', string] | ['body', string] | ['joints', string] | ['view'] | ['scale'] | ['ground']
 
@@ -187,8 +118,6 @@ export interface MannequinEdit {
   before: unknown
   after: unknown
 }
-
-export const MANNEQUIN_TEMPLATES: Readonly<Record<MannequinTemplateId, MannequinTemplate>> = { humanoid: HUMANOID, quadruped: QUADRUPED }
 
 /** The template a part-rig body uses (`biped` → 사람형). `custom` has none. */
 export function templateForBody(body: string | undefined): MannequinTemplateId | null {

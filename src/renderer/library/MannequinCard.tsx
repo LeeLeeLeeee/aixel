@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { MANNEQUIN_TEMPLATES, type MannequinTemplateId } from '../../shared/mannequin'
+import { bodyPlanIds, latestBodyPlan } from '../../shared/bodyPlan'
 import type { MannequinDocKind, MannequinLibraryItem } from '../../shared/mannequinLibrary'
 import { defaultMotions } from '../../shared/mannequinMotion'
 import { useFocusCount } from '../useFocus'
 
-const DEFAULTS = (Object.keys(MANNEQUIN_TEMPLATES) as MannequinTemplateId[]).flatMap(defaultMotions)
+const DEFAULTS = bodyPlanIds().flatMap(defaultMotions)
 
 function itemWords(item: MannequinLibraryItem): string {
   if (item.problem) return `읽지 못함 · ${item.problem}`
-  const template = item.template ? MANNEQUIN_TEMPLATES[item.template].label : ''
+  const template = item.template ? latestBodyPlan(item.template)?.label ?? item.template : ''
   const count = item.kind === 'poses' ? `자세 ${item.count}개` : `컷 ${item.count}개 · ${item.totalMs ?? 0}ms`
   return `${template} · ${count} · ${item.version ? `확정한 판 v${item.version}` : '확정한 판 없음'}`
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
+import { bodyPlanFor } from '../../shared/bodyPlan'
 import type { EditorTarget } from '../../shared/editor'
 import {
-  DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, MANNEQUIN_TEMPLATES, ROOT_LABEL, SCALE_RANGE,
+  DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
@@ -88,7 +89,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   const fit = preview ?? view?.fit ?? null
   latest.current = fit
-  const template = fit ? MANNEQUIN_TEMPLATES[fit.template] : null
+  const template = fit ? bodyPlanFor(fit) : null
   const model = useMemo(() => fit ? posedModel(fit) : null, [fit])
   const part: PartDef | null = template && selected !== ROOT ? template.parts.find(({ id }) => id === selected) ?? null : null
   const partLabel = part?.label ?? ROOT_LABEL
@@ -212,7 +213,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const start = dragStart.current
     const now = latest.current
     if (!start || !now) return
-    const t = MANNEQUIN_TEMPLATES[now.template]
+    const t = bodyPlanFor(now)
     const id = selectedRef.current === ROOT ? null : selectedRef.current
     const def = id ? t.parts.find((p) => p.id === id) ?? null : null
     standIn.updateMatrixWorld(true)

@@ -111,7 +111,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.pm-history').first()).toContainText('겨누기 왼손 · 좌우 뒤집기')
       let set = await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')
       const aim = set.poses.find((p) => p.name === '겨누기')!.pose
-      expect(set.poses.find((p) => p.name === '겨누기 왼손')!.pose).toEqual(flipPose('humanoid', aim))
+      expect(set.poses.find((p) => p.name === '겨누기 왼손')!.pose).toEqual(flipPose({ template: 'humanoid', templateVersion: 1 }, aim))
       await shot(page, '03-poses-flipped')
       // 자세에서 부위 위치 옮기기: the left upper arm moved outward 0.02 키 in this pose only.
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()

@@ -11,7 +11,8 @@ import { z } from 'zod'
 import { openLibrary, type Library } from '../library'
 import { actLibraryDocAs, openLibraryDoc } from '../mannequinLibrary'
 import { blankImage, type Rgba } from '../png'
-import { MANNEQUIN_TEMPLATES, numberText, poseValueProblem, type MannequinPose, type MannequinTemplateId } from '../../shared/mannequin'
+import { bodyPlanFor, type BodyPlanRef } from '../../shared/bodyPlan'
+import { numberText, poseValueProblem, type MannequinPose } from '../../shared/mannequin'
 import type { MannequinDocKind, MannequinDocView } from '../../shared/mannequinLibrary'
 import {
   CUT_LIMIT, EASES, EASE_WORDS, copyToOtherSide, cutPose, flipPose, libraryDocProblem, motionLength, msProblem, newCutId, previewFit,
@@ -46,7 +47,7 @@ function checkBase(view: MannequinDocView, baseHash: string): void {
 const poseText = (pose: MannequinPose): string => Object.entries(pose).filter(([, v]) => v !== 0).map(([k, v]) => `${k}=${numberText(v)}`).join(' ') || '모두 0'
 
 /** The template's own body in each pose, side by side on one shared canvas, joints and floor drawn. */
-function posesPicture(template: MannequinTemplateId, poses: MannequinPose[], view = SIDE_VIEW): Rgba {
+function posesPicture(template: BodyPlanRef, poses: MannequinPose[], view = SIDE_VIEW): Rgba {
   if (poses.length === 0) return blankImage(1, 1)
   const frame = sheetFrame(previewFit(template, view), poses, null)
   return sideBySide(poses.map((pose) => ({ width: frame.width, height: frame.height, data: cutRgba(frame.fit, pose, frame.width, frame.height, true) })), 2)
@@ -58,7 +59,7 @@ function docPoses(doc: MannequinLibraryDoc): MannequinPose[] {
 
 function describeDoc(view: MannequinDocView): string[] {
   const doc = view.document
-  const template = MANNEQUIN_TEMPLATES[doc.template]
+  const template = bodyPlanFor(doc)
   const head = `${doc.kind === 'poses' ? '자세 모음' : '모형 동작'} 「${doc.name}」(${view.id}) · 틀 ${template.label}(${template.id}) · 문서 해시(baseHash): ${view.hash} · 확정 판 ${view.version === null ? '없음' : `v${view.version}`}`
   if (doc.kind === 'poses') {
     return [head, `자세 ${doc.poses.length}개(그림은 왼쪽부터 이 순서):`,
@@ -83,8 +84,8 @@ async function saveDoc(ctx: ToolContext, opened: Opened, args: { baseHash: strin
     { type: 'edit', hash: args.baseHash, reason: args.reason, document: next }, () => assertLive(ctx)))
   if (saved.hash === args.baseHash) return { text: `바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   const images: ToolImage[] = [
-    { label: '바꾸기 전(왼쪽부터 자세나 컷 순서)', png: png(posesPicture(before.template, docPoses(before))) },
-    { label: '바꾼 뒤', png: png(posesPicture(next.template, docPoses(saved.document))) }
+    { label: '바꾸기 전(왼쪽부터 자세나 컷 순서)', png: png(posesPicture(before, docPoses(before))) },
+    { label: '바꾼 뒤', png: png(posesPicture(next, docPoses(saved.document))) }
   ]
   return {
     text: [`고쳤습니다: ${what.join(', ')}`, `이유 「${args.reason}」 · 되돌리려면 pixel_undo`, `새 문서 해시(다음 편집의 baseHash): ${saved.hash}`].join('\n'),
@@ -126,8 +127,8 @@ const readTool = defineTool({
     const { view } = await openDoc(ctx)
     const doc = view.document
     return {
-      text: [...describeDoc(view), ...valueNames(MANNEQUIN_TEMPLATES[doc.template])].join('\n'),
-      images: [{ label: doc.kind === 'poses' ? '자세들(왼쪽부터)' : '컷들(왼쪽부터)', png: png(posesPicture(doc.template, docPoses(doc), args.view)) }]
+      text: [...describeDoc(view), ...valueNames(bodyPlanFor(doc))].join('\n'),
+      images: [{ label: doc.kind === 'poses' ? '자세들(왼쪽부터)' : '컷들(왼쪽부터)', png: png(posesPicture(doc, docPoses(doc), args.view)) }]
     }
   }
 })
@@ -144,7 +145,7 @@ const poseTool = defineTool({
     const opened = await openDoc(ctx)
     const doc = opened.view.document
     const target = pick(doc, args, true)
-    const template = MANNEQUIN_TEMPLATES[doc.template]
+    const template = bodyPlanFor(doc)
     const entries = Object.entries(args.values)
     if (entries.length === 0) throw new Error('고칠 값을 하나 이상 적어 주세요')
     const refused = entries.flatMap(([key, e]) => {
@@ -192,7 +193,7 @@ const poseSetTool = defineTool({
       try {
         if (action.op === 'flip' || action.op === 'mirror') {
           const target = pick(doc, action, true)
-          const next = action.op === 'flip' ? flipPose(doc.template, target.pose) : copyToOtherSide(doc.template, target.pose, action.part)
+          const next = action.op === 'flip' ? flipPose(doc, target.pose) : copyToOtherSide(doc, target.pose, action.part)
           if (!next) throw new Error(`${action.op === 'mirror' ? action.part : ''}는 반대쪽이 없는 부위입니다`)
           doc = target.put(next)
           what.push(`${target.label} ${action.op === 'flip' ? '좌우 뒤집기' : `${action.part} 값을 반대쪽에 복사`}`)
@@ -347,14 +348,14 @@ const previewTool = defineTool({
     const { view } = await openDoc(ctx)
     const doc = view.document
     const target = pick(doc, args, false)
-    const template = MANNEQUIN_TEMPLATES[doc.template]
+    const template = bodyPlanFor(doc)
     const refused = Object.entries(args.values ?? {}).flatMap(([key, value]) => {
       const problem = poseValueProblem(template, key, value)
       return problem ? [`${key} ${numberText(value)} → ${problem}`] : []
     })
     if (refused.length) throw new Error(`범위 밖이거나 없는 값입니다: ${refused.join(' / ')}`)
     const shown = { ...target.pose, ...(args.values ?? {}) }
-    return { text: `${target.label} · 얹은 값 ${Object.keys(args.values ?? {}).length}개 · 값: ${poseText(shown)}`, images: [{ label: target.label, png: png(posesPicture(doc.template, [shown], args.view)) }] }
+    return { text: `${target.label} · 얹은 값 ${Object.keys(args.values ?? {}).length}개 · 값: ${poseText(shown)}`, images: [{ label: target.label, png: png(posesPicture(doc, [shown], args.view)) }] }
   }
 })
 
@@ -373,7 +374,7 @@ const undoTool = defineTool({
     const undone = await save(ctx, () => actLibraryDocAs(opened.lib, opened.kind, opened.id, author(ctx.key), { type: 'undo', hash: args.baseHash }, () => assertLive(ctx)))
     return {
       text: [`되돌렸습니다: 「${reason}」`, `새 문서 해시(다음 편집의 baseHash): ${undone.hash}`].join('\n'),
-      images: [{ label: '되돌린 뒤', png: png(posesPicture(undone.document.template, docPoses(undone.document))) }]
+      images: [{ label: '되돌린 뒤', png: png(posesPicture(undone.document, docPoses(undone.document))) }]
     }
   }
 })

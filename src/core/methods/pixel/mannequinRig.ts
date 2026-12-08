@@ -4,16 +4,17 @@
  * mask is 06's first cut and each part drawn alone bounds the hidden cells 06 fills. Pure math, no Python.
  */
 import { Vector3 } from 'three'
-import { MANNEQUIN_TEMPLATES, type MannequinFit, type MannequinPose, type PartDef } from '../../../shared/mannequin'
+import { bodyPlanFor } from '../../../shared/bodyPlan'
+import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from '../../../shared/mannequin'
 import { opaqueBox } from '../../../shared/mannequinHandles'
 import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedModel } from '../../../shared/mannequinModel'
 import type { Rgba } from '../../png'
 import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
 import { partLabel } from './rigNames'
 
-/** The slot a model part is cut into: one part one slot, except the muzzle, which is drawn with the head. */
-export function modelSlot(part: string): string {
-  return part === 'muzzle' ? 'head' : part
+/** The slot a model part is cut into: one part one slot, except the parts the body plan draws with another (주둥이 → 머리). */
+export function modelSlot(template: MannequinTemplate, part: string): string {
+  return template.slots[part] ?? part
 }
 
 /** Depth differences below this (키 단위) keep the template's order (design 6-4). */
@@ -59,7 +60,7 @@ function radiusOf(model: PosedModel, id: string, scale: number): number {
  * `bend` angle puts the middle joint on the + angle side (counter-clockwise on screen) of the upper → end line.
  */
 function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | -1 {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const lower = template.parts.find((p) => p.id === chain[1])
   const angle = lower?.angles.find((a) => a.name === 'bend')
   const sideOf = (pose: MannequinPose): number => {
@@ -88,7 +89,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
 export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
   if (!box) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const model = posedModel(fit)
   const defs = template.parts
   const depth = (id: string): number => cell(fit, jointOf(model, id).add(tipOf(model, id)).multiplyScalar(0.5)).depth
@@ -102,7 +103,7 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
   }
   const bones: RigBone[] = defs.map((def) => {
     const { x, y } = cell(fit, jointOf(model, def.id))
-    return { id: def.id, parent: def.parent, pivot: { x, y }, radius: radiusOf(model, def.id, fit.scale), partId: modelSlot(def.id), side: side(def) }
+    return { id: def.id, parent: def.parent, pivot: { x, y }, radius: radiusOf(model, def.id, fit.scale), partId: modelSlot(template, def.id), side: side(def) }
   })
   const ik: RigSkeleton['ik'] = {}
   const ends = new Set<string>()

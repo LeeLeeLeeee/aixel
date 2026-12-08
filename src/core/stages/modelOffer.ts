@@ -2,7 +2,8 @@
  * M10d: what the motion screen needs to know about library 모형 동작 without building anything: the character's
  * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
  */
-import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, type MannequinFit } from '../../shared/mannequin'
+import { bodyPlanFor } from '../../shared/bodyPlan'
+import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import type { ModelMotionOption, ModelSource } from '../../shared/motions'
 import type { AssetHandle } from '../asset'
@@ -45,7 +46,7 @@ export async function modelOptions(asset: AssetHandle): Promise<{ options: Model
     const doc = await readLibraryVersion(asset.lib, 'motion', item.id, item.version!)
     return { id: item.id, name: doc.name, template: fit.template, version: item.version!, cuts: doc.kind === 'motion' ? doc.cuts.length : 0 }
   }))
-  return { options, why: options.length ? null : `확정한 ${MANNEQUIN_TEMPLATES[fit.template].label} 모형 동작이 없습니다. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
+  return { options, why: options.length ? null : `확정한 ${bodyPlanFor(fit).label} 모형 동작이 없습니다. 라이브러리의 「자세와 동작」에서 동작을 판으로 확정해 주세요` }
 }
 
 /** The library motion's newest 판 when it is newer than the one the rig motion was made from. */

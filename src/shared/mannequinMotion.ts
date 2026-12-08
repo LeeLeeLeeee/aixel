@@ -3,8 +3,9 @@
  * time, not cut number) and the default poses and motions the app starts a library with. Pure: the main process,
  * tests and the editor compute the same poses.
  */
+import { bodyPlanFor, bodyPlanProblem, type BodyPlanRef } from './bodyPlan'
 import {
-  MANNEQUIN_TEMPLATES, MANNEQUIN_TEMPLATE_VERSION, ROOT_LABEL, partDef, poseValueProblem,
+  ROOT_LABEL, partDef, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
 import { partLowest, posedModel } from './mannequinModel'
@@ -86,8 +87,8 @@ const clean = (n: number): number => (Object.is(n, -0) ? 0 : n)
  * The pose mirrored left to right. Paired parts swap sides and keep their numbers (both sides read 「몸 바깥이 +」);
  * middle parts and the root change the sign of the turns and moves across the body. Twice is the same pose.
  */
-export function flipPose(templateId: MannequinTemplateId, pose: MannequinPose): MannequinPose {
-  const template = MANNEQUIN_TEMPLATES[templateId]
+export function flipPose(ref: BodyPlanRef, pose: MannequinPose): MannequinPose {
+  const template = bodyPlanFor(ref)
   const out: MannequinPose = {}
   for (const [key, value] of Object.entries(pose)) {
     const dot = key.lastIndexOf('.')
@@ -101,8 +102,8 @@ export function flipPose(templateId: MannequinTemplateId, pose: MannequinPose): 
 }
 
 /** The chosen paired part's values put on the same part of the other side (왼팔 → 오른팔), or null for a middle part. */
-export function copyToOtherSide(templateId: MannequinTemplateId, pose: MannequinPose, part: string): MannequinPose | null {
-  const other = otherSide(MANNEQUIN_TEMPLATES[templateId], part)
+export function copyToOtherSide(ref: BodyPlanRef, pose: MannequinPose, part: string): MannequinPose | null {
+  const other = otherSide(bodyPlanFor(ref), part)
   if (!other) return null
   const out: MannequinPose = {}
   for (const [key, value] of Object.entries(pose)) if (!key.startsWith(`${other}.`)) out[key] = value
@@ -110,8 +111,8 @@ export function copyToOtherSide(templateId: MannequinTemplateId, pose: Mannequin
   return out
 }
 
-export function otherSideLabel(templateId: MannequinTemplateId, part: string): string | null {
-  const template = MANNEQUIN_TEMPLATES[templateId]
+export function otherSideLabel(ref: BodyPlanRef, part: string): string | null {
+  const template = bodyPlanFor(ref)
   const other = otherSide(template, part)
   return other ? partDef(template, other)?.label ?? null : null
 }
@@ -183,8 +184,8 @@ export function plantedParts(fit: MannequinFit, pose: MannequinPose): string[] {
 
 // ── 문서 검사 ───────────────────────────────────────────────
 
-export function poseProblem(templateId: MannequinTemplateId, pose: MannequinPose): string | null {
-  const template = MANNEQUIN_TEMPLATES[templateId]
+export function poseProblem(ref: BodyPlanRef, pose: MannequinPose): string | null {
+  const template = bodyPlanFor(ref)
   for (const [key, value] of Object.entries(pose)) {
     const problem = poseValueProblem(template, key, value)
     if (problem) return problem
@@ -200,7 +201,8 @@ export function msProblem(ms: unknown): string | null {
 /** Why the document cannot be saved, or null. Every edit (screen, later AI tools) goes through this. */
 export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
   if (!doc.name.trim()) return '이름을 적어 주세요'
-  if (!MANNEQUIN_TEMPLATES[doc.template]) return `모르는 틀입니다: ${String(doc.template)}`
+  const plan = bodyPlanProblem(doc.template, doc.templateVersion)
+  if (plan) return plan
   if (doc.kind === 'poses') {
     const names = new Set<string>()
     const ids = new Set<string>()
@@ -210,7 +212,7 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
       if (ids.has(entry.id)) return `자세 id가 겹칩니다: ${entry.id}`
       names.add(entry.name)
       ids.add(entry.id)
-      const problem = poseProblem(doc.template, entry.pose)
+      const problem = poseProblem(doc, entry.pose)
       if (problem) return `${entry.name}: ${problem}`
     }
     return null
@@ -228,13 +230,13 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     const at = doc.cuts.findIndex((c) => c.id === id)
     if (at < 0) return `없는 컷의 키가 있습니다: ${id}`
     if (!EASES.includes(key.ease)) return `컷 ${at + 1}: 모르는 보간 ${String(key.ease)}`
-    const problem = poseProblem(doc.template, key.pose)
+    const problem = poseProblem(doc, key.pose)
     if (problem) return `컷 ${at + 1}: ${problem}`
   }
   if (!Number.isFinite(doc.travel)) return '이동 거리는 숫자입니다'
   if (doc.hit) {
     if (!ids.has(doc.hit.cutId)) return '타격 컷이 없습니다'
-    if (!MANNEQUIN_TEMPLATES[doc.template].chains[doc.hit.chain]) return `모르는 팔다리 사슬입니다: ${doc.hit.chain}`
+    if (!bodyPlanFor(doc).chains[doc.hit.chain]) return `모르는 팔다리 사슬입니다: ${doc.hit.chain}`
   }
   return null
 }
@@ -248,10 +250,10 @@ export function newCutId(cuts: readonly MotionCut[]): string {
 }
 
 /** 「왼 위팔 · 앞으로 들기」 style name of a pose value key. */
-export function poseKeyWords(templateId: MannequinTemplateId, key: string): string {
+export function poseKeyWords(ref: BodyPlanRef, key: string): string {
   const dot = key.lastIndexOf('.')
   const part = key.slice(0, dot)
-  return part === 'root' ? ROOT_LABEL : partDef(MANNEQUIN_TEMPLATES[templateId], part)?.label ?? part
+  return part === 'root' ? ROOT_LABEL : partDef(bodyPlanFor(ref), part)?.label ?? part
 }
 
 // ── 기본 자세와 기본 동작 ─────────────────────────────────────
@@ -326,10 +328,13 @@ const QUAD_POSES: Record<string, { pose: MannequinPose; note: string }> = {
   }
 }
 
+/** The default poses and motions are written for the built-in plans' v1 part and angle names. */
+const DEFAULTS_VERSION = 1
+
 export function defaultPoseSet(template: MannequinTemplateId): PoseSetDoc {
   const source = template === 'humanoid' ? HUMAN_POSES : QUAD_POSES
   return {
-    kind: 'poses', name: `${MANNEQUIN_TEMPLATES[template].label} 기본 자세`, template, templateVersion: MANNEQUIN_TEMPLATE_VERSION,
+    kind: 'poses', name: `${bodyPlanFor({ template, templateVersion: DEFAULTS_VERSION }).label} 기본 자세`, template, templateVersion: DEFAULTS_VERSION,
     poses: Object.entries(source).map(([name, { pose, note }], i) => ({ id: `p${i + 1}`, name, note, pose }))
   }
 }
@@ -364,10 +369,10 @@ export interface DefaultMotion {
 }
 
 export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
-  const base = { kind: 'motion' as const, template, templateVersion: MANNEQUIN_TEMPLATE_VERSION, travel: 0, hit: null }
-  const label = MANNEQUIN_TEMPLATES[template].label
+  const base = { kind: 'motion' as const, template, templateVersion: DEFAULTS_VERSION, travel: 0, hit: null }
+  const label = bodyPlanFor(base).label
   if (template === 'humanoid') {
-    const walk = [...HUMAN_WALK, ...HUMAN_WALK.map((p) => flipPose(template, p))]
+    const walk = [...HUMAN_WALK, ...HUMAN_WALK.map((p) => flipPose(base, p))]
     return [
       {
         id: 'humanoid-stand', name: `${label} 서 있기`, doc: {
@@ -385,7 +390,7 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
       }
     ]
   }
-  const walk = [...QUAD_WALK, ...QUAD_WALK.map((p) => flipPose(template, p))]
+  const walk = [...QUAD_WALK, ...QUAD_WALK.map((p) => flipPose(base, p))]
   return [
     {
       id: 'quadruped-stand', name: `${label} 서 있기`, doc: {
@@ -405,6 +410,6 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
 }
 
 /** The body a library motion is shown on when no character is chosen: the template's own values, 48 cells a height. */
-export function previewFit(template: MannequinTemplateId, view: MannequinFit['view'], body: Record<string, number> = {}): MannequinFit {
-  return { template, templateVersion: MANNEQUIN_TEMPLATE_VERSION, body, joints: {}, extras: [], rest: {}, view, scale: 48, ground: { x: 0, y: 0 } }
+export function previewFit(ref: BodyPlanRef, view: MannequinFit['view'], body: Record<string, number> = {}): MannequinFit {
+  return { template: ref.template, templateVersion: ref.templateVersion, body, joints: {}, extras: [], rest: {}, view, scale: 48, ground: { x: 0, y: 0 } }
 }

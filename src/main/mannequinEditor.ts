@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { dialog, ipcMain } from 'electron'
 import type { EditorTarget } from '../shared/editor'
-import { defaultView, MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, poseValueProblem } from '../shared/mannequin'
+import { bodyPlanFor } from '../shared/bodyPlan'
+import { defaultView, MANNEQUIN_STAGE, poseValueProblem } from '../shared/mannequin'
 import { MANNEQUIN_IPC, type MannequinEditorAction, type MannequinEditorView, type MannequinPngRequest } from '../shared/mannequinEditor'
 import { openAsset } from '../core/asset'
 import { openLibrary, readCharacterElevation } from '../core/library'
@@ -72,7 +73,7 @@ async function act(target: EditorTarget, action: MannequinEditorAction): Promise
 async function savePng(target: EditorTarget, request: MannequinPngRequest): Promise<string | null> {
   const stage = await store(target)
   const { doc, fit } = await draftModel(stage, request.hash)
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   for (const [key, value] of Object.entries(request.pose)) {
     const problem = poseValueProblem(template, key, value)
     if (problem) throw new Error(problem)

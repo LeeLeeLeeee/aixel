@@ -3,7 +3,8 @@
  * Pure three.js math, no WebGL: the main process, tests and the editor get the same cells for the same input.
  */
 import { Matrix4, Vector3 } from 'three'
-import { MANNEQUIN_TEMPLATES, ROOT_LABEL, rootAngles, type AngleDef, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef } from './mannequin'
+import { bodyPlanFor } from './bodyPlan'
+import { ROOT_LABEL, rootAngles, type AngleDef, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef } from './mannequin'
 
 export type Prim =
   | { kind: 'box'; center: Vector3; half: Vector3; mark: boolean }
@@ -102,7 +103,8 @@ function quadrupedRaw(b: Record<string, number>): Record<string, RawPart> {
   return out
 }
 
-const RAW: Record<MannequinTemplate['id'], (b: Record<string, number>) => Record<string, RawPart>> = { humanoid: humanoidRaw, quadruped: quadrupedRaw }
+/** A plan's `geometry` → the code that sizes its parts. */
+const RAW: Record<string, (b: Record<string, number>) => Record<string, RawPart>> = { 'humanoid-v1': humanoidRaw, 'quadruped-v1': quadrupedRaw }
 
 function scalePrim(p: Prim, k: number): Prim {
   switch (p.kind) {
@@ -122,7 +124,9 @@ export function bodyValues(template: MannequinTemplate, body: Record<string, num
  * makes the head bigger and the rest smaller.
  */
 export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
-  const raw = RAW[template.id](bodyValues(template, body))
+  const sized = RAW[template.geometry]
+  if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
+  const raw = sized(bodyValues(template, body))
   const parts = template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))
   const world = worldMatrices(template, parts, {}, {})
   const { min, max } = yRange(parts, world)
@@ -233,7 +237,7 @@ export interface PosedModel {
 
 /** The model in `pose` (the fit's rest pose when omitted), lifted so its lowest point is `root.y` above the floor. */
 export function posedModel(fit: MannequinFit, pose: MannequinPose = fit.rest): PosedModel {
-  const template = MANNEQUIN_TEMPLATES[fit.template]
+  const template = bodyPlanFor(fit)
   const parts = templateGeometry(template, fit.body)
   const world = worldMatrices(template, parts, pose, fit.joints)
   const lift = -yRange(parts, world).min + (pose['root.y'] ?? 0)
