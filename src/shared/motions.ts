@@ -1,6 +1,8 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
-import type { MannequinTemplateId } from './mannequin'
+import type { MannequinFit, MannequinTemplateId } from './mannequin'
+import type { MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose } from './rig'
+import type { RunWorker } from './runs'
 import type { StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
@@ -20,6 +22,8 @@ export interface MotionRequest {
 export interface ModelMotionRequest {
   motionId: string
   name: string
+  /** The library motion 판 to build from (M11d-2 리뷰 4); the newest when left out. */
+  version?: number
 }
 
 /** A pinned stage version (`InputRef` in core), repeated here so the plain types need no core import. */
@@ -152,8 +156,76 @@ export interface MotionList {
   motions: MotionSummary[]
   sourceVersion: number | null
   designInput?: PictureSetPick
-  /** Rig characters: confirmed library motions of the character's 모형 template, or why there are none. */
+  /** Rig characters: confirmed library motions and how they fit the character's 모형. */
   models?: { options: ModelMotionOption[]; why: string | null }
+  /** M11d-2 「동작 고르기」: characters with a 모형. */
+  pick?: PickInfo
+}
+
+// ── M11d-2 동작 고르기 ─────────────────────────────────────
+
+/** A confirmed library motion offered on the character screen, with what its card says. */
+export interface PickOption extends ModelMotionOption {
+  doc: MotionDoc
+  totalMs: number
+  /** Parts it moves that this body has (「맞음 18/20 부위」). */
+  parts: { match: number; total: number }
+  /** Made from a 동작 틀 and its keys still follow the values. */
+  fromTemplate: boolean
+}
+
+/** What 「이 캐릭터에 짓기」 needs before it can start: the stage, its label and its confirmed 판 (null: not yet). */
+export interface PickReadyStep {
+  stageId: string
+  label: string
+  version: number | null
+}
+
+export interface PickInfo {
+  /** The character's 모형 (the one its 06 was jointed from), turned per drawn direction; null before a 모형 판. */
+  fit: MannequinFit | null
+  canvas: { width: number; height: number } | null
+  directions: { dir: Direction | null; label: string; fit: MannequinFit }[]
+  /** 모형, 05, 06, then each drawn direction's 08. */
+  ready: PickReadyStep[]
+  options: PickOption[]
+  why: string | null
+  jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
+}
+
+/** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
+export interface PickRequest {
+  name: string
+  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'library'; id: string; version: number }
+}
+
+/** `pick.json` beside the base motion: one press, its inputs fixed when it started (리뷰 8). */
+export interface PickJob {
+  name: string
+  motion: { id: string; version: number; template: string | null; values: Record<string, number> | null }
+  /** The character motions made at the start, base first; each pins its 06 or 08 and the 모형. */
+  stages: { stageId: string; dir: Direction | null }[]
+  /** Drawn directions without a confirmed 08 at the start. */
+  later: Direction[]
+  startedAt: string
+  /** Why the press stopped, or null. */
+  stop: { stageId: string | null; text: string; at: string; runId?: string } | null
+}
+
+export interface PickStep {
+  stageId: string
+  dir: Direction | null
+  label: string
+  state: 'built' | 'waiting' | 'queued' | 'running' | 'stopped'
+  text: string
+  /** Stopped by the press itself (a failed run), not by its files: 「이어서 짓기」 runs it again. */
+  retry?: boolean
+}
+
+/** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
+export interface PickTry {
+  image: string | null
+  text: string | null
 }
 
 export interface MotionMeasurement {
@@ -234,7 +306,8 @@ export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
-  attachShort: 'motions:attach-short'
+  attachShort: 'motions:attach-short',
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -256,8 +329,16 @@ export interface AixelMotionsApi {
   buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null): Promise<MotionView>
   /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
   attachShort(target: StageTarget): Promise<MotionView>
+  /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
+  pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
+  /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
+  resumePick(target: AssetTarget, name: string, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
+  /** M11d-2 「이 컷만 지어 보기」. */
+  tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null): Promise<PickTry>
+  /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
+  keyEdit(target: AssetTarget, doc: MotionDoc): Promise<string>
 }
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */
-export const RIG_CUTS_TEXT = '리그 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 06 부위 모양으로 다시 짓습니다. ' +
+export const RIG_CUTS_TEXT = '캐릭터 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 06 부위 모양으로 다시 짓습니다. ' +
   '같은 각도의 부위는 그대로 둔 컷과 같은 모양을 씁니다. 자세를 바꾸려면 컷 계획의 리그 자세 값을 고쳐 주세요.'

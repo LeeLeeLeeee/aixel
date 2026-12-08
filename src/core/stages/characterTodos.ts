@@ -163,7 +163,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
     model.blocks?.forEach((problem, index) => {
       const cut = savedCut(problem)
       rows.push({ ...base, id: `${stage.stageId}:plan:${index}`, status: 'block', ...(cut && { cut: String(cut) }),
-        problem, remedy: '모형 동작에서 자세를 고친 뒤 새 판 받기', focus: { kind: 'plan', cut } })
+        problem, remedy: '내 동작에서 자세를 고친 뒤 새 판 받기', focus: { kind: 'plan', cut } })
     })
     modelMotionNotes(model).forEach((problem, index) => rows.push({
       ...base, id: `${stage.stageId}:note:${index}`, status: 'notice', problem,

@@ -3,14 +3,29 @@ import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/st
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
-import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest } from '../shared/motions'
+import { keyEditDraft, tryCut } from '../core/stages/motionPick'
+import type { MotionDoc } from '../shared/mannequinMotion'
+import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickRequest } from '../shared/motions'
+import type { Direction } from '../shared/rig'
+import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
+import { pickMotion, resumePickMotion, withRuns } from './motionPick'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 
 export function registerMotionsIpc(): void {
-  ipcMain.handle(MOTIONS_IPC.list, (_event, target: Omit<StageTarget, 'stageId'>) => listMotions(target))
+  ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
+    const list = await listMotions(target)
+    return list.pick ? { ...list, pick: { ...list.pick, jobs: list.pick.jobs.map((job) => withRuns(target, job)) } } : list
+  })
+  ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
+    pickMotion(target, request, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>
+    resumePickMotion(target, name, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null) =>
+    tryCut(target, { doc, cut, dir }, await python()))
+  ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
   ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => saveMotionPlan(target, plan))

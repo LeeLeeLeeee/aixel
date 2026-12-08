@@ -93,7 +93,7 @@ function directionsText(doc: PixelDocument): string | null {
 }
 
 /** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
-const RIG_STRUCTURE_WHY = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+const RIG_STRUCTURE_WHY = '캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
 /** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
 const POSE_CUTS_WHY = '06 자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
 const EFFECT_FIRST_CUT_WHY = '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'
@@ -286,8 +286,8 @@ export class EditorSession {
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
-      turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 06 부위와 리그 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
-      rebuildWhy: kind !== 'motion' ? '자세는 리그 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다'
+      turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 06 부위와 캐릭터 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
+      rebuildWhy: kind !== 'motion' ? '자세는 캐릭터 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다'
     }
   }
 

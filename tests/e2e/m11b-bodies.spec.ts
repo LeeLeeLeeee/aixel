@@ -254,6 +254,17 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         }
       }
 
+      await button('자동차 시험').click()
+      await button('동작').first().click()
+      const picker = page.getByRole('region', { name: '동작 고르기' })
+      await picker.getByRole('option', { name: /^날갯짓\s/ }).click()
+      await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
+      await expect(button('이 캐릭터에 짓기')).toBeDisabled()
+      await expect(button('이 컷만 지어 보기')).toBeDisabled()
+      await picker.getByRole('option', { name: /^굴러가기\s/ }).click()
+      await expect(picker.locator('#pick-build-why')).not.toContainText('사슬')
+      await shot(page, 'vehicle-motion-picker')
+      await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
       if (!keep) return
       for (const body of made) {
         await button(body.name).click()
@@ -263,43 +274,57 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           if (!names.has(key)) continue
           for (const dir of [null, ...(evidence[`${body.key}-08`] === 'v1 확정' ? ['ne'] : [])]) {
             const name = dir ? `${clip}-${dir}` : clip
-            const title = `${body.key}/${name}`
+            const title = `${body.key}/${name}/2D`
             try {
               if (!dir) {
                 const tabs = page.getByRole('navigation', { name: '동작 목록' })
                 if (await tabs.getByRole('button', { name: '새 동작', exact: true }).count()) {
                   await tabs.getByRole('button', { name: '새 동작', exact: true }).click()
                 }
-                const form = page.getByRole('form', { name: '모형 동작에서' })
-                const select = form.getByLabel('모형 동작')
-                const options = select.getByRole('option', { name: new RegExp(`^${clip} · v1 ·`) })
-                await expect(options.first()).toBeAttached()
-                await select.selectOption((await options.first().getAttribute('value'))!)
-                await form.getByLabel('가져온 동작 이름').fill(name)
-                await form.getByRole('button', { name: '모형 동작으로 계획 만들기' }).click()
-              } else {
-                await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${clip} · ${DIRECTION_WORDS.ne}`) }).click({ timeout: 60_000 })
+                const cardName = new RegExp(`^${clip}\\s+내 동작`)
+                await picker.getByRole('option', { name: cardName }).first().click()
+                await picker.getByLabel('만들 동작 이름').fill(name)
+                await button('이 캐릭터에 짓기').click()
               }
-              await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 60_000 })
+              await button('새 동작').click()
+              const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
+              const dirLabel = dir ? DIRECTION_WORDS.ne : '기준 방향'
+              await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤)$/, { timeout: 90_000 })
+              // Inspect each direction even if the picker stopped at an earlier one.
+              await job.getByRole('button', { name: new RegExp(`^${dirLabel} · `) }).click()
+              const plan = page.getByRole('heading', { name: '컷 계획' })
+              const edit = button('편집기에서 손질')
+              await expect(plan.or(edit).first()).toBeVisible({ timeout: 60_000 })
               await shot(page, `${body.key}-plan-${name}`)
               const blocks = await page.getByRole('list', { name: '계획 검사에서 막힌 곳' }).locator('li').allTextContents()
               if (blocks.length) {
                 evidence[title] = `확정판 없음 · ${blocks.join(' | ')}`
                 continue
               }
-              await button('계획 승인하고 컷 만들기').click()
-              await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
-              await button('받아들이기').click()
-              await expect(button('편집기에서 손질')).toBeVisible()
-              const attach = button('모양 붙여 다시 짓기')
+              if (!(await edit.isVisible())) {
+                await button('계획 승인하고 컷 만들기').click()
+                await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
+                await button('받아들이기').click()
+              }
+              await expect(edit).toBeVisible()
+              const attach = page.getByRole('region', { name: '새로 그릴 모양' })
+                .getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
               if (await attach.count() && await attach.isEnabled()) {
                 await attach.click()
                 await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
               }
-              await button('Claude에게 검토 요청').click()
-              await expect(button('동작 확정')).toBeEnabled({ timeout: 20000 })
+              const review = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
+              const issues = review.locator('.hint-warn + .motion-rig-issues li')
+              await review.getByRole('button', { name: /에게 검토 요청$/ }).click()
+              const confirm = button('동작 확정')
+              await expect.poll(async () => await confirm.isEnabled() || await issues.count() > 0, { timeout: 20_000 }).toBe(true)
               await shot(page, `${body.key}-built-${name}`)
-              await button('동작 확정').click()
+              const rigFailures = await issues.allTextContents()
+              if (rigFailures.length) {
+                evidence[title] = `확정판 없음 · ${rigFailures.length}건\n${rigFailures.join('\n')}`
+                continue
+              }
+              await confirm.click()
               await expect(page.locator('.motion-status')).toContainText('v1을 확정했습니다.')
               await button('게임에 보내기').click()
               await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')

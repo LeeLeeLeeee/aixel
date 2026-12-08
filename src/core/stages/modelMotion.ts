@@ -48,7 +48,7 @@ const rigOf = (doc: PixelDocument): RigPartLayer => {
 
 async function libraryMotion(asset: AssetHandle, motionId: string, version?: number): Promise<{ doc: MotionDoc; version: number }> {
   const n = version ?? (await libraryVersions(asset.lib, 'motion', motionId)).at(-1)
-  if (n === undefined) throw new Error('모형 동작을 먼저 판으로 확정해 주세요')
+  if (n === undefined) throw new Error('라이브러리 동작을 먼저 판으로 확정해 주세요')
   const doc = await readLibraryVersion(asset.lib, 'motion', motionId, n)
   if (doc.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
   return { doc, version: n }
@@ -176,58 +176,114 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
   }
 }
 
-/** 「모형 동작에서」: a new rig motion whose plan comes from a confirmed library motion. */
+const motionNameError = 'PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요'
+
+/**
+ * What stops a new motion `name` and its direction motions `<name>-<dir>` on this character, or null. M11d-2 리뷰 2:
+ * 「이 캐릭터에 짓기」 asks before it saves anything to the library.
+ */
+export async function modelMotionNameProblem(asset: AssetHandle, rawName: string): Promise<string | null> {
+  const name = rawName.trim().normalize('NFC')
+  if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) return motionNameError
+  const source = await latestReference(asset, 'rig')
+  if (!source) return '06 부위에서 기준 그림을 먼저 확정해 주세요'
+  const base = await latestReference(asset)
+  const taken = [...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)].map((n) => n.toLowerCase())
+  if (taken.includes(name.toLowerCase())) return '같은 이름의 동작이 있습니다'
+  for (const dir of asset.meta.directionParts ?? []) {
+    if (taken.includes(`${name}-${dir}`.toLowerCase())) return `같은 이름의 동작이 있습니다: ${name}-${dir}`
+  }
+  return null
+}
+
+type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
+
+/** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
+async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions): Promise<string> {
+  let firstId = ''
+  for (const item of made) {
+    const { ref, fit } = await characterModel(asset, item.source)
+    const built = await planFromModel(asset, item.source.document, fit, doc, options)
+    const id = motionStageId(motionIdFor(asset.meta, item.name))
+    firstId ||= id
+    const stage = new StageStore<PixelDocument>(asset, id)
+    const model: ModelSource = {
+      motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+      notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
+    }
+    const settings: MotionSettings = {
+      request: { name: item.name, description: `라이브러리 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+      source: versionRef(asset, item.source), plan: built.plan, model,
+      ...(item.dir && { dir: item.dir, of: base })
+    }
+    await writeJsonAtomic(settingsPath(stage), settings)
+  }
+  await saveAssetMeta(asset)
+  return firstId
+}
+
+const laterNote = (dir: Direction): string => `${directionPartsLabel(dir)} 확정 뒤 이 방향 동작을 만들 수 있습니다.`
+
+/**
+ * 「모형 동작에서」: a new rig motion whose plan comes from a confirmed library motion (its newest 판, or `version`
+ * when the request pins one: M11d-2 리뷰 4).
+ */
 export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions) {
   const name = input.name.trim().normalize('NFC')
-  if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
-    throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
-  }
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    if (!asset.meta.partRig) throw new Error('모형 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
-    const source = await latestReference(asset, 'rig')
-    if (!source) throw new Error('06 부위에서 기준 그림을 먼저 확정해 주세요')
-    const base = await latestReference(asset)
-    if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
-      .some((other) => other.toLowerCase() === name.toLowerCase())) {
-      throw new Error('같은 이름의 동작이 있습니다')
-    }
-    const { doc, version } = await libraryMotion(asset, input.motionId)
+    if (!asset.meta.partRig) throw new Error('라이브러리 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
+    const problem = await modelMotionNameProblem(asset, name)
+    if (problem) throw new Error(problem)
+    const source = (await latestReference(asset, 'rig'))!
+    const { doc, version } = await libraryMotion(asset, input.motionId, input.version)
     // M10f (design 7-4): one rig motion per direction with its own rig, the drawn ones named `<name>-<dir>` with
     // `of` and `dir`; a drawn direction whose 08 is not confirmed yet is left out and said on the base motion.
     const later: string[] = []
-    const made: { dir?: Direction; name: string; source: VersionFile<PixelDocument> }[] = [{ name, source }]
+    const made: MadeMotion[] = [{ name, source }]
     for (const dir of asset.meta.directionParts ?? []) {
       const turned = await latestReference(asset, 'rig', dir)
-      if (!turned) later.push(`${directionPartsLabel(dir)} 확정 뒤 이 방향 동작을 만들 수 있습니다.`)
+      if (!turned) later.push(laterNote(dir))
       else made.push({ dir, name: `${name}-${dir}`, source: turned })
     }
-    for (const item of made.slice(1)) {
-      if (Object.keys(asset.meta.motions).some((other) => other.toLowerCase() === item.name.toLowerCase())) throw new Error(`같은 이름의 동작이 있습니다: ${item.name}`)
-    }
-    let firstId = ''
-    for (const item of made) {
-      const { ref, fit } = await characterModel(asset, item.source)
-      const built = await planFromModel(asset, item.source.document, fit, doc, options)
-      const id = motionStageId(motionIdFor(asset.meta, item.name))
-      firstId ||= id
-      const stage = new StageStore<PixelDocument>(asset, id)
-      const model: ModelSource = {
-        motionId: input.motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
-        notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
-      }
-      const settings: MotionSettings = {
-        request: { name: item.name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${name}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
-        source: versionRef(asset, item.source), plan: built.plan, model,
-        ...(item.dir && { dir: item.dir, of: name })
-      }
-      await writeJsonAtomic(settingsPath(stage), settings)
-    }
-    await saveAssetMeta(asset)
-    return firstId
+    return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options)
   }))
   return openMotion({ ...target, stageId })
+}
+
+/**
+ * M11d-2 리뷰 3: the direction motions of `base` for drawn directions whose 08 was confirmed after it was made, from
+ * the same library motion 판 as `base`. Directions still without a confirmed 08 are returned as `later`.
+ */
+export async function addModelDirections(target: { root: string; assetId: string }, base: string, dirs: Direction[], options: PythonOptions): Promise<{ added: { dir: Direction; stageId: string }[]; later: Direction[] }> {
+  const first = await stageAsset(target)
+  return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await stageAsset(target)
+    const baseId = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === base.toLowerCase())?.[1]
+    if (!baseId) throw new Error(`동작이 없습니다: ${base}`)
+    const baseStage = new StageStore<PixelDocument>(asset, motionStageId(baseId))
+    const settings = await readMotion(baseStage)
+    if (!settings.model) throw new Error('라이브러리 동작에서 만든 동작이 아닙니다')
+    const { doc, version } = await libraryMotion(asset, settings.model.motionId, settings.model.version)
+    const added: { dir: Direction; stageId: string }[] = []
+    const later: Direction[] = []
+    for (const dir of dirs) {
+      const turned = await latestReference(asset, 'rig', dir)
+      const name = `${settings.request.name}-${dir}`
+      if (!turned || Object.keys(asset.meta.motions).some((other) => other.toLowerCase() === name.toLowerCase())) {
+        if (!turned) later.push(dir)
+        continue
+      }
+      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options)
+      added.push({ dir, stageId })
+    }
+    if (added.length) {
+      const gone = new Set(added.map(({ dir }) => laterNote(dir)))
+      await writeJsonAtomic(settingsPath(baseStage), { ...settings, model: { ...settings.model, notes: settings.model.notes.filter((note) => !gone.has(note)) } })
+    }
+    return { added, later }
+  }))
 }
 
 export interface CutDiff {
@@ -321,7 +377,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const model = settings.model
-    if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('모형 동작에서 만든 동작이 아닙니다')
+    if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('라이브러리 동작에서 만든 동작이 아닙니다')
     const { doc, version } = await libraryMotion(asset, model.motionId)
     if (version <= model.version) throw new Error('받을 새 판이 없습니다')
     const setup = (await readPinned(asset, settings.source)).document

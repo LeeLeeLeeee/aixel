@@ -19,6 +19,7 @@ import {
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
+import { followsValues, remadeMotion, templateById } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
@@ -52,7 +53,14 @@ interface DragStart {
   toParent: Matrix4
 }
 
-export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kind: MannequinDocKind; id: string; onBack: () => void }): React.JSX.Element {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
+  root: string
+  kind: MannequinDocKind
+  id: string
+  /** M11d-2 「키 편집으로 열기」: the character whose 모형 the motion is shown on first. */
+  previewAssetId?: string
+  onBack: () => void
+}): React.JSX.Element {
   const [view, setView] = useState<MannequinDocView | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -71,7 +79,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   const [zoom, setZoom] = useState<1 | 2 | 4>(1)
   const [joints, setJoints] = useState(true)
   const [previews, setPreviews] = useState<PreviewModel[]>([])
-  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [previewId, setPreviewId] = useState<string | null>(previewAssetId ?? null)
   const [saved, setSaved] = useState<SheetSaved | null>(null)
   const [saveNote, setSaveNote] = useState<string | null>(null)
   const [clash, setClash] = useState<SheetClash | null>(null)
@@ -762,7 +770,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
     if (event.shiftKey ? !redoWhy : !undoWhy) act({ type: event.shiftKey ? 'redo' : 'undo', hash: view.hash })
   }
   const depth = (def: PartDef): number => (def.parent ? 1 + depth(partDef(template, def.parent) ?? { ...def, parent: null }) : 1)
-  const title = kind === 'poses' ? '자세 모음' : '모형 동작'
+  const title = kind === 'poses' ? '자세 모음' : '내 동작'
 
   return (
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
@@ -840,6 +848,7 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
               </div>
               <p className="dim-text pm-history">{undoWhy ?? `마지막 편집: ${view?.undoReason ?? ''}`}{redoWhy && redoWhy !== undoWhy ? ` · ${redoWhy}` : ''}</p>
               <p className="dim-text pm-history">{error || (busy ? '저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</p>
+              {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
             </div>
           </div>
           {viewRow}
@@ -891,4 +900,22 @@ function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 
   }
   const world = def ? model.world.get(def.id) ?? null : parentFrame(fit, model, fit.rest, null)
   return world ? { mode, world, axes: { x: true, y: true, z: true } } : null
+}
+
+/**
+ * M11d-2 (design v4 6-3): a motion made from a 동작 틀 says so; once a key was changed by hand it stops following the
+ * values, and 「값으로 다시 만들기」 makes the keys from the values again (one edit, so 되돌리기 brings the hand keys back).
+ */
+function TemplateNote({ doc, disabled, onRemake }: { doc: MotionDoc; disabled: boolean; onRemake: (next: MotionDoc) => void }): React.JSX.Element {
+  const template = doc.from ? templateById(doc.from.template, doc.from.version) : null
+  const remade = remadeMotion(doc)
+  const follows = followsValues(doc)
+  const values = template && doc.from ? template.values.map((v) => `${v.label} ${doc.from!.values[v.id] ?? v.value}`).join(' · ') : ''
+  return (
+    <div className="pm-template-note" role="group" aria-label="동작 틀 값">
+      <p className="dim-text pm-history">{template ? `동작 틀 「${template.label}」 v${template.version} · ${values}` : `이 앱에 없는 동작 틀 ${doc.from?.template ?? ''}에서 만든 동작입니다.`}</p>
+      {follows ? null : <p className="dim-text pm-history">키를 손으로 고쳐 값 조절을 껐습니다.</p>}
+      {follows || !remade ? null : <button type="button" className="ed-btn-sm" disabled={disabled} onClick={() => onRemake(remade)}>값으로 다시 만들기</button>}
+    </div>
+  )
 }

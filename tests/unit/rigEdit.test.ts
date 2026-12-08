@@ -135,7 +135,7 @@ describe('editor rig screen', () => {
     ])
     expect(rig?.owners[2 * 6 + 2]).toBe('arm_near_up')
     expect(rig?.owners[2 * 6 + 1]).toBe('torso')
-    expect(rig?.rebuildWhy).toBe('자세는 리그 동작 단계에서 짓습니다')
+    expect(rig?.rebuildWhy).toBe('자세는 캐릭터 동작 단계에서 짓습니다')
   })
 
   it('moves an anchor, changes the order and paints a hidden cell, each one undoable edit', async () => {
@@ -243,7 +243,7 @@ describe('M5 review fixes', () => {
   it('keeps rig motion cuts in plan order and the rebuild mark on a copied cut', async () => {
     const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
     const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
-    const why = '리그 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+    const why = '캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
     expect((await session.view()).rig?.structureWhy).toBe(why)
     await expect(session.act({ type: 'addFrame', after: 'f1' })).rejects.toThrow(why)
     await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: POSE } }])

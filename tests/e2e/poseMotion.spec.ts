@@ -129,7 +129,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await page.locator('.ed-crumb-link').click()
       await page.getByLabel('기본 동작').selectOption('humanoid-walk')
       await button('기본 동작에서 시작').click()
-      await expect(page.locator('.ed-title')).toHaveText('모형 동작 · 손질 화면')
+      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
       await expect(page.locator('.pm-cut')).toHaveCount(6)
       await page.locator('.pm-item', { hasText: '걷기 한 발' }).click()
       await button('이 컷에 불러오기').click()

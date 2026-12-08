@@ -80,3 +80,41 @@
 .motion-confirm-help > p { margin: 0; }
 .motion-model-notes { max-block-size: 6lh; overflow: auto; overflow-wrap: anywhere; }
 .motion-cut-notes { block-size: 3lh; margin-bottom: 0; }
+
+/* M11d-2 「동작 고르기」: every box has a fixed size, so picking, playing, an error or a built cut never moves the page. */
+.motion-tabs { flex-wrap: nowrap; overflow-x: auto; }
+.motion-pick { margin-bottom: 16px; }
+.pick-layout { display: grid; grid-template-columns: 220px 344px minmax(240px, 1fr); gap: 16px; align-items: start; }
+.pick-cards { display: grid; gap: 6px; align-content: start; block-size: 430px; overflow: auto; padding: 2px; }
+.pick-card { display: grid; gap: 2px; text-align: left; justify-items: start; }
+.pick-preview { display: grid; gap: 8px; min-width: 0; }
+.pick-stage { display: grid; grid-template-columns: 200px 136px; gap: 8px; }
+.pick-main, .pick-try img, .pick-try-empty { inline-size: 200px; block-size: 200px; object-fit: contain; image-rendering: pixelated; background: #1d1f23; border-radius: 6px; display: block; }
+.pick-try { margin: 0; display: grid; gap: 4px; align-content: start; }
+.pick-try img, .pick-try-empty { inline-size: 136px; block-size: 136px; }
+.pick-try figcaption { font-size: 11px; color: var(--muted, #b8bcc4); block-size: 3lh; overflow: hidden; }
+.pick-dirs { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; }
+.pick-dir { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 4px; font-size: 11px; background: transparent; border: 1px solid var(--line, #45484e); border-radius: 6px; color: inherit; }
+.pick-small-frame { display: block; overflow: auto; background: #1d1f23; }
+.pick-small { display: block; image-rendering: pixelated; max-inline-size: none; max-block-size: none; }
+.pick-stop-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pick-play { flex-wrap: nowrap; }
+.pick-play input { inline-size: 120px; }
+.pick-cut-word { inline-size: 10em; white-space: nowrap; }
+.pick-travel { block-size: 1.4lh; margin: 0; overflow: hidden; }
+.pick-slot { block-size: 3lh; margin: 0; overflow: auto; overflow-wrap: anywhere; }
+.pick-controls { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.pick-values { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; block-size: 190px; overflow: auto; }
+.pick-values legend { padding: 0; margin-bottom: 4px; }
+.pick-value { display: grid !important; grid-template-columns: 6.5em minmax(80px, 1fr) 8.5em; align-items: center; gap: 6px; }
+.pick-value-word { white-space: nowrap; }
+.pick-ready { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.pick-ready li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pick-jobs { display: grid; gap: 10px; margin-top: 4px; }
+.pick-job { display: grid; gap: 4px; }
+.pick-job ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pick-stop { overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .pick-layout { grid-template-columns: 200px 344px; }
+  .pick-controls { grid-column: 1 / -1; }
+}
