@@ -243,7 +243,11 @@ it('AI 사본과 받아들이기는 단계별 허용 경로와 고른 범위를 
   await ai.createDraft(base, 'run:scope')
   const save = (changes: [typeof change]) => ai.saveEdit({ author: 'run:scope', reason: '범위 시험', baseHash: documentHash(base), changes })
   await expect(save([sceneFieldChange(base, 'renderSettings', { ...base.renderSettings, outline: true })])).rejects.toThrow('AI는 장면 설정')
-  await expect(save([sceneFieldChange(base, 'camera', { ...base.camera, projection: { kind: 'orthographic', span: 3 } })])).rejects.toThrow('카메라 구도')
+  await expect(save([sceneFieldChange(base, 'camera', sceneCameraPreset('quarter'))])).rejects.toThrow('카메라 시점')
+  const newCamera = { ...base.camera, projection: { kind: 'orthographic', span: 3 } as const }
+  const cameraEdit = sceneFieldChange(base, 'camera', newCamera)
+  await save([cameraEdit])
+  await ai.undo()
   await save([change])
   const updated = (await ai.readDraft()).document
 
@@ -264,6 +268,11 @@ it('AI 사본과 받아들이기는 단계별 허용 경로와 고른 범위를 
     })).rejects.toThrow('범위 밖')
     expect(take).not.toHaveBeenCalled()
     await expect(sceneMethod.runs!.take(base, updated, base, null, ctx)).resolves.toEqual([change])
+    await expect(sceneMethod.runs!.take(base, { ...base, camera: newCamera }, base, null, ctx)).rejects.toThrow('범위 밖')
+    take.mockResolvedValueOnce([cameraEdit])
+    await expect(sceneMethod.runs!.take(base, { ...base, camera: newCamera }, base, null, {
+      ...ctx, scope: { kind: 'scene-edit', paths: [['camera', 'projection']] }
+    })).resolves.toEqual([cameraEdit])
     take.mockResolvedValueOnce([sceneFieldChange(base, 'lighting', { ...base.lighting, key: { ...base.lighting.key, intensity: 3 } })])
     await expect(sceneMethod.runs!.take(base, updated, base, null, ctx)).rejects.toThrow('범위 밖')
   } finally {
