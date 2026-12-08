@@ -17,6 +17,7 @@ import { runMigration } from './commands/migration'
 import { AI_COMMANDS, AI_USAGE } from './commands/ai'
 import { runExportPng } from './commands/export-png'
 import { runImportAseprite } from './commands/import-aseprite'
+import { CLEANUP_USAGE, runCleanup } from './commands/cleanup'
 
 const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
 
@@ -43,6 +44,7 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
       game-workbench 일괄 이전의 한 걸음(docs/contracts/m7a-migrate.md 4절). 결과 JSON을 표준 출력에 씁니다.
       보류도 결과로 돌려주며, 실패하면 끝 코드 1입니다.
       재질·타일셋의 비교용 묶음은 Python 검사를 돌립니다(--python, 기본 python3; --resources, 기본 aixel 폴더).
+${CLEANUP_USAGE}
 ${AI_USAGE}`
 
 interface Parsed {
@@ -140,6 +142,7 @@ async function run(argv: string[]): Promise<void> {
     case 'migration': return runMigration(positional, options)
     case 'import-aseprite': return runImportAseprite(positional, options)
     case 'export-png': return runExportPng(positional, options)
+    case 'cleanup': return runCleanup(need(positional, 0, '라이브러리 폴더'), options)
     case 'list': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const rows = await summarizeAssets(lib)

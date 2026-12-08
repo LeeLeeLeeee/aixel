@@ -464,3 +464,40 @@ h1 {
 .kind-fields .check-line { margin-top: 0; }
 .kind-range { width: auto; height: 30px; }
 .kind-wide { grid-column: span 2; }
+
+/* 라이브러리 정리 (M7a). The four lines stay before and after a preview, so nothing below moves. */
+.cleanup-card {
+  margin-top: 16px;
+}
+.cleanup-card .pill-row {
+  margin-bottom: 10px;
+}
+.cleanup-facts {
+  grid-template-columns: 156px 1fr;
+  margin-bottom: 8px;
+}
+.cleanup-days {
+  align-items: center;
+}
+.cleanup-days .hint {
+  margin: 0 4px 0 0;
+}
+.cleanup-fact {
+  display: contents;
+}
+.cleanup-blocked {
+  margin: 6px 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+.cleanup-list li {
+  margin-bottom: 4px;
+}
+.cleanup-list .mono {
+  display: block;
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.cleanup-card .why-slot {
+  min-height: 3lh;
+}
