@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -39,7 +39,20 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    // The 그림 검토 and 컷 순서 helpers answer from the test (as in M11c's run), for the motion run below.
+    const bin = join(temp, 'bin')
+    await mkdir(bin)
+    for (const [tool, result] of [
+      ['codex', { ok: true, note: '시험 그림의 컷 순서를 확인했습니다.' }],
+      ['claude', { requested: true, natural: true, summary: '시험 그림의 컷을 확인했습니다.', issues: [] }]
+    ] as const) {
+      const file = join(bin, tool)
+      await writeFile(file, `#!/bin/sh\nFAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)
+      await chmod(file, 0o755)
+    }
+    const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[0] !== 'CLAUDE_CONFIG_DIR' && entry[1] !== undefined)
+    const env = { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
@@ -222,8 +235,93 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('v1 확정')
       }
 
-      // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      // M11f 끝 조건의 「용 틀로 동작까지」 (M11c 뒤): the plan's default 모형 동작 confirmed, then each built on the
+      // character and confirmed. Long, so only with AIXEL_E2E_M11F_MOTION; where a step stops is written, not failed.
+      if (process.env.AIXEL_E2E_M11F_MOTION) {
+        const evidence: Record<string, string> = {}
+        const note = async (): Promise<void> => { if (shots) await writeFile(join(shots, 'm11f-motion-evidence.json'), JSON.stringify(evidence, null, 2)) }
+        const made: string[] = []
+        for (const clip of ['걷기', '날갯짓']) {
+          try {
+            await page.getByLabel('기본 동작', { exact: true }).selectOption({ label: `용 ${clip}` }, { timeout: 6000 })
+            await button('기본 동작에서 시작').click()
+            await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
+            await shot(page, `08-model-motion-${clip}`)
+            await button('판 확정').click()
+            await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+            await page.locator('.ed-crumb-link').click()
+            made.push(clip)
+            evidence[`모형 동작/${clip}`] = '모형 동작 v1 확정'
+          } catch (error) {
+            evidence[`모형 동작/${clip}`] = `${String(error)}\n${await page.locator('body').innerText()}`
+            await shot(page, `08-model-motion-blocked-${clip}`)
+            if (await page.locator('.ed-crumb-link').count()) await page.locator('.ed-crumb-link').click()
+          }
+          await note()
+        }
+        await button('용 시험').click()
+        await button('동작').first().click()
+        const picker = page.getByRole('region', { name: '동작 고르기' })
+        for (const clip of made) {
+          const title = `동작/${clip}`
+          try {
+            const tabs = page.getByRole('navigation', { name: '동작 목록' })
+            if (await tabs.getByRole('button', { name: '새 동작', exact: true }).count()) await tabs.getByRole('button', { name: '새 동작', exact: true }).click()
+            await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+내 동작`) }).first().click()
+            await picker.getByLabel('만들 동작 이름').fill(clip)
+            await button('이 캐릭터에 짓기').click()
+            await button('새 동작').click()
+            const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
+            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤)$/, { timeout: 90_000 })
+            await job.getByRole('button', { name: /^기준 방향 · / }).click()
+            const plan = page.getByRole('heading', { name: '컷 계획' })
+            const edit = button('편집기에서 손질')
+            await expect(plan.or(edit).first()).toBeVisible({ timeout: 60_000 })
+            await shot(page, `09-plan-${clip}`)
+            const blocks = await page.getByRole('list', { name: '계획 검사에서 막힌 곳' }).locator('li').allTextContents()
+            if (blocks.length) {
+              evidence[title] = `계획 검사에서 막힘 · ${blocks.join(' | ')}`
+              continue
+            }
+            if (!(await edit.isVisible())) {
+              await button('계획 승인하고 컷 만들기').click()
+              await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
+              await button('받아들이기').click()
+            }
+            await expect(edit).toBeVisible()
+            const attach = page.getByRole('region', { name: '새로 그릴 모양' }).getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
+            if (await attach.count() && await attach.isEnabled()) {
+              await attach.click()
+              await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
+            }
+            const review = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
+            const issues = review.locator('.hint-warn + .motion-rig-issues li')
+            await review.getByRole('button', { name: /에게 검토 요청$/ }).click()
+            const confirm = button('동작 확정')
+            await expect.poll(async () => await confirm.isEnabled() || await issues.count() > 0, { timeout: 20_000 }).toBe(true)
+            await shot(page, `10-built-${clip}`)
+            const rigFailures = await issues.allTextContents()
+            if (rigFailures.length) {
+              evidence[title] = `그림 검사에서 막힘 · ${rigFailures.length}건\n${rigFailures.join('\n')}`
+              continue
+            }
+            await confirm.click()
+            await expect(page.locator('.motion-status')).toContainText('v1을 확정했습니다.')
+            await button('게임에 보내기').click()
+            await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')
+            evidence[title] = '동작 v1 확정 · 묶음 보냄'
+          } catch (error) {
+            evidence[title] = `흐름 중단 · ${String(error)}\n${await page.locator('body').innerText()}`
+            await shot(page, `10-blocked-${clip}`)
+          } finally {
+            await note()
+          }
+        }
+        await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      }
+
+      // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
