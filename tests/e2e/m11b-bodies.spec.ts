@@ -16,7 +16,7 @@ import { versionRef } from '../../src/core/stages/state'
 import type { BodyPlanRef } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
+import { directionPartsLabel, DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 
 // M11b 여섯 몸을 앱에서: 몸 틀 카드와 몸 틀 화면, 새 캐릭터의 「몸 구조」, 몸마다 모형(손질 화면에서 판 확정) → 05 → 06을
 // 실행·받아들이기·확정하고, 자동차는 07(ne) → 08 부위(ne)까지. 04는 그 몸 모형의 가이드 그림입니다(품질은 보지 않음).
@@ -110,6 +110,17 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
       await expect(structure.locator('option', { hasText: '물고기' })).toHaveCount(1)
       await expect(structure.locator('option', { hasText: '용 v1 (라이브러리)' })).toHaveCount(1)
       const modelBox = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
+      // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
+      for (const width of [1440, 900]) {
+        await page.setViewportSize({ width, height: 900 })
+        const ys = new Set<number>()
+        for (const label of await structure.locator('option').allTextContents()) {
+          await structure.selectOption({ label })
+          ys.add((await page.locator('#new-request').boundingBox())!.y)
+        }
+        expect([...ys], `${width} 창`).toHaveLength(1)
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
       await structure.selectOption({ label: '물고기' })
       await expect(modelBox).toBeChecked()
       await modelBox.uncheck()
@@ -140,7 +151,7 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
         await button(body.name).click()
         await page.locator('.strip-box[title="모형"]').click()
         await expect(page.locator('.stage-title h1')).toHaveText('모형')
-        await button('직접 고치기').click()
+        await button('모형 맞추기').click()
         await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
         // The editor reads the character's own plan (registered from the library in this window).
         await expect(page.locator('.mq-parts')).toContainText(body.part)
@@ -177,15 +188,17 @@ test('M11b 여섯 몸: 몸 틀, 몸 구조, 모형 → 05 → 06, 자동차 07 �
       await page.locator('.strip-box[title="07 방향"]').click()
       await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
       await button('v1로 확정').click()
-      await page.locator('.strip-box[title="08 부위(ne)"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('08 부위(ne)')
+      // The stage's own label (리뷰 5: the words follow the direction names on screen).
+      const ne08 = directionPartsLabel('ne')
+      await page.locator(`.strip-box[title="${ne08}"]`).click()
+      await expect(page.locator('.stage-title h1')).toHaveText(ne08)
       await button('실행').click()
       await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
       await button('받아들이기').click()
       await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
       await shot(page, 'vehicle-08-parts-ne')
       await button('v1로 확정').click()
-      await expect(page.locator('.strip-box[title="08 부위(ne)"]')).toContainText('v1 확정')
+      await expect(page.locator(`.strip-box[title="${ne08}"]`)).toContainText('v1 확정')
     } finally {
       await app.close()
     }

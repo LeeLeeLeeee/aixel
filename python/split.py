@@ -111,7 +111,37 @@ def parts_split(request, root, out):
         raise ValueError("기준 그림을 나눌 부위가 없습니다.")
     edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
     rig = with_model(rig, root)
-    cut(base, out, rig, colors, line, mats, edits, "base.png")
+    cut_parts(request, root, out, base, rig, colors, line, mats, edits)
+    if "mask" in (rig.get("model") or {}):
+        # M11b: a model cut leaves single outline cells of a thin part (a wing's edge on the chest) that only another
+        # part's fill held; hiding that part left them as crumbs and blocked 06 (dragon at rest). Each such cell goes
+        # to the part that held it, and the cut runs again; a cut without the model keeps its crumbs for the person.
+        auto = []
+        for _ in range(3):
+            rig_now, parts = rig2d.load(out)
+            slots, images = layout(rig_now, parts)
+            names = [s["part"] for s in slots]
+            claims = []
+            for c in crumb_clusters(names, crumbs(images, line)):
+                cells = [[x, y] for x, y in c["cells"] if base[y, x, 3]]
+                if cells:   # and no other part's hidden fill left under them
+                    claims.append({"part": c["hidden"], "cells": cells,
+                                   "clearHidden": [{"part": n, "cells": cells} for n in names if n != c["hidden"]]})
+            if not claims:
+                break
+            auto += claims
+            cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto)
+    rig, parts = rig2d.load(out)
+    slots, images = layout(rig, parts)
+    assert_composite(base, composite(rig, parts))
+    save_base(base, out, rig)
+    return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
+
+
+def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=()):
+    """The cut, the app's fallback parts, the effect slots and (with fill) the hidden cells filled. `auto` claims cells
+    and clears hidden fill like a person's move, without being written to the rig's edits."""
+    cut(base, out, rig, colors, line, mats, edits, "base.png", auto)
     source = root / "parts"
     for path in sorted(source.glob("*.json")):
         target = out / "parts" / path.name
@@ -128,11 +158,7 @@ def parts_split(request, root, out):
                         limbs({**rig, "thickness": {}}, slots, images).items()}
     write_json(out / "rig.json", rig)
     if request.get("fill", True):
-        complete(rig, slots, images, line, out / "parts")
-        rig, parts = rig2d.load(out)
-    assert_composite(base, composite(rig, parts))
-    save_base(base, out, rig)
-    return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
+        complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts")
 
 
 def parts_review(request, root, out):

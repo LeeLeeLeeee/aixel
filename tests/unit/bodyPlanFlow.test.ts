@@ -30,9 +30,11 @@ const QUARTER = { azimuth: 315, elevation: 30 }
 
 /** The six bodies: 물고기 and 자동차 from the app's plans, the other four from their examples as library plans. */
 const BODIES = [
-  // 용 has 33 parts: a bigger canvas, and wings raised and swept back so the thin wing ends and webs do not lie across
-  // the body (one hidden cell left as a crumb blocks 06 and 08; a person would clean it in the editor).
-  { example: 'dragon', name: '용', size: 128, rest: { 'wing_l_1.flap': 70, 'wing_r_1.flap': 70, 'wing_l_1.sweep': -55, 'wing_r_1.sweep': -55 } }, { example: 'gorilla', name: '고릴라', size: 96 }, { plan: { id: 'fish', version: 1 }, name: '물고기', size: 96 },
+  // 용 has 33 parts: a bigger canvas. Once with its wings raised and swept back, once at rest, where the thin wing edges
+  // lie across the chest and the model cut gives their single outline cells to the part that holds them (리뷰 4).
+  { example: 'dragon', name: '용', size: 128, rest: { 'wing_l_1.flap': 70, 'wing_r_1.flap': 70, 'wing_l_1.sweep': -55, 'wing_r_1.sweep': -55 } },
+  { example: 'dragon', key: 'dragon-rest', name: '용 기본 자세', size: 128, rest: {} },
+  { example: 'gorilla', name: '고릴라', size: 96 }, { plan: { id: 'fish', version: 1 }, name: '물고기', size: 96 },
   { example: 'whale', name: '고래', size: 96 }, { example: 'seal', name: '물개', size: 96 }, { plan: { id: 'vehicle', version: 1 }, name: '자동차', size: 96 }
 ] as const
 
@@ -80,7 +82,7 @@ describe.skipIf(!pythonPath)('M11b 여섯 몸: 모형 → 05 → 06 → 07 → 0
   })
 
   for (const body of BODIES) {
-    const key = 'example' in body ? body.example : body.plan.id
+    const key = 'key' in body ? body.key : 'example' in body ? body.example : body.plan.id
     it(`${body.name}: 캐릭터를 만들고 08까지 확정한다`, async () => {
       let ref: BodyPlanRef
       if ('example' in body) {

@@ -98,19 +98,25 @@ export interface SheetClash {
 /** One row of the 「몸 틀」 group: a plan the app has, or a user plan of the library. */
 export interface BodyPlanItem {
   id: string
+  /** The draft's name (the app's plan: its own). */
   label: string
   builtIn: boolean
-  /** Newest confirmed version; null for a user plan not confirmed yet. */
+  /** Newest confirmed version that reads; null for a user plan with none. */
   version: number | null
+  /** That version's own name and part count, what a new character picks (리뷰 7: not the draft's name). */
+  confirmed: { label: string; parts: number } | null
+  /** The draft's part count. */
   parts: number
   from: { id: string; version: number } | null
-  /** Why the user plan cannot be read, or null. */
+  /** Why the user plan's draft cannot be read, or null. */
   problem: string | null
+  /** Confirmed versions that cannot be read, 「v2.json: …」 (리뷰 2); they are not offered anywhere. */
+  broken: string[]
 }
 
 export interface BodyPlanList {
   items: BodyPlanItem[]
-  /** Every confirmed user plan version, for the window to read plans by id and version as the main process does. */
+  /** Every confirmed user plan version that reads, for the window to read plans by id and version as the main process does. */
   documents: unknown[]
   examples: { id: string; label: string; note: string }[]
 }

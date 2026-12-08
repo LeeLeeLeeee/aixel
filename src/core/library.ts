@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -7,6 +8,16 @@ import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
 import { loadLibraryBodyPlans } from './bodyPlanStore'
+import { setBodyPlanScope } from '../shared/bodyPlan'
+
+/**
+ * M11b 리뷰 1: the library a task opened, for its body plans. `openLibrary` sets it in the caller's async context, so a
+ * run in library A that finishes after the window opened B still reads A's plans; outside one, the last library read.
+ * Keyed by folder, not `libraryId`: a copied library keeps the id but may change its plans.
+ */
+const openedLibrary = new AsyncLocalStorage<string>()
+let lastOpened: string | null = null
+setBodyPlanScope(() => openedLibrary.getStore() ?? lastOpened)
 
 export const LIBRARY_SCHEMA_VERSION = 1
 
@@ -52,6 +63,8 @@ export async function createLibrary(rootPath: string, name?: string): Promise<Li
 
 export async function openLibrary(rootPath: string): Promise<Library> {
   const root = resolve(rootPath)
+  // Before the first await: the caller's context takes it, and what it awaits after this call.
+  openedLibrary.enterWith(root)
   if (!(await exists(libraryPaths.info(root)))) throw new Error(`라이브러리가 아닙니다(library.json 없음): ${root}`)
   const raw = asRecord(await readJson(libraryPaths.info(root)), 'library.json')
   if (raw.schemaVersion !== LIBRARY_SCHEMA_VERSION) throw new Error(`library.json: 모르는 형식 판 ${String(raw.schemaVersion)}`)
@@ -63,6 +76,7 @@ export async function openLibrary(rootPath: string): Promise<Library> {
   }
   // M11b: the library's own body plans, so its characters read their plan by id and version.
   await loadLibraryBodyPlans({ root })
+  lastOpened = root
   return { root, info }
 }
 
