@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pickPictureSet } from '../../../shared/assetInputs'
+import type { PaintDocument } from '../../../shared/paint'
+import type { DesignCandidate } from '../../../shared/stages'
+
+import type { AssetHandle } from '../../asset'
+import { exists, readJson, writeJsonAtomic } from '../../fsx'
+import type { DrawingMethod, MethodRunCompletionContext, MethodRunContext } from '../../method'
+import { isAssetInputRef } from '../../kinds/tileRegistry'
+import type { KindRequestFile } from '../../kinds/registry'
+import { StageStore } from '../../stage'
+import { readAssetOutput } from '../../stages/assetInputs'
+import { graphLock, readCandidates } from '../../stages/state'
+import type { PaintRunScope } from './runScope'
+import { candidatePng, pngUrl } from './runTools'
+import { decodePaintPng, paintDocumentFromPng } from './tiles'
+
+type DesignScope = Extract<PaintRunScope, { kind: 'paint-design' }>
+
+export async function designInputs(ctx: MethodRunContext, scope: DesignScope) {
+  const asset = ctx.stage!.asset
+  const beside = (name: string) => join(ctx.directory, name)
+  const requestPath = join(asset.dir, 'kind-request.json')
+  const request = await exists(requestPath) ? await readJson(requestPath) as KindRequestFile : null
+  const images: string[] = []
+  const notes: string[] = []
+  async function reference(png: Uint8Array, name: string) {
+    const file = beside(`reference-${images.length + 1}.png`)
+    await writeFile(file, png)
+    notes.push(`reference-${images.length + 1}.png — ${name}`)
+    images.push(file)
+  }
+  for (const ref of request?.references ?? []) await reference(await asset.blobs.get(ref.blob), ref.name)
+  for (const pin of ctx.inputs) {
+    if (!isAssetInputRef(pin) || !pin.pick) continue
+    const { source, output } = await readAssetOutput(asset.lib.root, pin)
+    if (output.shape !== 'picture-set') throw new Error('디자인 입력으로 고른 그림 세트를 읽을 수 없습니다.')
+    const { direction, frame } = pickPictureSet(output.set, pin.pick).design
+    const picture = output.set.directions.find(({ id }) => id === direction)!.frames[frame]
+    await reference(await source.blobs.get(picture.blob), source.meta.name)
+  }
+  if (scope.fromCandidate) {
+    const candidate = (await readCandidates(asset)).find(({ id }) => id === scope.fromCandidate)
+    if (!candidate) throw new Error('다시 그릴 시안을 찾을 수 없습니다.')
+    const path = beside('source-candidate.png')
+    await writeFile(path, await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+    images.push(path)
+    notes.push('source-candidate.png — 다시 그릴 시안')
+  }
+  const prompt = [`2D 게임 에셋 「${asset.meta.name}」의 디자인 시안 ${scope.count}장을 그려 주세요.`,
+    request?.request, scope.reason, ...notes,
+    '그림의 주요 형태가 잘 보이도록 그립니다. 반투명과 부드러운 경계를 사용할 수 있습니다.',
+    '시안은 RGBA PNG로 저장합니다. 한 변은 4096px까지입니다.'].filter(Boolean).join('\n')
+  return { images, prompt }
+}
+
+export async function publishDesign(ctx: MethodRunCompletionContext, scope: DesignScope) {
+  const asset = ctx.stage!.asset
+  const files: Pick<DesignCandidate, 'width' | 'height' | 'blob'>[] = []
+  for (let i = 0; i < scope.count; i++) {
+    const png = await candidatePng(ctx.directory, i + 1)
+    const { width, height, data } = decodePaintPng(png)
+    if (!data.some((value, j) => j % 4 === 3 && value > 0)) throw new Error(`시안 ${i + 1}에 보이는 픽셀이 없습니다.`)
+    files.push({ width, height, blob: (await asset.blobs.put(png, 'png')).hash })
+  }
+  return graphLock(asset, async () => {
+    const candidates = await readCandidates(asset)
+    const existing = candidates.filter(({ runId }) => runId === ctx.run.runId)
+    if (existing.length) return existing.map(({ id }) => id)
+    const number = Math.max(0, ...candidates.map((candidate) => candidate.number))
+    const added = files.map((file, i) => ({
+      ...file, id: randomUUID(), number: number + i + 1, runId: ctx.run.runId,
+      tool: ctx.run.worker.type === 'cli' ? ctx.run.worker.choice.tool : ctx.run.worker.type,
+      fromCandidate: scope.fromCandidate, note: scope.reason, inputs: [...ctx.inputs], createdAt: new Date().toISOString()
+    }))
+    await writeJsonAtomic(join(asset.dir, 'stages', '01-design', 'candidates.json'), [...candidates, ...added], { beforeRename: ctx.beforePublish })
+    return added.map(({ id }) => id)
+  })
+}
+
+export const paintDesign: NonNullable<DrawingMethod<PaintDocument>['design']> = {
+  async candidates(asset) {
+    return Promise.all((await readCandidates(asset)).map(async ({ inputs: _inputs, ...candidate }) => ({
+      ...candidate, preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+    })))
+  },
+  pick(asset: AssetHandle, candidateId: string) {
+    return graphLock(asset, async () => {
+      const candidate = (await readCandidates(asset)).find(({ id }) => id === candidateId)
+      if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다.')
+      const stage = new StageStore<PaintDocument>(asset, '01-design')
+      const draft = await stage.hasDraft() ? await stage.readDraft() : null
+      if (draft?.origin?.candidateId === candidateId) return
+      const doc = await paintDocumentFromPng(await asset.blobs.get({ hash: candidate.blob, ext: 'png' }), asset.blobs, `시안 ${candidate.number}`)
+      await stage.replaceDraft(doc, 'human', {
+        inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
+      }, draft)
+    })
+  }
+}

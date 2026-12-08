@@ -42,6 +42,9 @@ export const AI_USAGE = `
       --pick이면 겹친 칸을 모두 그쪽으로 골라 받아들이고, --discard yes면 버립니다.
       확인용: --human-after-edit 레이어,x,y,#색 (AI의 첫 편집 뒤 사람이 단계 작업본의 칸을 고침),
       --cancel-on-edit yes [--cut-delay 초] (AI의 첫 편집 뒤 취소. 열쇠는 바로 끊고 프로그램은 그 초 뒤에 끝냄)
+  aixel run <라이브러리> <assetId> --tool claude|codex --stage 단계ID --method-payload '요청 JSON'
+      [--detail '받아들일 선택 JSON' | --discard yes] [--json 결과.json]
+      그림 방식에 등록된 AI 실행을 돌립니다. --json으로 방식별 비교 자료와 미리보기를 저장합니다.
   aixel rig <라이브러리> <assetId> <도구> [--args '{"baseHash":"…","reason":"…",…}'|@인자.json] [--png out.png]
       부위 리그 AI 도구를 앱 없이 부릅니다(read, where, checks, set-joints, shape-cells, move-cells, set-part,
       set-placement, pose, ramp). 인자와 거절 규칙은 AI 도구와 같고, 편집 기록에는 run:cli로 남습니다.

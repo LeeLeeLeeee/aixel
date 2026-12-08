@@ -118,7 +118,17 @@ describe('2D 그림 코어', () => {
     await stage.undo()
     expect(documentHash((await stage.readDraft()).document)).toBe(initialHash)
     await stage.redo()
-    expect(await stage.readDraft()).toEqual(removed)
+    expect(await stage.readDraft()).toEqual({
+      ...removed,
+      history: {
+        ...removed.history,
+        trace: [
+          { id: deletion?.id, direction: 'forward' },
+          { id: deletion?.id, direction: 'backward' },
+          { id: deletion?.id, direction: 'forward' }
+        ]
+      }
+    })
 
     await stage.undo()
     const emptySelection: PaintChange = { type: 'paint-selection', before: null, after: [] }
