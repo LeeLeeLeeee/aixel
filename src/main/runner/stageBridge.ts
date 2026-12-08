@@ -31,6 +31,7 @@ export interface PreparedRun {
 }
 
 export interface DesignOutput {
+  inputs?: InputRef[]
   file: string
   note?: string
   /** The candidate this picture redraws (the stage fills it in when the screen left it out). */
@@ -38,6 +39,7 @@ export interface DesignOutput {
 }
 
 export interface ScriptResult {
+  keptDraft?: boolean
   document: PixelDocument
 }
 
@@ -67,11 +69,13 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
+  verifyDesignInputs?(prepared: P): Promise<void>
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
   appendDesignCandidates?(
     target: RunTarget,
-    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; note?: string }[],
-    guard?: () => void
+    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; note?: string; inputs?: InputRef[] }[],
+    guard?: () => void,
+    verify?: () => Promise<void>
   ): Promise<{ id: string }[]>
   /** `app` worker with job `script`: the Python stage script, results not saved yet. */
   runPixelStage?(prepared: P, runDir: string, options: ScriptOptions): Promise<S>

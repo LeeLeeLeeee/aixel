@@ -1,8 +1,15 @@
+import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
+import type { TileTransform } from '../shared/tileKinds'
+import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { app, ipcMain, type WebContents } from 'electron'
+import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
-import { libraryPaths, listProfiles, openLibrary } from '../core/library'
+import { openAsset } from '../core/asset'
+import { StageStore } from '../core/stage'
+import { getMethod } from '../core/method'
+import { importPictureSet } from '../core/methods/pictureSet/import'
+import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
@@ -10,9 +17,9 @@ import {
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
-import { STAGE_SETUP_IPC, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
+import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { listAccounts } from './runner/executable'
-import { createKindAsset } from '../core/stages/kinds'
+import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import { ADD_DIRECTIONS_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
@@ -146,12 +153,12 @@ async function act(target: StageTarget, operation: () => Promise<StageView>, mes
   }
 }
 
-async function confirm(target: StageTarget, hash: string): Promise<StageResult> {
+async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null): Promise<StageResult> {
   let message: string | null = null
   return act(target, async () => {
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
-    const stage = await confirmStage(target, hash)
+    const stage = await confirmStage(target, hash, note)
     if (!stage.def.autoNext) return stage
     const nextTarget = { ...target, stageId: stage.def.autoNext }
     try {
@@ -199,15 +206,31 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
-  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string) => confirm(target, hash))
+  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null) => confirm(target, hash, note))
+  ipcMain.handle(STAGE_IPC.addTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
+    act(target, () => changeTileVariant(target, side, hash))
+  )
+  ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
+    act(target, () => changeTileVariant(target, side, hash, cut))
+  )
+  ipcMain.handle(STAGE_IPC.previewTileTransform, async (_event, target: StageTarget, transform: TileTransform, hash: string) => {
+    try {
+      return { ok: true, ...await previewTileTransform(target, transform, hash, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.transformTile, (_event, target: StageTarget, transform: TileTransform, hash: string) =>
+    act(target, () => transformTile(target, transform, hash))
+  )
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
   )
   ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))
   )
-  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice) =>
-    act(target, () => chooseUpstream(target, id, choice))
+  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
+    act(target, () => chooseUpstream(target, id, choice, pick))
   )
   ipcMain.handle(STAGE_SETUP_IPC.createCharacter, async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
     try {
@@ -221,6 +244,39 @@ export function registerStageIpc(): void {
     try {
       const { asset, defaults } = await createKindAsset(input)
       return { ok: true, assetId: asset.meta.assetId, defaults }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.listAssetOutputs, async (_event, root: string) => {
+    try {
+      const lib = await openLibrary(root)
+      const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
+        const asset = await openAsset(lib, assetId).catch(() => null)
+        if (!asset) return null
+        const method = getMethod(asset.meta.method)
+        const stageId = await exportStageOf(asset)
+        const version = method.output && await new StageStore(asset, stageId).latestVersion().catch(() => null)
+        const output = version && method.output ? await method.output(version.document, { blobs: asset.blobs }).catch(() => null) : null
+        return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
+          version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
+      }))
+      return { ok: true, outputs: outputs.filter((row) => row !== null) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.choosePictureSet, async (_event, folder: boolean) => {
+    const selected = await dialog.showOpenDialog({
+      properties: [folder ? 'openDirectory' : 'openFile'],
+      ...(folder ? {} : { filters: [{ name: 'PNG', extensions: ['png'] }] })
+    })
+    return selected.filePaths[0] ?? null
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.importPictureSet, async (_event, input: Parameters<AixelStageSetupApi['importPictureSet']>[0]) => {
+    try {
+      const asset = await importPictureSet(await openLibrary(input.root), input.path, input)
+      return { ok: true, assetId: asset.meta.assetId }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

@@ -1,0 +1,119 @@
+import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
+import type { StageDefaults } from '../../shared/stages'
+import { REPEAT_LABELS, tileKindSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
+
+const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
+
+export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall'
+
+interface TileForm {
+  size: string
+  view: TileView | ''
+  repeat: 'horizontal' | 'vertical' | 'both'
+  variants: number
+  layout: 16 | 47
+  upper: string
+  lower: string
+  upperAsset: AssetOutputChoice | null
+  lowerAsset: AssetOutputChoice | null
+  height: number
+  walls: 6 | 10
+  actor: string
+}
+
+export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 47, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '' }
+
+const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+
+export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults | null) {
+  const tileSize = form.size ? Number(form.size) : defaultSize(profile)
+  const view = form.view || (profile?.camera === 'quarter' ? 'quarter' : profile?.view === 'top' ? 'top-down' : 'side')
+  const inputs: AssetInputChoice[] = []
+  const palette = new Set(profile?.palette ?? [])
+  let inputWhy: string | null = null
+  const choice = (side: 'upper' | 'lower') => {
+    const found = form[`${side}Asset`]
+    if (!found) return { source: 'words' as const, description: form[side].trim() }
+    const id = found.assetId
+    if (found?.output?.shape !== 'picture' || !found.version || (found.output.width !== tileSize || found.output.height !== tileSize)) {
+      inputWhy = '이 크기에 맞는 확정 재질을 다시 골라 주세요.'
+    } else {
+      inputs.push({ slot: side, assetId: id, version: found.version })
+      for (const color of found.output.palette) palette.add(color)
+    }
+    return { source: 'asset' as const, assetId: id }
+  }
+  const settings: TileKindSettings = kind === 'material'
+    ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
+    : kind === 'tileset'
+      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: choice('lower') } }
+      : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
+  const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 색을 더하면 ${palette.size}색입니다. 재질이나 게임 팔레트의 색을 줄여 주세요.` : null)
+  return { settings, why, inputs }
+}
+
+export function TileFields({ kind, form, profile, outputs, onChange }: {
+  kind: TileKind; form: TileForm; profile: StageDefaults | null; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
+}) {
+  const size = form.size ? Number(form.size) : defaultSize(profile)
+  const materials = outputs.filter(({ kind }) => kind === 'material')
+  const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
+  const unavailable = materials.filter((row) => !usable.includes(row))
+  return <div className="kind-fields">
+    <label>한 칸 크기 (px)<input className="input" min={8} max={64} type="number" placeholder={String(defaultSize(profile))}
+      value={form.size} onChange={(e) => onChange({ ...form, size: e.target.value })} /></label>
+    {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰'
+      : profile?.gameId ? `게임 프로필의 시점(${profile.view === 'top' ? '탑다운' : '옆모습'})과 다릅니다. 벽 세트는 쿼터뷰로 만듭니다.` : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
+      <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
+        <option value="">게임 시점 따르기</option>
+        {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>}
+    {kind === 'material' ? <>
+      <label>반복 방향<select className="input" value={form.repeat} onChange={(e) => onChange({ ...form, repeat: e.target.value as TileForm['repeat'] })}>
+        {Object.entries(REPEAT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      <label>변형 수<select className="input" value={form.variants} onChange={(e) => onChange({ ...form, variants: Number(e.target.value) })}>
+        {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
+      </select></label>
+    </> : null}
+    {kind === 'tileset' ? <>
+      <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
+        <option value={16}>16장 · 꼭짓점</option><option value={47}>47장 · 여덟 이웃</option>
+      </select></label>
+      {(['upper', 'lower'] as const).map((side) => {
+        const chosen = form[`${side}Asset`]
+        const choices = chosen && !usable.some((item) => item.version?.hash === chosen.version?.hash && item.assetId === chosen.assetId)
+          ? [chosen, ...usable] : usable
+        return <div key={side}>
+        <label>{side === 'upper' ? '위 재질 (땅)' : '아래 재질 (빈 곳)'}
+          <select className="input" aria-label={side === 'upper' ? '위 재질 (땅)' : '아래 재질 (빈 곳)'} value={chosen ? `${chosen.assetId}/${chosen.version?.version}` : ''} onChange={(e) => {
+            const row = choices.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value)
+            onChange({ ...form, [`${side}Asset`]: row ?? null })
+          }}>
+            <option value="">말로 설명</option>
+            {choices.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · v{version?.version}</option>)}
+          </select>
+        </label>
+        {!form[`${side}Asset`] ? <input className="input" aria-label={side === 'upper' ? '위 재질 설명' : '아래 재질 설명'} value={form[side]} maxLength={200}
+          onChange={(e) => onChange({ ...form, [side]: e.target.value })} /> : null}
+      </div>
+      })}
+      {unavailable.map(({ assetId, name, output }) => <p className="hint" key={assetId}>
+        {name} · {output?.shape === 'picture' ? `한 칸 크기 ${output.width}px라 고를 수 없습니다.` : '05 마무리를 확정해야 고를 수 있습니다.'}
+      </p>)}
+    </> : null}
+    {kind === 'wall' ? <>
+      <label>높이 (칸)<select className="input" value={form.height} onChange={(e) => onChange({ ...form, height: Number(e.target.value) })}>
+        {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
+      </select></label>
+      <label>조각 수<select className="input" value={form.walls} onChange={(e) => onChange({ ...form, walls: e.target.value === '6' ? 6 : 10 })}>
+        <option value={6}>6조각</option><option value={10}>10조각</option>
+      </select></label>
+      <label>견본 방의 캐릭터<select className="input" value={form.actor} onChange={(e) => onChange({ ...form, actor: e.target.value })}>
+        <option value="">실루엣</option>
+        {outputs.filter(({ kind, output }) => kind === 'character' && output?.shape === 'picture').map(({ assetId, name }) => <option key={assetId} value={assetId}>{name}</option>)}
+      </select></label>
+    </> : null}
+  </div>
+}

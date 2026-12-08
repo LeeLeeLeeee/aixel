@@ -1,5 +1,6 @@
 // The app's one run queue: the runner wired to the AI tool server's key ring and the stage functions.
 // No Electron here (ipc.ts registers it with the window).
+import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { RunTarget, RunView } from '../../shared/runs'
 import { completeKindStageCli, prepareKindStageCli } from '../../core/kinds/draw'
@@ -11,6 +12,7 @@ import {
   restoreMotionRun, runHoldMotion, serializeMotionRun, type PreparedMotionRun
 } from '../../core/stages/motionRuns'
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
+import { DESIGN } from '../../core/stages/character'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -52,6 +54,17 @@ export function stagesBridge(
       : stages.restorePreparedRun(raw),
     async prepareStageCli(prepared, runDir) {
       if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
+      if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
+        const selected = prepared.baseDocument?.layers[0]
+        if (selected?.kind !== 'reference') throw new Error('확인할 시안 그림을 찾을 수 없습니다.')
+        const image = join(runDir, 'selected-design.png')
+        await writeFile(image, await prepared.asset.blobs.get(selected.image))
+        return {
+          prompt: `선택한 시안 그림을 보고 질문에 답하세요.\n\n제작 요청\n${prepared.spec.request}\n\n질문\n${prepared.task.question}`,
+          imagesOnly: true,
+          images: [image]
+        }
+      }
       return await prepareRigStageCli(prepared, runDir) ?? await prepareKindStageCli(prepared, runDir)
     },
     async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
@@ -70,6 +83,9 @@ export function stagesBridge(
     readDesignOutputs: (prepared, runDir) =>
       'motion' in prepared ? Promise.resolve([]) : stages.readDesignOutputs(prepared, runDir),
     appendDesignCandidates: stages.appendDesignCandidates,
+    verifyDesignInputs: async (prepared) => {
+      if (!('motion' in prepared)) await stages.assertStageInputs(prepared)
+    },
     runPixelStage: (prepared, runDir, options) =>
       'motion' in prepared ? runHoldMotion(prepared, runDir, options) : stages.runPixelStage(prepared, runDir, options),
     parseScriptResult: stages.parseScriptResult,

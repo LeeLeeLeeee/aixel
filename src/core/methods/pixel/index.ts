@@ -34,6 +34,12 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
     return encodePng(await renderFrame(doc, ctx, frameId, PREVIEW_KINDS))
   },
 
+  async output(doc, ctx) {
+    const png = encodePng(await renderFrame(doc, ctx, doc.frames[0].id, BODY_KINDS))
+    const { hash } = await ctx.blobs.put(png, 'png')
+    return { shape: 'picture', picture: { hash, ext: 'png' }, width: doc.width, height: doc.height, palette: [...doc.palette] }
+  },
+
   placeMarks(_doc, marks, view) {
     return marks.map((m) => ({ left: m.x * view.scale, top: m.y * view.scale, width: m.width * view.scale, height: m.height * view.scale, label: m.label }))
   },

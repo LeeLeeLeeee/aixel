@@ -1,6 +1,7 @@
 import type { AssetMeta } from './asset'
 import type { BlobStore } from './blobs'
 import type { EditChange } from './edits'
+import type { MethodGraph, MethodOutput } from './kinds/tileRegistry'
 
 /**
  * The small seam between the app base and a drawing method (plan 4-2). The base never looks inside a document;
@@ -48,6 +49,8 @@ export interface DrawingMethod<D = unknown> {
   label: string
   /** Stage whose confirmed version is exported (pixel: 04 손질). */
   exportStage: string
+  output?: MethodOutput<D>['output']
+  graph?: MethodGraph['graph']
   /** Open: check and type a stored document. Save is plain JSON of the returned value. */
   parseDocument(value: unknown): D
   /** Hashes old edit records used for the same document (one per older schema it could have been saved as). */

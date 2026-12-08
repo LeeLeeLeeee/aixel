@@ -175,6 +175,86 @@ def inspect(image, spec, colors, recovered=None, grid=None):
     return checks
 
 
+TILE_FITS = {"tile": "material", "island": "tileset", "wall": "wall"}
+
+
+def plain(value):
+    """JSON-safe copy of a fit's grid record (numpy numbers and tuples)."""
+    if isinstance(value, dict):
+        return {str(k): plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def tile_pixelize(image, spec, run_dir):
+    """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
+    import tile_fit
+
+    kind = TILE_FITS[spec["fit"]]
+    settings = spec["kindSpec"][kind]
+    if not (image[..., 3] >= pixel.ALPHA).any():
+        raise empty_design("원본에 불투명한 칸이 없습니다.")
+    colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
+    if not spec["palette"] and spec.get("requiredColors"):
+        colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
+    result = tile_fit.fit(kind, image, settings, colors)
+    failure = result.get("failure")
+    repairable = result.get("repairable") and not failure
+    if failure or not (result["ok"] or repairable):
+        message = failure["message"] if failure else result["message"]
+        raise StageFailure(
+            (failure or result).get("cause") or "design", "02에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
+            "이 시안으로는 기준 틀에 맞는 그림을 만들 수 없습니다.",
+            "01에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
+        )
+    notes = []
+    if repairable:
+        placed = result["placed"]
+        marks = (result["outline"] != placed).any(-1) if result.get("outline") is not None else None
+        for row in result["checks"]:
+            if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
+                notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
+                                   row["detail"] + " 04 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+    if result.get("swatch") is not None:
+        Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
+    return result["placed"], colors, plain(result["grid"]), notes
+
+
+def tile_inspect(image, spec, colors):
+    """02–04 checks of the tile kinds: canvas, palette and the kind's alpha rule. No outline or height checks."""
+    import kinds_wall
+    from tileset_geometry import alpha_check
+
+    width, height = spec["width"], spec["height"]
+    kind = TILE_FITS[spec["fit"]]
+    settings = spec["kindSpec"][kind]
+    alpha = image[..., 3]
+    opaque = alpha > 0
+    off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
+    fits = image.shape[:2] == (height, width)
+    count = int(opaque.sum())
+    checks = [
+        check("body", "기준 그림", count > 0, "그림에 불투명한 칸이 있습니다." if count else "그림이 비었습니다.", f"{count}칸", level="block"),
+        check("canvas", "캔버스", fits, f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
+        check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.",
+              f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
+    ]
+    if kind == "material":
+        holes = alpha != 255
+        checks.append(check("alpha", "빈 칸", not holes.any(), "재질은 빈 칸 없이 불투명하게 채웁니다.",
+                            f"{holes.sum()}칸", level="block", mask=holes))
+    elif kind == "tileset":
+        row = alpha_check(image, settings) if fits else {"ok": False, "detail": "캔버스 크기를 먼저 맞추세요."}
+        checks.append(check("alpha", "투명 칸", row["ok"], row["detail"], "맞음" if row["ok"] else "확인 필요", level="block"))
+    else:
+        row = kinds_wall.picture_checks(image, settings)[1]
+        checks.append(check("alpha", "조각 윤곽", row["ok"], row["detail"], "맞음" if row["ok"] else "확인 필요", level="block"))
+    return checks
+
+
 def pixel_color(cell):
     return "#{:02x}{:02x}{:02x}".format(*cell[:3]) if cell[3] else None
 
@@ -272,6 +352,12 @@ def main(run_dir):
     print("입력 그림을 읽습니다", flush=True)
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid, counts = spec["palette"], None, None, None
+    tile = spec.get("fit") in TILE_FITS
+    if spec.get("check") and tile:
+        checks = tile_inspect(source, spec, colors)
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": []},
+                                                        ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return
     if spec.get("check"):
         # 다시 검사 on an edited 04 draft: the 03 checks and proposals on the picture as it is, nothing changed.
         print("지금 작업본을 검사합니다", flush=True)
@@ -281,7 +367,11 @@ def main(run_dir):
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
-    if spec["stageId"] == "02-pixel" and spec["fromDesign"]:
+    notes = []
+    if spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
+        image, colors, grid, notes = tile_pixelize(source, spec, run_dir)
+        print("시안을 기준 틀의 칸 그림으로 맞췄습니다", flush=True)
+    elif spec["stageId"] == "02-pixel" and spec["fromDesign"]:
         image, colors, grid, recovered, method, width = pixelize(source, spec, run_dir)
         if width != spec["width"]:
             spec["widenedFrom"] = {"width": spec["width"], "height": spec["height"]}
@@ -295,15 +385,18 @@ def main(run_dir):
             protected = np.ones(source.shape[:2], dtype=bool)
             for cell in spec["cells"]:
                 protected[cell["y"], cell["x"]] = False
-        if spec["stageId"] == "03-clean":
+        if spec["stageId"] == "03-clean" and not tile:
             image, counts = clean.clean(source, colors, "darkest", protected_cells=protected)
             print("외곽선과 떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
             image[protected] = source[protected]
-    checks = inspect(image, spec, colors, recovered, grid)
-    proposals = inspect_proposals(image, colors, checks) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
+    if tile:
+        checks, proposals = [*tile_inspect(image, spec, colors), *notes], []
+    else:
+        checks = inspect(image, spec, colors, recovered, grid)
+        proposals = inspect_proposals(image, colors, checks) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
         "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,

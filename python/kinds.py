@@ -4,8 +4,11 @@ import sys
 from pathlib import Path
 
 import kinds_item
+import kinds_material
 import kinds_poses
 import kinds_prop
+import kinds_tileset
+import kinds_wall
 from stage import check
 
 MODES = {
@@ -14,6 +17,11 @@ MODES = {
     "poses-prepare": kinds_poses.prepare,
     "poses-outline": kinds_poses.outline,
     "poses-check": kinds_poses.check,
+    "material-start": kinds_material.start,
+    "material-check": kinds_material.check_tiles,
+    "tileset-start": kinds_tileset.start,
+    "tileset-check": kinds_tileset.check_tiles,
+    "wall": kinds_wall.run,
 }
 
 

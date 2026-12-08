@@ -1,3 +1,4 @@
+import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { RigMotionPlan } from './rig'
 import type { StageTarget } from './stages'
 
@@ -11,6 +12,7 @@ export interface MotionRequest {
   description: string
   frameCount: number
   loop: boolean
+  pictureSetDirection?: PictureSetDirection
 }
 
 export interface MotionPose {
@@ -34,6 +36,12 @@ export interface MotionSummary {
   name: string
   version: number | null
   upstreamChanged: boolean
+}
+
+export interface MotionList {
+  motions: MotionSummary[]
+  sourceVersion: number | null
+  designInput?: PictureSetPick
 }
 
 export interface MotionMeasurement {
@@ -80,7 +88,7 @@ export const MOTIONS_IPC = {
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
 export interface AixelMotionsApi {
-  list(target: AssetTarget): Promise<{ motions: MotionSummary[]; sourceVersion: number | null }>
+  list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>

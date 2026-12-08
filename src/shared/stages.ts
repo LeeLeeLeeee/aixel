@@ -4,6 +4,8 @@
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { TileTransform } from "./tileKinds"
+import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionPicture, DirectionSetName } from './rig'
 
@@ -38,6 +40,7 @@ export interface StageDef {
   label: string
   branch: StageBranch
   runner: StageRunner
+  redoRunner?: StageRunner
   /** Stages whose confirmed version this stage starts from. Empty for the first stage. */
   inputs: StageId[]
   /** Results are several candidates and the person picks one (01 디자인). */
@@ -87,6 +90,7 @@ export interface StageVersionRow {
   /** The run whose result was taken into the draft last, or null when only a person or script filled it. */
   runId: string | null
   committedAt: string
+  confirmNote?: ConfirmNote
   documentHash: string
   /** 01 디자인: which candidate became this version. */
   candidateId: string | null
@@ -114,6 +118,8 @@ export type StageState = 'empty' | 'working' | 'review' | 'confirmed' | 'upstrea
 
 /** 앞이 바뀜: which input moved, from which version to which. */
 export interface UpstreamChange {
+  key?: string
+  asset?: AssetUpstream
   stageId: StageId
   /** The input version this stage's latest version and draft were made from. */
   used: InputVersionRef
@@ -168,6 +174,7 @@ export interface DesignRedo {
 // ── 01 디자인 시안 ─────────────────────────────────────────
 
 export interface DesignCandidate {
+  assetInputs?: CandidateAssetInput[]
   id: string
   /** 시안 1, 2, 3… in arrival order; never reused. */
   number: number
@@ -301,6 +308,8 @@ export interface FrameSheet {
 }
 
 export interface StageView {
+  assetInputs?: AssetInputView[]
+  confirmReason?: { checks: string[]; text: string }
   assetId: string
   def: StageDef
   state: StageState
@@ -351,13 +360,17 @@ export interface AixelStagesApi {
   /** 01: look at a candidate before confirming. */
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
-  confirmStage(target: StageTarget, documentHash: string): Promise<StageResult>
+  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
-  chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice): Promise<StageResult>
+  chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageResult>
   /**
    * M6a. Replaces the draft's finishing values (grip, anchor, box, light point, pose points, 반복) as one undoable
    * value edit on `['finish']`. `draftHash` is the draft the person moved them on; a draft changed since is refused.
    */
+  addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
+  removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
+  previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
+  transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
@@ -368,6 +381,8 @@ export interface AixelStagesApi {
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
+export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
+
 export const STAGE_IPC = {
   list: 'stages:list',
   open: 'stages:open',
@@ -375,6 +390,10 @@ export const STAGE_IPC = {
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
   setFinish: 'stages:set-finish',
+  addTileVariant: 'stages:add-tile-variant',
+  removeTileVariant: 'stages:remove-tile-variant',
+  previewTileTransform: 'stages:preview-tile-transform',
+  transformTile: 'stages:transform-tile',
   undoFinish: 'stages:undo-finish',
   changed: 'stages:changed'
 } as const

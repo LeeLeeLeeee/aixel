@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
-import { bundleDirections, pendingExport, writeExportBundle } from './exportBundle'
+import { bundleDirections, pendingExport, writeExportBundle, type ExportOptions } from './exportBundle'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, assetProfileState, profileText, type Library } from './library'
@@ -45,7 +45,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const asset = await openAsset(lib, assetId)
   return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
     const stage = new StageStore(asset, await exportStageOf(asset))
@@ -56,7 +56,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number)
     }
     const sent = await bundleExportedAs(stage, version, true)
     if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
-    const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, undefined, version)
+    const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
     return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
 }

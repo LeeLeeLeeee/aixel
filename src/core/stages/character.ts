@@ -7,9 +7,12 @@ import { libraryPaths, openLibrary, readProfile, type Library } from '../library
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
 import { ro } from '../../shared/korean'
-import { readKindRequest, stageGraph } from './kinds'
+import { readKindRequest, readTileRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionSetWhy, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
+import type { AssetInputChoice } from '../../shared/assetInputs'
+import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
+import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -96,7 +99,7 @@ const DIRECTION_SET_NAMES = Object.keys(DIRECTION_SETS).filter((name): name is D
 export interface StageContext {
   asset: AssetHandle
   def: StageDef
-  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | KindStageId
+  id: PixelCharacterBaseStage | RigStageId | typeof DIRECTIONS_STAGE | KindStageId | TileKindStageId
 }
 
 type StageAssetTarget = Pick<StageTarget, 'root' | 'assetId'>
@@ -109,12 +112,13 @@ export async function stageAsset(target: StageAssetTarget): Promise<AssetHandle>
 export async function stageContext(target: StageTarget): Promise<StageContext> {
   const asset = await stageAsset(target)
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === target.stageId)
-  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
+  const id = ([...PIXEL_CHARACTER_BASE, ...RIG_STAGES, DIRECTIONS_STAGE, ...KIND_STAGE_IDS, ...TILE_KIND_STAGE_IDS] as const).find((stage) => stage === target.stageId)
   if (!def || !id) throw new Error('이 에셋에 해당 단계가 없습니다')
   return { asset, def, id }
 }
 
 export interface CharacterRequest {
+  assetInputs?: AssetInputChoice[]
   name: string
   request: string
   gameId: string | null
@@ -198,6 +202,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     const items: NonNullable<CharacterSpec['items']> = []
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
     await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items } satisfies CharacterSpec)
+    await writeAssetInputs(staged, input.assetInputs ?? [])
   })
   return { asset, defaults }
 }
@@ -219,7 +224,7 @@ export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec
 }
 
 export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
-  const kind = await readKindRequest(asset)
+  const kind = await readTileRequest(asset) ?? await readKindRequest(asset)
   if (kind) return { request: kind.request, profile: kind.profile, defaults: kind.defaults, references: kind.references }
   const path = join(asset.dir, 'character-request.json')
   if (await exists(path)) return await readJson(path) as CharacterSpec

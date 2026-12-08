@@ -1,0 +1,133 @@
+/**
+ * M6b-tools: the bundle files of 재질, 타일셋, 벽 세트 (m6b-kinds.md 6절). Names are game-workbench's install names
+ * (`TILE_KIND_BUNDLE_FILES`). Check values in material.json and tileset.json come from running material-check or
+ * tileset-check on the confirmed version: the same picture gives the same numbers.
+ */
+
+import wallRules from '../../../resources/rules/wallRules.json'
+import {
+  TILE_KIND_BUNDLE_FILES, tilesetTileSize,
+  type MaterialJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
+  type TilesetExportFields, type TilesetJson, type TilesetMaterialChoice, type WallJson, type WallSettings
+} from '../../shared/tileKinds'
+import { openAsset, type AssetHandle } from '../asset'
+import type { MethodExport } from '../method'
+import type { PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
+import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
+import type { VersionFile } from '../stage'
+import { runTileMode, type TileRunOptions } from './tileRun'
+
+type Files = MethodExport['files']
+type TileExport = MethodExport & { exportFields: Partial<TilesetExportFields> }
+type Finish<K extends TileKindFinish['kind']> = Extract<TileKindFinish, { kind: K }>
+
+const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) })
+
+function bundle(doc: PixelDocument, kind: TileKind, files: Files, exportFields: Partial<TilesetExportFields> = {}): TileExport {
+  const assetJson: TileKindAssetJson = { version: 1, kind, palette: { file: null, colors: doc.palette } }
+  return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
+}
+
+async function cut(asset: AssetHandle, doc: PixelDocument, frameId: string): Promise<Rgba> {
+  if (!doc.frames.some(({ id }) => id === frameId)) throw new Error(`마무리 값이 가리키는 컷이 문서에 없습니다. ${frameId}`)
+  return renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS, true)
+}
+
+function row(images: Rgba[], width: number, height: number): Rgba {
+  const strip = blankImage(width * images.length, height)
+  for (const [i, image] of images.entries()) paste(strip, image, i * width, 0)
+  return strip
+}
+
+/** game-workbench `kinds/wall.py` `manifest`, from the settings and wallRules.json. */
+export function wallJson(wall: Pick<WallSettings, 'tileSize' | 'height' | 'layout'>): WallJson {
+  const { tileSize: size, height, layout } = wall
+  return {
+    version: 1, view: 'quarter', tileSize: size, tileWidth: size, tileHeight: size / 2, columns: layout,
+    high: { file: TILE_KIND_BUNDLE_FILES.wall.high, height: height * size },
+    low: { file: TILE_KIND_BUNDLE_FILES.wall.low, height: size / 2 },
+    pieces: wallRules.pieces.slice(0, layout).map(([role, mask], index) => ({ index, role: String(role), mask: Number(mask), atlas: [index, 0] })),
+    fallback: wallRules.fallback
+  }
+}
+
+async function exportMaterial(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'material' }>, value: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
+  const doc = version.document
+  const finish: Finish<'material'> = value?.kind === 'material' ? value : { kind: 'material', route: 'drafts', swatch: null }
+  const size = settings.material.tileSize
+  if (doc.width !== size || doc.height !== size) throw new Error('05 마무리의 타일 크기가 설정과 다릅니다.')
+  const output = await runTileMode(asset, { mode: 'material-check', settings, document: doc, finish }, options.workRoot, options)
+  const failed = output.checks.find((check) => check.level === 'block' && !check.ok && check.id !== 'seams')
+  if (failed || !output.result.material) throw new Error(`05 마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  const tiles = await Promise.all(doc.frames.map(({ id }) => cut(asset, doc, id)))
+  const names = TILE_KIND_BUNDLE_FILES.material
+  const material: MaterialJson = output.result.material
+  return bundle(doc, 'material', [{ path: names.tiles, bytes: encodePng(row(tiles, size, size)) }, json(names.json, material)])
+}
+
+async function materialChoice(asset: AssetHandle, choice: TilesetMaterialChoice): Promise<TilesetExportFields['materials']['upper']> {
+  if (choice.source === 'words') return { source: 'words', description: choice.description }
+  const material = await openAsset(asset.lib, choice.assetId)
+  return { source: 'asset', assetId: material.meta.assetId, name: material.meta.name }
+}
+
+async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
+  const doc = version.document
+  if (finish?.kind !== 'tileset') throw new Error('05 마무리의 타일 묶음이 없습니다. 05를 다시 실행해 주세요.')
+  const { layout } = settings.tileset
+  const { width: w, height: h } = tilesetTileSize(settings.tileset)
+  if (doc.width !== w || doc.height !== h) throw new Error('05 마무리의 타일 크기가 설정과 다릅니다.')
+  const tiles = await Promise.all(finish.tiles.map((id) => cut(asset, doc, id)))
+  const lower = finish.lower ? await cut(asset, doc, finish.lower) : tiles[0]
+  // Only the numbers are needed here: the mask check (confirmed at 05) is not repeated without the island and materials.
+  const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {} }, options.workRoot, options)
+  const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
+  if (failed || !output.result.tileset) throw new Error(`05 마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  const names = TILE_KIND_BUNDLE_FILES.tileset
+  const sheet = blankImage(8 * w, Math.ceil(layout / 8) * h)
+  for (const [i, tile] of tiles.entries()) paste(sheet, tile, (i % 8) * w, Math.floor(i / 8) * h)
+  const value = { ...output.result.tileset, lower: layout === 47 ? names.lower : null } as unknown as TilesetJson // checked by tileset-check
+  if (finish.harmonized) value.harmonized = finish.harmonized
+  const files: Files = [{ path: names.tiles, bytes: encodePng(sheet) }, { path: names.lower, bytes: encodePng(lower) }]
+  const extra = [...finish.variants.upper, ...finish.variants.lower]
+  if (extra.length && value.variants) {
+    const images = await Promise.all(extra.map((id) => cut(asset, doc, id)))
+    files.push({ path: names.variants, bytes: encodePng(row(images, w, h)) })
+    value.variants = { ...value.variants, file: names.variants }
+  } else {
+    delete value.variants
+  }
+  files.push(json(names.json, value))
+  const materials = { upper: await materialChoice(asset, settings.tileset.upper), lower: await materialChoice(asset, settings.tileset.lower) }
+  return bundle(doc, 'tileset', files, { materials })
+}
+
+async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'wall' }>, finish: TileKindFinish | null): Promise<TileExport> {
+  const doc = version.document
+  if (finish?.kind !== 'wall' || !finish.pieces) throw new Error('05 마무리의 벽 조각이 없습니다. 05를 다시 실행해 주세요.')
+  const value = wallJson(settings.wall)
+  const width = value.columns * value.tileSize
+  const strips = { high: await asset.blobs.get(finish.pieces.high), low: await asset.blobs.get(finish.pieces.low) }
+  for (const [key, bytes] of Object.entries(strips) as ['high' | 'low', Buffer][]) {
+    const image = decodePng(bytes)
+    if (image.width !== width || image.height !== value.tileHeight + value[key].height) throw new Error('05 마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
+  }
+  const names = TILE_KIND_BUNDLE_FILES.wall
+  return bundle(doc, 'wall', [{ path: names.high, bytes: strips.high }, { path: names.low, bytes: strips.low }, json(names.json, value)])
+}
+
+type RunOptions = TileRunOptions & { workRoot: string }
+
+/**
+ * `TileKindEntry.exportFiles` without the request lookup: the core passes the asset's tile settings, the version's
+ * `finish` (until `PixelDocument.finish` takes `TileKindFinish`, m6b-kinds.md 1-2절) and the Python settings. Refuses a
+ * version whose blocking checks fail, except the reason-confirmable ones (seams, neighbours).
+ */
+export async function exportTileFiles(
+  asset: AssetHandle, version: VersionFile<PixelDocument>, settings: TileKindSettings, finish: TileKindFinish | null, options: RunOptions
+): Promise<TileExport> {
+  if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, options)
+  if (settings.kind === 'tileset') return exportTileset(asset, version, settings, finish, options)
+  return exportWall(asset, version, settings, finish)
+}

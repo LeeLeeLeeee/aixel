@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { isAssetKind, openAsset } from '../core/asset'
 import { writeExportBundle } from '../core/exportBundle'
 import { exists } from '../core/fsx'
@@ -7,6 +7,7 @@ import { importPicture } from '../core/importPicture'
 import { createLibrary, openLibrary } from '../core/library'
 import { confirmStage } from '../core/stages'
 import { exportStageOf, stageGraph } from '../core/stages/kinds'
+import { importPictureSet } from '../core/methods/pictureSet/import'
 import { registerBuiltinMethods } from '../core/methods'
 import { readPaletteFile } from '../core/palette'
 import { documentHash, StageStore } from '../core/stage'
@@ -22,10 +23,13 @@ const USAGE = `aixel — 화면 없이 라이브러리를 다루는 명령
   aixel import-picture <라이브러리> <그림.png> [--name 이름] [--kind character] [--palette 팔레트.gpl|asset.json]
       그림 한 장을 새 픽셀 에셋의 04 손질 작업본으로 들여옵니다. 확정은 하지 않습니다.
       같은 폴더에 asset.json이 있으면 이름(displayName)과 팔레트(palette.colors)를 거기서 읽습니다.
+  aixel import-set <라이브러리> <PNG 또는 폴더> [--name 이름] [--kind character] [--asset assetId]
+      그림 세트를 01 가져오기 작업본으로 들여옵니다. 확정은 하지 않습니다.
   aixel confirm <라이브러리> <assetId>
       사람이 작업본을 확인하고 다음 판으로 확정합니다.
-  aixel export <라이브러리> <assetId>
+  aixel export <라이브러리> <assetId> [--python 경로]
       확정한 마지막 판을 exports/<assetId>/ 내보내기 묶음으로 씁니다.
+      재질, 타일셋, 벽 세트는 Python(Pillow, numpy)으로 검사 값을 다시 셉니다. 기본은 python3입니다.
   aixel import-aseprite <라이브러리> <그림.aseprite> [--name 이름] [--kind character]
   aixel export-png <라이브러리> <assetId> <PNG 또는 폴더> [--mode merged|frames|layers] [--frame 프레임ID] [--version 판]
   aixel list <라이브러리>
@@ -97,6 +101,14 @@ async function run(argv: string[]): Promise<void> {
       console.log(`들여왔습니다: ${name}\nassetId ${result.assetId}\n팔레트 ${result.palette.length}색 · 04 손질 작업본 · 확정 전`)
       return
     }
+    case 'import-set': {
+      const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
+      const kind = options.kind ?? 'character'
+      if (!isAssetKind(kind)) throw new Error(`모르는 종류: ${kind}`)
+      const asset = await importPictureSet(lib, need(positional, 1, 'PNG 또는 폴더'), { name: options.name, kind, assetId: options.asset })
+      console.log(`들여왔습니다: ${asset.meta.name}\nassetId ${asset.meta.assetId}\n01 가져오기 작업본 · 확정 전`)
+      return
+    }
     case 'confirm': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
       const asset = await openAsset(lib, need(positional, 1, 'assetId'))
@@ -115,7 +127,9 @@ async function run(argv: string[]): Promise<void> {
     }
     case 'export': {
       const lib = await openLibrary(need(positional, 0, '라이브러리 폴더'))
-      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'))
+      // Material, tileset and wall exports run python/kinds.py: found beside the built CLI (out/main/cli.js), not the shell's folder.
+      const resourceRoot = resolve(dirname(process.argv[1]), '..', '..')
+      const { dir, exportJson } = await writeExportBundle(lib, need(positional, 1, 'assetId'), { resourceRoot, pythonPath: options.python })
       console.log(`내보냈습니다: ${dir}\n내보내기 판 ${exportJson.exportVersion} · 파일 ${Object.keys(exportJson.files).join(', ')}`)
       return
     }

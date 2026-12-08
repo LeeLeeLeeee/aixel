@@ -1,0 +1,117 @@
+import { openAsset } from '../asset'
+import { framePng } from '../kinds/run'
+import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
+import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { decodePng } from '../png'
+import { documentHash, StageStore } from '../stage'
+import { CLEAN, PIXEL, TOUCH } from './character'
+import { exportStageOf, readTileRequest, type KindArtifacts } from './kinds'
+import { pixelDocument, reference } from './pictures'
+import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
+import { tilesetTileSize } from '../../shared/tileKinds'
+
+async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[]) {
+  const doc = pixelDocument(width, height, palette)
+  const layer = doc.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('타일을 넣을 몸 레이어가 없습니다.')
+  doc.frames = await Promise.all(files.map(async (file, index) => {
+    const bytes = output.pictures.get(file)
+    if (!bytes) throw new Error('마무리 도구가 만든 타일 그림이 없습니다.')
+    const image = decodePng(bytes)
+    if (image.width !== width || image.height !== height) throw new Error('마무리 도구가 만든 타일 크기가 설정과 다릅니다.')
+    const id = `f${index + 1}`
+    layer.cels[id] = { image: await prepared.asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 }
+    return { id, durationMs: 100 }
+  }))
+  return doc
+}
+
+export async function runTileFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  const { asset, ctx } = prepared
+  const settings = (await readTileRequest(asset))?.settings
+  const input = prepared.inputs.find(({ stageId }) => stageId === TOUCH)
+  if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 04 손질을 확정해 주세요.')
+  const version = await readPinned(asset, input)
+  const source = version.document
+  const check = prepared.task.kind === 'check'
+  let document = check ? prepared.baseDocument : source
+  const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath }
+  let output: TileRunOutput
+  if (settings.kind === 'material') {
+    if (check && document.finish?.kind === 'material') {
+      output = await runTileMode(asset, { mode: 'material-check', settings, document, finish: document.finish }, dir, toolOptions)
+    } else {
+      if (check) throw new Error('먼저 05 마무리를 실행해 변형을 만들어 주세요.')
+      const clean = version.inputs.find(({ stageId }) => stageId === CLEAN)
+      const pixel = clean && (await readPinned(asset, clean)).inputs.find(({ stageId }) => stageId === PIXEL)
+      const original = pixel && (await readPinned(asset, pixel)).document
+      if (swatchLayerBlob(source)?.hash !== (original && swatchLayerBlob(original)?.hash)) {
+        throw new Error('견본이 02 판과 다릅니다. 02부터 다시 해 주세요.')
+      }
+      const variants = prepared.task.kind === 'stage' ? prepared.task.material?.variants : undefined
+      if (variants !== undefined && (!Number.isSafeInteger(variants) || variants < 1 || variants >= settings.material.variants)) {
+        throw new Error('찾은 변형 수를 골라 주세요.')
+      }
+      output = await runTileMode(asset, { mode: 'material-start', settings, document, variants }, dir, toolOptions)
+      if (output.result.tiles?.length) {
+        const size = settings.material.tileSize
+        document = await tileCuts(prepared, output, output.result.tiles.map(({ file }) => file), size, size, source.palette)
+        document.finish = materialFinishOf(output.result, document.frames.map(({ id }) => id))
+        document.layers.push(...source.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
+      }
+    }
+  } else if (settings.kind === 'tileset') {
+    const pinned = await tileMaterialPictures(prepared)
+    const materials = { upper: pinned.upper?.bytes, lower: pinned.lower?.bytes }
+    const island = await framePng(asset, source)
+    if (check && document.finish?.kind === 'tileset') {
+      output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
+    } else {
+      if (check) throw new Error('먼저 05 마무리를 실행해 타일을 만들어 주세요.')
+      output = await runTileMode(asset, { mode: 'tileset-start', settings, document, materials }, dir, toolOptions)
+      const sheet = output.result.sheet
+      if (sheet) {
+        const { width, height } = tilesetTileSize(settings.tileset)
+        const files = [...sheet.tiles, ...(sheet.lower ? [sheet.lower] : []), ...sheet.variants.upper, ...sheet.variants.lower]
+        document = await tileCuts(prepared, output, files, width, height, source.palette)
+        const ids = document.frames.map(({ id }) => id)
+        const start = sheet.tiles.length + Number(!!sheet.lower)
+        document.finish = tilesetFinishOf(output.result, {
+          tiles: ids.slice(0, sheet.tiles.length), lower: sheet.lower ? ids[sheet.tiles.length] : null,
+          variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
+        })
+        document.layers.push(reference('island', '04 섬 그림', await asset.blobs.put(island, 'png'), false))
+        output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
+      }
+    }
+  } else {
+    const actor = settings.wall.actor ? await openAsset(asset.lib, settings.wall.actor) : null
+    const actorVersion = actor && await new StageStore(actor, await exportStageOf(actor)).latestVersion()
+    const actorPng = actor && actorVersion ? await framePng(actor, parsePixelDocument(actorVersion.document)) : null
+    output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng }, dir, toolOptions)
+    if (!check) document = { ...source, finish: await wallFinishOf(asset, output) }
+  }
+  options.signal?.throwIfAborted()
+  const { found } = output.result as typeof output.result & { found?: number }
+  const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId }))
+  const kind: KindArtifacts = {
+    suggestedCollision: null,
+    review: await Promise.all(output.result.review.map(async ({ file, label }) => ({
+      label, blob: await asset.blobs.put(output.pictures.get(file)!, 'png')
+    }))),
+    ...(typeof found === 'number' && { found }),
+    ...(settings.kind === 'wall' && { tileSourceHash: documentHash(source) })
+  }
+  const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
+  if (check || keptDraft) await graphLock(asset, async () => {
+    options.signal?.throwIfAborted()
+    await assertStageInputs(prepared)
+    const current = await readDraft(ctx)
+    if (!current || documentHash(current.document) !== documentHash(prepared.baseDocument!)) {
+      throw new Error('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
+    }
+    await saveStageArtifacts(ctx, prepared.baseDocument!, { checks, proposals: [], kind })
+  })
+  return { document, checks, proposals: [], kind, keptDraft }
+}

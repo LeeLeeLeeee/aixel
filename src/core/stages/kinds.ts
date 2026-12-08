@@ -6,9 +6,14 @@
 
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
+import { framePng } from '../kinds/run'
+import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
+import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
+import type { TileKindRequestFile } from '../kinds/tileRegistry'
+import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { ro, wordJosa } from '../../shared/korean'
@@ -23,6 +28,8 @@ import { pngUrl } from './pictures'
 export interface KindArtifacts {
   /** 05 소품: the box from the lowest three opaque rows. */
   suggestedCollision: EdgeBox | null
+  found?: number
+  tileSourceHash?: string
   /** Review pictures with the label the screen shows. */
   review: { label: string; blob: BlobRef }[]
 }
@@ -36,8 +43,18 @@ export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFi
   return await exists(path) ? await readJson(path) as KindRequestFile : null
 }
 
+export async function readTileRequest(asset: AssetHandle): Promise<TileKindRequestFile | null> {
+  if (!isTileKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
+  const path = requestPath(asset)
+  return await exists(path) ? await readJson(path) as TileKindRequestFile : null
+}
+
 /** The stages of any asset: characters from `characterGraph`, the M6a kinds from the registry. */
 export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
+  const method = getMethod(asset.meta.method)
+  if (method.graph) return method.graph(asset)
+  const tile = await readTileRequest(asset)
+  if (tile) return TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
   const request = await readKindRequest(asset)
   if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
@@ -58,7 +75,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const request = input.request.trim()
   const kind = input.settings.kind
   if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
-  if (!isM6aKind(kind)) throw new Error('만들 수 없는 종류입니다')
+  if (!isM6aKind(kind) && !isTileKind(kind)) throw new Error('만들 수 없는 종류입니다')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -67,8 +84,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
-  const { fit, ...defaults } = KIND_STAGES[kind].defaults(input.settings, profile)
-  const madeFor = input.settings.kind === 'item' ? input.settings.item.madeFor : null
+  const { settings } = input
+  const { fit, ...defaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
+    ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
+    : KIND_STAGES[settings.kind].defaults(settings, profile)
+  const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
   if (madeFor) {
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
@@ -77,8 +97,9 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file: KindRequestFile = { schemaVersion: 1, request, settings: input.settings, defaults, fit, profile, references }
+    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references }
     await writeJsonAtomic(requestPath(staged), file)
+    await writeAssetInputs(staged, input.assetInputs ?? [])
   })
   return { asset, defaults }
 }
@@ -151,13 +172,18 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
 export async function kindPanelView(
   asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
-  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>, document?: PixelDocument
 ): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
+  const tile = await readTileRequest(asset)
   return {
     panel: def.kindPanel, firstRun, finish, ...more,
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
+    ...(tile && { tileSettings: tile.settings, found: saved?.found }),
+    ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
+      tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
+    }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))
