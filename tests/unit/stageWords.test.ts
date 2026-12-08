@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sentText } from '../../src/shared/api'
+import { wordJosa } from '../../src/shared/korean'
 import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
@@ -79,6 +80,20 @@ describe('stage words', () => {
     expect(stageChip(touch, run())?.text).toBe('작업 중')
     expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')
     expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('앞 실행 2개가 끝나면 시작합니다')
+  })
+
+  it('조사는 받침과 끝 숫자를 따라 고릅니다 (흠 13)', () => {
+    expect(['03 정리', '캐릭터', '옆모습 게임', '시안 2', 'v3', '04 손질 v1', 'v2'].map((w) => w + wordJosa(w, '을', '를')))
+      .toEqual(['03 정리를', '캐릭터를', '옆모습 게임을', '시안 2를', 'v3을', '04 손질 v1을', 'v2를'])
+  })
+
+  it('실행 전 종류 단계는 검사가 막혀 있어도 「내 차례」이고 실행하라고 말합니다', () => {
+    const FINISH = def('05-prop', '05 마무리', { runner: 'script', inputs: ['04-touch'], kindPanel: 'prop' })
+    const panel = (firstRun: boolean): KindPanelView => ({ panel: 'prop', firstRun, finish: null, suggestedCollision: null, tileSize: null, review: [] })
+    const before = view(FINISH, { state: 'review', draft, blocked: 1, kindPanel: panel(true) })
+    expect(stageChip(before, null)?.text).toBe('내 차례')
+    expect(assetStatus([before], [])?.text).toBe('05 마무리를 실행하세요')
+    expect(stageChip({ ...before, kindPanel: panel(false) }, null)?.text).toBe('막힘')
   })
 
   it('filter counts and 할 일이 있는 것부터 order', () => {

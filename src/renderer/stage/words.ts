@@ -3,7 +3,7 @@
  * no window bridges, so the unit tests read them directly.
  */
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
-import type { CellPoint, RedoRequest, StageDef, StageView } from '../../shared/stages'
+import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView } from '../../shared/stages'
 import { josa, wordJosa } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
@@ -55,7 +55,8 @@ export function stageChip(stage: StageView, run: RunView | null, stages: StageVi
   if (run && !isEnded(run)) return chip('work')
   if (run?.state === 'done' && run.decision === 'waiting') return chip('mine')
   if (stage.state === 'working') return chip('work')
-  if (stage.state === 'review') return stage.blocked > 0 ? chip('blocked') : chip('mine')
+  // A kind stage before its first run fails its checks only because nothing ran yet: that is the person's turn, not 막힘.
+  if (stage.state === 'review') return stage.blocked > 0 && !stage.kindPanel?.firstRun ? chip('blocked') : chip('mine')
   if (stage.state === 'empty' && stage.redoWhy === null && !stageWasSkipped(stage, stages)) return chip('mine')
   return null
 }
@@ -104,6 +105,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   if (run?.state === 'queued') return run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다` : '곧 시작합니다'
   if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
   if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과를 받아들이거나 버리세요`
+  if (stage.state === 'review' && stage.kindPanel?.firstRun) return `${label}${wordJosa(label, '을', '를')} 실행하세요`
   if (stage.state === 'review' && stage.blocked > 0) return stage.confirmWhy ?? `막는 검사 ${stage.blocked}개를 고쳐 주세요`
   if (stage.state === 'review' && stage.design && stage.design.candidates.length > 0) {
     return stage.design.pickedId ? '고른 시안을 확인하고 확정하세요' : `시안 ${stage.design.candidates.length}장 중 하나를 고르세요`
@@ -335,3 +337,14 @@ export function motionConfirmedText(name: string, version: number | null): strin
 }
 
 export { josa }
+
+/**
+ * Where a cell of cut `frameId` sits on a sheet of every cut (흠 12), or the cell as it is when the picture is one cut.
+ * null: the sheet has no such cut.
+ */
+export function sheetCell(sheet: FrameSheet | null | undefined, frameId: string | null, cell: CellPoint): CellPoint | null {
+  if (!sheet || frameId === null) return cell
+  const i = sheet.frameIds.indexOf(frameId)
+  if (i < 0) return null
+  return { x: cell.x + i % sheet.columns * sheet.width, y: cell.y + Math.floor(i / sheet.columns) * sheet.height }
+}

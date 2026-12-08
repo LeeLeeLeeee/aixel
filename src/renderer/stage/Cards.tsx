@@ -31,9 +31,9 @@ function subjectText(stage: StageView): string {
   const subject = stage.checks?.subject
   if (!subject) return ''
   if (subject.kind === 'ai-draft') return 'AI 작업본을 검사한 결과'
-  if (subject.kind === 'version') return `v${subject.version}을 검사한 결과`
+  if (subject.kind === 'version') return `v${subject.version}${josa(subject.version, '을', '를')} 검사한 결과`
   const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
-  return picked ? `고른 시안 ${picked.number}을 검사한 결과` : '작업본을 검사한 결과'
+  return picked ? `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 검사한 결과` : '작업본을 검사한 결과'
 }
 
 /** 다시 검사 on an editable stage: why the button is off (or null), and how the last check run went. */

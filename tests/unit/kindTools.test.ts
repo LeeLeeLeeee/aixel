@@ -77,6 +77,11 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
   const seen = documentHash((await store.readDraft()).document)
   const points = await prepare('06-poses', seen)
   expect(points).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
+  // 흠 5: 점 찍기 실행은 들 캐릭터와 05 확정 아이콘 값을 받습니다.
+  const pointRun = await prepareKindStageCli(points, await tempDir())
+  expect(pointRun).toMatchObject({ withMcp: true, images: [expect.stringMatching(/icon\.png$/)] })
+  expect(pointRun?.prompt).toContain('들 캐릭터: 기사 · 확정한 그림이 없어 키를 견줄 수 없습니다')
+  expect(pointRun?.prompt).toMatch(/05 확정 아이콘: .*icon\.png · 32×32 · 잡는 점이 없습니다/)
   // 「이유만 적고 다시」 marks the points again with the reason; it never draws.
   const reason = await prepare('06-poses', seen, { kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   expect(reason).toMatchObject({ aiDraft: { from: 'draft' }, scope: { cells: false, finish: { kind: 'poses', poses: [...WEAPON_POSES] } } })
@@ -100,7 +105,8 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(item.pictures.has('review/grip.png')).toBe(true)
     const invalid = await run('item', { grip: [0, 0] }, { 'picture.png': icon })
     expect(invalid.result.ok).toBe(false)
-    expect(invalid.checks.find(({ id }) => id === 'grip')).toMatchObject({ ok: false, level: 'block' })
+    expect(invalid.checks.find(({ id }) => id === 'grip')).toMatchObject({ ok: false, level: 'block', amount: '(0, 0) · 투명한 칸 위' })
+    expect(item.checks.find(({ id }) => id === 'grip')?.amount).toBe('(3, 8)')
     const long = await run('item', { grip: [1, 1], madeFor: true }, { 'picture.png': line([1, 1], [14, 14]) })
     expect(long.result.ok).toBe(false)
     expect(long.checks).toEqual(expect.arrayContaining([

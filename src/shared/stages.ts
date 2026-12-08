@@ -287,6 +287,17 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 // ── 단계 화면에 주는 값 ─────────────────────────────────────
 
 /** One stage as the stage screen and the library row read it. */
+/**
+ * 흠 12: on an effect's 04 프레임 and 05 마무리 the pictures (draft, versions, run results) are every cut on one sheet,
+ * left to right and then down, `columns` cuts a row, each `width`×`height`. Cells of cut `frameIds[i]` sit there.
+ */
+export interface FrameSheet {
+  frameIds: string[]
+  width: number
+  height: number
+  columns: number
+}
+
 export interface StageView {
   assetId: string
   def: StageDef
@@ -319,6 +330,8 @@ export interface StageView {
   redoWhy: string | null
   /** M6a. Set on stages whose `def.kindPanel` is set. */
   kindPanel?: KindPanelView
+  /** 흠 12: set when the previews are sheets of every cut (the draft's, else the latest version's layout). */
+  frameSheet?: FrameSheet | null
 }
 
 export interface StageTarget {

@@ -14,7 +14,7 @@ import type { PreparedStageRun } from '../stages/runs'
 import { readPinned } from '../stages/state'
 import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
-import { framePng, prepareKindPython, runKindFinishing, runKindPython } from './run'
+import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
 
 const exec = promisify(execFile)
 export const sheetColumns = (count: number): number => Math.ceil(Math.sqrt(count))
@@ -113,6 +113,52 @@ async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'g
   }
 }
 
+/**
+ * What 05 아이템 and the 06 점 찍기 run compare against (흠 5): the holder's name, height and picture, and for 06 the
+ * confirmed 05 icon with its grip, its far end (the opaque cell farthest from the grip, as kinds_item.py) and length.
+ */
+async function itemFacts(prepared: PreparedStageRun, folder: string, icon: boolean): Promise<{ lines: string[]; images: string[] }> {
+  const settings = (await readKindRequest(prepared.asset))?.settings
+  if (settings?.kind !== 'item') return { lines: [], images: [] }
+  const lines: string[] = []
+  const images: string[] = []
+  const { madeFor } = settings.item
+  if (madeFor) {
+    const holder = await holderPicture(prepared.asset, madeFor)
+    if (holder.png) {
+      const path = join(folder, 'character.png')
+      await writeFile(path, holder.png)
+      images.push(path)
+      lines.push(`들 캐릭터: ${holder.name} · 확정 그림 ${path}${holder.height ? ` · 그린 키 ${holder.height}칸` : ''}`)
+    } else {
+      lines.push(`들 캐릭터: ${holder.name} · 확정한 그림이 없어 키를 견줄 수 없습니다`)
+    }
+  }
+  const input = icon ? prepared.inputs.find(({ stageId }) => stageId === '05-item') : undefined
+  if (input) {
+    const document = (await readPinned(prepared.asset, input)).document
+    const png = await framePng(prepared.asset, document)
+    const path = join(folder, 'icon.png')
+    await writeFile(path, png)
+    images.push(path)
+    const grip = document.finish?.kind === 'item' ? document.finish.grip : null
+    const { data, width } = decodePng(png)
+    let tip: { x: number; y: number } | null = null
+    let far = -1
+    for (let i = 0; grip && i < data.length / 4; i++) {
+      if (data[i * 4 + 3] !== 255) continue
+      const x = i % width
+      const y = Math.floor(i / width)
+      const d = (x - grip.x) ** 2 + (y - grip.y) ** 2
+      if (d > far) [far, tip] = [d, { x, y }]
+    }
+    lines.push(`05 확정 아이콘: ${path} · ${document.width}×${document.height}` + (grip && tip
+      ? ` · 잡는 점 (${grip.x}, ${grip.y}) · 끝점 (${tip.x}, ${tip.y}) · 두 점 사이 ${Math.sqrt(far).toFixed(1)}칸`
+      : ' · 잡는 점이 없습니다'))
+  }
+  return { lines, images }
+}
+
 export async function prepareKindStageCli(prepared: PreparedStageRun, folder: string) {
   const { ctx, task, aiDraft, worker } = prepared
   if (worker.type !== 'cli') return null
@@ -144,9 +190,16 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
       await writeFile(path, await prepared.asset.blobs.get(blob))
       return path
     }))
-    if (images.length > 0) {
-      return { withMcp: true, images, prompt: `${prepared.prompt}\n검토할 그림: ${images.join(', ')}` }
+    const facts = await itemFacts(prepared, folder, false)
+    if (images.length > 0 || facts.lines.length > 0) {
+      const review = images.length > 0 ? [`검토할 그림: ${images.join(', ')}`] : []
+      return { withMcp: true, images: [...images, ...facts.images], prompt: [prepared.prompt, ...review, ...facts.lines].join('\n') }
     }
+  }
+  // 06 점 찍기: the points are judged against the 05 icon and the holder, so the run gets them (흠 5).
+  if (ctx.id === '06-poses' && task.kind !== 'check' && aiDraft?.from === 'draft' && !redrawsPoses(prepared)) {
+    const facts = await itemFacts(prepared, folder, true)
+    if (facts.lines.length > 0) return { withMcp: true, images: facts.images, prompt: [prepared.prompt, ...facts.lines].join('\n') }
   }
   const cuts = selectedCuts(prepared)
   if (task.kind === 'check' || !aiDraft || !['04-frames', '06-poses'].includes(ctx.id)) return null

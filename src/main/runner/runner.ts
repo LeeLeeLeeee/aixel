@@ -35,7 +35,7 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
-import { body, directionPictures } from '../../core/stages/pictures'
+import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { findTool, toolEnv, withAccount, type Located } from './executable'
@@ -882,7 +882,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { view } = l.record
     const asset = await openAsset(await openLibrary(view.target.root), view.target.assetId)
     const ctx = { blobs: asset.blobs }
-    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || previewDataUrl
+    const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
+    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
@@ -927,7 +928,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       ...(cmp.finish ? { finish: cmp.finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
-      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null
+      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
+      ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
     }
   }
 
@@ -954,7 +956,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
       beforePreview: mine ? await preview(mine, ctx) : null,
-      afterPreview: await preview(out, ctx)
+      afterPreview: await preview(out, ctx),
+      ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
     }
   }
 

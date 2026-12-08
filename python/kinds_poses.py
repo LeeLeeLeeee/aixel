@@ -9,7 +9,7 @@ import pixel
 import stage
 from kinds_item import ANGLES, grip_sheet, icon_length, icon_tip
 from kinds_picture import bounds, place
-from kinds_review import adjacent, opaque_point, picture_checks
+from kinds_review import adjacent, opaque_point, picture_checks, point_amount
 from pixel_components import components
 
 
@@ -119,7 +119,9 @@ def check(folder, spec, args, review):
         valid = opaque_point(img, start) and opaque_point(img, end) and start != end
         rows = picture_checks(img, spec, size, size)
         rows.append(stage.check("points", "잡는 점과 끝점", valid,
-                                "서로 다른 두 불투명한 칸 위에 점을 찍어 주세요.", "맞음" if valid else "점 확인", level="block"))
+                                "서로 다른 두 불투명한 칸 위에 점을 찍어 주세요.",
+                                "맞음" if valid else "두 점이 같은 칸" if opaque_point(img, start) and opaque_point(img, end)
+                                else f"잡는 점 {point_amount(img, start)} · 끝점 {point_amount(img, end)}", level="block"))
         review(f"{pose}-grid.png", f"{pose} · 칸 좌표", grip_sheet(img, start if opaque_point(img, start) else None, end if opaque_point(img, end) else None))
         if valid:
             distance = math.dist(start, end)

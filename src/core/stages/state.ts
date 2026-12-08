@@ -16,7 +16,7 @@ import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, direction
 import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, kindPanelView, posesPointsCheck, readKindRequest, stageGraph, type KindArtifacts } from './kinds'
-import { body, changedCells, directionPictures, pixelDocument, pngUrl, preview, reference } from './pictures'
+import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
@@ -226,7 +226,7 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
       })
       // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
       const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
-      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned), new Set(proposals.map(({ id }) => id))) : original.checks
+      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
       saved = { checks, proposals }
     }
   }
@@ -358,6 +358,9 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   }
   const missingInput = ctx.def.inputs.length > newest.length
   const setupRef = ((ready ? origin?.inputs : latest?.inputs) ?? [])[0]
+  // 흠 12: an effect's 04 and 05 show every cut on one sheet.
+  const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
+  const picture = (doc: PixelDocument): Promise<string> => sheet ? sheetPreview(doc, { blobs: ctx.asset.blobs }) : preview(ctx.asset, doc)
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {
@@ -368,13 +371,14 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null,
         exported: exportVersion !== null, exportVersion,
-        preview: await preview(ctx.asset, version.document),
+        preview: await picture(version.document),
         directionPictures: ctx.id === DIRECTIONS_STAGE
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
-    draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await preview(ctx.asset, ready.document) } : null,
+    draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
     directionPictures: directionPics,
+    ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     upstream, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
