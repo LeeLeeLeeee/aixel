@@ -17,6 +17,10 @@ export const SCENE_DIRECTIONS = {
   quarter: ['se', 'ne', 'sw', 'nw', 'e', 's', 'n', 'w'],
   side: ['single']
 } as const satisfies Record<SceneView, readonly SceneDirectionId[]>
+/** Default camera azimuth per direction id: GLB front (+Z) is 0° and `s`; neighbours of the 8 directions are 45° apart. */
+export const SCENE_DIRECTION_AZIMUTH: Readonly<Record<SceneDirectionId, number>> = {
+  s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315, single: 0
+}
 
 export interface ScenePoint { x: number; y: number }
 export interface SceneVec3 extends ScenePoint { z: number }

@@ -10,7 +10,7 @@ import type { MethodEditorProps } from '../editor/methodEditors'
 import { useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { NumberField, OnOff } from './SceneFields'
-import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withMaterial } from './sceneValues'
+import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
 import './sceneEditor.css'
 
@@ -80,6 +80,8 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const [liveSize, setLiveSize] = useState({ width: 1, height: 1 })
   const [replaced, setReplaced] = useState<string | null>(null)
   const [capture, setCapture] = useState<{ width: number; height: number; bounds: string } | null>(null)
+  // Why the PNG pane could not draw the chosen direction and cut; the picture left there is the previous one.
+  const [captureError, setCaptureError] = useState<string | null>(null)
   const live = useRef<HTMLCanvasElement>(null)
   const liveBox = useRef<HTMLDivElement>(null)
   const png = useRef<HTMLCanvasElement>(null)
@@ -149,7 +151,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         setPreview({ hash: settingsHash, state: 'stored' })
         // A stored preview answers at once with its checks.
         const known = await window.aixelScene.preview(target, settingsHash)
-        if (active && known.ok) setPreviewChecks({ hash: settingsHash, checks: known.checks })
+        if (!active) return
+        if (!known.ok) return setPreview({ hash: settingsHash, state: 'failed', error: known.error })
+        setPreviewChecks({ hash: settingsHash, checks: known.checks })
         return
       }
       if (requested.current.has(settingsHash)) {
@@ -251,15 +255,21 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         for (const mark of check.marks) ctx.strokeRect(mark.x + 0.5, mark.y + 0.5, mark.width - 1, mark.height - 1)
       }
       setCapture({ width: shot.width, height: shot.height, bounds: `${Math.round(bounds.left)},${Math.round(bounds.top)}–${Math.round(bounds.right)},${Math.round(bounds.bottom)}` })
+      setCaptureError(null)
     } catch (e) {
-      setError(message(e))
+      setCaptureError(message(e))
     }
   }, [ready, shown, take, cut, dir, mode, orbit, liveSize, ground, anchor, checks])
 
   // 재생: steps through the plan's cuts at each cut's own time.
   useEffect(() => {
     if (!playing || !take || take.frames.length < 2) return
-    const timer = setTimeout(() => setFrame((cut + 1) % take.frames.length), take.frames[cut].durationMs)
+    // A plan that plays once stops on its last cut, as the 04/05 player does.
+    const timer = setTimeout(() => {
+      if (cut + 1 < take.frames.length) return setFrame(cut + 1)
+      if (take.loop) return setFrame(0)
+      setPlaying(false)
+    }, take.frames[cut].durationMs)
     return () => clearTimeout(timer)
   }, [playing, take, cut])
 
@@ -401,6 +411,10 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       }
       if (!list.length) return <p className="dim-text">{view?.modelProblem ?? '이 모델에는 재질이 없습니다.'}</p>
       const color = saved?.color ?? null
+      // What the colour field shows before any override: the GLB's own colour and alpha. Leaving the field without
+      // picking another colour saves nothing.
+      const shownColor = color ?? info?.baseColor ?? [1, 1, 1, 1]
+      const shownHex = hexFromLinear(shownColor)
       return <>
         <div className="sc-list">
           {list.map((row, i) => <button key={i} type="button" className="sc-row" aria-pressed={i === index} onClick={() => { setPending(null); setMaterialIndex(i) }}
@@ -410,14 +424,14 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         </div>
         <p className="dim-text">고른 재질: {info?.name || `재질 ${index + 1}`} · {saved ? '덮어쓴 값' : '가져온 값 그대로'}</p>
         <label className="sc-field"><span>기본색</span>
-          <input type="color" aria-label="기본색" disabled={!!lock} key={color ? hexFromLinear(color) : 'none'} defaultValue={color ? hexFromLinear(color) : '#ffffff'}
-            onChange={(e) => change({ color: [...linearFromHex(e.target.value), color?.[3] ?? 1] }, '기본색', false)}
-            onBlur={(e) => change({ color: [...linearFromHex(e.target.value), color?.[3] ?? 1] }, `기본색 ${e.target.value}`, true)} />
+          <input type="color" aria-label="기본색" disabled={!!lock} key={`${index}/${shownHex}`} defaultValue={shownHex}
+            onChange={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, '기본색', false)}
+            onBlur={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, `기본색 ${e.target.value}`, true)} />
           <span className="dim-text">{color ? hexFromLinear(color) : '원본 색'}</span>
         </label>
-        <NumberField label="불투명도" value={color?.[3] ?? 1} min={0} max={1} step={0.05} disabledWhy={lock ?? (color ? null : '기본색을 먼저 정해 주세요.')} {...fieldProps}
-          onPreview={(n) => n === null || !color ? setPending(null) : change({ color: [color[0], color[1], color[2], n] }, '', false)}
-          onCommit={(n) => color && change({ color: [color[0], color[1], color[2], n] }, `불투명도 ${n}`, true)} />
+        <NumberField label="불투명도" value={shownColor[3]} min={0} max={1} step={0.05} disabledWhy={lock} {...fieldProps}
+          onPreview={(n) => n === null ? setPending(null) : change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, '', false)}
+          onCommit={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${n}`, true)} />
         <NumberField label="거칠기" value={saved?.roughness ?? 1} min={0} max={1} step={0.05} disabledWhy={lock ?? unlitWhy} {...fieldProps}
           onPreview={(n) => n === null ? setPending(null) : change({ roughness: n }, '', false)} onCommit={(n) => change({ roughness: n }, `거칠기 ${n}`, true)} />
         <NumberField label="금속성" value={saved?.metalness ?? 0} min={0} max={1} step={0.05} disabledWhy={lock ?? unlitWhy} {...fieldProps}
@@ -456,6 +470,11 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const p = c.projection
       return <>
         <p className="dim-text">시점: {c.view === 'top-down' ? '탑다운' : c.view === 'quarter' ? '쿼터뷰' : '옆모습'} · {c.directions.length}방향 · {p.kind === 'orthographic' ? '정사영' : '원근'}</p>
+        <div className="sc-actions">
+          <OnOff label="8방향" on={c.directions.length === 8} disabledWhy={lock ?? (c.view === 'side' ? '옆모습은 한 방향입니다.' : null)}
+            set={(on) => save('camera', withDirectionCount(doc.camera, on), on ? '8방향으로 늘림' : '4방향으로 줄임')} />
+          <span className="dim-text">{c.view === 'side' ? '옆모습은 한 방향입니다.' : at < 0 && !lock ? '방위각과 높이각을 고칠 방향을 아래에서 골라 주세요.' : ''}</span>
+        </div>
         <label className="sc-field"><span>기준 방향</span>
           <select value={c.baseDirection} disabled={!!lock} onChange={(e) => save('camera', { ...doc.camera, baseDirection: e.target.value as SceneDirectionId }, `기준 방향 ${DIRECTION_WORDS[e.target.value as SceneDirectionId]}`)}>
             {c.directions.map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
@@ -533,7 +552,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
           {clips.map((clip, i) => <option key={i} value={i}>{clip.name || `클립 ${i + 1}`} · {clip.durationMs}ms</option>)}
         </select></label>
       {t.kind === 'still' ? <NumberField label="찍을 시각" value={t.frames[0].takenAtMs ?? 0} min={0} max={t.clip ? Math.max(0, (clips[t.clip.clipIndex]?.durationMs ?? 1) - 1) : 0} integer unit="ms"
-        disabledWhy={lock ?? (t.clip ? null : '기본 자세는 찍을 시각이 없습니다.')} {...fieldProps}
+        disabledWhy={lock ?? (t.clip ? null : '기본 자세는 찍을 시각이 없습니다.')} showWhy lockWhy={lock} {...fieldProps}
         onPreview={(n) => previewValue('takes', n === null ? null : replaceTake({ ...t, frames: [{ ...t.frames[0], takenAtMs: n }] }))}
         onCommit={(n) => save('takes', replaceTake({ ...t, frames: [{ ...t.frames[0], takenAtMs: n }] }), `${t.id} 시각 ${n}ms`)} /> : <>
         <NumberField label="컷 수" value={t.frames.length} min={1} max={120} integer disabledWhy={lock} {...fieldProps}
@@ -604,8 +623,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
                   style={capture ? { width: capture.width * scale, height: capture.height * scale } : undefined} />
               </div>
               <p className="sc-png-label">창에서 그린 PNG · 저장 안 함</p>
-              <p className="dim-text sc-png-facts">{capture && dirId ? `${DIRECTION_WORDS[dirId]} · 컷 ${cut + 1}/${take?.frames.length ?? 1} · ${capture.width}×${capture.height}px · ${actual ? '1배' : `${Math.round(scale * 100)}%`}` : '그리는 중…'}</p>
-              <p className="dim-text sc-png-facts">{capture ? `모델 범위 ${capture.bounds}` : ''}</p>
+              <p className="dim-text sc-png-facts">{captureError ? `${DIRECTION_WORDS[dirId ?? 'single']} · 컷 ${cut + 1}을 그리지 못했습니다. ${captureError}`
+                : capture && dirId ? `${DIRECTION_WORDS[dirId]} · 컷 ${cut + 1}/${take?.frames.length ?? 1} · ${capture.width}×${capture.height}px · ${actual ? '1배' : `${Math.round(scale * 100)}%`}` : '그리는 중…'}</p>
+              <p className="dim-text sc-png-facts">{captureError ? (capture ? '보이는 그림은 이전 설정의 그림입니다.' : '') : capture ? `모델 범위 ${capture.bounds}` : ''}</p>
             </div>
           </div>
           <footer className="sc-footer">
@@ -613,7 +633,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             {shown?.camera.directions.map(({ id }) => (
               <button key={id} type="button" className="ed-btn-sm sc-dir" aria-pressed={id === dirId} onClick={() => setDirection(id)}
                 style={{ background: id === dirId ? '#404040' : 'transparent', color: id === dirId ? '#ffffff' : '#a3a3a3' }}>
-                {id}{id === shown.camera.baseDirection ? ' 기준' : ''}
+                {DIRECTION_WORDS[id]}{id === shown.camera.baseDirection ? ' 기준' : ''}
               </button>
             ))}
             <span className="sc-footer-label">보기</span>

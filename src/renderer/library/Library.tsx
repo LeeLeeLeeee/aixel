@@ -16,6 +16,8 @@ import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount } from '../useFocus'
+import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
+import { DIRECTION_WORDS } from '../scene/sceneValues'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
@@ -298,6 +300,8 @@ const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: st
   quarter: { label: DIRECTION_SET_LABELS.quarter, hint: '07 방향에서 오른쪽 위, 왼쪽 아래, 왼쪽 위 그림을 더 그립니다. 기준 그림은 오른쪽 아래입니다.' }
 }
 
+const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
+
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
   return `${p.gameId ?? '프로필'}${p.profileVersion ? ` v${p.profileVersion}` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
@@ -317,6 +321,9 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   const [kind, setKind] = useState<KindId>('character')
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
+  const [sceneView, setSceneView] = useState<SceneView>('top-down')
+  const [eightDirections, setEightDirections] = useState(false)
+  const [sceneBase, setSceneBase] = useState<SceneDirectionId | null>(null)
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
@@ -367,6 +374,10 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
   useEffect(() => {
     if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
   }, [painting, paintWhy, modeling, sceneWhy])
+  // 3D import: a profile's camera fixes the view; without one the person picks it, the direction count and the base.
+  const openedView: SceneView = chosen ? chosen.camera ?? (chosen.view === 'side' ? 'side' : 'top-down') : sceneView
+  const openedSet = SCENE_DIRECTIONS[openedView].slice(0, openedView === 'side' ? 1 : eightDirections ? 8 : 4) as SceneDirectionId[]
+  const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
   // A profile's camera takes precedence over its older view field.
   const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set) : null)
@@ -384,7 +395,10 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
     setError(null)
     try {
       if (modeling && glb) {
-        const result = await window.aixelScene.importGlb({ root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null })
+        const result = await window.aixelScene.importGlb({
+          root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null,
+          view: chosen ? null : sceneView, eightDirections: openedView !== 'side' && eightDirections, baseDirection: openedBase
+        })
         if (!result.ok) return setError(result.error)
         setGlb(null)
         setName('')
@@ -465,7 +479,23 @@ function NewAsset({ root, characters, onMade }: { root: string; characters: Asse
           {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
           <option value="">고르지 않음</option>
         </select>
-        <p className="hint">{chosen ? `${chosen.gameId}의 시점으로 렌더 카메라와 방향을 엽니다.` : '프로필 없이 만들면 탑다운 4방향으로 엽니다.'}</p>
+        <label className="field-label" htmlFor="new-3d-view">시점</label>
+        <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
+          onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
+          {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
+        </select>
+        <p className="hint">{chosen ? `${chosen.gameId}의 시점(${VIEW_WORDS[openedView]})으로 렌더 카메라를 엽니다.` : '프로필이 없으니 시점을 직접 고릅니다.'}</p>
+        <label className="field-label" htmlFor="new-3d-count">방향 수</label>
+        <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
+          onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
+          {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
+        </select>
+        <p className="hint">{openedView === 'side' ? '옆모습은 오른쪽을 보는 한 방향만 그립니다.' : '게임의 탑다운·쿼터뷰 등록은 4방향을 씁니다. 8방향은 라이브러리 결과로 보관할 수 있습니다.'}</p>
+        <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
+        <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
+          {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
+        </select>
+        <p className="hint">{openedSet.length < 2 ? '한 방향이라 그 방향이 기준입니다.' : '01 디자인 입력으로 고를 정지 그림의 방향입니다.'}</p>
       </div> : importing ? <div className="kind-fields">
         <label>이름 (비우면 파일이나 폴더 이름)
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} />

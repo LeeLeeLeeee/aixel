@@ -12,13 +12,18 @@ export function NumberField(o: {
   step?: number
   unit?: string
   disabledWhy?: string | null
+  /** Keep a line under the field for why it is off. The editor-wide lock (`lockWhy`) has its own line and is not repeated. */
+  showWhy?: boolean
+  lockWhy?: string | null
   integer?: boolean
   onPreview: (value: number | null) => void
   onCommit: (value: number) => void
   onProblem: (text: string | null) => void
 }): React.JSX.Element {
-  const [text, setText] = useState(String(o.value))
-  useEffect(() => setText(String(o.value)), [o.value])
+  // Shown with at most four decimals (a fitted scale is 0.37037…); leaving the field untouched saves nothing.
+  const shown = String(Math.round(o.value * 1e4) / 1e4 || 0)
+  const [text, setText] = useState(shown)
+  useEffect(() => setText(shown), [shown])
   const parse = (raw: string): number | null => {
     const n = Number(raw)
     if (raw.trim() === '' || !Number.isFinite(n) || n < o.min || n > o.max || (o.integer && !Number.isInteger(n))) return null
@@ -29,12 +34,12 @@ export function NumberField(o: {
     const n = parse(text)
     o.onPreview(null)
     if (n === null) {
-      setText(String(o.value))
-      o.onProblem(text === String(o.value) ? null : problem)
+      setText(shown)
+      o.onProblem(text === shown ? null : problem)
       return
     }
     o.onProblem(null)
-    if (n !== o.value) o.onCommit(n)
+    if (text !== shown && n !== o.value) o.onCommit(n)
   }
   return (
     <label className="sc-field">
@@ -50,11 +55,12 @@ export function NumberField(o: {
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit()
           if (event.key !== 'Escape') return
-          setText(String(o.value))
+          setText(shown)
           o.onPreview(null)
           o.onProblem(null)
         }} />
       {o.unit ? <span className="dim-text">{o.unit}</span> : null}
+      {o.showWhy ? <span className="dim-text sc-field-why">{o.disabledWhy && o.disabledWhy !== o.lockWhy ? o.disabledWhy : ' '}</span> : null}
     </label>
   )
 }

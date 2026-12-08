@@ -113,15 +113,22 @@ export const scenePreviewTool = defineTool({
   }
 })
 
-const edit = z.object({ path: scenePath, before: z.json(), after: z.json() }).strict()
+// The path is a plain list here and parsed as a scene path in `run`: Codex drops MCP tools whose input holds a tuple
+// (`prefixItems`, `items: false`), so a tuple here would hide scene_set from Codex runs.
+const edit = z.object({ path: z.array(z.union([z.string().max(128), z.number().int()])).min(2).max(4), before: z.json(), after: z.json() }).strict()
 export const sceneSetTool = defineTool({
   name: 'scene_set', title: '장면 값 고치기',
   description: 'scene_read에서 읽은 해시와 허용한 값의 전후 내용을 줍니다. 한 번에 한 편집 묶음으로 기록합니다.',
   readOnly: false, input: {
     baseHash: contentHash, reason: z.string().trim().min(1).max(4096), changes: z.array(edit).min(1).max(128)
   },
-  async run(ctx, { baseHash, reason, changes }) {
+  async run(ctx, { baseHash, reason, changes: given }) {
     requireEdit(ctx)
+    const changes = given.map((change) => {
+      const path = scenePath.safeParse(change.path)
+      if (!path.success) throw new Error(`장면 값 경로를 알 수 없습니다: ${JSON.stringify(change.path)}`)
+      return { ...change, path: path.data }
+    })
     const { asset, stage, scope, guard } = await target(ctx)
     const keys = new Set(changes.map(({ path }) => pathKey(path)))
     const allowed = new Set(scope.paths.map(pathKey))

@@ -1,4 +1,4 @@
-import type { SceneDirectionId, SceneDocument, SceneEditField, SceneMaterial, SceneTake } from '../../shared/scene'
+import { SCENE_DIRECTION_AZIMUTH, SCENE_DIRECTIONS, type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneMaterial, type SceneTake } from '../../shared/scene'
 
 /** Words for direction ids, as the game's direction sets name them. */
 export const DIRECTION_WORDS: Record<SceneDirectionId, string> = {
@@ -47,4 +47,16 @@ export function takeWords(take: SceneTake, clips: readonly { name: string }[]): 
 /** A new take id not used yet: `motion-1`, `motion-2`, … */
 export function newTakeId(takes: readonly SceneTake[]): string {
   for (let n = 1; ; n++) if (!takes.some(({ id }) => id === `motion-${n}`)) return `motion-${n}`
+}
+
+/**
+ * Top-down and quarter cameras with 4 or 8 directions, in the view's order. Added directions take the default azimuth
+ * and the first direction's elevation; a base direction that is dropped falls back to the first.
+ */
+export function withDirectionCount(camera: SceneCamera, eight: boolean): SceneCamera {
+  if (camera.view === 'side') return camera
+  const elevation = camera.directions[0]?.elevationDeg ?? 0
+  const ids = SCENE_DIRECTIONS[camera.view].slice(0, eight ? 8 : 4)
+  const directions = ids.map((id) => camera.directions.find((row) => row.id === id) ?? { id, azimuthDeg: SCENE_DIRECTION_AZIMUTH[id], elevationDeg: elevation })
+  return { ...camera, directions, baseDirection: ids.some((id) => id === camera.baseDirection) ? camera.baseDirection : ids[0] }
 }

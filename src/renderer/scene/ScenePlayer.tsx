@@ -75,7 +75,7 @@ export function ScenePlayer(p: {
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   return (
     <div className="scene-player">
-      <Single src={cut?.png ?? null} label={`${p.label}${where}${oneToOne ? ' · 1배' : ''}`} marks={sameCut ? p.open!.marks : []}
+      <Single src={cut?.png ?? null} label={`${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`} marks={sameCut ? p.open!.marks : []}
         backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
       <div className="scene-player-bar">
         <span className="scene-player-label">방향</span>

@@ -18,6 +18,9 @@ import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
 import { ScenePlayer } from '../scene/ScenePlayer'
 import { SceneRenderCard } from '../scene/SceneRenderCard'
+import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
+import { DIRECTION_WORDS } from '../scene/sceneValues'
+import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
@@ -410,11 +413,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
       setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
     }
   }
+  const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}칸에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}칸입니다.` : ''
   const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
     : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
-    : gridFound ? gridFound.found
-      ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다.`
-      : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 논리 크기를 적을 수 있습니다.`
+    : gridFound ? gridFound.fromScene
+      ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
+          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 가로·세로에 적어 주세요. ` : ''}${
+        gridFound.suggested.width === gridFound.source.width && gridFound.suggested.height === gridFound.source.height
+          ? `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}칸보다 작아, 비워 두면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
+          : `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 비워 두면 ${gridFound.suggested.width}×${gridFound.suggested.height}칸으로 줄여 기준 키 ${gridFound.characterHeight}칸에 맞춥니다.`}`
+      : gridFound.coarse
+        ? `v${gridVersion}에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
+        : gridFound.found
+          ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
+          : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 논리 크기를 적을 수 있습니다. ${fitText}`
     : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 가로·세로를 직접 적어 줄일 수 있습니다.'
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {
@@ -424,9 +436,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     <div>
       <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>
       <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
-        placeholder="자동" onChange={(event) => setLogicalWidth(event.target.value)} /></label>
+        placeholder={gridFound?.fromScene ? String(gridFound.suggested.width) : '자동'} onChange={(event) => setLogicalWidth(event.target.value)} /></label>
       <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}
-        placeholder="자동" onChange={(event) => setLogicalHeight(event.target.value)} /></label>
+        placeholder={gridFound?.fromScene ? String(gridFound.suggested.height) : '자동'} onChange={(event) => setLogicalHeight(event.target.value)} /></label>
     </div>
     <p className="hint" aria-live="polite">{gridText}</p>
   </div> : null
@@ -461,6 +473,21 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
 
+  // 02/03 3D: one AI run on chosen scene values (the method's own request, no input version).
+  const sendSceneEdit = async (payload: SceneAiTask): Promise<void> => {
+    if (sending.current || p.busy || going || waiting || worker.type !== 'cli') return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      saveTool(worker.choice.tool)
+      const started = await window.aixelRuns.startRun({ target, task: { kind: 'method', payload }, worker, seenDraftHash: stage.draft?.documentHash ?? null })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+
   const runScope = (r: RunView): string => {
     const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
     const inText = r.task.kind === 'method' ? refText(pinned, labels) : r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
@@ -478,11 +505,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
   const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
-  const accept = async (cellsOnly: boolean): Promise<void> => {
+  const accept = async (cellsOnly: boolean, detail?: SceneRunAccept): Promise<void> => {
     if (!run || !result || !picks) return
     p.setBusy(true)
     try {
-      const r = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks, ...(cellsOnly ? { cellsOnly } : {}) })
+      const r = await window.aixelRuns.acceptRun({
+        runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks, ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
+      })
       if (!r.ok) return p.setMessage(r.error)
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
       if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
@@ -749,10 +778,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
       if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
       return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
     }
-    if (stopped?.state === 'failed') return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
+    if (stopped?.state === 'failed') {
+      // 3D renders fail with a fixed headline; what to do next (e.g. 「전체 렌더를 다시 실행해 주세요」) is in the detail.
+      const detail = scene && stopped.failure?.detail ? ` · ${stopped.failure.detail}` : ''
+      return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}${detail}`
+    }
     const lastRun = runs.find((r) => r.runId === latest?.runId)
     if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
-    return stage.inputCopyWarnings?.join(' ') || (stage.redoWhy ?? '')
+    // A 3D stage has no 「다시 요청」 card, so the pixel redo reason (「새 그림을 가져와…」) is not its message.
+    return stage.inputCopyWarnings?.join(' ') || (scene ? '' : stage.redoWhy ?? '')
   })()
 
   // ── 그림 ──
@@ -775,6 +809,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result?.directionPictures) {
       return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop}
         compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} />
+    }
+    const sceneResult = scene && waiting ? sceneDetail(result) : null
+    if (sceneResult && result) {
+      const where = `${DIRECTION_WORDS[sceneResult.cut.direction]} ${sceneResult.cut.direction} · 컷 ${sceneResult.cut.frame + 1}`
+      return split ? (
+        <SideBySide left={result.beforePreview} right={result.afterPreview} leftLabel={`AI가 받은 장면 · ${where}`} rightLabel={`AI 장면 · ${where}`}
+          leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null} />
+      ) : (
+        <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={`AI가 받은 장면 · ${where}`} afterLabel={`AI 장면 · ${where}`} marks={[]} backdrop={backdrop} />
+      )
     }
     if (waiting && result && result.afterPreview) {
       const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
@@ -832,10 +876,23 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (sceneRenderStage) {
-      return <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
-        readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
-        label={stage.draft ? '작업본' : latest ? `v${latest.version}` : '작업본 없음'}
-        open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop} />
+      const shown = (
+        <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
+          readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
+          label={stage.draft ? '작업본' : latest ? `v${latest.version}` : '작업본 없음'}
+          open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop} />
+      )
+      // A version card picked for comparison plays beside the shown set, unless it holds the same set.
+      const compared = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) ?? null : null
+      const shownHash = stage.draft?.documentHash ?? latest?.documentHash ?? null
+      if (!compared || compared.documentHash === shownHash) return shown
+      return (
+        <div className="scene-compare">
+          <ScenePlayer target={target} version={compared.version} readKey={compared.documentHash}
+            label={`v${compared.version} · 비교 중`} open={null} backdrop={backdrop} />
+          {shown}
+        </div>
+      )
     }
     if (stage.directionPictures?.length) {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
@@ -848,10 +905,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (stage.draft && comparePreview && !going && !activeTile) {
       return split ? (
-        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={pixelOneToOne ? '작업본 · 1배' : '작업본'}
+        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={`${pixelOneToOne ? '작업본 · 1배' : '작업본'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
           leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} oneToOne={pixelOneToOne} />
       ) : (
-        <Slider before={comparePreview} after={stage.draft.preview} beforeLabel={compareLabel} afterLabel="작업본" marks={checkMarks} backdrop={backdrop} />
+        <Slider before={comparePreview} after={stage.draft.preview} beforeLabel={compareLabel} afterLabel={`작업본${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`} marks={checkMarks} backdrop={backdrop} />
       )
     }
     return (
@@ -880,6 +937,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (painting) return `칠한 곳 ${form.painted.length}칸`
     if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
+    if (waiting && result && scene) return `AI가 바꾼 장면 값 ${sceneDetail(result)?.values.length ?? 0}개`
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
@@ -937,6 +995,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기에서 비교</button>
       <p className="hint">{editWhy ?? '편집기에서 겹친 픽셀을 견주고 받아들일 수 있습니다.'}</p>
     </section>
+    if (run && waiting && scene && !sceneRenderStage) return (
+      <SceneResultCard run={run} scope={runScope(run)} result={result} error={resultError} target={target} busy={p.busy}
+        onReload={() => setReread(reread + 1)} onAccept={(detail) => void accept(false, detail)} onDiscard={() => void discard()} />
+    )
     if (run && waiting && !stage.def.candidates) {
       return (
         <ResultCard
@@ -961,7 +1023,23 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <>
         {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
         <SceneRenderCard target={target} readKey={(stage.methodScript?.inputs.map(({ version }) => version) ?? []).join(',')}
+          draftHash={stage.draft?.documentHash ?? null}
+          draftInput={stage.draft?.startedFrom?.stageId === SCENE_STAGES.camera ? stage.draft.startedFrom.version : null}
           busyWhy={p.busy ? '보내는 중입니다…' : null} onSend={(payload, version) => void send({ kind: 'method', payload }, version)} />
+      </>
+    )
+    if (scene && stage.def.id === SCENE_STAGES.model) return (
+      <section className="card">
+        <h3>01 모델은 직접 고칩니다</h3>
+        <p className="hint">모델의 축, 배율, 바닥은 손질 화면에서 고칩니다. AI는 모델을 바꾸지 않습니다.</p>
+      </section>
+    )
+    if (scene && stage.state !== 'upstream-changed') return (
+      <>
+        {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
+        <SceneAiRequestCard target={target} readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'} pick={pick}
+          why={p.busy ? '보내는 중입니다…' : !stage.draft ? '작업본이 있어야 AI에게 요청할 수 있습니다.' : going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : pickedWorker.why}
+          onSend={(payload) => void sendSceneEdit(payload)} />
       </>
     )
     if (stage.methodScript && p.graph.method === 'paint') return (
@@ -1121,6 +1199,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             compare={upstreamShown ? null : compare}
             onCompare={setCompareWith}
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
+            countCells={!scene}
           />
         </main>
         <aside className="stage-side">
@@ -1301,7 +1380,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
   )
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs }: {
+function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
@@ -1311,6 +1390,8 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
   locked: string | null
   /** The version the draft or picked candidate is (확정 직후), or null while there is something to confirm. */
   confirmedAs: number | null
+  /** 3D drafts are scenes, not cells: their card leaves the cell count out. */
+  countCells?: boolean
 }): React.JSX.Element {
   const state = confirmedAs ? `v${confirmedAs}${ro(confirmedAs)} 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
@@ -1343,7 +1424,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
           <span>
             <span className="strong">작업본</span>
             <span className="ver-line">{refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작'}</span>
-            <span className="ver-line">{stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · {state}</span>
+            <span className="ver-line">{countCells ? `${stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · ` : ''}{state}</span>
           </span>
         </div>
       ) : null}

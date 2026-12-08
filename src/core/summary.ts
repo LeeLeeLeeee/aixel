@@ -50,6 +50,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const draft = hasDraft ? await stage.readDraft() : null
     const latest = await stage.latestVersion()
     const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
+    const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
@@ -62,8 +63,8 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       kind: asset.meta.kind,
       method: method.id,
       methodLabel,
-      stageLabel: STAGE_LABELS[exportStage] ?? KIND_STAGE_LABELS[exportStage] ?? exportStage,
-      stateText: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null),
+      stageLabel: current.label,
+      stateText: current.state,
       exportText: method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄',
       exportDate: exported?.at ?? null,
       exportVersion: exported?.exportVersion ?? null,
@@ -111,6 +112,28 @@ async function earlierPicture(asset: AssetHandle, exportStage: StageId): Promise
     queue.push(...def.inputs)
   }
   return null
+}
+
+const stageLabel = (id: StageId, label?: string): string => STAGE_LABELS[id] ?? KIND_STAGE_LABELS[id] ?? label ?? id
+
+/**
+ * 지금 단계: the export stage once it holds work, else the last stage before it that does (a 3D asset still in 01–03,
+ * a character before its bundle stage), with that stage's state. An asset with no work names its first stage.
+ */
+async function currentStage(asset: AssetHandle, exportStage: StageId, version: number | null, versionHash: string | null, draftHash: string | null) {
+  const { stages } = await stageGraph(asset)
+  const own = stages.find(({ id }) => id === exportStage)
+  if (version !== null || draftHash !== null) return { label: stageLabel(exportStage, own?.label), state: stateText(version, versionHash, draftHash) }
+  const order = stages.findIndex(({ id }) => id === exportStage)
+  for (const def of stages.slice(0, order < 0 ? stages.length : order).reverse()) {
+    const store = new StageStore(asset, def.id)
+    const draft = await store.hasDraft() ? documentHash((await store.readDraft()).document) : null
+    const latest = await store.latestVersion()
+    if (draft === null && !latest) continue
+    return { label: stageLabel(def.id, def.label), state: stateText(latest?.version ?? null, latest ? documentHash(latest.document) : null, draft) }
+  }
+  const first = stages[0]
+  return { label: first ? stageLabel(first.id, first.label) : stageLabel(exportStage, own?.label), state: stateText(null, null, null) }
 }
 
 function stateText(version: number | null, versionHash: string | null, draftHash: string | null): string {

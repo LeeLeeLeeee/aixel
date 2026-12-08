@@ -378,7 +378,16 @@ export interface AixelStagesApi {
 }
 
 export type PixelGridResult =
-  | { ok: true; found: boolean; source: { width: number; height: number }; logical: { width: number; height: number } }
+  | {
+    ok: true; found: boolean; source: { width: number; height: number }; logical: { width: number; height: number }
+    /** The logical size that shrinks the body to the profile height (`characterHeight`). */
+    suggested: { width: number; height: number }
+    /** The grid found would restore a body under half the profile height: 02 refuses it without a typed size. */
+    coarse: boolean
+    /** The design is a 3D render: 02 skips the grid search and shrinks it to `suggested`. */
+    fromScene: boolean
+    characterHeight: number
+  }
   | { ok: true; skipped: true }
   | { ok: false; error: string }
 

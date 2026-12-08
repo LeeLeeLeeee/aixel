@@ -41,7 +41,8 @@ export const sceneRuns: MethodRuns<SceneDocument> = {
         '3D 장면의 지정한 값만 고칩니다. scene_read로 현재 값과 해시를 읽고 scene_preview로 방향과 컷을 확인하세요.',
         'scene_set에는 현재 해시, 각 경로의 before와 after, 고치는 이유를 담으세요. 모델이나 파일은 직접 쓰지 않습니다.',
         `요청: ${scope.reason}`, `고칠 값: ${JSON.stringify(scope.paths)}`,
-        `비교할 계획과 컷: ${scope.takeId} ${scope.cut.direction} ${scope.cut.frame} (컷은 0부터 셉니다)`
+        `비교할 계획과 컷: ${scope.takeId} ${scope.cut.direction} ${scope.cut.frame} (컷은 0부터 셉니다)`,
+        '끝에 남기는 말은 사람이 앱에서 읽습니다. 한국어로 짧게 씁니다.'
       ].join('\n')
     }
   },

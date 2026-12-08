@@ -405,3 +405,21 @@ it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 04 렌더의 �
   expect(pixels.some((alpha, index) => index % 4 === 3 && alpha > 0)).toBe(true)
   expect(pixels.some((alpha, index) => index % 4 === 3 && alpha === 0)).toBe(true)
 })
+
+it('라이브러리 목록은 3D 에셋의 지금 단계와 그 상태를 보인다', async () => {
+  const { summarizeAssets } = await import('../../src/core/summary')
+  const lib = await tempLibrary()
+  await importScene(lib, { file: fixture('Fox.glb'), name: '목록 시험' })
+  const [row] = await summarizeAssets(lib)
+  expect(row.stageLabel).toBe('01 모델')
+  expect(row.stateText).toBe('작업본 · 확정 전')
+})
+
+it('프로필 없이 가져올 때 시점, 8방향과 기준 방향을 고른다', async () => {
+  const lib = await tempLibrary()
+  const asset = await importScene(lib, { file: fixture('Fox.glb'), name: '쿼터뷰 시험', view: 'quarter', eightDirections: true, baseDirection: 'sw' })
+  const { camera } = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
+  expect(camera.view).toBe('quarter')
+  expect(camera.directions.map(({ id }) => id)).toEqual(['se', 'ne', 'sw', 'nw', 'e', 's', 'n', 'w'])
+  expect(camera.baseDirection).toBe('sw')
+})

@@ -141,7 +141,9 @@ describe('M6a 종류 단계', () => {
     await touch.createDraft(pixelDocument(32, 32, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
     const [row] = await summarizeAssets(lib)
-    expect(row.stageLabel).toContain('05')
+    // 지금 단계 is the last stage holding work, with its own state (not 「빈 에셋」 of the empty export stage).
+    expect(row.stageLabel).toContain('04')
+    expect(row.stateText).toBe('v1 확정')
     expect(row.previewPng).not.toBeNull()
   })
 

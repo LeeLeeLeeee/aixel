@@ -1,7 +1,7 @@
 import { open, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import {
-  SCENE_DIRECTIONS, SCENE_METHOD, SCENE_STAGES,
+  SCENE_DIRECTION_AZIMUTH, SCENE_DIRECTIONS, SCENE_METHOD, SCENE_STAGES,
   type SceneCamera, type SceneDirectionId, type SceneDocument, type SceneRenderSettings, type SceneTake, type SceneView
 } from '../../../shared/scene'
 import { createAsset, type AssetHandle } from '../../asset'
@@ -16,25 +16,28 @@ export interface SceneImportRequest {
   file: string
   name: string
   profileId?: string
+  /** Without a profile: the view to open with. A profile's own view wins. */
+  view?: SceneView
+  eightDirections?: boolean
+  baseDirection?: SceneDirectionId
 }
 
-const AZIMUTH: Record<SceneDirectionId, number> = {
-  s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315, single: 0
-}
+const AZIMUTH = SCENE_DIRECTION_AZIMUTH
 const ELEVATION: Record<SceneView, number> = { 'top-down': 50, quarter: 30, side: 0 }
 
-export function sceneCameraPreset(view: SceneView, eightDirections = false): SceneCamera {
+export function sceneCameraPreset(view: SceneView, eightDirections = false, base?: SceneDirectionId): SceneCamera {
   const directions = SCENE_DIRECTIONS[view].slice(0, eightDirections ? 8 : 4)
+  if (base !== undefined && !directions.some((id) => id === base)) throw new Error(`기준 방향은 ${directions.join('/')} 중에서 골라 주세요.`)
   return {
-    view, baseDirection: directions[0],
+    view, baseDirection: base ?? directions[0],
     directions: directions.map((id) => ({ id, azimuthDeg: AZIMUTH[id], elevationDeg: ELEVATION[view] })),
     target: { x: 0, y: 0.5, z: 0 },
     projection: { kind: 'orthographic', span: 2 }
   }
 }
 
-function fitSceneCamera(view: SceneView, bounds: SceneBounds | null, output: SceneRenderSettings) {
-  const camera = sceneCameraPreset(view)
+function fitSceneCamera(view: SceneView, bounds: SceneBounds | null, output: SceneRenderSettings, eightDirections = false, base?: SceneDirectionId) {
+  const camera = sceneCameraPreset(view, eightDirections, base)
   const ground = { x: 0, y: 0, z: 0 }
   if (!bounds) return { scale: 1, ground, camera }
   const { min, max } = bounds
@@ -153,11 +156,14 @@ export async function replaceSceneModel(asset: AssetHandle, { file, baseHash }: 
   return { documentHash: result ? documentHash(result.document) : baseHash, removedMaterials, removedTakes }
 }
 
-export async function importScene(lib: Library, { file, name, profileId }: SceneImportRequest): Promise<AssetHandle> {
+export async function importScene(lib: Library, { file, name, profileId, view: chosenView, eightDirections, baseDirection }: SceneImportRequest): Promise<AssetHandle> {
   if (!name.trim()) throw new Error('새 3D 캐릭터의 이름을 적어 주세요.')
   if (profileId !== undefined && !/^[\w-]+$/.test(profileId)) throw new Error('게임 프로필을 다시 골라 주세요.')
+  if (chosenView !== undefined && !Object.hasOwn(SCENE_DIRECTIONS, chosenView)) throw new Error('시점은 탑다운, 쿼터뷰, 옆모습 중에서 골라 주세요.')
   const profile = profileId ? await readProfile(lib, profileId) : null
-  const view = profile?.camera ?? (profile?.view === 'side' ? 'side' : 'top-down')
+  const view = profile ? profile.camera ?? (profile.view === 'side' ? 'side' : 'top-down') : chosenView ?? 'top-down'
+  const eight = eightDirections === true && view !== 'side'
+  const base = baseDirection && SCENE_DIRECTIONS[view].slice(0, eight ? 8 : 4).some((id) => id === baseDirection) ? baseDirection : undefined
   const { bytes, info } = await readSceneSource(file)
   return createAsset(lib, {
     kind: 'character', method: SCENE_METHOD, name: name.trim(),
@@ -168,7 +174,7 @@ export async function importScene(lib: Library, { file, name, profileId }: Scene
       canvas: { width: 128, height: 128 }, margin: { top: 4, right: 4, bottom: 4, left: 4 },
       anchor: { x: 64, y: 100 }, outline: false, toon: false
     }
-    const { scale, ground, camera } = fitSceneCamera(view, info.scenes[info.defaultScene].bounds, renderSettings)
+    const { scale, ground, camera } = fitSceneCamera(view, info.scenes[info.defaultScene].bounds, renderSettings, eight, base)
     const doc = parseSceneDocument({
       schemaVersion: 1,
       model: {

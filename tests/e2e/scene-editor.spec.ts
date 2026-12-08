@@ -75,12 +75,12 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
 
       await button('렌더 카메라').click()
       await expect(page.locator('.sc-view-label')).toHaveText('렌더 카메라 동')
-      for (const id of ['s', 'n', 'w']) {
+      for (const id of ['남', '북', '서']) {
         await button(id).click()
         await expect(page.locator('.sc-png-facts').first()).toContainText(' · 컷 1/1 · ')
         await still()
       }
-      await button('e 기준').click()
+      await button('동 기준').click()
       await button('1배 보기 끔').click()
       await expect(page.locator('.sc-png-facts').first()).toContainText('1배')
       await button('바닥선 켬').click()
@@ -94,6 +94,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       const scale = page.getByLabel('배율', { exact: true })
       // The import fits the model to the default camera, so the starting scale is whatever that gave.
       const imported = await scale.inputValue()
+      expect(imported).toMatch(/^\d+(\.\d{1,4})?$/)
       await scale.fill('1.5')
       await expect(page.locator('.sc-status')).toContainText('모델 값을 미리 보는 중')
       await expect(page.locator('.ed-state')).toHaveText('고치던 값을 저장하거나 Esc로 되돌려 주세요.')
@@ -211,6 +212,8 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       const render = async (version: string, take: RegExp): Promise<void> => {
         await page.getByLabel('입력 판').selectOption({ label: version })
         await expect(page.getByLabel('계획')).toContainText(take)
+        await page.getByLabel('범위').selectOption('all')
+        await page.getByLabel('까닭').fill('시험 렌더')
         await button('렌더 실행').click()
         await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
         await button('받아들이기').click()
@@ -251,6 +254,18 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // 03 v2 fits: render again from it and confirm 04.
       await render('03 조명과 카메라 v2', /still · 정지/)
+      await expect(page.locator('.check-row .num-block')).toHaveCount(0)
+
+      // 고른 컷만 다시: refused up front for another 03 version, then one cut redrawn from the same one.
+      await page.getByLabel('범위').selectOption('cuts')
+      await page.getByLabel('입력 판').selectOption({ label: '03 조명과 카메라 v1' })
+      await expect(page.locator('.card .why-slot').filter({ hasText: '같은 03 판에서만' })).toBeVisible()
+      await page.getByLabel('입력 판').selectOption({ label: '03 조명과 카메라 v2' })
+      await page.locator('.scene-render-cut select').first().selectOption('s')
+      await page.getByLabel('까닭').fill('남쪽 컷만 다시')
+      await button('고른 컷 다시 렌더').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+      await button('받아들이기').click()
       await expect(page.locator('.check-row .num-block')).toHaveCount(0)
       await expect(page.locator('.confirm-card .btn-primary')).toBeEnabled()
       await page.locator('.confirm-card .btn-primary').click()

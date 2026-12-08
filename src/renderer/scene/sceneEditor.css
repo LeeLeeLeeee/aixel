@@ -62,3 +62,17 @@
 .scene-player-onoff { min-width: 84px; }
 .scene-player-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #a3a3a3; }
 .scene-render-fields { display: grid; gap: 6px; }
+
+/* 02/03 AI request and result (SceneAiCards). The value list keeps its height however many values there are. */
+.scene-ai-values { border: 0; padding: 0; margin: 8px 0; }
+.scene-ai-list { display: flex; flex-direction: column; gap: 2px; height: 132px; overflow-y: auto; font-size: 12px; }
+.scene-ai-list label { display: flex; align-items: center; gap: 6px; }
+.scene-ai-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+.scene-ai-table th, .scene-ai-table td { text-align: left; padding: 3px 4px; vertical-align: top; }
+.scene-ai-table th { font-weight: 600; color: #a3a3a3; }
+.scene-ai-mine { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.scene-ai-mine img { image-rendering: pixelated; background: #262626; }
+.sc-field-why { grid-column: 1 / -1; min-height: 1.4em; }
+/* 04/05: a compared version's set beside the shown one, each in a box of the same size. */
+.scene-compare { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.scene-render-cut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }

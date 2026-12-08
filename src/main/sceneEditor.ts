@@ -85,7 +85,12 @@ async function renderSet(target: EditorTarget, version: number | null): Promise<
   return {
     takeId, canvas: set.canvas, baseDirection: set.baseDirection, loop: set.loop,
     directions: await Promise.all(set.directions.map(async ({ id, frames }) => ({
-      id, frames: await Promise.all(frames.map(async ({ blob, durationMs, takenAtMs }) => ({ png: pngUrl(await stage.asset.blobs.get(blob)), durationMs, takenAtMs })))
+      // A PNG that cannot be read leaves its cut empty with the reason; the other cuts still play.
+      id, frames: await Promise.all(frames.map(async ({ blob, durationMs, takenAtMs }) => {
+        const read = await stage.asset.blobs.get(blob).then((bytes) => ({ png: pngUrl(bytes), problem: null }),
+          (error: unknown) => ({ png: null, problem: `이 컷의 PNG를 읽지 못했습니다. ${error instanceof Error ? error.message : String(error)}` }))
+        return { ...read, durationMs, takenAtMs }
+      }))
     }))),
     cutChecks: Object.fromEntries(checks.flatMap(({ id, cut }) => cut ? [[id, cut]] : []))
   }
@@ -138,7 +143,11 @@ export function registerSceneEditorIpc(): void {
     }))
   }))
   ipcMain.handle(SCENE_IPC.importGlb, (_event, input: SceneImportInput) => reply(async () => {
-    const asset = await importScene(await openLibrary(input.root), { file: input.file, name: input.name, ...(input.profileId ? { profileId: input.profileId } : {}) })
+    const asset = await importScene(await openLibrary(input.root), {
+      file: input.file, name: input.name, ...(input.profileId ? { profileId: input.profileId } : {}),
+      ...(input.view ? { view: input.view } : {}), ...(input.eightDirections ? { eightDirections: true } : {}),
+      ...(input.baseDirection ? { baseDirection: input.baseDirection } : {})
+    })
     return { assetId: asset.meta.assetId }
   }))
 }

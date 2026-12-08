@@ -66,14 +66,44 @@ def check_design_alpha(image):
         )
 
 
-def probe_grid(file, want):
+# A weak grid whose restored body is under half the asked height would be blown up into big blocks (2026-12-08: smooth
+# 3D renders gave a 15×15 "grid", contrast about 0.11, with a 5–8 cell body for a 48-cell height). The probe calls it
+# coarse; a 3D render never uses a grid, other designs get a notice with the size that fits the height.
+GRID_COARSE = 0.5
+GRID_SURE = 0.2
+
+
+def height_fit_size(image, want):
+    """The logical size that shrinks the opaque body to `want` cells high (never enlarges)."""
+    rows = np.flatnonzero((image[..., 3] >= pixel.ALPHA).any(1))
+    h, w = image.shape[:2]
+    if not rows.size:
+        return w, h
+    scale = min(1.0, want / (rows[-1] - rows[0] + 1))
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def size_hint(image, want):
+    w, h = height_fit_size(image, want)
+    return f"기준 키 {want}칸에 맞는 논리 크기는 {w}×{h}칸입니다."
+
+
+def probe_grid(file, want, from_scene=None):
     image = np.asarray(Image.open(file).convert("RGBA"))
     check_design_alpha(image)
-    _, grid = pixel.detect_grid(image, want)
     h, w = image.shape[:2]
+    fw, fh = height_fit_size(image, want)
+    suggested = {"width": fw, "height": fh}
+    if from_scene == "auto":
+        # A 3D render has no pixel grid: 02 shrinks it to the asked height instead of searching.
+        return {"found": False, "source": {"width": w, "height": h}, "logical": suggested, "suggested": suggested, "coarse": False}
+    _, grid = pixel.detect_grid(image, want)
     lw, lh = grid["logicalSize"]
-    return {"found": grid["gridContrast"] >= 0.06, "source": {"width": w, "height": h},
-            "logical": {"width": lw, "height": lh}}
+    found = grid["gridContrast"] >= 0.06
+    rows = np.flatnonzero((image[..., 3] >= pixel.ALPHA).any(1))
+    restored = round((rows[-1] - rows[0] + 1) / grid["blockSize"][1]) if rows.size and found else 0
+    return {"found": found, "source": {"width": w, "height": h}, "logical": {"width": lw, "height": lh},
+            "suggested": suggested, "coarse": found and grid["gridContrast"] < GRID_SURE and restored < want * GRID_COARSE}
 
 
 def pixelize(image, spec, run_dir):
@@ -102,11 +132,18 @@ def pixelize(image, spec, run_dir):
             raise StageFailure("size", "02에서 그림을 넣지 못했습니다.", str(error),
                                "캔버스에 맞는 그림이 없습니다.", "01에서 다른 시안을 골라 주세요.") from error
     logical = spec.get("logicalSize")
+    method_name = "논리 크기 직접 입력"
+    if logical is None and spec.get("fromScene"):
+        # A 3D render: no grid search, the body is shrunk to the asked height.
+        w, h = height_fit_size(image, want)
+        same = (w, h) == (image.shape[1], image.shape[0])
+        logical = {"width": w, "height": h}
+        method_name = "3D 렌더 · 본체가 기준 키보다 작아 원본 크기 그대로" if same else f"3D 렌더 · 기준 키 {want}칸에 맞춰 {w}×{h}칸으로 줄임"
     if logical is not None:
         w, h = logical["width"], logical["height"]
         if w > image.shape[1] or h > image.shape[0]:
             raise StageFailure("size", "논리 크기로 줄일 수 없습니다.", "입력한 크기가 원본 PNG보다 큽니다.",
-                               "논리 크기는 원본을 줄일 때 씁니다.", "가로·세로를 원본 이하로 적어 주세요.")
+                               "논리 크기는 원본을 줄일 때 씁니다.", f"가로·세로를 원본 이하로 적어 주세요. {size_hint(image, want)}")
         figure = np.asarray(Image.fromarray(image).resize((w, h), Image.Resampling.BOX))
         colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
         figure = pixel.to_palette(figure, colors)
@@ -118,13 +155,14 @@ def pixelize(image, spec, run_dir):
         placed = pixel.place(figure, (width, height), height - 2, width / 2, center_bounds=True)
         if placed is None:
             raise StageFailure("size", "논리 크기로 줄인 본체가 캔버스에 들어가지 않습니다.",
-                               f"캔버스는 {width}×{height}칸입니다.", "그림 둘레에 한 칸을 비워야 합니다.",
-                               "더 작은 논리 크기를 고르거나 캔버스 설정을 확인해 주세요.")
-        return placed, colors, None, recovered, "논리 크기 직접 입력", width
+                               f"캔버스는 {width}×{height}칸이고 줄인 본체의 키는 {recovered}칸입니다.", "그림 둘레에 한 칸을 비워야 합니다.",
+                               f"더 작은 논리 크기를 고르거나 캔버스 설정을 확인해 주세요. {size_hint(image, want)}")
+        return placed, colors, None, recovered, method_name, width
     figure, grid = pixel.detect_grid(image, want)
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
         figure = image
+
     colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
     figure = pixel.to_palette(figure, colors)
     recovered = pixel.figure_height(figure)
@@ -441,7 +479,7 @@ def main(run_dir):
 if __name__ == "__main__":
     if sys.argv[1] == "--grid":
         try:
-            print(json.dumps(probe_grid(Path(sys.argv[2]), int(sys.argv[3]))))
+            print(json.dumps(probe_grid(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else None)))
         except (StageFailure, OSError, ValueError) as error:
             sys.exit(str(error))
         sys.exit(0)

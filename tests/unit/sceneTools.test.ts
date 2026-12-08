@@ -109,3 +109,12 @@ it('requires the app for scene preview and applies one scoped value edit to the 
   await expect(sceneSetTool.run(ctx, edit)).rejects.toThrow('끊긴 열쇠')
   expect((await copy.readDraft()).document.lighting.ambientIntensity).toBe(change.after)
 })
+
+it('keeps every scene tool input free of tuples, which Codex drops from its tool list', async () => {
+  const { z } = await import('zod')
+  for (const tool of [sceneReadTool, scenePreviewTool, sceneSetTool]) {
+    const schema = JSON.stringify(z.toJSONSchema(z.object(tool.input), { io: 'input', unrepresentable: 'any' }))
+    expect(schema, tool.name).not.toContain('prefixItems')
+    expect(schema, tool.name).not.toContain('"items":false')
+  }
+})

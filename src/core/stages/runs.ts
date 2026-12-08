@@ -416,7 +416,8 @@ export async function probePixelGrid(target: StageTarget, version: number, optio
     throw new Error('검사할 01 확정 판을 골라 주세요.')
   }
   const picked = await design.readVersion(version)
-  if (onlyFromScene && !(await designFromScene(ctx, picked.candidateId))) return null
+  const fromScene = await designFromScene(ctx, picked.candidateId)
+  if (onlyFromScene && !fromScene) return null
   const { defaults: { characterHeight } } = await readCharacterSpec(ctx.asset)
   const png = await designPng(ctx, versionRef(ctx.asset, picked))
   const python = options.pythonPath ?? 'python3'
@@ -427,9 +428,10 @@ export async function probePixelGrid(target: StageTarget, version: number, optio
     const file = join(dir, 'input.png')
     await writeFile(file, png)
     const { stdout } = await runProcess(python, [
-      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, String(characterHeight)
+      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, String(characterHeight), ...(fromScene && onlyFromScene ? ['auto'] : [])
     ], { timeout: 20_000 })
-    return JSON.parse(stdout) as { found: boolean; source: PixelLogicalSize; logical: PixelLogicalSize }
+    const probed = JSON.parse(stdout) as { found: boolean; source: PixelLogicalSize; logical: PixelLogicalSize; suggested: PixelLogicalSize; coarse: boolean }
+    return { ...probed, fromScene, characterHeight }
   } catch (error) {
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
     throw new Error(detail || '시안의 픽셀 격자를 검사하지 못했습니다.', { cause: error })
@@ -487,12 +489,14 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   if ((fixedPalette?.length ?? requiredColors.length) > 64 && tile) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
   const inputPalette = fromDesign ? fixedPalette : baseDocument.palette
   const widen = fromDesign && !tile && canWiden(prepared.spec)
+  // A design taken from a 3D render is shrunk to the profile height, not searched for a pixel grid.
+  const fromScene = fromDesign && !tile && await designFromScene(ctx, (await readPinned(ctx.asset, prepared.inputs[0])).candidateId)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
-    fromDesign, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
+    fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })
   })

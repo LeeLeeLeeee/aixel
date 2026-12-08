@@ -16,7 +16,8 @@ export interface SceneBounds { min: SceneVec3; max: SceneVec3 }
 export interface SceneModelInfo {
   defaultScene: number
   scenes: { name: string; triangles: number; bounds: SceneBounds | null }[]
-  materials: { name: string; unlit: boolean }[]
+  /** `baseColor` is the glTF base colour factor (linear RGBA), the value a colour override starts from. */
+  materials: { name: string; unlit: boolean; baseColor: [number, number, number, number] }[]
   clips: { name: string; durationMs: number }[]
 }
 
@@ -118,7 +119,9 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
       if (ref !== undefined) index(asRecord(ref, '재질 텍스처').index, textures, '재질 텍스처')
     }
     const extensions = row.extensions === undefined ? {} : asRecord(row.extensions, '재질 확장')
-    return { name: name(row, '재질', i), unlit: extensions.KHR_materials_unlit !== undefined }
+    const factor = Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor.length === 4 && pbr.baseColorFactor.every((v) => typeof v === 'number' && Number.isFinite(v))
+      ? pbr.baseColorFactor as [number, number, number, number] : [1, 1, 1, 1] as [number, number, number, number]
+    return { name: name(row, '재질', i), unlit: extensions.KHR_materials_unlit !== undefined, baseColor: factor }
   })
 
   const positionBounds = new Map<number, Box3>()

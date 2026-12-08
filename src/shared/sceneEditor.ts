@@ -1,6 +1,6 @@
 import type { EditorTarget } from './editor'
 import type { ScenePreviewReply } from './sceneRuns'
-import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake } from './scene'
+import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneView } from './scene'
 
 /** Stages whose draft the 3D editor changes. 04 and 05 are made by the render script and only viewed. */
 export const SCENE_EDITOR_STAGES: readonly string[] = [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]
@@ -20,7 +20,8 @@ export const SCENE_GENERATOR_WHY = 'GLB 파일을 가져와 주세요.'
 
 export interface SceneModelSummary {
   scenes: { name: string; triangles: number }[]
-  materials: { name: string; unlit: boolean }[]
+  /** `baseColor`: the GLB's own base colour factor (linear RGBA), shown until a colour is set. */
+  materials: { name: string; unlit: boolean; baseColor: [number, number, number, number] }[]
   clips: { name: string; durationMs: number }[]
 }
 
@@ -49,6 +50,12 @@ export interface SceneImportInput {
   file: string
   name: string
   profileId: string | null
+  /** Without a profile: the view to open with (default top-down). A profile's own view wins. */
+  view?: SceneView | null
+  /** Top-down and quarter: all 8 directions instead of the first 4. */
+  eightDirections?: boolean
+  /** The base direction, one of the opened set (default its first). */
+  baseDirection?: SceneDirectionId | null
 }
 
 export interface ScenePreviewState {
@@ -63,7 +70,8 @@ export interface SceneSetView {
   canvas: { width: number; height: number }
   baseDirection: SceneDirectionId
   loop: boolean
-  directions: { id: SceneDirectionId; frames: { png: string; durationMs: number; takenAtMs: number | null }[] }[]
+  /** `png` is null when the cut's PNG could not be read; `problem` says why. */
+  directions: { id: SceneDirectionId; frames: { png: string | null; problem: string | null; durationMs: number; takenAtMs: number | null }[] }[]
   /** Check id → the cut it is about (the stage screen's check rows carry the same ids). */
   cutChecks: Record<string, SceneCutKey>
 }
