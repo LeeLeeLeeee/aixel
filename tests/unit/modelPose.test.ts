@@ -90,6 +90,15 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
     expect(plan.cuts[1].free).toEqual(expect.arrayContaining(legs))
   })
 
+  it('기준 자세 그대로 선 다리는 IK 없이 그린 모양을 쓴다', () => {
+    const fit = fitFor(270)
+    const rig = rigOf(fit)
+    const still: MotionDoc = { ...walk(), cuts: [{ id: 'c1', label: '기준', ms: 100 }], keys: { c1: { pose: {}, ease: 'step' } }, travel: 0, hit: null }
+    const [cut] = modelPlan(fit, still, rig).cuts
+    expect(cut.standing.length).toBe(2)
+    expect(cut.pose.ik).toEqual({})
+  })
+
   it('정면에서는 제자리 이동 검사를 하지 않는다고 알린다', () => {
     const fit = fitFor(0)
     const plan = modelPlan(fit, walk(), rigOf(fit))

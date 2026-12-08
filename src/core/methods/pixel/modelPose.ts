@@ -310,13 +310,21 @@ export function modelPlan(fit: MannequinFit, motion: MotionDoc, rig: ModelRig): 
     planted.push(down)
     const ikChains = new Set(down)
     if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
+    // A standing leg still in its rest pose (no turn, end where it was) keeps its drawn shape: IK would only pull the
+    // straight leg in by the reach margin and bend it (design 5-4: rotation first, IK for planted feet and the hit).
+    const atRest = (name: string, to: Point): boolean => {
+      const chain = skeleton.ik[chains.get(name)!]
+      return chain.bones.every((bone) => !world.get(bone)) && Math.round(to.x - chain.end.x) === 0 && Math.round(to.y - chain.end.y) === 0
+    }
     const ik: Record<string, Point> = {}
     for (const name of ikChains) {
       const [, lower] = template.chains[name]
       const to = reachTo(name)
       if (!to || hasMove(pose, lower)) continue
-      ik[chains.get(name)!] = to
       if (down.has(name)) feetAt.set(`${index}:${name}`, to.x)
+      const hit = motion.hit?.cutId === cut.id && motion.hit.chain === name
+      if (!hit && atRest(name, to)) continue
+      ik[chains.get(name)!] = to
     }
     // A standing foot keeps the model's screen angle, not one inherited from the IK shin, so its sole stays down.
     const flat: Record<string, number> = {}
