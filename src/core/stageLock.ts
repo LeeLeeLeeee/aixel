@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, rmdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
+import { exists } from './fsx'
 
 const STALE_MS = 30_000
 const WAIT_MS = 60_000
@@ -81,4 +82,16 @@ async function removeEmpty(path: string): Promise<void> {
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') return undefined
   return error.code
+}
+
+/** Holds the asset's graph lock and every stage lock while `work` runs (the order the stage code takes them in). */
+export async function withAssetStageLocks<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  return withStageLock(join(dir, '.stage-graph-lock'), async () => {
+    const stagesDir = join(dir, 'stages')
+    const stages = await exists(stagesDir)
+      ? (await readdir(stagesDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+      : []
+    const nested = stages.reduceRight<() => Promise<T>>((inner, id) => () => withStageLock(join(stagesDir, id, '.lock'), inner), work)
+    return nested()
+  })
 }

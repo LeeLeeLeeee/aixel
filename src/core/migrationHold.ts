@@ -12,6 +12,7 @@ export function parseMigrationHold(value: unknown): MigrationHold {
     planId: asString(raw.planId, 'migration.planId'),
     entryId: asString(raw.entryId, 'migration.entryId'),
     sourceRoot: asString(raw.sourceRoot, 'migration.sourceRoot'),
+    ...(raw.registeredDir === undefined ? {} : { registeredDir: asString(raw.registeredDir, 'migration.registeredDir') }),
     state,
     heldAt: asString(raw.heldAt, 'migration.heldAt'),
     exportVersion: asInt(raw.exportVersion, 'migration.exportVersion', 1)

@@ -131,7 +131,7 @@ export function Library({ result, onResult, onOpen }: { result: LibraryResult | 
               void window.aixel.currentLibrary().then(onResult)
             }} />
             <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
-            <CleanupCard library={library} />
+            <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
           </aside>
         ) : null}
       </div>

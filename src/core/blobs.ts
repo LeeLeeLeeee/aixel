@@ -1,7 +1,8 @@
-import { readFile, utimes } from 'node:fs/promises'
+import { mkdir, readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exists, writeFileAtomic } from './fsx'
 import { sha256 } from './hash'
+import { withStageLock } from './stageLock'
 
 /** A file stored once under its content hash: `blobs/<sha256>.<ext>`. Any file type (PNG, GLB, …). */
 export interface BlobRef {
@@ -37,11 +38,19 @@ export class BlobStore {
     const normalized = ext.toLowerCase().replace(/^\./, '')
     if (!EXT.test(normalized)) throw new Error(`blob 확장자가 올바르지 않습니다: ${ext}`)
     const ref = { hash: sha256(bytes), ext: normalized }
-    const now = new Date()
-    // Fails when the file is not there (never stored, or just removed by cleanup): then it is written.
-    if (await utimes(this.path(ref), now, now).then(() => true, () => false)) return ref
-    await writeFileAtomic(this.path(ref), bytes)
-    return ref
+    return this.withLock(async () => {
+      const now = new Date()
+      if (!(await utimes(this.path(ref), now, now).then(() => true, () => false))) {
+        await writeFileAtomic(this.path(ref), bytes)
+      }
+      return ref
+    })
+  }
+
+  /** Serializes puts with cleanup's final age check and removal. */
+  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    await mkdir(this.dir, { recursive: true })
+    return withStageLock(join(this.dir, '.lock'), fn)
   }
 
   /** Reads a blob and checks that its bytes still match its name. */

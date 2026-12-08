@@ -92,3 +92,36 @@ test('library cleanup: preview, then remove only what the preview showed', async
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+test('switching libraries invalidates the previous cleanup preview', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-'))
+  try {
+    const a = await createLibrary(join(temp, 'a'), '이전 라이브러리')
+    const b = await createLibrary(join(temp, 'b'), '다음')
+    await createCharacter(b.root, { name: '병사', request: '병사', gameId: null })
+    const { asset } = await createCharacter(a.root, { name: '기사', request: '기사', gameId: null })
+    const loose = await asset.blobs.put(picture('#888888'), 'png')
+    await age(a.root)
+    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: a.root } })
+    try {
+      await app.evaluate(({ dialog }, root) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
+      }, b.root)
+      const page = await app.firstWindow()
+      const card = page.locator('section.cleanup-card')
+      const remove = card.getByRole('button', { name: /지우기/ })
+      await card.getByRole('button', { name: '미리보기' }).click()
+      await expect(remove).toBeEnabled()
+      await page.getByRole('button', { name: '다른 라이브러리 열기' }).click()
+      await expect(page.getByRole('heading', { name: '다음 라이브러리', exact: true })).toBeVisible()
+      await expect(remove).toBeDisabled()
+      await expect(card).toContainText('먼저 미리보기로 지울 파일을 확인해 주세요.')
+      expect((await stat(join(asset.dir, 'blobs', `${loose.hash}.png`))).isFile()).toBe(true)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

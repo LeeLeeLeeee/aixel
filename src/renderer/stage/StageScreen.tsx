@@ -992,7 +992,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={rigBusyWhy} onChoose={choose} />
+          <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           <ChecksCard stage={stage} selected={selectedCheck} onSelect={(id) => {
             setSelectedCheck(selectedCheck === id ? null : id)
             setPassReason('')

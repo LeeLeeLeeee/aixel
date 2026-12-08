@@ -1,8 +1,7 @@
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
-import type { MigrationHold } from '../shared/migration'
-import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetMeta } from './asset'
+import { createAsset, openAsset, saveAssetMeta, type AssetHandle, type AssetMeta, type ReservedAsset } from './asset'
 import { BlobStore } from './blobs'
 import { writeExportBundle, type ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -316,7 +315,7 @@ export async function changedSince(read: GameCharacterRead): Promise<string[]> {
  * confirmed. With `reserved` (M7a) the asset gets the plan's ID and its migration hold just before it appears.
  */
 export async function buildGameCharacter(
-  lib: Library, read: GameCharacterRead, options: { gameId?: string; reserved?: { assetId: string; migration: MigrationHold } }
+  lib: Library, read: GameCharacterRead, options: { gameId?: string; reserved?: ReservedAsset }
 ): Promise<{ asset: AssetHandle; version: VersionFile<PixelDocument> }> {
   const { doc, carried, assetFields, omittedLayout, motionFields, rigInGame, rig, keepColors } = read.build
   const base = read.motions.find((m) => m.name === BASE_PICTURE) ?? read.motions[0]

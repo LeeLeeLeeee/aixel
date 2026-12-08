@@ -164,6 +164,8 @@ export interface MigrationHold {
   entryId: string
   /** Absolute path of the source copy, for the reason shown in aixel. */
   sourceRoot: string
+  /** Source registration folder, which can have a different ID from the maker name. */
+  registeredDir?: string
   state: 'preparing' | 'prepared' | 'deferred'
   heldAt: string
   /** Reserved at the first prepare by raising `lastExportVersion`. The comparison bundle and its publication use it. */

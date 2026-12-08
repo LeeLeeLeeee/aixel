@@ -2,11 +2,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
+import { exists } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
 import { readHold, writeHold } from '../../src/core/migrationHold'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { openStage } from '../../src/core/stages'
+import { chooseUpstream, openStage } from '../../src/core/stages'
 import type { MigrationHold } from '../../src/shared/migration'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -61,4 +62,12 @@ describe('M7a 이전 중 기록', () => {
     expect(exportJson.exportVersion).toBe(1)
     expect((await openAsset(lib, assetId)).meta.migration).toBeUndefined()
   })
+})
+
+it('이전 중에는 새 앞 판을 고를 수 없고 다음 입력 파일도 만들지 않습니다', async () => {
+  const { lib, assetId, asset } = await heldAsset('prepared')
+  const target = { root: lib.root, assetId, stageId: '04-touch' }
+  const view = await openStage(target)
+  await expect(chooseUpstream(target, '02-pixel', 'restart')).rejects.toThrow(view.heldWhy)
+  expect(await exists(join(asset.dir, 'stages', '04-touch', 'next-input.json'))).toBe(false)
 })

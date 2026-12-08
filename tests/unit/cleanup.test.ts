@@ -1,6 +1,6 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { applyCleanup, previewCleanup } from '../../src/core/cleanup'
 import { exists, writeJsonAtomic } from '../../src/core/fsx'
@@ -14,6 +14,11 @@ import { appendDesignCandidates, createCharacter, openStage, pickCandidate } fro
 import { readCandidates } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rm: vi.fn(fs.rm) }
+})
 
 const LATER = (): Date => new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
 const design = (asset: AssetHandle): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId: '01-design' })
@@ -139,4 +144,37 @@ describe('M7a 라이브러리 정리', () => {
     expect((await readdir(join(knight.dir, 'stages', '01-design', 'checks'))).length).toBe(1)
     expect(JSON.parse(await readFile(join(mouse.dir, 'meta.json'), 'utf8')).name).toBe('생쥐')
   })
+})
+
+it('삭제 중 같은 PNG를 다시 넣으면 정리가 끝난 뒤 그림을 저장합니다', async () => {
+  const { lib, knight, loose } = await library()
+  const path = join(lib.root, blobPath(knight, loose))
+  const bytes = await readFile(path)
+  const { preview } = await previewCleanup(lib.root, { olderThanDays: 7, now: LATER() })
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  let atRemoval!: () => void
+  let allowRemoval!: () => void
+  const removing = new Promise<void>((resolve) => { atRemoval = resolve })
+  const resume = new Promise<void>((resolve) => { allowRemoval = resolve })
+  vi.mocked(rm).mockImplementation(async (file, options) => {
+    if (file === path) {
+      atRemoval()
+      await resume
+    }
+    return actual.rm(file, options)
+  })
+  const cleaning = applyCleanup({ previewId: preview.previewId, library: preview.library })
+  try {
+    await Promise.race([removing, cleaning.then(() => { throw new Error('삭제 지점에 닿지 않았습니다') })])
+    const writing = knight.blobs.put(bytes, 'png')
+    const first = await Promise.race([writing.then(() => 'put'), new Promise((resolve) => setTimeout(() => resolve('wait'), 75))])
+    allowRemoval()
+    await Promise.all([cleaning, writing])
+    expect(first).toBe('wait')
+    expect(await knight.blobs.get({ hash: loose, ext: 'png' })).toEqual(bytes)
+  } finally {
+    allowRemoval()
+    await cleaning
+    vi.mocked(rm).mockReset()
+  }
 })

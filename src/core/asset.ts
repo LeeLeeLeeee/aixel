@@ -143,12 +143,18 @@ function parseMotionFields(value: unknown): Record<string, Record<string, unknow
   return Object.fromEntries(Object.entries(raw).map(([name, fields]) => [name, asRecord(fields, `motionFields.${name}`)]))
 }
 
+/** M7a: the plan's reserved ID, hold and files staged before the asset appears. */
+export interface ReservedAsset {
+  assetId: string
+  migration: MigrationHold
+  beforePublish?: (assetDir: string) => Promise<void>
+}
+
 export async function createAsset(
   lib: Library,
   input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName },
   initialize?: (asset: AssetHandle) => Promise<void>,
-  /** M7a: the ID reserved in a migration plan, and the hold written just before the asset appears. */
-  reserved?: { assetId: string; migration: MigrationHold }
+  reserved?: ReservedAsset
 ): Promise<AssetHandle> {
   const assetId = reserved?.assetId ?? randomUUID()
   const dir = libraryPaths.asset(lib.root, assetId)
@@ -187,6 +193,7 @@ export async function createAsset(
       const staging = await readJson(assetPaths.meta(staged)) as Record<string, unknown>
       const lastExportVersion = Math.max(typeof staging.lastExportVersion === 'number' ? staging.lastExportVersion : 0, reserved.migration.exportVersion)
       await writeJsonAtomic(assetPaths.meta(staged), { ...staging, lastExportVersion, migration: reserved.migration })
+      await reserved.beforePublish?.(staged)
       asset.meta.lastExportVersion = lastExportVersion
       asset.meta.migration = reserved.migration
     }

@@ -1,13 +1,19 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { openAsset } from '../../src/core/asset'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
-import type { Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import { parseAsepriteForComparison } from '../../src/core/methods/pixel/aseprite'
 import { compare, prepare, survey } from '../../src/core/migration'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
 import type { MigrationCommandResult, MigrationEntryRequest, MigrationSurveyResult } from '../../src/shared/migration'
 import { tempDir, tempLibrary } from './helpers'
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rename: vi.fn(fs.rename) }
+})
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: process.cwd(), pythonPath }
@@ -295,5 +301,64 @@ describe('M7a 아이템, 벽 세트 이전', () => {
     const req = request(other, game, entries, 'stonewall', ITEM_ID.wall)
     const picked = value(await prepare({ ...req, recheck: { entryId: 'stonewall', lastEdit: 'assets/characters/stonewall/walls.png' } }, options))
     expect(value(await compare({ ...req, prepared: picked })).results.filter(({ result }) => result !== 'same')).toEqual([])
+  })
+})
+
+it('손질본 선택은 예약 ID가 보이는 순간부터 남아 같은 요청으로 다시 준비할 수 있습니다', async () => {
+  const lib = await tempLibrary()
+  const game = await kindsGame()
+  const stale = blankImage(8, 16)
+  paste(stale, solid(4, 4, LAVA), 2, 12)
+  await writeFile(join(game, 'art', 'make', 'rock', '04-touch', 'base.png'), encodePng(stale))
+  const req = request(lib, game, await surveyed(lib, game), 'rock', ID.rock)
+  const lastEdit = 'assets/characters/rock/rock.png'
+  const picked = { ...req, recheck: { entryId: req.entryId, lastEdit } }
+  const assetDir = libraryPaths.asset(lib.root, ID.rock)
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    await actual.rename(from, to)
+    if (to === assetDir) throw Object.assign(new Error('에셋 공개 직후 중단'), { code: 'EIO' })
+  })
+  try {
+    await expect(prepare(picked, options)).rejects.toThrow('에셋 공개 직후 중단')
+  } finally {
+    vi.mocked(rename).mockReset()
+  }
+  expect(await readJson(join(assetDir, 'migration', 'choice.json'))).toMatchObject({ lastEdit })
+  expect(value(await prepare(picked, options)).lastEdit).toBe(lastEdit)
+})
+
+it('등록 PNG가 사라지면 조사, 준비, 비교에서 그 항목과 경로를 알려 줍니다', async () => {
+  const lib = await tempLibrary()
+  const game = await itemsWallsGame()
+  const where = 'assets/characters/potion/potion.png'
+  const path = join(game, where)
+  const ready = await surveyed(lib, game)
+  const req = request(lib, game, ready, 'potion', ITEM_ID.potion)
+  const prepared = value(await prepare(req, options))
+  const bytes = await readFile(path)
+  await rm(path)
+  const survey = await surveyed(lib, game)
+  expect(survey.entries.find(({ source }) => source.name === 'potion')?.status).toMatchObject({
+    state: 'deferred', reason: 'missing-source', candidates: [where]
+  })
+  expect(survey.entries.find(({ source }) => source.name === 'stonewall')?.status).toEqual({ state: 'pending' })
+  expect(await prepare(req, options)).toMatchObject({ ok: false, deferred: { reason: 'source-changed', candidates: [where] } })
+  expect(await compare({ ...req, prepared })).toMatchObject({ ok: false, deferred: { reason: 'source-changed', candidates: [where] } })
+  await writeFile(path, bytes)
+  expect((await compare({ ...req, prepared })).ok).toBe(true)
+})
+
+it('제작 폴더 이름이 다른 캐릭터를 등록 ID로 찾아 아이템 자세를 연결합니다', async () => {
+  const lib = await tempLibrary()
+  const game = await itemsWallsGame()
+  await writeJsonAtomic(join(game, 'art', 'make', 'hero-maker', 'registered-v2.json'), { dir: 'assets/characters/hero' })
+  const entries = await surveyed(lib, game)
+  await prepareAndCompare(request(lib, game, entries, 'hero-maker', ITEM_ID.hero))
+  expect((await openAsset(lib, ITEM_ID.hero)).meta.name).toBe('hero-maker')
+  const { comparison } = await prepareAndCompare(request(lib, game, entries, 'sword', ITEM_ID.sword))
+  expect(comparison.results).toContainEqual(expect.objectContaining({ check: 'item-poses', result: 'same' }))
+  expect(await readJson(join(libraryPaths.asset(lib.root, ITEM_ID.sword), 'migration', 'bundle', 'export.json'))).toMatchObject({
+    madeFor: { assetId: ITEM_ID.hero, name: 'hero-maker' }
   })
 })

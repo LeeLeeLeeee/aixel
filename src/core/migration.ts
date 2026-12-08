@@ -15,7 +15,7 @@ import { MIGRATION_DRAFT_MARKER } from '../shared/migration'
 import { assetPaths, openAsset, type AssetHandle } from './asset'
 import { recordExported, writeExportBundle, type ExportJson, type PendingExport } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
-import { sha256 } from './hash'
+import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { libraryPaths, openLibrary, type Library } from './library'
 import { BASE_PICTURE } from './methods/pixel'
@@ -29,6 +29,8 @@ import { buildGameKind, compareKindBundle, findLinked, isMigratedKind, readGameK
 import { buildPartrig, comparePartrig, partrigFiles, type PartrigSource } from './migratePartrig'
 import { readHold, writeHold } from './migrationHold'
 import { StageStore } from './stage'
+import { withAssetStageLocks, withStageLock } from './stageLock'
+import { PARTS } from './stages/character'
 
 const ok = <T>(value: T): MigrationCommandResult<T> => ({ ok: true, value })
 const defer = <T>(step: MigrationDeferred['step'], reason: MigrationDeferReason, message: string, fix: string, candidates?: string[]): MigrationCommandResult<T> =>
@@ -177,8 +179,14 @@ async function surveyKind(game: string, dir: string, kind: MigrationEntrySource[
     const read = await readGameKind(game, dir, makeDir)
     return { source: kindSource(read), status: read.differences.length ? kindDiffers(read) : { state: 'pending' } }
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error) throw error
-    return { source: blank, status: deferred('prepare', 'unreadable-source', errorText(error), '읽지 못한 값을 고친 뒤 「다시 조사」를 누르세요.') }
+    if (isFileError(error) && !isSourceReadError(error)) throw error
+    const path = sourceErrorPath(error, game) ?? dir
+    const missing = errorCode(error) === 'ENOENT'
+    return {
+      source: { ...blank, absentPaths: missing ? [path] : [] },
+      status: deferred('prepare', missing ? 'missing-source' : 'unreadable-source',
+        `${path}을 읽을 수 없습니다: ${errorText(error)}`, '읽지 못한 파일을 복구한 뒤 「다시 조사」를 누르세요.', [path])
+    }
   }
 }
 
@@ -380,7 +388,39 @@ const changedFiles = (now: Record<string, string>, then: Record<string, string>)
   Object.keys({ ...now, ...then }).filter((key) => now[key] !== then[key]).sort()
 
 /** Reads the entry's sources again and checks they are the bytes the survey recorded. */
-async function readSource(request: MigrationEntryRequest, lastEdit?: string): Promise<{ read: SourceRead } | { changed: string[] }> {
+async function readSource(request: MigrationEntryRequest, step: 'prepare' | 'compare', lastEdit?: string): Promise<{ read: SourceRead } | { deferred: MigrationDeferred }> {
+  const root = resolve(request.sourceRoot)
+  let changed: string[]
+  try {
+    const result = await readSourceFiles(request, lastEdit)
+    if ('read' in result) return result
+    changed = result.changed
+  } catch (error) {
+    if (isFileError(error) && !isSourceReadError(error)) throw error
+    // Decoding may fail before the reader can return hashes. Find the changed paths in the survey's file list.
+    changed = []
+    for (const [path, hash] of Object.entries(request.source.files)) {
+      const full = resolve(root, path)
+      if (!full.startsWith(root + sep)) continue
+      try {
+        if (sha256(await readFile(full)) !== hash) changed.push(path)
+      } catch (readError) {
+        if (!isSourceReadError(readError)) throw readError
+        changed.push(path)
+      }
+    }
+    if (!changed.length) {
+      const path = sourceErrorPath(error, root) ?? request.source.originalPath
+      if (errorCode(error) === 'ENOENT') changed.push(path)
+      else return { deferred: deferred(step, 'unreadable-source', `${path}을 읽을 수 없습니다: ${errorText(error)}`,
+        '읽지 못한 파일을 복구한 뒤 「다시 조사」를 누르세요.', [path]) }
+    }
+  }
+  return { deferred: deferred(step, 'source-changed', `조사한 뒤 원본이 바뀌었습니다: ${changed.slice(0, 10).join(', ')}`,
+    '파일을 복구하거나 바뀐 원본으로 「다시 조사」를 누르세요.', changed) }
+}
+
+async function readSourceFiles(request: MigrationEntryRequest, lastEdit?: string): Promise<{ read: SourceRead } | { changed: string[] }> {
   const root = await realpath(resolve(request.sourceRoot))
   const { source } = request
   if (source.destination.mode === 'rehearsal') {
@@ -422,19 +462,29 @@ const choicePath = (assetDir: string): string => join(assetDir, 'migration', 'ch
 interface Choice { lastEdit: string; basis: MigrationBasis }
 const readChoice = async (assetDir: string): Promise<Choice | null> => (await jsonOrNull(choicePath(assetDir))) as Choice | null // written by prepare below
 
-async function prepared(lib: Library, asset: AssetHandle, registered: boolean): Promise<MigrationPrepared> {
+async function prepared(asset: AssetHandle, heads: MigrationPreparedHead[], registered: boolean): Promise<MigrationPrepared> {
   const dir = join(asset.dir, 'migration', 'bundle')
   const hold = await readHold(asset.dir)
   const choice = await readChoice(asset.dir)
   return {
     preparedAt: new Date().toISOString(),
-    heads: await headsOf(asset),
+    heads,
     bundle: registered && hold && await exists(join(dir, 'export.json')) ? { dir: bundleDir(asset.meta.assetId), exportVersion: hold.exportVersion, files: await fileHashes(dir) } : null,
     ...(choice ? { lastEdit: choice.lastEdit, basis: choice.basis } : {})
   }
 }
 
+const errorCode = (error: unknown): string | undefined =>
+  error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
 const isFileError = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error
+const isSourceReadError = (error: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM'].includes(errorCode(error) ?? '')
+
+function sourceErrorPath(error: unknown, root: string): string | null {
+  if (!(error instanceof Error) || !('path' in error) || typeof error.path !== 'string') return null
+  const path = slash(relative(root, error.path))
+  return path && path !== '..' && !path.startsWith('../') ? path : null
+}
 
 /** The comparison bundle, or why aixel's own checks refuse the prepared asset (the tile kinds run their 05 checks). */
 async function bundleOrWhy(lib: Library, asset: AssetHandle, hold: MigrationHold, options: MigrationRunOptions): Promise<MigrationDeferred | null> {
@@ -472,8 +522,8 @@ async function kindLinks(lib: Library, read: KindRead, root: string, planId: str
 
 /** Checks the pick names one of the candidates a plain read offers. Null when it does. */
 async function badPick(request: MigrationEntryRequest, lastEdit: string): Promise<MigrationCommandResult<MigrationPrepared> | null> {
-  const plain = await readSource(request)
-  if ('changed' in plain) return null
+  const plain = await readSource(request, 'prepare')
+  if ('deferred' in plain) return { ok: false, deferred: plain.deferred }
   const candidates = plain.read.kind === 'character' ? characterDiffers(plain.read.read).candidates ?? []
     : plain.read.kind === 'kind' ? plain.read.read.candidates : []
   if (!candidates.includes(lastEdit)) {
@@ -487,10 +537,29 @@ async function badPick(request: MigrationEntryRequest, lastEdit: string): Promis
   return null
 }
 
+async function withMigrationLock<T>(lib: Library, assetId: string, work: () => Promise<T>): Promise<T> {
+  if (!/^[0-9a-f-]{36}$/.test(assetId)) throw new Error(`예약한 에셋 ID가 UUID가 아닙니다: ${assetId}`)
+  const assets = libraryPaths.assets(lib.root)
+  await mkdir(assets, { recursive: true })
+  return withStageLock(join(assets, `.migration-${assetId}.lock`), work)
+}
+
+const sameHeads = (a: MigrationPreparedHead[], b: MigrationPreparedHead[]): boolean => sameHashes(
+  Object.fromEntries(a.map((h) => [h.stageId, headText(h)])), Object.fromEntries(b.map((h) => [h.stageId, headText(h)]))
+)
+
+function changedHeads(heads: MigrationPreparedHead[]): MigrationCommandResult<MigrationPrepared> {
+  return defer('prepare', 'prepared-changed', '다시 비교할 준비본이 지금 확정한 판과 다릅니다',
+    'aixel에서 확정한 판을 골라 「다시 조사」를 누르세요.', heads.map(headText))
+}
+
 export async function prepare(request: MigrationPrepareRequest, options: MigrationRunOptions = {}): Promise<MigrationCommandResult<MigrationPrepared>> {
   const lib = await library(request.library)
+  return withMigrationLock(lib, request.assetId, () => prepareLocked(lib, request, options))
+}
+
+async function prepareLocked(lib: Library, request: MigrationPrepareRequest, options: MigrationRunOptions): Promise<MigrationCommandResult<MigrationPrepared>> {
   const { assetId, planId, entryId } = request
-  if (!/^[0-9a-f-]{36}$/.test(assetId)) throw new Error(`예약한 에셋 ID가 UUID가 아닙니다: ${assetId}`)
   const lastEdit = request.recheck?.lastEdit
   const registered = request.source.destination.mode === 'registered'
   const dir = libraryPaths.asset(lib.root, assetId)
@@ -501,39 +570,53 @@ export async function prepare(request: MigrationPrepareRequest, options: Migrati
     if (!hold || hold.planId !== planId || hold.entryId !== entryId) {
       return defer('prepare', 'target-conflict', `예약한 ID ${assetId}에 이 항목이 만들지 않은 에셋이 있습니다`, '계획에서 이 항목의 예약 ID를 지우고 「다시 조사」를 누르세요.')
     }
-    if (lastEdit && (await readChoice(dir))?.lastEdit !== lastEdit) {
+    const choice = await readChoice(dir)
+    if (lastEdit && choice?.lastEdit !== lastEdit) {
       return defer('prepare', 'prepared-changed', `이 에셋은 다른 손질본 기준으로 준비했습니다. ${lastEdit} 기준으로 다시 만들지 않습니다`, '이 항목의 이전을 그만두고 다시 조사하세요.')
     }
+    const source = await readSource(request, 'prepare', choice?.lastEdit)
+    if ('deferred' in source) return { ok: false, deferred: source.deferred }
     const asset = await openAsset(lib, assetId)
-    if (hold.state === 'deferred') {
-      const chosen = request.recheck?.prepared
+    const chosen = request.recheck?.prepared
+    // A confirmed write may already hold a stage lock. Let it finish before checking the chosen heads and freezing edits.
+    const snapshot = await withAssetStageLocks(dir, async () => {
       const heads = await headsOf(asset)
-      if (!chosen || !sameHashes(Object.fromEntries(chosen.map((h) => [h.stageId, headText(h)])), Object.fromEntries(heads.map((h) => [h.stageId, headText(h)])))) {
-        return defer('prepare', 'prepared-changed', '다시 비교할 준비본이 지금 확정한 판과 다릅니다', 'aixel에서 확정한 판을 골라 「다시 조사」를 누르세요.', heads.map(headText))
+      if (chosen ? !sameHeads(chosen, heads) : hold.state === 'deferred') {
+        if (chosen && hold.state === 'preparing') await writeHold(dir, { ...hold, state: 'deferred' })
+        return { heads, allowed: false }
       }
-    }
+      if (hold.state === 'deferred') await writeHold(dir, { ...hold, state: 'preparing' })
+      return { heads, allowed: true }
+    })
+    if (!snapshot.allowed) return changedHeads(snapshot.heads)
     const bundle = join(dir, 'migration', 'bundle')
     if (registered && (hold.state !== 'prepared' || !(await exists(join(bundle, 'export.json'))))) {
       const why = await bundleOrWhy(lib, asset, hold, options)
-      if (why) return { ok: false, deferred: why }
+      if (why) {
+        if (chosen) await writeHold(dir, { ...hold, state: 'deferred' })
+        return { ok: false, deferred: why }
+      }
     }
-    if (hold.state !== 'prepared') await writeHold(dir, { ...hold, state: 'prepared' })
-    return ok(await prepared(lib, asset, registered))
+    return finishPrepare(asset, hold, snapshot.heads, registered)
   }
   if (lastEdit) {
     const bad = await badPick(request, lastEdit)
     if (bad) return bad
   }
-  const source = await readSource(request, lastEdit)
-  if ('changed' in source) {
-    return defer('prepare', 'source-changed', `조사한 뒤 원본이 바뀌었습니다: ${source.changed.slice(0, 10).join(', ')}`, '바뀐 것이 맞으면 「다시 조사」를 누르세요.', source.changed)
-  }
+  const source = await readSource(request, 'prepare', lastEdit)
+  if ('deferred' in source) return { ok: false, deferred: source.deferred }
   const root = await realpath(resolve(request.sourceRoot))
-  const hold: MigrationHold = { planId, entryId, sourceRoot: root, state: 'preparing', heldAt: new Date().toISOString(), exportVersion: 1 }
-  const reserved = { assetId, migration: hold }
-  let basis: MigrationBasis | null = null
+  const { destination } = request.source
+  const hold: MigrationHold = {
+    planId, entryId, sourceRoot: root, state: 'preparing', heldAt: new Date().toISOString(), exportVersion: 1,
+    ...(destination.mode === 'registered' ? { registeredDir: destination.registeredDir } : {})
+  }
+  const reserved = (basis?: MigrationBasis) => ({
+    assetId, migration: hold,
+    ...(lastEdit && basis ? { beforePublish: (staged: string) => writeJsonAtomic(choicePath(staged), { lastEdit, basis } satisfies Choice) } : {})
+  })
   try {
-    if (source.read.kind === 'partrig') await buildPartrig(lib, source.read.source, reserved)
+    if (source.read.kind === 'partrig') await buildPartrig(lib, source.read.source, reserved())
     else if (source.read.kind === 'kind') {
       const { read } = source.read
       if (read.differences.length) return { ok: false, deferred: kindDiffers(read) }
@@ -541,15 +624,13 @@ export async function prepare(request: MigrationPrepareRequest, options: Migrati
       if ('missing' in links) {
         return defer('prepare', 'missing-source', links.why, `「${links.missing}」 항목을 먼저 준비한 뒤 「다시 조사」를 누르세요.`)
       }
-      await buildGameKind(lib, read, links.found, { reserved })
-      basis = kindSource(read).basis
+      await buildGameKind(lib, read, links.found, { reserved: reserved(kindSource(read).basis) })
     } else {
       const { read } = source.read
       if (read.differences.length) return { ok: false, deferred: characterDiffers(read) }
       // The library's one game profile is linked, as `aixel migrate` does; several profiles stop with a reason.
-      await buildGameCharacter(lib, read, { reserved })
-      const { destination } = request.source
-      basis = characterSource(read, request.source.originalPath, destination.mode === 'registered' ? destination.makerDir : null).basis
+      const basis = characterSource(read, request.source.originalPath, destination.mode === 'registered' ? destination.makerDir : null).basis
+      await buildGameCharacter(lib, read, { reserved: reserved(basis) })
     }
   } catch (error) {
     if (error instanceof Deferred) {
@@ -559,22 +640,30 @@ export async function prepare(request: MigrationPrepareRequest, options: Migrati
     if (isFileError(error)) throw error
     return defer('prepare', 'unsupported-data', `옮길 수 없는 값이 있습니다: ${errorText(error)}`, '원본에서 그 값을 고친 뒤 「다시 조사」를 누르세요.')
   }
-  if (lastEdit && basis) {
-    await mkdir(join(dir, 'migration'), { recursive: true })
-    await writeJsonAtomic(choicePath(dir), { lastEdit, basis } satisfies Choice)
-  }
   const asset = await openAsset(lib, assetId)
+  const heads = await headsOf(asset)
   if (registered) {
     const why = await bundleOrWhy(lib, asset, hold, options)
     if (why) return { ok: false, deferred: why }
   }
-  await writeHold(dir, { ...hold, state: 'prepared' })
-  return ok(await prepared(lib, asset, registered))
+  return finishPrepare(asset, hold, heads, registered)
+}
+
+async function finishPrepare(asset: AssetHandle, hold: MigrationHold, heads: MigrationPreparedHead[], registered: boolean): Promise<MigrationCommandResult<MigrationPrepared>> {
+  return withAssetStageLocks(asset.dir, async () => {
+    const current = await headsOf(asset)
+    if (!sameHeads(heads, current)) {
+      await writeHold(asset.dir, { ...hold, state: 'deferred' })
+      return changedHeads(current)
+    }
+    if (hold.state !== 'prepared') await writeHold(asset.dir, { ...hold, state: 'prepared' })
+    return ok(await prepared(asset, heads, registered))
+  })
 }
 
 // ── 비교 ──────────────────────────────────────────────
 
-type Found = KindFinding
+type Found = KindFinding & { unavailable?: true }
 
 /** The check a difference line answers, from its words (the M3/M5 comparisons say it in text). */
 function foundOf(d: MigrationDifference, originalPath: string): Found {
@@ -593,8 +682,29 @@ function judge(planned: MigrationPlannedCheck[], found: Found[]): MigrationCheck
     const hit = found.some((f) => f.check === check && f.site.originalPath === site.originalPath && f.site.motion === site.motion)
     if (!hit) out.push({ ...site, check, result: 'same' })
   }
-  for (const f of found) out.push({ ...f.site, check: f.check, result: 'different', message: f.message, ...(f.changedCells === undefined ? {} : { changedCells: f.changedCells }) })
+  for (const f of found) {
+    const row = { ...f.site, check: f.check, message: f.message }
+    out.push(f.unavailable ? { ...row, result: 'unavailable' } :
+      { ...row, result: 'different', ...(f.changedCells === undefined ? {} : { changedCells: f.changedCells }) })
+  }
   return out
+}
+
+/** 06 v1 was checked against the same source files during the conversion. Only that rig can inherit the check. */
+async function unverifiedRig(asset: AssetHandle, planned: MigrationPlannedCheck[]): Promise<Found[]> {
+  const checks = planned.filter(({ check }) => check === 'rig-parts')
+  if (!checks.length) return []
+  const store = new StageStore<PixelDocument>(asset, PARTS)
+  const versions = await store.listVersions()
+  const first = versions.includes(1) ? await store.readVersion(1) : null
+  const checked = first?.document.layers.some((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
+  const latest = checked && await store.latestVersion()
+  const rig = (doc: PixelDocument) => [doc.width, doc.height, doc.frames, doc.layers.filter(({ kind }) => kind === 'rig-part')]
+  if (first && latest && hashJson(rig(first.document)) === hashJson(rig(latest.document))) return []
+  const message = first
+    ? '지금 확정한 06 부위가 이전 때 확인한 06 v1과 달라 원본과 같은지 확인하지 못했습니다.'
+    : '원본과 맞춰 본 06 v1이 없어 지금 부위를 확인하지 못했습니다.'
+  return checks.map(({ check, site }) => ({ check, site, message, unavailable: true }))
 }
 
 /** A draft has no bundle: its confirmed 04 picture against the make folder's last 04 picture. */
@@ -610,6 +720,10 @@ async function compareDraft(asset: AssetHandle, read: GameCharacterRead): Promis
 
 export async function compare(request: MigrationCompareRequest): Promise<MigrationCommandResult<MigrationComparison>> {
   const lib = await library(request.library)
+  return withMigrationLock(lib, request.assetId, () => compareLocked(lib, request))
+}
+
+async function compareLocked(lib: Library, request: MigrationCompareRequest): Promise<MigrationCommandResult<MigrationComparison>> {
   const dir = libraryPaths.asset(lib.root, request.assetId)
   const hold = await readHold(dir)
   if (!hold || hold.planId !== request.planId || hold.entryId !== request.entryId) {
@@ -617,7 +731,7 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
   }
   const asset = await openAsset(lib, request.assetId)
   const heads = await headsOf(asset)
-  if (!sameHashes(Object.fromEntries(request.prepared.heads.map((h) => [h.stageId, headText(h)])), Object.fromEntries(heads.map((h) => [h.stageId, headText(h)])))) {
+  if (hold.state !== 'prepared' || !sameHeads(request.prepared.heads, heads)) {
     return defer('compare', 'prepared-changed', '준비한 뒤 aixel에서 준비본이 바뀌었습니다', '비교할 판을 골라 「다시 조사」를 누르세요.', heads.map(headText))
   }
   const bundlePath = join(lib.root, ...(request.prepared.bundle?.dir ?? bundleDir(request.assetId)).split('/'))
@@ -625,10 +739,9 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
     return defer('compare', 'prepared-changed', '비교용 묶음이 준비한 때와 다릅니다', '「다시 조사」로 묶음을 다시 만드세요.')
   }
   const choice = await readChoice(dir)
-  const source = await readSource(request, choice?.lastEdit)
-  if ('changed' in source) {
-    return defer('compare', 'source-changed', `조사한 뒤 원본이 바뀌었습니다: ${source.changed.slice(0, 10).join(', ')}`, '바뀐 것이 맞으면 「다시 조사」를 누르세요.', source.changed)
-  }
+  const source = await readSource(request, 'compare', choice?.lastEdit)
+  if ('deferred' in source) return { ok: false, deferred: source.deferred }
+  const planned = choice?.basis.checks ?? request.source.basis.checks
   const found: Found[] = []
   if (source.read.kind === 'partrig') {
     const against = `${request.source.originalPath}/${source.read.source.against}`
@@ -654,16 +767,19 @@ export async function compare(request: MigrationCompareRequest): Promise<Migrati
     } else {
       found.push({ check: 'pixels', site: { originalPath: where }, message: '비교용 묶음이 없습니다' })
     }
-    // The rig composite and parts were compared with the hand edit while preparing (it refuses to build otherwise),
-    // from these same source bytes.
+    found.push(...await unverifiedRig(asset, planned))
   }
-  return ok({ checkedAt: new Date().toISOString(), prepared: { heads, bundleFiles: request.prepared.bundle?.files ?? null }, results: judge(choice?.basis.checks ?? request.source.basis.checks, found) })
+  return ok({ checkedAt: new Date().toISOString(), prepared: { heads, bundleFiles: request.prepared.bundle?.files ?? null }, results: judge(planned, found) })
 }
 
 // ── 발행과 풀기 ─────────────────────────────────────────
 
 export async function publish(request: MigrationPublishRequest): Promise<MigrationCommandResult<MigrationBundle>> {
   const lib = await library(request.library)
+  return withMigrationLock(lib, request.assetId, () => publishLocked(lib, request))
+}
+
+async function publishLocked(lib: Library, request: MigrationPublishRequest): Promise<MigrationCommandResult<MigrationBundle>> {
   const dir = libraryPaths.asset(lib.root, request.assetId)
   const hold = await readHold(dir)
   if (!hold || hold.planId !== request.planId || hold.entryId !== request.entryId || hold.state !== 'prepared') {
@@ -705,6 +821,10 @@ export async function publish(request: MigrationPublishRequest): Promise<Migrati
 
 export async function release(request: MigrationReleaseRequest): Promise<MigrationCommandResult<null>> {
   const lib = await library(request.library)
+  return withMigrationLock(lib, request.assetId, () => releaseLocked(lib, request))
+}
+
+async function releaseLocked(lib: Library, request: MigrationReleaseRequest): Promise<MigrationCommandResult<null>> {
   const dir = libraryPaths.asset(lib.root, request.assetId)
   if (!(await exists(dir))) return ok(null)
   const hold = await readHold(dir)
@@ -716,8 +836,8 @@ export async function release(request: MigrationReleaseRequest): Promise<Migrati
     await writeHold(dir, { ...hold, state: 'deferred' })
     return ok(null)
   }
-  await writeHold(dir, null)
   await rm(join(dir, 'migration'), { recursive: true, force: true })
+  await writeHold(dir, null)
   return ok(null)
 }
 

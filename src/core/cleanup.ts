@@ -13,7 +13,8 @@ import { hashJson, sha256 } from './hash'
 import { listAssetIds, libraryPaths, openLibrary, type Library } from './library'
 import { getMethod } from './method'
 import { readHold } from './migrationHold'
-import { withStageLock } from './stageLock'
+import { BlobStore } from './blobs'
+import { withAssetStageLocks } from './stageLock'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const HEX = /[0-9a-f]{64}/g
@@ -287,18 +288,6 @@ export async function previewCleanup(root: string, options: { olderThanDays: num
   return { preview, assetNames }
 }
 
-/** Holds the asset's graph lock and every stage lock while `work` runs (the order the stage code takes them in). */
-async function lockAsset<T>(dir: string, work: () => Promise<T>): Promise<T> {
-  return withStageLock(join(dir, '.stage-graph-lock'), async () => {
-    const stagesDir = join(dir, 'stages')
-    const stages = await exists(stagesDir)
-      ? (await readdir(stagesDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort()
-      : []
-    const nested = stages.reduceRight<() => Promise<T>>((inner, id) => () => withStageLock(join(stagesDir, id, '.lock'), inner), work)
-    return nested()
-  })
-}
-
 /** The asset a target path belongs to (`assets/<id>/…`), or null for anything else. */
 function targetAsset(path: string): string | null {
   const parts = path.split('/')
@@ -343,7 +332,8 @@ export async function applyCleanup(request: CleanupApply): Promise<CleanupResult
       for (const target of targets) skip(target, '에셋이 없어졌습니다.')
       continue
     }
-    await lockAsset(dir, async () => {
+    const blobs = new BlobStore(join(dir, 'blobs'))
+    await withAssetStageLocks(dir, () => blobs.withLock(async () => {
       const scan = await scanAsset(lib, assetId)
       const stop = scan.held ? '이전 중인 에셋이라 지우지 않습니다.' : scan.problem ? `${scan.problem}. 이 에셋에서는 지우지 않습니다.` : null
       const now = eligible(scan, namedOutside(assetId, scans, library.refs), candidatesBefore, blobsBefore)
@@ -371,7 +361,7 @@ export async function applyCleanup(request: CleanupApply): Promise<CleanupResult
         await rm(join(lib.root, ...target.path.split('/')))
         result.removed.push(target)
       }
-    })
+    }))
   }
   await rm(path, { force: true })
   return result

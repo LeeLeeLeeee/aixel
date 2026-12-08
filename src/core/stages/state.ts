@@ -27,7 +27,7 @@ import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { blockingChecks, staleChecks } from './recheck'
-import { holdWhy, readHold } from '../migrationHold'
+import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -172,6 +172,7 @@ export interface CandidateInput {
 }
 
 async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
+  await refuseHeld(ctx.asset.dir, 'edit')
   guard?.()
   const candidates = await readCandidates(ctx.asset)
   const defaultInputs = (await readDraft(ctx))?.origin?.inputs ?? await initialDesignInputs(ctx)
@@ -217,6 +218,7 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
 export async function ensureDesign(ctx: StageContext): Promise<void> {
   if (ctx.id !== DESIGN) return
   await graphLock(ctx.asset, async () => {
+    if (holdWhy(await readHold(ctx.asset.dir), 'edit')) return
     const inputs = await initialDesignInputs(ctx)
     const design = inputs.find(({ slot }) => slot === 'design')
     if (!design || (await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
@@ -586,6 +588,7 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
 export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageView> {
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
+    await refuseHeld(ctx.asset.dir, 'edit')
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
     if (choice !== 'keep' && choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')

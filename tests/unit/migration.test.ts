@@ -1,10 +1,17 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rename: vi.fn(fs.rename), rm: vi.fn(fs.rm) }
+})
+
 import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { exists, readJson, writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths, type Library } from '../../src/core/library'
+import { confirmMigrationStage } from '../../src/core/migrate'
+import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { compare, prepare, publish, release, survey } from '../../src/core/migration'
 import { readHold, writeHold } from '../../src/core/migrationHold'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
@@ -151,4 +158,83 @@ describe('M7a 일괄 이전 입구', () => {
     const again = await surveyed(lib, game, [ID])
     expect(again.entries.find((e) => e.source.name === 'bat')?.status).toMatchObject({ state: 'deferred', reason: 'target-conflict' })
   })
+})
+
+it('다시 준비하다 묶음을 막 쓴 시점에도 확정을 막아 고른 판을 비교합니다', async () => {
+  const lib = await tempLibrary()
+  const game = await gameCopy()
+  const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
+  value(await prepare(req))
+  value(await release({ ...req, outcome: 'deferred' }))
+  const asset = await openAsset(lib, ID)
+  const stage = new StageStore(asset, '04-touch')
+  await stage.commitVersion('human')
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  const pending = join(asset.dir, 'migration', 'pending.json')
+  let commit: unknown
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    await actual.rename(from, to)
+    if (to === pending) commit = await stage.commitVersion('human').then(() => '확정됨', (error: Error) => error.message)
+  })
+  try {
+    const prepared = value(await prepare({ ...req, recheck: { entryId: req.entryId, prepared: [{ state: 'confirmed', stageId: '04-touch', version: 2 }] } }))
+    expect(commit).toContain('이전 중입니다')
+    expect(prepared.heads).toEqual([{ state: 'confirmed', stageId: '04-touch', version: 2 }])
+    expect((await stage.latestVersion())?.version).toBe(2)
+    expect((await compare({ ...req, prepared })).ok).toBe(true)
+  } finally {
+    vi.mocked(rename).mockReset()
+  }
+})
+
+it('06의 부위 순서만 바뀌었어도 다시 비교할 때 same을 쓰지 않습니다', async () => {
+  const lib = await tempLibrary()
+  const game = await gameCopy()
+  const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
+  req.source.basis.checks.push({ check: 'rig-parts', site: { originalPath: 'art/make/bat/06-parts/base.aseprite' } })
+  value(await prepare(req))
+  const asset = await openAsset(lib, ID)
+  value(await release({ ...req, outcome: 'deferred' }))
+  const doc = (await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)).document
+  const origin = { x: 0, y: 0 }
+  const parts = ['left', 'right'].map((id) => ({ id, name: id, parent: null, anchor: origin, pivot: origin, baseShape: id + '.base' }))
+  const image = await asset.blobs.put(encodePng(frame('#14121a', 1)), 'png')
+  const rig: RigPartLayer = {
+    id: 'rig', name: '부위', kind: 'rig-part', visible: true, parts,
+    shapes: parts.map(({ id, baseShape }) => ({ id: baseShape, partId: id, name: 'base', image, pivot: origin, anchors: {}, angle: null })),
+    frames: {}
+  }
+  await confirmMigrationStage(asset, '06-parts', { ...doc, layers: [rig] })
+  const stage = new StageStore<PixelDocument>(asset, '06-parts')
+  const draft = await stage.readDraft()
+  if (!draft.origin) throw new Error('06 작업본에 시작 정보가 없습니다')
+  await stage.replaceDraft({ ...doc, layers: [{ ...rig, parts: parts.toReversed() }] }, 'human', draft.origin, draft)
+  await stage.commitVersion('human')
+  const prepared = value(await prepare({ ...req, recheck: { entryId: req.entryId, prepared: [
+    { state: 'confirmed', stageId: '04-touch', version: 1 }, { state: 'confirmed', stageId: '06-parts', version: 2 }
+  ] } }))
+  expect(value(await compare({ ...req, prepared })).results).toContainEqual(expect.objectContaining({ check: 'rig-parts', result: 'unavailable' }))
+})
+
+it('비교용 파일 제거에 실패하면 잠금이 남고 재호출에서 둘 다 지웁니다', async () => {
+  const lib = await tempLibrary()
+  const game = await gameCopy()
+  const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
+  value(await prepare(req))
+  const dir = libraryPaths.asset(lib.root, ID)
+  const scratch = join(dir, 'migration')
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(rm).mockImplementation(async (path, options) => {
+    if (path === scratch) throw Object.assign(new Error('삭제 중단'), { code: 'EIO' })
+    await actual.rm(path, options)
+  })
+  try {
+    await expect(release({ ...req, outcome: 'abandoned' })).rejects.toThrow('삭제 중단')
+    expect((await readHold(dir))?.state).toBe('prepared')
+  } finally {
+    vi.mocked(rm).mockReset()
+  }
+  value(await release({ ...req, outcome: 'abandoned' }))
+  expect(await readHold(dir)).toBeNull()
+  expect(await exists(scratch)).toBe(false)
 })

@@ -10,13 +10,13 @@ import {
   ITEM_FINISH_STAGE, ITEM_POSES_STAGE, ITEM_SIZES, PROP_FINISH_STAGE, WEAPON_POSES,
   type ItemSize, type KindFinish, type PropSettings, type WeaponPose
 } from '../shared/kinds'
-import type { MigrationCheck, MigrationCheckSite, MigrationHold, MigrationPlannedCheck, MigrationReference } from '../shared/migration'
+import type { MigrationCheck, MigrationCheckSite, MigrationPlannedCheck, MigrationReference } from '../shared/migration'
 import type { CellPoint } from '../shared/stages'
 import {
   MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tilesetTileSize, wallSlots,
   type RepeatDirection, type TileKindFinish, type TileKindSettings, type TilesetMaterialChoice, type TileView, type WallSettings
 } from '../shared/tileKinds'
-import { createAsset, openAsset, type AssetHandle } from './asset'
+import { createAsset, openAsset, type AssetHandle, type ReservedAsset } from './asset'
 import { BlobStore } from './blobs'
 import type { ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -531,9 +531,12 @@ export async function findLinked(lib: Library, game: string, name: string, planI
   }
   for (const id of await listAssetIds(lib)) {
     const asset = await openAsset(lib, id).catch(() => null)
-    if (asset?.meta.kind !== kind || asset.meta.name !== name) continue
+    if (asset?.meta.kind !== kind) continue
     const hold = await readHold(asset.dir)
-    if (hold?.planId === planId) return asset
+    if (hold?.planId !== planId || hold.sourceRoot !== game) continue
+    if (kind === 'character' && hold.registeredDir !== undefined) {
+      if (hold.registeredDir === `assets/characters/${name}`) return asset
+    } else if (asset.meta.name === name) return asset
   }
   return null
 }
@@ -541,7 +544,7 @@ export async function findLinked(lib: Library, game: string, name: string, planI
 /** Makes the library asset: 04 손질 (when the make folder has it), the kind's 05 마무리 and an item's 06 자세, all confirmed. */
 export async function buildGameKind(
   lib: Library, read: KindRead, links: KindLinks,
-  options: { gameId?: string; reserved?: { assetId: string; migration: MigrationHold } }
+  options: { gameId?: string; reserved?: ReservedAsset }
 ): Promise<AssetHandle> {
   const profile = await migrationProfile(lib, options.gameId)
   const { data, palette } = read
@@ -724,10 +727,14 @@ export async function compareKindBundle(read: KindRead, bundleDir: string, expor
   same(out, 'tile-seams', jsonPath, 'mismatches', reference.mismatches, value.mismatches)
   const variants = (raw: unknown) => raw && typeof raw === 'object' ? { upper: (raw as Record<string, unknown>).upper, lower: (raw as Record<string, unknown>).lower, weights: (raw as Record<string, unknown>).weights } : null
   same(out, 'variants', jsonPath, 'variants', variants(reference.variants), variants(value.variants))
-  if (reference.variants !== undefined && exportJson.files['variants.png']) {
-    const strip = await png('variants.png')
-    const cuts = Array.from({ length: Math.floor(strip.width / w) }, (_, i) => crop(strip, i * w, 0, w, h))
-    pixels(out, 'variants', jsonPath, [...data.variants.upper, ...data.variants.lower], cuts, '변형')
+  if (reference.variants !== undefined) {
+    if (!exportJson.files['variants.png'] || !(await exists(join(bundleDir, 'variants.png')))) {
+      out.push({ check: 'variants', site: { originalPath: jsonPath }, message: '비교용 묶음에 변형 그림(variants.png)이 없습니다' })
+    } else {
+      const strip = await png('variants.png')
+      const cuts = Array.from({ length: Math.floor(strip.width / w) }, (_, i) => crop(strip, i * w, 0, w, h))
+      pixels(out, 'variants', jsonPath, [...data.variants.upper, ...data.variants.lower], cuts, '변형')
+    }
   }
   const linkPath = `${read.makeDir ?? reg}/spec.json`
   for (const slot of ['upper', 'lower'] as const) {

@@ -1,9 +1,8 @@
 import { readdir, readFile, realpath } from 'node:fs/promises'
-import type { MigrationHold } from '../shared/migration'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import type { MotionPlan } from '../shared/motions'
 import type { RigMotionPlan } from '../shared/rig'
-import { createAsset, motionIdFor, saveAssetMeta, type AssetHandle } from './asset'
+import { createAsset, motionIdFor, saveAssetMeta, type AssetHandle, type ReservedAsset } from './asset'
 import { writeExportBundle } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
@@ -165,7 +164,7 @@ export async function comparePartrig(asset: AssetHandle, source: PartrigSource):
 }
 
 /** Makes the library asset from a partrig folder. With `reserved` (M7a) it gets the plan's ID and hold. */
-export async function buildPartrig(lib: Library, source: PartrigSource, reserved?: { assetId: string; migration: MigrationHold }) {
+export async function buildPartrig(lib: Library, source: PartrigSource, reserved?: ReservedAsset) {
   const { root, folder, name, against, rigPath, gameId } = source
   const partsDir = join(folder, 'parts')
   const parts = await json<PartrigFolder['parts']>(join(partsDir, 'parts.json'))
