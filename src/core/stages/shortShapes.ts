@@ -285,6 +285,25 @@ export async function attachShortShapes(target: StageTarget, options: PythonOpti
 const png = (image: Rgba): string => pngUrl(encodePng(image))
 
 /** What the motion screen shows per group: its cuts, guide and shape (the stored one, or the first drawing to come). */
+export function shortShapeStatus(settings: MotionSettings, group: ShortGroup, layer: RigPartLayer | null) {
+  const id = shortShapeId(group)
+  const stored = layer?.shapes.find((shape) => shape.id === id)
+  // A cut may place the shape as drawn or use a turn that the build derived from it.
+  const placesIt = (shapeId: string): boolean => {
+    if (shapeId === id) return true
+    const shape = layer?.shapes.find((s) => s.id === shapeId)
+    const from = shape && turnedFrom(variantOf(shape))
+    return !!from && `${from.part}.${from.variant}` === id
+  }
+  const attached = !!layer && group.cutIds.every((cut) => (layer.frames[cut] ?? [])
+    .some((part) => part.partId === group.part && placesIt(part.shapeId)))
+  return {
+    key: group.key, label: shortLabel(group), shapeId: id,
+    cuts: group.cutIds.map((cut) => (settings.model?.cutIds.indexOf(cut) ?? -1) + 1),
+    made: !!stored, touched: !!stored?.touched, attached
+  }
+}
+
 export async function shortView(asset: AssetHandle, settings: MotionSettings, draft: PixelDocument | null): Promise<ShortShapeView[]> {
   if (!settings.model?.shapes?.length) return []
   const ctx = await shortContext(asset, settings)
@@ -298,19 +317,8 @@ export async function shortView(asset: AssetHandle, settings: MotionSettings, dr
     const cells = guideCells(ctx, group, shape.pivot)
     const one = shortPictures(cells, shape, 1)
     const four = shortPictures(cells, shape, 4)
-    // A cut uses the shape when it places it, as drawn (angle 0) or as a turn the build derived from it.
-    const id = shortShapeId(group)
-    const placesIt = (shapeId: string): boolean => {
-      if (shapeId === id) return true
-      const shape = layer?.shapes.find((s) => s.id === shapeId)
-      const from = shape && turnedFrom(variantOf(shape))
-      return !!from && `${from.part}.${from.variant}` === id
-    }
-    const used = layer ? group.cutIds.filter((cut) => (layer.frames[cut] ?? []).some((p) => p.partId === group.part && placesIt(p.shapeId))) : []
     return {
-      key: group.key, label: shortLabel(group), shapeId: shortShapeId(group),
-      cuts: group.cutIds.map((id) => ctx.model.cutIds.indexOf(id) + 1),
-      made: !!stored, touched: !!stored?.touched, attached: used.length === group.cutIds.length,
+      ...shortShapeStatus(settings, group, layer),
       guide: png(one.guide), guide4x: png(four.guide), shape4x: png(four.over)
     }
   }))

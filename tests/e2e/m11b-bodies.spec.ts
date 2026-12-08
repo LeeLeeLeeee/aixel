@@ -130,6 +130,17 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(structure.locator('option', { hasText: '물고기' })).toHaveCount(1)
       await expect(structure.locator('option', { hasText: '용 v1 (라이브러리)' })).toHaveCount(1)
       const modelBox = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
+      // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
+      for (const width of [1440, 900]) {
+        await page.setViewportSize({ width, height: 900 })
+        const ys = new Set<number>()
+        for (const label of await structure.locator('option').allTextContents()) {
+          await structure.selectOption({ label })
+          ys.add((await page.locator('#new-request').boundingBox())!.y)
+        }
+        expect([...ys], `${width} 창`).toHaveLength(1)
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
       await structure.selectOption({ label: '물고기' })
       await expect(modelBox).toBeChecked()
       await modelBox.uncheck()

@@ -296,6 +296,14 @@ export function handConflicts(doc: PixelDocument, diff: Pick<CutDiff, 'posed'>):
   })
 }
 
+export async function pendingHandConflicts(asset: AssetHandle, model: ModelSource, document: PixelDocument, newerVersion?: number): Promise<ModelMotionConflict[]> {
+  if (!findRigLayer(document)) return []
+  const latest = newerVersion ?? (await libraryVersions(asset.lib, 'motion', model.motionId)).at(-1)
+  if (latest === undefined || latest <= model.version) return []
+  const [before, after] = await Promise.all([libraryMotion(asset, model.motionId, model.version), libraryMotion(asset, model.motionId, latest)])
+  return handConflicts(document, diffMotion(before.doc, after.doc))
+}
+
 const wordsOf = (diff: CutDiff): string[] => [
   diff.posed.length ? `자세 바뀜 ${diff.posed.length}컷` : '', diff.timed.length ? `시간만 바뀜 ${diff.timed.length}컷` : '',
   diff.added.length ? `새 컷 ${diff.added.length}개` : '', diff.removed.length ? `지운 컷 ${diff.removed.length}개` : '',

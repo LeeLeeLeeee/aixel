@@ -13,6 +13,7 @@ import { otherPlanProblem } from '../shared/bodyPlan'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { StageStore, type VersionFile } from '../core/stage'
+import { notifyLibraryMotionChanged } from './stages'
 
 function previewOf(assetId: string, name: string, version: VersionFile<PixelDocument>): PreviewModel | null {
   const found = mannequinLayer(version.document)
@@ -53,7 +54,6 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   if (![1, 2, 4].includes(request.zoom)) throw new Error('배율은 1배, 2배, 4배입니다.')
   const motion = view.document as MotionDoc
   const model = request.preview ? await previewVersion(lib, request.preview) : null
-  // M11a 리뷰 3: the same plan id and version, until M11c maps motions across plans.
   const other = model && otherPlanProblem(motion, model.fit)
   if (other) throw new Error(`${other}.`)
   const view3d = { azimuth, elevation: request.elevation }
@@ -84,7 +84,11 @@ export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startMotion, (_e, root: string, defaultId: string) => reply(async () => startMotion(await openLibrary(root), defaultId)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.open, (_e, root: string, kind: MannequinDocKind, id: string) => reply(async () => openLibraryDoc(await openLibrary(root), kind, id)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.act, (_e, root: string, kind: MannequinDocKind, id: string, action: MannequinDocAction) =>
-    reply(async () => actLibraryDoc(await openLibrary(root), kind, id, action)))
+    reply(async () => {
+      const view = await actLibraryDoc(await openLibrary(root), kind, id, action)
+      if (kind === 'motion' && action.type === 'confirm') notifyLibraryMotionChanged(root)
+      return view
+    }))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.previews, (_e, root: string) => reply(async () => previews(await openLibrary(root))))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.saveSheet, (_e, root: string, id: string, request: SheetRequest) => reply(async () => saveSheet(await openLibrary(root), id, request)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.bodies, (_e, root: string) => reply(async () => listBodyPlans(await openLibrary(root))))

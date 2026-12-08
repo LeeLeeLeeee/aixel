@@ -2,7 +2,7 @@ import { _electron as electron, expect, test, type Page } from '@playwright/test
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { hashJson } from '../../src/core/hash'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
@@ -12,7 +12,9 @@ import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/p
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { motionStageId } from '../../src/core/stages/motions'
+import { createModelMotion } from '../../src/core/stages/modelMotion'
+import { motionStageId, readMotion, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { directionPartsStage } from '../../src/shared/rig'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -146,6 +148,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(page.getByLabel('가져온 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
+      const todos = page.getByRole('region', { name: '할 일' })
+      const todo = (text: string | RegExp) => todos.getByRole('button', { name: text })
       const banner = page.getByRole('group', { name: '모형 동작의 새 판' })
       /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
       const take = async (words: RegExp): Promise<void> => {
@@ -171,6 +175,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       expect(await (await stage()).hasDraft()).toBe(false)
+      const rejectionTodo = todo(/판단 대기 · 걷기 · 컷 3 .*자세 검토가 짓기를 거절/)
+      await rejectionTodo.click()
+      await expect(page.locator('.motion-status')).toBeFocused()
       await shot(page, '02-pose-rejected')
       // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
       await rejected.getByRole('button', { name: '그래도 짓기' }).click()
@@ -179,6 +186,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const overrides = JSON.parse(await readFile(join((await stage()).dir, 'pose-overrides.json'), 'utf8')) as { by: string; tool: string; note: string; at: string; builtAt: string }[]
       expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])
       await expect(rejected).toHaveCount(0)
+      await expect(rejectionTodo).toHaveCount(0)
       await shot(page, '02-built')
       await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
       const heading = page.locator('.motion-pictures').first()
@@ -196,6 +204,10 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(status).toContainText('Claude · 계정')
       await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
       await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
+      const loginRow = todos.getByRole('listitem').filter({ hasText: /그림 검토 중 멈췄습니다.*계정 CLI 기본/ })
+      await expect(loginRow.getByRole('button', { name: '설정 열기' })).toBeVisible()
+      await expect(loginRow).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
+      await expect(loginRow).not.toContainText('CLAUDE_CONFIG_DIR')
       await expect(status.getByRole('button', { name: '설정 열기' })).toBeVisible()
       const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
       await expect(confirm).toBeDisabled()
@@ -205,7 +217,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       expect(await pictureY(900)).toBe(beforeNarrow)
       expect(await pictureY(1440)).toBe(beforeWide)
       await writeFile(login, '')
-      await confirmHelp.getByRole('button', { name: '다시 하기' }).click()
+      await loginRow.getByRole('button', { name: '다시 하기' }).click()
+      await expect(loginRow).toHaveCount(0)
       await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
       // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
       await expect(page.getByText('알림: 디딤과 무게는 그림 검토로 판단합니다. 확정을 막지 않습니다.')).toBeVisible()
@@ -312,7 +325,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       before = await snap()
       await nextVersion((doc) => { doc.keys.c4 = { ...doc.keys.c4, pose: { ...doc.keys.c4.pose, 'head.nod': 10 } } })
       await reopen()
-      await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      const handTodo = todo(/판단 대기 · 걷기 · 컷 5 .*손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다/)
+      await handTodo.click()
+      await expect(banner.locator('[data-todo="conflict:c4"]')).toBeFocused()
       await expect(banner.getByRole('group', { name: '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.' })).toBeVisible({ timeout: 120_000 })
       await expect(banner).toContainText('컷 5')
       await shot(page, '06-hand-choice')
@@ -349,6 +364,67 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       expect((await settings()).model.version).toBe(8)
       await expect(banner).toBeHidden()
       await shot(page, '08-hand-kept')
+
+      // A confirmed directional source on the disposable library, plus the built cuts saved on its own draft.
+      const asset = await openAsset(lib, assetId)
+      asset.meta.directionParts = ['ne']
+      await saveAssetMeta(asset)
+      const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+      const northeast = new StageStore<PixelDocument>(asset, directionPartsStage('ne'))
+      await northeast.createDraft(parts.document, 'human', { inputs: parts.inputs, startedFrom: null })
+      await northeast.commitVersion('human')
+      await createModelMotion({ root: lib.root, assetId }, { name: '옆걸음', motionId }, { resourceRoot: process.cwd(), pythonPath })
+      const directionalAsset = await openAsset(lib, assetId)
+      const directionalStage = new StageStore<PixelDocument>(directionalAsset, motionStageId(directionalAsset.meta.motions['옆걸음-ne']))
+      const directional = await readMotion(directionalStage)
+      expect(directional.source.stageId).toBe(directionPartsStage('ne'))
+      const draft = await directionalStage.createDraft((await (await stage()).readDraft()).document, 'human', {
+        inputs: [directional.source], startedFrom: directional.source
+      })
+      const frameId = draft.document.frames[1].id
+      const issue = '컷 2에서 튀는 칸'
+      const record = (text: string) => recordRigMotionChecks(directionalStage, draft.document, directional.source, [
+        { frameId, text, cell: { frameId, x: 31, y: 11, partId: null } }
+      ])
+      await record(issue)
+      const issueRow = todo(/막힘 · 옆걸음 \(오른쪽 위\) · 컷 2 .*컷 2에서 튀는 칸/)
+      await issueRow.click()
+      await expect(page.getByRole('button', { name: '컷 2 · 편집 중', exact: true })).toBeVisible()
+      await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()
+      await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
+      await shot(page, 'm11e-editor')
+      await button('단계 화면에서 확인').click()
+      await expect(page.getByRole('heading', { name: /옆걸음 · 오른쪽 위/ })).toBeVisible()
+      // The open motion's rows come first; the rest stay below it.
+      await expect(todos.getByRole('listitem').first()).toContainText('옆걸음 (오른쪽 위)')
+      console.log('할 일 줄 수', await todos.getByRole('listitem').count())
+      const preview = page.getByRole('region', { name: '동작 미리보기' })
+      const box = async () => ({ preview: await preview.boundingBox(), list: await todos.boundingBox() })
+      for (const width of [900, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await preview.getByRole('button', { name: '컷 2 보기' }).click()
+        const before = await box()
+        await record(`${issue} ${width}`)
+        await expect(todo(new RegExp(`${issue} ${width}`))).toBeVisible()
+        expect(await box()).toEqual(before)
+        await expect(preview.getByRole('button', { name: '컷 2 보기' })).toHaveAttribute('aria-pressed', 'true')
+        await preview.getByRole('button', { name: '재생', exact: true }).click()
+        const playing = await box()
+        await record(`${issue} 재생 ${width}`)
+        await expect(todo(new RegExp(`${issue} 재생 ${width}`))).toBeVisible()
+        expect(await box()).toEqual(playing)
+        await expect(preview.getByRole('button', { name: '정지', exact: true })).toBeVisible()
+        await preview.getByRole('button', { name: '정지', exact: true }).click()
+        await shot(page, `m11e-todo-${width}`)
+      }
+      await directionalStage.saveEdit({
+        author: 'human', reason: '컷 손질', baseHash: documentHash(draft.document), changes: [
+          { type: 'value', path: ['frames', 1, 'durationMs'], before: draft.document.frames[1].durationMs, after: 155 }
+        ]
+      })
+      await expect(todo(new RegExp(`${issue} 재생 1440`))).toBeVisible()
+      await recordRigMotionChecks(directionalStage, (await directionalStage.readDraft()).document, directional.source, [])
+      await expect(issueRow).toHaveCount(0)
     } finally {
       await app.close()
     }

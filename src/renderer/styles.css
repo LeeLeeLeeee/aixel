@@ -462,6 +462,11 @@ h1 {
 .profile-hint { min-height: 72px; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; min-height: 330px; }
 .kind-fields .check-line { margin-top: 0; }
+/* M11b 리뷰 6: the 몸 구조 hint keeps three lines and the 모형 box's hint its own line, so picking a body never moves
+   the fields below. */
+.body-hint { min-height: 3lh; }
+.body-check { flex-wrap: wrap; row-gap: 2px; }
+.body-check-hint { flex-basis: 100%; }
 .scene-import-fields .hint { min-block-size: 2lh; }
 .scene-import-filename { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-range { width: auto; height: 30px; }

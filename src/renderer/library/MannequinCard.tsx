@@ -13,9 +13,11 @@ function itemWords(item: MannequinLibraryItem): string {
 }
 
 function planWords(item: BodyPlanItem): string {
-  if (item.problem) return `읽지 못함 · ${item.problem}`
+  // 리뷰 2: a confirmed version that cannot be read is named with why; it is not offered.
+  const broken = item.broken.length ? ` · 쓸 수 없는 확정판 ${item.broken.join(', ')}` : ''
+  if (item.problem) return `작업본을 읽지 못함 · ${item.problem}${item.version ? ` · 확정한 판 v${item.version}` : ''}${broken}`
   const kept = item.builtIn ? '앱에 든 틀' : `라이브러리 · ${item.version ? `확정한 판 v${item.version}` : '확정한 판 없음'}`
-  return `부위 ${item.parts}개 · ${kept}${item.from ? ` · ${bodyPlanName({ template: item.from.id, templateVersion: item.from.version })}에서 시작` : ''}`
+  return `부위 ${item.parts}개 · ${kept}${item.from ? ` · ${bodyPlanName({ template: item.from.id, templateVersion: item.from.version })}에서 시작` : ''}${broken}`
 }
 
 /**
@@ -87,7 +89,7 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
             {(bodies?.examples ?? []).map((e) => <option key={e.id} value={`example:${e.id}`}>{e.label}</option>)}
           </optgroup>
           <optgroup label="있는 틀의 최신 판">
-            {plans.filter((p) => p.version !== null && !p.problem).map((p) => <option key={p.id} value={`plan:${p.id}@${p.version}`}>{p.label} v{p.version}</option>)}
+            {plans.flatMap((p) => (p.version !== null && p.confirmed ? [<option key={p.id} value={`plan:${p.id}@${p.version}`}>{p.confirmed.label} v{p.version}</option>] : []))}
           </optgroup>
         </select>
         <button type="button" className="btn" disabled={busy || !bodies} onClick={startBody}>새 몸 틀</button>

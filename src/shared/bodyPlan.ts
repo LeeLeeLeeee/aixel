@@ -4,9 +4,9 @@
  * v2 exists. The two built-in v1 plans are the old 사람형 and 네발 templates moved into JSON unchanged (design v4 2-2).
  *
  * M11b: plans written as parts (`geometry: 'parts'`: joint kinds, shapes and sizes as sums of body values), the
- * built-in 물고기 and 탈것, six example bodies, and the user plans of the open library, registered here by the main
- * process (on opening a library) and the window (from the library's list) so the same `bodyPlan(id, version)` reads
- * them everywhere.
+ * built-in 물고기 and 탈것, six example bodies, and the user plans of each library, set here by the main process (on
+ * opening a library) and the window (from the library's list) so the same `bodyPlan(id, version)` reads them
+ * everywhere, from the library being worked on.
  */
 import humanoidV1 from './bodies/humanoid.v1.json'
 import quadrupedV1 from './bodies/quadruped.v1.json'
@@ -17,7 +17,7 @@ import gorillaExample from './bodies/examples/gorilla.json'
 import whaleExample from './bodies/examples/whale.json'
 import sealExample from './bodies/examples/seal.json'
 import {
-  CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
+  BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
   type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
@@ -51,6 +51,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   const version = plan.version
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) fail('판 번호가 올바르지 않습니다')
   const geometry = text(plan.geometry, 'geometry')
+  if (!(BODY_GEOMETRIES as readonly string[]).includes(geometry)) fail(`모양 계산 ${geometry}를 이 앱이 모릅니다`)
   const body: BodyValueDef[] = list(plan.body, 'body').map((item, i) => {
     const b = record(item, `body[${i}]`)
     const def = { id: text(b.id, `body[${i}].id`), label: text(b.label, `body[${i}].label`), min: num(b.min, `body[${i}].min`), max: num(b.max, `body[${i}].max`), value: num(b.value, `body[${i}].value`) }
@@ -190,9 +191,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   const named = [...chainParts, ...contacts, ...Object.keys(contactWays ?? {}), ...Object.keys(slots), ...Object.values(slots), ...pairs.flatMap((p) => [p.left, p.right])]
   const missing = named.find((pid) => !seen.has(pid))
   if (missing) fail(`없는 부위 ${missing}를 가리킵니다`)
-  for (const c of chainKinds) {
-    if (c.kind === 'limb' && parts.find((p) => p.id === c.parts[1])?.parent !== c.parts[0]) fail(`두 마디 다리 ${c.name}는 부모와 자식인 두 부위입니다`)
-  }
+  for (const c of chainKinds) chainProblem(c, parts, fail)
   if (new Set(chainKinds.map((c) => c.name)).size !== chainKinds.length) fail('사슬 이름이 겹칩니다')
   const chains = Object.fromEntries(chainKinds.flatMap((c) => (c.kind === 'limb' ? [[c.name, c.parts]] : []))) as Record<string, [string, string]>
   const from = plan.from === undefined || plan.from === null ? null : (() => {
@@ -268,6 +267,37 @@ function chain(c: Raw, at: string, text: (v: unknown, at: string) => string, lis
   return fail(`${at}: 모르는 사슬 종류`)
 }
 
+/**
+ * 리뷰 3, design 2-4: each chain kind's parts. A 여러 마디 is parts each the child of the one before, a 날개 2–3 such
+ * parts with 1–2 막 on them, a 지느러미 1–2 such parts; a 두 마디 다리 is a parent and its child.
+ */
+function chainProblem(c: ChainSpec, parts: readonly PartDef[], fail: Fail): void {
+  const parentOf = (id: string): string | null => parts.find((p) => p.id === id)?.parent ?? null
+  const linked = (ids: readonly string[]): boolean => ids.every((id, i) => i === 0 || parentOf(id) === ids[i - 1])
+  const count = (ids: readonly string[], min: number, max: number, what: string): void => {
+    if (ids.length < min || ids.length > max) fail(`사슬 ${c.name}: ${what}는 ${min}–${max}개입니다`)
+  }
+  switch (c.kind) {
+    case 'limb':
+      if (parentOf(c.parts[1]) !== c.parts[0]) fail(`두 마디 다리 ${c.name}는 부모와 자식인 두 부위입니다`)
+      return
+    case 'segments':   // 2–8 checked when the chain is read
+      if (!linked(c.parts)) fail(`여러 마디 ${c.name}의 마디는 앞 마디의 자식으로 이어집니다`)
+      return
+    case 'wing':
+      count(c.parts, 2, 3, '날개 마디')
+      count(c.web, 1, 2, '날개 막')
+      if (!linked(c.parts)) fail(`날개 ${c.name}의 마디는 앞 마디의 자식으로 이어집니다`)
+      if (c.web.some((id) => !c.parts.includes(parentOf(id) ?? ''))) fail(`날개 ${c.name}의 막은 날개 마디에 붙습니다`)
+      return
+    case 'fin':
+      count(c.parts, 1, 2, '지느러미 부위')
+      if (!linked(c.parts)) fail(`지느러미 ${c.name}의 부위는 앞 부위의 자식으로 이어집니다`)
+      return
+    case 'wheel': case 'rigid': return
+  }
+}
+
 function mirrorChain(spec: ChainSpec): ChainSpec {
   const name = rightName(spec.name) === spec.name ? `${spec.name}_r` : rightName(spec.name)
   switch (spec.kind) {
@@ -327,19 +357,45 @@ export function builtInBodyPlanSource(id: string, version: number): Raw | null {
   return BUILT_IN_SOURCES.find((raw) => raw.id === id && raw.version === version) ?? null
 }
 const BUILT_IN_IDS = new Set(BUILT_IN.map((plan) => plan.id))
-/** User plans of the open library by `id@version` (a confirmed version never changes, so they are only added). */
-const registered = new Map<string, MannequinTemplate>()
-const all = (): MannequinTemplate[] => [...BUILT_IN, ...registered.values()]
+/**
+ * User plans by library (its folder), each by `id@version` (리뷰 1): two libraries can both have a `dragon` v1, so a
+ * plan is read from the library being worked on, never from one read before.
+ */
+const libraryPlans = new Map<string, Map<string, MannequinTemplate>>()
+let lastLibrary: string | null = null
+let scope: () => string | null = () => lastLibrary
+const userPlans = (): Map<string, MannequinTemplate> => libraryPlans.get(scope() ?? '') ?? new Map()
+const all = (): MannequinTemplate[] => [...BUILT_IN, ...userPlans().values()]
 
 /** Whether `id` is a plan the app itself has (a user plan never takes one of these ids). */
 export function isBuiltInBodyPlan(id: string): boolean {
   return BUILT_IN_IDS.has(id)
 }
 
-/** Adds confirmed user plan versions (from the library) to what `bodyPlan` reads. */
+/**
+ * The confirmed user plan versions of `library` (its folder), replacing what an earlier read of it had; the library
+ * read last is the one `bodyPlan` reads where no scope says otherwise (the window's open library).
+ */
+export function setLibraryBodyPlans(library: string, plans: readonly MannequinTemplate[]): void {
+  libraryPlans.set(library, new Map(plans.filter((plan) => !BUILT_IN_IDS.has(plan.id)).map((plan) => [`${plan.id}@${plan.version}`, plan])))
+  lastLibrary = library
+}
+
+/**
+ * The main process: the library the running task opened (`core/library.ts`), so a run in one library keeps reading
+ * its plans after the window opens another.
+ */
+export function setBodyPlanScope(get: () => string | null): void {
+  scope = get
+}
+
+/** Adds plans to the current library's (the 몸 틀 editor's `~draft-…` previews) until it is read again. */
 export function registerBodyPlans(plans: readonly MannequinTemplate[]): void {
+  const library = scope() ?? ''
+  const map = libraryPlans.get(library) ?? new Map<string, MannequinTemplate>()
+  libraryPlans.set(library, map)
   for (const plan of plans) {
-    if (!BUILT_IN_IDS.has(plan.id)) registered.set(`${plan.id}@${plan.version}`, plan)
+    if (!BUILT_IN_IDS.has(plan.id)) map.set(`${plan.id}@${plan.version}`, plan)
   }
 }
 

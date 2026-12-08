@@ -1,3 +1,4 @@
+import type { CharacterTodosView } from './characterTodos'
 /**
  * M2 약속: 단계 그래프, 판, 다시 요청, 시안, 검사 (plan 4-5, 6-3). Plain data only: the window, the main process
  * and the CLI use the same shapes. `src/core/stages/` (M2-stages) makes these values; the stage and library
@@ -376,6 +377,8 @@ export type StageResult = { ok: true; stage: StageView; message: string | null }
 
 export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
+  characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
+  onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -422,6 +425,8 @@ export type PixelGridResult =
 export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
 
 export const STAGE_IPC = {
+  characterTodos: 'stages:character-todos',
+  characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
   open: 'stages:open',
   pickCandidate: 'stages:pick-candidate',

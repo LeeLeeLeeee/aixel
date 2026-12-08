@@ -4,15 +4,15 @@
  *
  *   mannequin/bodies/<id>/draft.json, versions/v<N>.json
  *
- * Opening a library registers its confirmed versions (`registerBodyPlans`), so a model, pose set or motion reads its
- * plan by id and version wherever it is read.
+ * Opening a library sets its confirmed versions as that library's plans (`setLibraryBodyPlans`), so a model, pose set
+ * or motion reads its plan by id and version wherever it is read.
  */
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan, registerBodyPlans
 } from '../shared/bodyPlan'
-import { draftPath, loadLibraryBodyPlans, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
+import { draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
 import { defaultView, type MannequinFit } from '../shared/mannequin'
 import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
 import { fitWithin } from '../shared/mannequinModel'
@@ -42,25 +42,26 @@ export { loadLibraryBodyPlans }
 
 /** The 「몸 틀」 group: the app's plans, the library's, the confirmed documents for the window and the examples. */
 export async function listBodyPlans(lib: Library): Promise<BodyPlanList> {
-  await loadLibraryBodyPlans(lib)
+  const read = await loadLibraryBodyPlans(lib)
   const items: BodyPlanItem[] = []
   for (const id of bodyPlanIds().filter(isBuiltInBodyPlan)) {
     const plan = latestBodyPlan(id)!
-    items.push({ id, label: plan.label, builtIn: true, version: plan.version, parts: plan.parts.length, from: null, problem: null })
+    items.push({ id, label: plan.label, builtIn: true, version: plan.version, confirmed: { label: plan.label, parts: plan.parts.length }, parts: plan.parts.length, from: null, problem: null, broken: [] })
   }
-  const documents: unknown[] = []
   for (const id of await planIds(lib)) {
     if (isBuiltInBodyPlan(id)) continue
+    const mine = read.filter((entry) => entry.id === id)
+    const newest = mine.filter((entry) => entry.plan).at(-1)?.plan ?? null
+    const broken = mine.flatMap((entry) => (entry.problem ? [`v${entry.version}.json: ${entry.problem}`] : []))
+    const confirmed = newest ? { label: newest.label, parts: newest.parts.length } : null
     try {
-      const list = await versions(lib, id)
-      for (const n of list) documents.push(await readVersion(lib, id, n))
-      const draft = await readDraft(lib, id)
-      const plan = readBodyPlan(draft.document, id)
-      items.push({ id, label: plan.label, builtIn: false, version: list.at(-1) ?? null, parts: plan.parts.length, from: plan.from ?? null, problem: null })
+      const plan = readBodyPlan((await readDraft(lib, id)).document, id)
+      items.push({ id, label: plan.label, builtIn: false, version: newest?.version ?? null, confirmed, parts: plan.parts.length, from: plan.from ?? null, problem: null, broken })
     } catch (error) {
-      items.push({ id, label: id, builtIn: false, version: null, parts: 0, from: null, problem: error instanceof Error ? error.message : String(error) })
+      items.push({ id, label: newest?.label ?? id, builtIn: false, version: newest?.version ?? null, confirmed, parts: 0, from: null, problem: error instanceof Error ? error.message : String(error), broken })
     }
   }
+  const documents = read.flatMap((entry) => (entry.document ? [entry.document] : []))
   return { items, documents, examples: BODY_EXAMPLES.map(({ id, label, note }) => ({ id, label, note })) }
 }
 
@@ -89,15 +90,26 @@ export async function startBodyPlan(lib: Library, source: BodyPlanSource, label:
     from = { id, version }
     base = id
   }
-  const used = new Set([...await planIds(lib), ...bodyPlanIds()])
-  let id = base
-  for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+  const id = freeId(base, new Set([...await planIds(lib), ...bodyPlanIds()]))
   const name = label.trim() || String(raw.label)
   const document: Raw = { ...structuredClone(raw), id, version: 1, label: name, from }
   readBodyPlan(document, name)
   await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
   await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document } satisfies DraftFile)
   return id
+}
+
+/**
+ * 리뷰 8: an id for a copy of `base` that the list reads back: a copy of `dragon-3` is `dragon-4`, not `dragon-3-2`,
+ * and the name is cut to leave room for the number.
+ */
+function freeId(base: string, used: Set<string>): string {
+  const stem = base.replace(/-\d+$/, '').slice(0, PLAN_ID_MAX - 5).replace(/-+$/, '') || 'body'
+  for (let n = 1; n < 10_000; n++) {
+    const id = n === 1 ? stem : `${stem}-${n}`
+    if (!used.has(id) && isPlanId(id)) return id
+  }
+  throw new Error(`${stem}로 시작하는 몸 틀이 너무 많습니다`)
 }
 
 function draftOf(document: Raw): BodyPlanDraft {

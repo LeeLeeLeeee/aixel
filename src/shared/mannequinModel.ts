@@ -4,7 +4,7 @@
  */
 import { Matrix4, Vector3 } from 'three'
 import { bodyPlanFor } from './bodyPlan'
-import { ROOT_LABEL, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
+import { BODY_GEOMETRIES, ROOT_LABEL, rootAngles, type AngleDef, type Expr, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartDef, type ShapeSpec, type Vec3Expr } from './mannequin'
 
 /** A half-space `n · p <= d` (a 납작 모양's faces). */
 export interface Plane {
@@ -193,7 +193,7 @@ function partsRaw(b: Record<string, number>, template: MannequinTemplate): Recor
 }
 
 /** A plan's `geometry` → the code that sizes its parts. */
-const RAW: Record<string, (b: Record<string, number>, template: MannequinTemplate) => Record<string, RawPart>> = { 'humanoid-v1': humanoidRaw, 'quadruped-v1': quadrupedRaw, parts: partsRaw }
+const RAW: Record<(typeof BODY_GEOMETRIES)[number], (b: Record<string, number>, template: MannequinTemplate) => Record<string, RawPart>> = { 'humanoid-v1': humanoidRaw, 'quadruped-v1': quadrupedRaw, parts: partsRaw }
 
 /**
  * M11b 치수: a part's own length (along joint → tip) and thickness (across it) times the plan's `size`, and the joints
@@ -227,7 +227,7 @@ export function bodyValues(template: MannequinTemplate, body: Record<string, num
  * makes the head bigger and the rest smaller.
  */
 export function templateGeometry(template: MannequinTemplate, body: Record<string, number>): PartGeometry[] {
-  const sized = RAW[template.geometry]
+  const sized = RAW[template.geometry as (typeof BODY_GEOMETRIES)[number]] as (typeof RAW)[keyof typeof RAW] | undefined
   if (!sized) throw new Error(`${template.label} 몸 틀의 모양 계산 ${template.geometry}를 이 앱이 모릅니다`)
   const raw = sizedParts(template, sized(bodyValues(template, body), template))
   const parts = template.parts.map((def) => ({ id: def.id, ...raw[def.id] }))

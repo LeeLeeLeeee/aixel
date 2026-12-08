@@ -9,7 +9,7 @@ const beats = (durations: number[]) => durations.map((ms, index) => ({ id: `c${i
 export function bodyMotionDefaults(items: readonly BodyPlanItem[]): DefaultMotion[] {
   return [
     ...DEFAULT_POSE_PLANS.flatMap(defaultMotions),
-    ...items.flatMap((item) => item.version === null || item.problem ? [] : defaultsFor({ template: item.id, templateVersion: item.version }))
+    ...items.flatMap((item) => item.version === null ? [] : defaultsFor({ template: item.id, templateVersion: item.version }))
   ]
 }
 

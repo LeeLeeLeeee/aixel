@@ -12,7 +12,10 @@ import { partLowest, posedModel } from '../../src/shared/mannequinModel'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 
 function builtInMotion(id: string): MotionDoc {
-  return bodyMotionDefaults([{ id, label: id, version: 1, builtIn: true, problem: null, from: null, parts: 0 }]).at(-1)!.doc
+  return bodyMotionDefaults([{
+    id, label: id, version: 1, builtIn: true, problem: null, from: null, parts: 0,
+    confirmed: { label: id, parts: 0 }, broken: []
+  }]).at(-1)!.doc
 }
 
 function modelFit(template: string, azimuth: number) {
