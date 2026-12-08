@@ -23,8 +23,8 @@
 | M3 | 끝 (2026-12-08) | aixel 합침 f1d2448, gw 합침 7fbc59f7 + 시험 고침 9680bbd0 | 없음 |
 | M4 | 끝 (2026-12-08) | aixel 합침 774d4ed, gw 합침 3ee42f70 | 리그 동작의 컷 구조 편집은 컷별 계획을 컷 ID에 잇기 전까지 막음(M5) |
 | M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 m5/tail ba8e15a로 고쳐 main 918d489에 합침(typecheck, vitest 189 통과). 고침 전 시험 에셋의 세트(22)는 followups |
-| M6a | 진행 중(앞당김) | m6a/integrate 33ebf71(core+tools 합침, 리뷰 고침), gw m6a/gw b4d41220 | main 합친 뒤 실제 확인과 판 시험 |
-| M6b | 진행 중(앞당김) | 약속 m6b/kinds 89433be, tools m6b/tools 9d38f64, core m6b/core(구현 중), gw m6b/gw a5466e9c | core 구현 중 |
+| M6a | 끝 (2026-12-08) | aixel 합침 9087d30(m6a/fix 05ffac3), gw 합침 6b9d1633(m6a/gw-hold 1447fdd3) | 그림 품질 둘(02가 어두운 회색을 초록·갈색으로, 06 첫 그리기 무기가 1칸 점선), 같은 시각 두 대상 이펙트 줄, 스크립트 05 결과 카드는 앱에서 못 봄 → followups |
+| M6b | 끝 (2026-12-08) | aixel 합침 23ec659(m6b/integrate 0b5f497, m6b/fix e01bd02 포함), gw 합침 8998e10a(m6b/gw-int, 방 재질 판 변경 감지 50af965d 포함) | 01 검토에 고른 벽 시안이 안 넘어감(흠 3), gw main에서 전부터 실패하던 단위 시험 둘 → codex-b가 M7a 흠과 함께 고침 |
 
 ## M1 기록
 
@@ -57,8 +57,24 @@
 - 실제 끝까지(claude-b-3, 세 번): 1차에서 높음 넷(05 관절이 빈 부위로 실패, Claude 그림 검토가 그림을 못 받음, 리그 짓기가 외곽선 기준으로 실패, 이전 골렘 관절 없음)과 중간 여럿 → 고친 뒤 2차에서 높음 하나(동작 편집기 다시 요청 멈춤) → 마지막 확인에서 막는 흠 없음: 새 두발 리그 캐릭터 05→06 확정, 생쥐 리그 동작 bow·idle 확정, 07 방향 미리보기, 이전 골렘 회전·앵커·다시 짓기, 게임 사본에 보내 gw 목록·상세에 「부위 리그 · 네발」.
 - 판 시험(2026-12-08): aixel 03edeab(= main 389caa3 트리) typecheck, vitest 19파일 188개(AIXEL_TEST_PYTHON 포함), build, Python 12개, e2e 8개 통과. game-workbench 197f12e5(= main ccb08f58의 M5 쪽) typecheck, build, 가져오기·등록·목록 단위 12파일 247 통과·1 건너뜀, e2e aixel-import-ui·aixel-recovery 7 통과. 합칠 때 M5 가지에 M3 리뷰 고침과 M4가 빠져 있어 main을 먼저 합침(aixel profile.ts, gw library.ts·aixelBundle.ts·규격 문서 충돌, gw 중복 선언 하나).
 
+## M6a 기록
+
+- 조각: core(아이템·소품·이펙트 단계, 05 마무리 값, 06 네 자세), tools(종류별 Python 검사와 실행), gw(아이템·소품·이펙트 묶음 가져오기, 자유 색). 리뷰 고침 33ebf71.
+- 실제 끝까지(claude-b-3): 셋을 실제 AI로 만들어 게임 사본에 보내 gw에서 씀(이펙트를 스킬에 붙여 맵 싸움에서 재생, 소품을 방에 놓아 게임에 넣음, 다음 판 v2 셋 모두 게임 값 지킴). 흠 24개 가운데 높음 셋: aixel 캐릭터가 게임에서 아이템을 못 쥠(gw a91af066, 장비 탭과 손 위치 찍기), 이펙트 05 다시 시작 뒤 보내기가 소리 없이 막힘(4ce54b3), Codex 01 시안 0장(최종 크기를 거름 기준으로 씀, f4ef959). 나머지는 claude-b-2(m6a/fix)와 claude-b-3(gw 15–22)가 고치고 claude-b-3이 앱으로 다시 봄.
+- 판 시험(2026-12-08): aixel m6a/fix 05ffac3(main이 조상) typecheck, vitest 22파일 226개(AIXEL_TEST_PYTHON), build, Python 12개, e2e 8개 통과. gw m6a/gw-hold 1447fdd3(main이 조상, 합친 트리와 같음)은 claude-b-3이 typecheck, vitest, test_map 181, e2e 53 통과. gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
+- 리그에서 컷별 쥐는 점을 자동으로 내보내는 일은 followups(지금은 gw에서 손 위치 찍기).
+
+## M6b 기록
+
+- 조각: core(재질·타일셋·벽 세트 단계), tools(Python 검사와 실행), gw(재질·타일셋·벽 묶음 가져오기, 방에서 독립 재질 판 변경 감지). 리뷰와 실제 확인 고침은 m6b/fix e01bd02(재질 05 다시 요청이 모든 변형의 같은 칸을 고침, 벽 01 자홍 바탕).
+- 실제 끝까지(codex-b): 벽은 Claude Sonnet 시안으로 01→05 확정과 보내기(v1), 05 견본 방 이음 19곳 중 차이 0곳. 재질은 Codex 시안이 크기·색 수를 못 맞춰 기존 돌바닥으로 02→04 확정. 반투명 PNG와 네 방향 세트를 다른 에셋 01 입력으로 연결해 02까지 확정했고, 받는 쪽이 요청을 바꿔도 v1 컷 시간과 반복을 지킴.
+- 판 시험(2026-12-08): aixel 0b5f497(= main 23ec659 트리) typecheck, build, Python 24개, e2e 10개 통과. vitest 25파일 246개 중 motion.test.ts 하나가 부하로 5초 시간 초과, 혼자 다시 돌려 4/4 통과. gw m6b/gw-int 8998e10a build, e2e aixel-import-ui·aixel-recovery 8개 통과. 단위 시험은 파일 목록 실수로 전부(214파일) 돌았고 13개 실패: 방 등록 10개는 부하 시간 초과(혼자 통과), gym 하나는 범위 밖, 나머지 둘(codex-final-progress, map-backdrop-reads)은 합치기 전 gw main에서도 실패해 따로 고침. gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
+
 ## 뒤 판으로 넘긴 것
 
 - 앱 묶음(패키징) 설정이 아직 없음. 만들 때 `resources/stages/gen.sh`와 `python/`을 asar 밖으로 풀어야 실행됨(2026-12-08 claude-b-3 발견).
 - 고침 전에 탑다운 세트를 붙여 만든 리그 캐릭터는 쿼터뷰 게임에서도 07을 그대로 받음(M5 흠 22, 시험 에셋에서만 생김).
 - gw 게임 설정 창 가운데가 크게 비어 있음(M5 실제 확인에서 봄).
+- aixel 리그 컷별 쥐는 점 자동 내보내기(M6a, 지금은 gw 손 위치 찍기).
+- 02 색 맞춤이 어두운 보라빛 회색을 초록·갈색으로 바꿈, 06 첫 그리기 무기가 아이콘보다 가늘게 나옴(M6a 그림 품질).
+- gw combatEffectEvents: 같은 시각 두 대상이 맞으면 이펙트 줄이 마지막 대상으로 감(M6a 전부터).

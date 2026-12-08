@@ -20,7 +20,7 @@ import { wordJosa } from '../../shared/korean'
 import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
-const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
+export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
   item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall'
 }
 
@@ -209,7 +209,7 @@ export function finishScopeProblem(current: KindFinish | null, next: KindFinish,
   return null
 }
 
-/** 「잡는 점 (7, 20) → (8, 21)」, 「자세 2개의 점이 바뀜」, 「기준점, 반복이 바뀜」. */
+/** 「잡는 점 (7, 20) → (8, 21)」, 「자세 2개의 점이 바뀜」, 「기준점 (8, 16) · 반복 함」, 「기준점 (8, 16) → (9, 16)」. */
 function changeText(from: KindFinish | null, to: KindFinish | null): string {
   if (to?.kind === 'item' && (from === null || from.kind === 'item')) {
     const before = from?.grip ? at(from.grip) : '없음'
@@ -220,22 +220,22 @@ function changeText(from: KindFinish | null, to: KindFinish | null): string {
     const emptied = moved.filter((pose) => !to.poses[pose].grip && !to.poses[pose].tip && (from.poses[pose].grip || from.poses[pose].tip))
     return emptied.length === moved.length ? `자세 ${moved.length}개의 점을 비움(${moved.map((pose) => WEAPON_POSE_LABELS[pose]).join(', ')})` : `자세 ${moved.length}개의 점이 바뀜`
   }
-  if (to === null || from === null || to.kind !== from.kind) return '마무리 값을 새로 정함'
-  const names: string[] = []
-  const field = <K extends string>(name: string, a: Record<K, unknown>, b: Record<K, unknown>, key: K): void => {
-    if (canonicalJson(a[key]) !== canonicalJson(b[key])) names.push(name)
-  }
-  if (to.kind === 'prop' && from.kind === 'prop') {
-    field('기준점', from, to, 'anchor')
-    field('부딪히는 영역', from, to, 'collision')
-    field('빛', from, to, 'light')
-  }
-  if (to.kind === 'effect' && from.kind === 'effect') {
-    field('기준점', from, to, 'anchor')
-    field('반복', from, to, 'loop')
-  }
-  const list = names.join(', ')
-  return `${list}${wordJosa(list, '이', '가')} 바뀜`
+  if (to === null || (to.kind !== 'prop' && to.kind !== 'effect')) return '마무리 값을 새로 정함'
+  // Prop and effect values in words, before → after (흠 11), as the grip is: the script's result card shows them.
+  const values = finishValues(to)
+  const old = from?.kind === to.kind ? finishValues(from) : null
+  return values.flatMap(([name, value], i) => {
+    if (!old) return [`${name} ${value}`]
+    return old[i][1] === value ? [] : [`${name} ${old[i][1]} → ${value}`]
+  }).join(' · ')
+}
+
+/** Prop and effect finishing values as [name, words] in a fixed order. */
+function finishValues(finish: Extract<KindFinish, { kind: 'prop' | 'effect' }>): [string, string][] {
+  if (finish.kind === 'effect') return [['기준점', at(finish.anchor)], ['반복', finish.loop ? '함' : '안 함']]
+  const { x, y, width, height } = finish.collision
+  const light = finish.light ? `${at(finish.light.at)} ${finish.light.color} 반지름 ${finish.light.radius}` : '없음'
+  return [['기준점', at(finish.anchor)], ['부딪히는 영역', `(${x}, ${y}) ${width}×${height}`], ['빛', light]]
 }
 
 /**

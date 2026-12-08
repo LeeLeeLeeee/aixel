@@ -91,6 +91,8 @@ export interface EditorView {
   cutsWhy?: string | null
   /** M6a. Why the first cut cannot be drawn again (an effect's 04 프레임 keeps the 02 picture), or null. */
   firstCutWhy?: string | null
+  /** M6a. Why 「동작 만들기」 is off (06 자세 and an effect's 04 프레임 send no motions), or null. */
+  tagsWhy?: string | null
 }
 
 export interface EditorRigShape {

@@ -4,7 +4,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw
 
-from kinds_review import BACKGROUNDS, adjacent, backdrop, opaque_point, picture_checks
+from kinds_review import BACKGROUNDS, adjacent, backdrop, opaque_point, picture_checks, point_amount
 from pixel import load_rgba
 from stage import check
 
@@ -79,7 +79,7 @@ def run(folder, spec, args, review):
     checks = picture_checks(img, spec, size, size, gaps_block=True)
     checks.append(check("grip", "잡는 점", not held or valid_grip,
                         "잡는 점을 불투명한 칸 위에 찍어 주세요." if held else "손에 들지 않는 물건입니다.",
-                        str(grip) if valid_grip else "없음", level="block"))
+                        point_amount(img, grip) if held else "없음", level="block"))
     for scale in (1, 2, 4):
         for suffix, name, bg in BACKGROUNDS:
             review(f"icon-{scale}x-{suffix}.png", f"{scale}배 · {name} 바탕", backdrop(img, scale, bg))

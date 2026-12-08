@@ -112,7 +112,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   /** Each row of buttons has its own line of reasons under it, so no reason is cut off behind another. */
   const rowWhy = [deleteWhy, view.restoreWhy].filter((w): w is string => w !== null).join(' · ')
   const picked = checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : ''
-  const redoLine = `${[picked, redoWhy].filter(Boolean).join(' · ')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
+  const redoLine = `${[picked, redoWhy, view.tagsWhy].filter(Boolean).join(' · ')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
 
   const openTag = (tag: EditorTag | null): void => {
     if (tag) return setTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
@@ -245,7 +245,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
           </button>
-          <button type="button" className="btn btn-sm" title="고른 컷(없으면 편집 중인 컷)으로 동작을 만듭니다" onClick={() => openTag(null)}>
+          <button type="button" className="btn btn-sm" disabled={!!view.tagsWhy} title={view.tagsWhy ?? '고른 컷(없으면 편집 중인 컷)으로 동작을 만듭니다'} onClick={() => openTag(null)}>
             동작 만들기
           </button>
         </div>
