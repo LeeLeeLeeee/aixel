@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
-import { assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
+import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { isValueChange } from '../edits'
@@ -132,7 +132,8 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       const input = (await assetInputViews(ctx.asset, [used])).find(({ slot }) => slot === used.slot)
       if (input?.source) {
         const { name, assetId } = input.source
-        changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: [],
+        const outputChange = await assetInputOutputChange(ctx.asset, used, latest)
+        changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: [], ...(outputChange && { outputChange }),
           asset: { slot: used.slot, source: { name, assetId }, text: `${input.label} 「${name}」 v${used.version} → v${latest.version}` } })
       }
       continue

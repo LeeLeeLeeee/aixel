@@ -86,6 +86,7 @@ export interface InputVersionRef {
 
 /** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
 export interface StageVersionRow {
+  outputChange?: UpstreamChange['outputChange']
   version: number
   /** The versions it was made from: a 04 version names the 03 version its draft started at. */
   inputs: InputVersionRef[]
@@ -120,6 +121,7 @@ export type StageState = 'empty' | 'working' | 'review' | 'confirmed' | 'upstrea
 
 /** 앞이 바뀜: which input moved, from which version to which. */
 export interface UpstreamChange {
+  outputChange?: 'same-settings-rerender'
   key?: string
   asset?: AssetUpstream
   stageId: StageId
@@ -298,6 +300,8 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 
 /** One stage as the stage screen and the library row read it. */
 export interface StageView {
+  scene?: { settingsHash: string }
+  inputCopyWarnings?: string[]
   methodScript?: { inputs: { version: number; preview: string | null; panel: unknown }[] }
   assetInputs?: AssetInputView[]
   confirmReason?: { checks: string[]; text: string }

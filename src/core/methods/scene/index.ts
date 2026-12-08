@@ -2,11 +2,11 @@ import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../../../shared/
 import type { StageDef } from '../../../shared/stages'
 import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext } from '../../method'
-import { blankImage, encodePng } from '../../png'
 import { StageStore } from '../../stage'
 import { applySceneChange } from './changes'
 import { checkSceneDocument } from './checks'
-import { parseSceneDocument } from './document'
+import { parseSceneDocument, sceneSettingsHash } from './document'
+import { copySceneInput, sceneOutputChange } from './upstream'
 import { readScenePreview } from './preview'
 
 const { model, materials, camera, render, motion } = SCENE_STAGES
@@ -32,6 +32,9 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
   typedEdits: true,
   applyChange: applySceneChange,
   stageChecks: checkSceneDocument,
+  stageView: (doc) => ({ scene: { settingsHash: sceneSettingsHash(doc) } }),
+  copyInput: copySceneInput,
+  outputChange: sceneOutputChange,
   async commitBlockers(doc, ctx) {
     const blockers = await sceneBlockers(doc, ctx)
     if (doc.render && ctx.stage && (ctx.stage.id === render || ctx.stage.id === motion)) {
@@ -43,9 +46,9 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
     }
     return blockers
   },
-  async renderPreview(doc, { blobs }, opts) {
+  async renderPreview(doc, { blobs, stage }, opts) {
     const set = doc.render?.pictureSet
-    if (!set) return await readScenePreview(doc, blobs) ?? encodePng(blankImage(1, 1))
+    if (!set) return stage?.id === render || stage?.id === motion ? null : readScenePreview(doc, blobs)
     const [direction, index] = opts?.frame?.split('/') ?? [set.baseDirection, '0']
     const picture = set.directions.find(({ id }) => id === direction)?.frames[Number(index)]
     if (!picture) throw new Error('미리 볼 방향과 컷을 찾을 수 없습니다.')

@@ -1,7 +1,7 @@
 import type { MethodRunTask, RunResult, RunView } from '../shared/runs'
 import type { KeyPermission } from './ai/keys'
 import type { AiTool, ToolContext } from './ai/toolBase'
-import type { DesignCandidate } from '../shared/stages'
+import type { DesignCandidate, StageView, UpstreamChange } from '../shared/stages'
 import type { AssetHandle, AssetMeta } from './asset'
 import type { KindSettings } from '../shared/kinds'
 import type { BlobStore } from './blobs'
@@ -159,6 +159,10 @@ export interface DrawingMethod<D = unknown> {
   stageChecks?(doc: D, ctx: MethodContext): Promise<{ id: string; level: 'block' | 'warn'; text: string; marks: CheckMark[] }[]>
   /** Routes even a generic value edit to methods whose edits must validate typed transitions. */
   typedEdits?: boolean
+  /** Restart at a newer input while retaining values owned by this stage. */
+  copyInput?(upstream: { stageId: string; document: D }, own: D): { document: D; warnings?: string[] }
+  stageView?(doc: D): Partial<StageView>
+  outputChange?(previous: D, next: D): UpstreamChange['outputChange']
   /**
    * Apply one method-specific change. `backward` undoes a recorded change.
    * Must check everything before changing anything and throw if any `before` does not match.
@@ -167,7 +171,7 @@ export interface DrawingMethod<D = unknown> {
   applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange | EditChange[] }>
   /** Check problems that stop confirming a version, one plain line each. Absent or empty: nothing stops it. */
   commitBlockers?(doc: D, ctx: MethodContext): Promise<string[]>
-  renderPreview(doc: D, ctx: MethodContext, opts?: { frame?: string }): Promise<Buffer>
+  renderPreview(doc: D, ctx: MethodContext, opts?: { frame?: string }): Promise<Buffer | null>
   placeMarks(doc: D, marks: CheckMark[], view: { scale: number }): CanvasRect[]
   exportFiles(doc: D, ctx: MethodContext, meta: AssetMeta): Promise<MethodExport>
 }

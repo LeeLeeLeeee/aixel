@@ -1,7 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { callTool } from '../../core/ai/tools'
 import { sceneMethod } from '../../core/methods/scene'
-import { readScenePreview } from '../../core/methods/scene/preview'
 import { StageStore } from '../../core/stage'
 import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../../shared/scene'
 import { intOption, localKey, need, openStage, type Command } from './aiCommon'
@@ -24,15 +23,13 @@ export const previewCommand: Command = async (args) => {
     const version = intOption(args.options, 'version')
     const subject = version !== undefined ? await stage.readVersion(version) :
       await stage.hasDraft() ? await stage.readDraft() : await stage.latestVersion()
-    if (!subject) {
+    const bytes = subject && await sceneMethod.renderPreview(subject.document, {
+      blobs: asset.blobs, stage: { asset, id: stage.stageId }
+    }, { frame: args.options.frame })
+    if (!bytes) {
       if (stage.stageId === SCENE_STAGES.render || stage.stageId === SCENE_STAGES.motion) throw new Error('앱에서 렌더하세요.')
       throw new Error('앱에서 열면 미리보기를 그립니다.')
     }
-    const { document } = subject
-    const bytes = document.render
-      ? await sceneMethod.renderPreview(document, { blobs: asset.blobs }, { frame: args.options.frame })
-      : await readScenePreview(document, asset.blobs)
-    if (!bytes) throw new Error('앱에서 열면 미리보기를 그립니다.')
     await writeFile(out, bytes)
     console.log(`그림을 저장했습니다(×1): ${out}`)
     return

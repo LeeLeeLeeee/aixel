@@ -1,3 +1,4 @@
+import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
@@ -44,6 +45,7 @@ export interface DraftOrigin {
   candidateId?: string
   pending?: boolean
   kept?: InputRef[]
+  inputCopyWarnings?: string[]
 }
 
 /** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */
@@ -60,6 +62,7 @@ export interface VersionFile<D> {
   candidateId?: string
   candidateCount?: number
   confirmNote?: ConfirmNote
+  outputChange?: UpstreamChange['outputChange']
   runId?: string
 }
 
@@ -352,6 +355,7 @@ export class StageStore<D = unknown> {
       } }),
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
+      ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {})
     }
   }
@@ -385,13 +389,14 @@ export class StageStore<D = unknown> {
       const hash = documentHash(document)
       const pinnedInputs = inputs ?? draft.origin?.inputs ?? []
       const last = (await this.listVersions()).at(-1)
-      if (this.method.versionDocument && last !== undefined) {
-        const previous = await this.readVersion(last)
+      const previous = last !== undefined && (this.method.versionDocument || this.method.outputChange) ? await this.readVersion(last) : null
+      if (this.method.versionDocument && previous) {
         if (this.matchesDocumentHash(document, previous.documentHash) && hashJson(pinnedInputs) === hashJson(previous.inputs) &&
             draft.origin?.candidateId === previous.candidateId) {
           throw new Error('이미 확정한 판입니다.')
         }
       }
+      const outputChange = previous && this.method.outputChange?.(previous.document, document)
       const n = (last ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
       const version: VersionFile<D> = {
@@ -407,6 +412,7 @@ export class StageStore<D = unknown> {
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
         ...(candidateCount === undefined ? {} : { candidateCount }),
         ...(confirmNote && { confirmNote }),
+        ...(outputChange && { outputChange }),
         ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
       }
       await writeJsonAtomic(this.versionPath(n), version)
