@@ -25,6 +25,7 @@
 | M5 | 끝 (2026-12-08) | aixel 합침 389caa3(m5/integrate 03edeab), gw 합침 ccb08f58(m5/gw 197f12e5) | 중간 흠 4개(26–29: 리그 검사 지적의 주인 부위·고칠 길, 이전 골렘 앵커 뒤 직접 놓은 컷 1칸 밀림, 07 「처음부터 다시」 빈 방향, 리그 다시 요청이 같은 자세로만 지음)는 m5/tail ba8e15a로 고쳐 main 918d489에 합침(typecheck, vitest 189 통과). 고침 전 시험 에셋의 세트(22)는 followups |
 | M6a | 끝 (2026-12-08) | aixel 합침 9087d30(m6a/fix 05ffac3), gw 합침 6b9d1633(m6a/gw-hold 1447fdd3) | 그림 품질 둘(02가 어두운 회색을 초록·갈색으로, 06 첫 그리기 무기가 1칸 점선), 같은 시각 두 대상 이펙트 줄, 스크립트 05 결과 카드는 앱에서 못 봄 → followups |
 | M6b | 끝 (2026-12-08) | aixel 합침 23ec659(m6b/integrate 0b5f497, m6b/fix e01bd02 포함), gw 합침 8998e10a(m6b/gw-int, 방 재질 판 변경 감지 50af965d 포함) | 01 검토에 고른 벽 시안이 안 넘어감(흠 3), gw main에서 전부터 실패하던 단위 시험 둘 → codex-b가 M7a 흠과 함께 고침 |
+| M7a | 끝 (2026-12-08) | aixel 합침 f1a0caa(m7a/aixel-fix 02a7645), gw 합침 14dedf4f(m7a/gw-fix 3eb566aa + gw 시험 고침 e9f34ac1) | 원본 자료 탓으로 못 옮기는 둘(Pixel Knights knight 시트 크기, Sprite Lab test 기준 그림 없음)과 Part Lab 원본 그림의 부스러기 6개 리그는 사용자 결정. 원본 게임 이전은 M7b 결정과 함께 |
 
 ## M1 기록
 
@@ -69,6 +70,12 @@
 - 조각: core(재질·타일셋·벽 세트 단계), tools(Python 검사와 실행), gw(재질·타일셋·벽 묶음 가져오기, 방에서 독립 재질 판 변경 감지). 리뷰와 실제 확인 고침은 m6b/fix e01bd02(재질 05 다시 요청이 모든 변형의 같은 칸을 고침, 벽 01 자홍 바탕).
 - 실제 끝까지(codex-b): 벽은 Claude Sonnet 시안으로 01→05 확정과 보내기(v1), 05 견본 방 이음 19곳 중 차이 0곳. 재질은 Codex 시안이 크기·색 수를 못 맞춰 기존 돌바닥으로 02→04 확정. 반투명 PNG와 네 방향 세트를 다른 에셋 01 입력으로 연결해 02까지 확정했고, 받는 쪽이 요청을 바꿔도 v1 컷 시간과 반복을 지킴.
 - 판 시험(2026-12-08): aixel 0b5f497(= main 23ec659 트리) typecheck, build, Python 24개, e2e 10개 통과. vitest 25파일 246개 중 motion.test.ts 하나가 부하로 5초 시간 초과, 혼자 다시 돌려 4/4 통과. gw m6b/gw-int 8998e10a build, e2e aixel-import-ui·aixel-recovery 8개 통과. 단위 시험은 파일 목록 실수로 전부(214파일) 돌았고 13개 실패: 방 등록 10개는 부하 시간 초과(혼자 통과), gym 하나는 범위 밖, 나머지 둘(codex-final-progress, map-backdrop-reads)은 합치기 전 gw main에서도 실패해 따로 고침. gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
+
+## M7a 기록
+
+- 조각: 이전(aixel migration 입구, 이전 중 기록과 잠금, 소품·재질·타일셋·아이템·벽 세트, 손질본 고르기), 라이브러리 정리(미리보기, 확인 뒤 삭제), gw 「aixel로 옮기기」 화면과 재생 확인. 리뷰 고침 206ebdf.
+- 실제 끝까지: claude-b-2가 세 게임 사본(Sprite Lab, Pixel Knights, Part Lab 리그 자료)에서 1차 확인(흠 12개, 높음 둘: slime 재생 확인이 게임 스크립트 오류로 실패, 기준 그림 없이 등록된 캐릭터가 옮긴 뒤 새 판을 못 가져옴). 고친 뒤 codex-b 재확인에서 27개 중 25개 이전, 보류 2개는 원본 자료 오류. 옮긴 리그를 06에서 처음 열 때 효과 부위 리그 6개의 검사가 멈추던 흠 13은 02a7645로 고침. 부스러기(흠 14)는 원본 Aseprite 같은 좌표에서 재현돼 이전 탓이 아님. 원본 에셋과 스크립트 해시, placement.json은 이전 전후 같음.
+- 판 시험(2026-12-08): aixel f1a0caa typecheck, vitest 29파일 282개(AIXEL_TEST_PYTHON), build, Python 25개, e2e 12개 통과. gw 14dedf4f typecheck, build, 관련 단위 32파일 601 통과·4 건너뜀(같이 돈 aixel 시험 부하로 9개가 5초 시간 초과, 그 4파일만 다시 돌려 185 통과), 이전 재생 Godot 시험 1, e2e 12 통과(가져오기, 복구, 타일 가져오기, 정리). gw main의 index.ts 미커밋 수정과 미추적 파일은 그대로.
 
 ## 뒤 판으로 넘긴 것
 
