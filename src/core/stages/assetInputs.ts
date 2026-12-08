@@ -38,7 +38,7 @@ export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
   if (!method.output) throw new Error('이 방식은 다른 에셋에 입력을 넘기지 않습니다')
   const version = await new StageStore(source, ref.stageId).readVersion(ref.version)
   if (version.documentHash !== ref.hash) throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
-  return { source, output: await method.output(version.document, { blobs: source.blobs }) }
+  return { source, output: await method.output(version.document, { blobs: source.blobs, stage: { asset: source, id: ref.stageId } }) }
 }
 
 export function choiceRef(choice: AssetInputChoice): AssetInputRef {

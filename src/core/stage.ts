@@ -363,9 +363,14 @@ export class StageStore<D = unknown> {
       }
       const document = this.method.versionDocument?.(draft.document) ?? draft.document
       const hash = documentHash(document)
+      const pinnedInputs = inputs ?? draft.origin?.inputs ?? []
       const last = (await this.listVersions()).at(-1)
-      if (this.method.versionDocument && last !== undefined && this.matchesDocumentHash(document, (await this.readVersion(last)).documentHash)) {
-        throw new Error('이미 확정한 판입니다.')
+      if (this.method.versionDocument && last !== undefined) {
+        const previous = await this.readVersion(last)
+        if (this.matchesDocumentHash(document, previous.documentHash) && hashJson(pinnedInputs) === hashJson(previous.inputs) &&
+            draft.origin?.candidateId === previous.candidateId) {
+          throw new Error('이미 확정한 판입니다.')
+        }
       }
       const n = (last ?? 0) + 1
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
@@ -377,7 +382,7 @@ export class StageStore<D = unknown> {
         committedAt: new Date().toISOString(),
         committedBy: 'human',
         documentHash: hash,
-        inputs: inputs ?? draft.origin?.inputs ?? [],
+        inputs: pinnedInputs,
         document,
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
         ...(candidateCount === undefined ? {} : { candidateCount }),

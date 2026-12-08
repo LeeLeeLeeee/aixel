@@ -950,7 +950,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const scriptResult = async (l: Live<P, S>, empty: RunResult, mine: PixelDocument | null, ctx: { blobs: BlobStore }, preview: typeof previewDataUrl): Promise<RunResult> => {
-    const out = (await readScriptResult(l)).document
+    const script = await readScriptResult(l)
+    if (script.methodScript) {
+      if (!opts.bridge.scriptPreview) throw new Error('그림 결과를 표시할 수 없습니다.')
+      return { ...empty, aiHash: documentHash(script.document), ...await opts.bridge.scriptPreview(await preparedOf(l), script) }
+    }
+    const out = script.document
     const cmp = mine ? await compareRun(mine, out, mine, ctx) : null
     return {
       ...empty,

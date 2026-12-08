@@ -254,7 +254,7 @@ function finishTarget(stage: StageView, first: boolean): string | null {
 export function scopeText(stage: StageView, task: RunTask, inputText: string | null, tool: string): string {
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
-    if (task.kind === 'method') return stage.def.label
+    if (task.kind === 'method') return inputText ? `${stage.def.label} · ${inputText}에서` : stage.def.label
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`

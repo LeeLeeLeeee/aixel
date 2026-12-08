@@ -86,6 +86,8 @@ export interface PaintDocument {
   redrawMask: PaintRedrawMask | null
   /** Set by 04 for props and effects; null for earlier stages and items. */
   layout: PaintLayout | null
+  /** Regions of nontransparent pixels lost outside the fitted canvas. */
+  clipped?: PaintRect[]
 }
 
 /** The editor sends finished tile PNGs. Upload does not change the draft. */
@@ -230,3 +232,7 @@ export type PaintScriptResult =
       matte: [number, number, number] | null
     }
   | { kind: 'fit'; layers: { id: string; file: string }[] }
+
+export type PaintScriptPanel =
+  | { kind: 'paint-background'; canvas: PaintSize }
+  | { kind: 'paint-fit'; canvas: PaintSize; source: PaintRect; destination: PaintRect; layout: PaintLayout | null }

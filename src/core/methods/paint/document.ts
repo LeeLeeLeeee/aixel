@@ -120,7 +120,8 @@ export function parsePaintDocument(value: unknown): PaintDocument {
   const selection = raw.selection === null ? null : parseTiles(raw.selection, canvas)
   return {
     schemaVersion: 1, canvas, layers, selection,
-    redrawMask: parseRedrawMask(raw.redrawMask, { canvas, layers }), layout: parsePaintLayout(raw.layout)
+    redrawMask: parseRedrawMask(raw.redrawMask, { canvas, layers }), layout: parsePaintLayout(raw.layout),
+    ...(raw.clipped === undefined ? {} : { clipped: asArray(raw.clipped, '잘린 영역').map((rect) => parseRect(rect, '잘린 영역')) })
   }
 }
 

@@ -11,7 +11,7 @@ import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { getMethod } from '../method'
-import { viewMethodStage } from './methodStage'
+import { chooseMethodUpstream, ensureMethodInput, viewMethodStage } from './methodStage'
 import { checkPixelDocument } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
@@ -224,6 +224,14 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
 }
 
 export async function pickCandidate(target: StageTarget, candidateId: string): Promise<StageView> {
+  const owned = await ownMethodStage(target)
+  if (owned) {
+    const { asset, def } = owned
+    const design = getMethod(asset.meta.method).design
+    if (!def.candidates || !design) throw new Error('이 단계에서는 시안을 고를 수 없습니다.')
+    await design.pick(asset, candidateId)
+    return viewMethodStage(asset, def)
+  }
   const ctx = await stageContext(target)
   if (ctx.id !== DESIGN) throw new Error('01 디자인에서 시안을 고를 수 있습니다')
   await graphLock(ctx.asset, async () => {
@@ -518,7 +526,11 @@ async function lastFinishEdit(ctx: StageContext, draft: PixelDraft) {
 
 export async function openStage(target: StageTarget): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
-  if (methodStage) return viewMethodStage(methodStage.asset, methodStage.def)
+  if (methodStage) {
+    const { asset, def } = methodStage
+    if (def.copyInput) await graphLock(asset, () => ensureMethodInput(asset, def))
+    return viewMethodStage(asset, def)
+  }
   const ctx = await stageContext(target)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
@@ -534,15 +546,30 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked }, stages }
 }
 
+function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
+  const reason = typeof note?.reason === 'string' ? note.reason.trim() : ''
+  if (view.confirmReason) {
+    if (!reason || Array.from(reason).length > CONFIRM_REASON_LIMIT) throw new Error('확정 까닭을 1–200자로 적어 주세요.')
+    if (!Array.isArray(note?.checks) || hashJson([...note.checks].sort()) !== hashJson([...view.confirmReason.checks].sort())) {
+      throw new Error('확정을 막는 검사가 바뀌었습니다. 검사 결과를 보고 다시 확정해 주세요.')
+    }
+  } else if (note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
+  return view.confirmReason && { reason, checks: view.confirmReason.checks }
+}
+
 export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
   if (methodStage) {
     const { asset, def } = methodStage
-    if (note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
     return graphLock(asset, async () => {
+      const store = new StageStore(asset, def.id)
+      const draft = await store.readDraft()
       const view = await viewMethodStage(asset, def)
       if (view.confirmWhy) throw new Error(view.confirmWhy)
-      await new StageStore(asset, def.id).commitVersion('human', undefined, seenHash)
+      const checked = confirmNote(view, note)
+      await store.commitVersion('human', undefined, seenHash, (current) => {
+        if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
+      }, view.design?.candidates.at(-1)?.number, checked)
       return viewMethodStage(asset, def)
     })
   }
@@ -554,16 +581,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     }
     const view = await viewStage(ctx)
     if (view.confirmWhy) throw new Error(view.confirmWhy)
-    const reason = typeof note?.reason === 'string' ? note.reason.trim() : ''
-    if (view.confirmReason) {
-      if (!reason || Array.from(reason).length > CONFIRM_REASON_LIMIT) throw new Error('확정 까닭을 1–200자로 적어 주세요.')
-      if (!Array.isArray(note?.checks) || hashJson([...note.checks].sort()) !== hashJson([...view.confirmReason.checks].sort())) {
-        throw new Error('확정을 막는 검사가 바뀌었습니다. 검사 결과를 보고 다시 확정해 주세요.')
-      }
-    } else if (note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
+    const checked = confirmNote(view, note)
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    }, view.design?.candidates.at(-1)?.number, view.confirmReason && { reason, checks: view.confirmReason.checks })
+    }, view.design?.candidates.at(-1)?.number, checked)
   })
   return viewStage(ctx)
 }
@@ -575,6 +596,12 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
 }
 
 export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageView> {
+  const owned = await ownMethodStage(target)
+  if (owned) {
+    const { asset, def } = owned
+    await graphLock(asset, () => chooseMethodUpstream(asset, def, inputStageId, choice))
+    return viewMethodStage(asset, def)
+  }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)

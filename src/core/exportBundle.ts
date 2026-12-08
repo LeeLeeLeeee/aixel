@@ -147,7 +147,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
-  const ctx = { blobs: asset.blobs }
+  const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId } }
   const isRig = stage.stageId === PARTS
   let baseSource = version
   if (isRig) {
@@ -158,7 +158,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     baseSource = await new StageStore(asset, input.stageId).readVersion(input.version)
     if (baseSource.documentHash !== input.hash) throw new Error('06 판이 사용한 04 기준 그림의 해시가 다릅니다')
   }
-  const exportKind = kindExporter(asset, options)
+  const exportKind = method.id === 'pixel' ? kindExporter(asset, options) : undefined
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
@@ -229,7 +229,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       if (sha256(await readFile(join(tmpDir, path))) !== hash) throw new Error(`다시 읽은 파일의 해시가 다릅니다: ${path}`)
     }
     const exportJson: ExportJson = {
-      version: asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1,
+      version: ('bundleVersion' in out ? out.bundleVersion : undefined) ?? (asset.meta.method === 'pixel' ? EXPORT_BUNDLE_VERSION : 1),
       libraryId: lib.info.libraryId,
       assetId: asset.meta.assetId.toLowerCase(),
       exportVersion,

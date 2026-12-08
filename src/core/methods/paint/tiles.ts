@@ -78,9 +78,7 @@ export async function validatePaintTiles(blobs: BlobStore, canvas: PaintSize, ti
   }
 }
 
-/** Copies a PNG to one new layer. The same path is used for an external PNG or a cut of a picture set. */
-export async function paintDocumentFromPng(bytes: Uint8Array, blobs: BlobStore, name = '그림'): Promise<PaintDocument> {
-  const image = decodePaintPng(bytes)
+export async function paintTilesFromImage(image: Rgba, blobs: BlobStore): Promise<PaintTile[]> {
   const { width, height } = image
   const canvas = { width, height }
   const tiles: PaintTile[] = []
@@ -98,6 +96,14 @@ export async function paintDocumentFromPng(bytes: Uint8Array, blobs: BlobStore, 
       if (png) tiles.push({ x, y, png })
     }
   }
+  return tiles
+}
+
+/** Copies a PNG to one new layer for external files and picture sets. */
+export async function paintDocumentFromPng(bytes: Uint8Array, blobs: BlobStore, name = '그림'): Promise<PaintDocument> {
+  const image = decodePaintPng(bytes)
+  const canvas = { width: image.width, height: image.height }
+  const tiles = await paintTilesFromImage(image, blobs)
   return {
     schemaVersion: 1, canvas, selection: null, redrawMask: null, layout: null,
     layers: [{ id: randomUUID(), name, visible: true, opacity: 255, blend: 'normal', tiles }]

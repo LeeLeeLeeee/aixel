@@ -8,6 +8,7 @@ import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import type { BlobStore } from '../../core/blobs'
+import type { MethodScriptResult } from '../../core/stages/methodScript'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
 
@@ -38,10 +39,7 @@ export interface DesignOutput {
   fromCandidate?: string
 }
 
-export interface ScriptResult {
-  keptDraft?: boolean
-  document: PixelDocument
-}
+export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument } | (MethodScriptResult & { keptDraft?: false })
 
 export interface ScriptOptions {
   signal: AbortSignal
@@ -81,6 +79,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   runPixelStage?(prepared: P, runDir: string, options: ScriptOptions): Promise<S>
   /** Reads a script result back from its JSON (`<runDir>/result.json`) after an app restart. */
   parseScriptResult?(raw: unknown): S
+  scriptPreview?(prepared: P, result: MethodScriptResult): Promise<{beforePreview: string; afterPreview: string}>
   /** Takes a script result into the stage draft (checks the input version and the person's draft again). */
   acceptPixelStage?(prepared: P, result: S, runId: string, guard?: () => void): Promise<void>
   /**

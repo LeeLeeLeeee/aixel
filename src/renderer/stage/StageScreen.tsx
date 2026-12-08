@@ -15,6 +15,7 @@ import { boxText, KindCard, numbers, type Field, type FinishEditing } from './ki
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileCard } from './TileCard'
+import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
 import { KIND_CARDS, KIND_JUDGED_STAGES, WEAPON_POSES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
@@ -302,7 +303,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
-  const diff = useDiffCells(comparePreview, stage.draft?.preview ?? null)
+  const diff = useDiffCells(graph.method === 'paint' ? null : comparePreview, stage.draft?.preview ?? null)
 
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)
@@ -310,7 +311,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const chosen = allNumbered.find((n) => checkKey(n.check) === selectedCheck) ?? null
   // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
   const checkPreview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
-  const checkMarks: Mark[] = chosen
+  const areaRows = chosen ? [chosen] : allNumbered.filter(({ check }) => check.areas?.length)
+  const areaMarks: Mark[] = areaRows.flatMap(({ check, n }) => (check.areas ?? []).slice(0, 40).map((area, i) => ({
+    key: `area-${check.id}-${i}`, cell: area, width: area.width, height: area.height, label: i === 0 ? `${n} ${check.label}` : null, strong: true
+  })))
+  const checkMarks: Mark[] = areaMarks.length ? areaMarks : chosen
     ? chosen.check.cells.slice(0, 40).map((cell, i) => ({ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }))
     : []
 
@@ -357,16 +362,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
   const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
-  const send = async (requested: RunTask = task): Promise<void> => {
+  const send = async (requested: RunTask = task, scriptInput?: number): Promise<void> => {
     // A second press before the run shows up must not register a second run.
-    if (sending.current || sendWhy) return
+    if (sending.current || (scriptInput === undefined ? sendWhy : p.busy || going || waiting)) return
     sending.current = true
     p.setBusy(true)
     try {
       if (worker.type === 'cli') saveTool(worker.choice.tool)
       const started = await window.aixelRuns.startRun({
         target, task: requested, worker, seenDraftHash: stage.draft?.documentHash ?? null,
-        ...(inputVersion !== null ? { inputVersion } : {})
+        ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
@@ -380,7 +385,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   const runScope = (r: RunView): string => {
     const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
-    const inText = r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
+    const inText = r.task.kind === 'method' ? refText(pinned, labels) : r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
     return scopeText(stage, r.task, inText, workerScope(r.worker))
   }
   const runReason = (r: RunView): string | null => (r.task.kind === 'redo' ? r.task.redo.reason : r.task.kind === 'check' ? r.task.question : null)
@@ -663,6 +668,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. 지금 ${stage.def.label}은 ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
     }
     if (stopped?.state === 'canceled') {
+      if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
       return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
     }
     if (stopped?.state === 'failed') return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
@@ -717,7 +723,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           leftMarks={[]}
           rightMarks={marks}
           backdrop={backdrop}
-          caption={`왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
+          caption={p.graph.method === 'paint' ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
         />
       )
     }
@@ -774,7 +780,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
       const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
+      return p.graph.method === 'paint'
+        ? `${name} v${c.used.version}과 새 판 v${c.latest.version} 비교`
+        : `${name} v${c.used.version}과 v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
@@ -855,6 +863,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (stage.methodScript && p.graph.method === 'paint') return (
+      <>
+        {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
+        {internalUpstream && <section className="card">
+          <p className="hint">앞 단계에 새 판이 있습니다. 새 판을 선택해 실행하거나 지금 작업본을 유지하세요.</p>
+          <button type="button" className="btn btn-sm" disabled={p.busy} onClick={() => void choose(internalUpstream.stageId, 'keep')}>지금 작업본 유지</button>
+        </section>}
+        <PaintScriptCard inputs={stage.methodScript.inputs} inputLabel={input?.label ?? '앞 단계'} busy={p.busy} onSend={(request, version) => void send(request, version)} />
+      </>
+    )
     if (stage.state === 'upstream-changed' && internalUpstream) {
       const c = internalUpstream
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
@@ -876,7 +894,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.def.candidates) {
       const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
       return picked
-        ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 02 픽셀을 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+        ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${graph.method === 'paint' ? '02 다듬기를' : '02 픽셀을'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
         : '시안을 하나 고르면 확정할 수 있습니다.'
     }
     if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${p.labels.get(stage.def.autoNext) ?? stage.def.autoNext}이 대기열에 들어갑니다.`
@@ -900,12 +918,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
 
   return (
-    <div className="app">
+    <div className="app" data-method={graph.method}>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · 픽셀{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}칸` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · {graph.method === 'paint' ? '2D 그림' : '픽셀'}{size ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}${graph.method === 'paint' ? 'px' : '칸'}` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -1247,7 +1265,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
 
 /** The draft is exactly this confirmed version (확정 직후, or nothing changed since). */
 function isLatestDraft(stage: StageView, latest: StageView['versions'][number]): boolean {
-  return latest.documentHash === stage.draft?.documentHash
+  return stage.draft?.matchesLatest ?? (latest.documentHash === stage.draft?.documentHash)
 }
 
 function formatDay(iso: string): string {

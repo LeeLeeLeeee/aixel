@@ -313,6 +313,7 @@ export async function withStageAcceptance<T>(prepared: PreparedStageRun, runId: 
 }
 
 export interface PixelStageResult {
+  methodScript?: false
   keptDraft?: boolean
   document: PixelDocument
   checks: StageCheck[]

@@ -8,6 +8,8 @@ export type Backdrop = 'dark' | 'light'
 export interface Mark {
   key: string
   cell: CellPoint
+  width?: number
+  height?: number
   /** Short words beside the square (`1 살펴볼 곳`, `A 눈`), or null for a bare square. */
   label: string | null
   strong: boolean
@@ -56,14 +58,15 @@ function Layer({ src, size, box, marks, children, style }: {
 }
 
 function MarkBox({ mark, scale }: { mark: Mark; scale: number }): React.JSX.Element {
-  const s = Math.max(6, scale)
-  const left = mark.cell.x * scale + scale / 2 - s / 2
-  const top = mark.cell.y * scale + scale / 2 - s / 2
+  const width = Math.max(6, (mark.width ?? 1) * scale)
+  const height = Math.max(6, (mark.height ?? 1) * scale)
+  const left = (mark.cell.x + (mark.width ?? 1) / 2) * scale - width / 2
+  const top = (mark.cell.y + (mark.height ?? 1) / 2) * scale - height / 2
   return (
     <>
-      <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: s + 4, height: s + 4 }} />
+      <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: width + 4, height: height + 4 }} />
       {mark.label ? (
-        <span className="pic-mark-label" style={{ left: left - 2, top: top + s + 6 }}>
+        <span className="pic-mark-label" style={{ left: left - 2, top: top + height + 6 }}>
           {mark.label}
         </span>
       ) : null}

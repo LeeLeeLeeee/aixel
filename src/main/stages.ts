@@ -257,7 +257,7 @@ export function registerStageIpc(): void {
         const method = getMethod(asset.meta.method)
         const stageId = await exportStageOf(asset)
         const version = method.output && await new StageStore(asset, stageId).latestVersion().catch(() => null)
-        const output = version && method.output ? await method.output(version.document, { blobs: asset.blobs }).catch(() => null) : null
+        const output = version && method.output ? await method.output(version.document, { blobs: asset.blobs, stage: { asset, id: stageId } }).catch(() => null) : null
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))

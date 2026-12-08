@@ -1,3 +1,4 @@
+import type { DesignCandidate } from '../shared/stages'
 import type { MethodRunTask, RunResult, RunView } from '../shared/runs'
 import type { KeyPermission } from './ai/keys'
 import type { AiTool } from './ai/tools'
@@ -42,12 +43,29 @@ export interface ExportFile {
 }
 
 export interface MethodExport {
+  bundleVersion?: 1 | 2
   files: ExportFile[]
   /** The bundle's `asset.json` without motion ids. */
   assetJson: Record<string, unknown>
   /** Motion names the files carry; the base gives each a fixed motionId. */
   motions: string[]
   rig: { body: 'biped' | 'quadruped' | 'custom' | null; weaponPart: boolean; hasPartRig: boolean }
+}
+
+export interface MethodStageScriptContext extends MethodContext {
+  stage: NonNullable<MethodContext['stage']>
+  directory: string
+  resourceRoot: string
+  pythonPath?: string
+  signal: AbortSignal
+  progress(line: string, done: number | null, total: number | null): void
+}
+
+export interface MethodStageScript<D> {
+  prepare(stageId: string, value: unknown): unknown
+  run(doc: D, value: unknown, ctx: MethodStageScriptContext): Promise<D>
+  confirmWarnings?(stageId: string): boolean
+  panel?(doc: D, ctx: MethodContext & { stage: NonNullable<MethodContext['stage']> }): Promise<unknown>
 }
 
 export interface MethodRunContext extends MethodContext {
@@ -94,6 +112,13 @@ export interface DrawingMethod<D = unknown> {
   versionDocument?(doc: D): D
   /** Method-owned tasks. Existing pixel runs use the stage bridge. */
   runs?: MethodRuns<D>
+  /** Optional 01 design candidate UI. The method owns the PNG-to-document conversion. */
+  design?: {
+    candidates(asset: AssetHandle): Promise<DesignCandidate[]>
+    pick(asset: AssetHandle, candidateId: string): Promise<void>
+  }
+  stageScript?: MethodStageScript<D>
+  stageChecks?(doc: D, ctx: MethodContext): Promise<{ id: string; level: 'block' | 'warn'; text: string; marks: CheckMark[] }[]>
   /** Routes even a generic value edit to methods whose edits must validate typed transitions. */
   typedEdits?: boolean
   /**

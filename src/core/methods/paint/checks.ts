@@ -56,7 +56,7 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   }
   if (checks.length) return checks
 
-  const { stageId, settings, clipped } = options ?? {}
+  const { stageId, settings, clipped = doc.clipped } = options ?? {}
   if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 04 크기 맞춤에서 정해 주세요.')
   if (stageId !== '03-remove-background' && stageId !== '04-fit') return checks
 
@@ -78,7 +78,7 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   if (settings.kind === 'prop' && layout?.kind === 'prop') {
     if (!inside(...layout.anchor, true)) block('paint-anchor', '소품 기준점을 캔버스 안이나 경계에 놓아 주세요.')
     const box = layout.collision
-    if (!inside(box.x, box.y, false) || !inside(box.x + box.width, box.y + box.height, true)) {
+    if (box.y < settings.prop.heightAllowance * settings.prop.tileSize || !inside(box.x, box.y, false) || !inside(box.x + box.width, box.y + box.height, true)) {
       block('paint-collision', '소품 충돌 영역을 캔버스 안에 놓아 주세요.', [box])
     }
     if (settings.prop.light) {

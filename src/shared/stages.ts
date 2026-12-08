@@ -43,6 +43,8 @@ export interface StageDef {
   redoRunner?: StageRunner
   /** Stages whose confirmed version this stage starts from. Empty for the first stage. */
   inputs: StageId[]
+  /** Open the first work draft from the confirmed input. */
+  copyInput?: boolean
   /** Results are several candidates and the person picks one (01 디자인). */
   candidates: boolean
   /** Its draft opens in the editor for hand edits (04 손질). */
@@ -219,6 +221,7 @@ export interface StageCheck {
   amount: string
   /** Where it found the problem (pressing the row moves to the first cell). Capped; see `cellCount`. */
   cells: CellPoint[]
+  areas?: { x: number; y: number; width: number; height: number }[]
   /** All places found, before the cap. */
   cellCount: number
   /** The frame the cells are on; null for single-frame stages. */
@@ -295,6 +298,7 @@ export const NO_PROFILE_DEFAULTS: StageDefaults = {
 
 /** One stage as the stage screen and the library row read it. */
 export interface StageView {
+  methodScript?: { inputs: { version: number; preview: string | null; panel: unknown }[] }
   assetInputs?: AssetInputView[]
   confirmReason?: { checks: string[]; text: string }
   assetId: string
@@ -308,6 +312,7 @@ export interface StageView {
     documentHash: string
     /** The version of this stage or the input version it started from (작업본 · 03 정리 v2에서 시작). */
     startedFrom: InputVersionRef | null
+    matchesLatest?: boolean
     /** Cells changed since it started (고친 칸 5개 · 확정 전). */
     changedCells: number
     preview: string | null
