@@ -359,7 +359,8 @@ export interface AixelStagesApi {
    */
   addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
-  probePixelGrid(target: StageTarget, inputVersion: number): Promise<PixelGridResult>
+  /** With `onlyFromScene`, a design that is not a 3D render answers `skipped` without checking. */
+  probePixelGrid(target: StageTarget, inputVersion: number, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
@@ -374,6 +375,7 @@ export interface AixelStagesApi {
 
 export type PixelGridResult =
   | { ok: true; found: boolean; source: { width: number; height: number }; logical: { width: number; height: number } }
+  | { ok: true; skipped: true }
   | { ok: false; error: string }
 
 export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }

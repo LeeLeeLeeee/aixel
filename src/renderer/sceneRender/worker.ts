@@ -1,26 +1,27 @@
 import type { SceneCutKey, SceneDocument, SceneTake } from '../../shared/scene'
 import { createSceneViewer } from './viewer'
 
+interface SceneRenderHost {
+  readModel(): Promise<Uint8Array>
+}
+
+const host = (globalThis as unknown as { sceneRenderHost: SceneRenderHost }).sceneRenderHost
 const viewer = createSceneViewer(document.querySelector('canvas')!)
-let glb: Uint8Array<ArrayBuffer> | undefined
-let offset = 0
+/** The GLB and scene now in the viewer. A reused window skips reading and parsing the same model. */
+let loaded: string | null = null
 
 const worker = {
-  begin(size: number) {
-    glb = new Uint8Array(size)
-    offset = 0
-  },
-  append(encoded: string) {
-    if (!glb) throw new Error('모델 크기를 먼저 보내 주세요.')
-    const data = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0))
-    glb.set(data, offset)
-    offset += data.length
-  },
   async load(doc: SceneDocument) {
-    if (!glb || glb.length !== offset) throw new Error('3D 모델의 일부가 빠졌습니다.')
-    const bytes = glb.buffer
-    glb = undefined
-    await viewer.load(doc, bytes)
+    const key = `${doc.model.blob.hash}/${doc.model.sceneIndex}`
+    if (loaded === key) {
+      viewer.update(doc)
+      return
+    }
+    loaded = null
+    const data = await host.readModel()
+    const bytes = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data.buffer : data.slice().buffer
+    await viewer.load(doc, bytes as ArrayBuffer)
+    loaded = key
   },
   context() {
     return viewer.context

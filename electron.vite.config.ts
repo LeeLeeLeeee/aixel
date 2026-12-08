@@ -11,7 +11,12 @@ export default defineConfig({
       }
     }
   },
-  preload: {},
+  preload: {
+    build: { rollupOptions: { input: {
+      index: resolve('src/preload/index.ts'),
+      sceneRender: resolve('src/preload/sceneRender.ts')
+    } } }
+  },
   renderer: {
     plugins: [react()],
     build: { rollupOptions: { input: {

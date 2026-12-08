@@ -377,16 +377,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const gridVersion = inputVersion ?? input?.versions.at(-1)
   const gridResult = grid?.version === gridVersion ? grid?.result : undefined
   const gridBusy = grid?.result === null
+  const gridFound = gridResult?.ok && !('skipped' in gridResult) ? gridResult : undefined
   const logicalSize = pixelGrid && (logicalWidth || logicalHeight) ? { width: Number(logicalWidth), height: Number(logicalHeight) } : undefined
   const logicalWhy = logicalSize && ![logicalSize.width, logicalSize.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)
     ? `논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`
-    : logicalSize && gridResult?.ok && (logicalSize.width > gridResult.source.width || logicalSize.height > gridResult.source.height)
+    : logicalSize && gridFound && (logicalSize.width > gridFound.source.width || logicalSize.height > gridFound.source.height)
       ? '논리 크기를 원본 PNG 이하로 적어 주세요.' : null
-  const probeGrid = async (): Promise<void> => {
+  const probeGrid = async (onlyFromScene = false): Promise<void> => {
     if (!gridVersion || gridBusy) return
     setGrid({ version: gridVersion, result: null })
     try {
-      const result = await window.aixelStages.probePixelGrid(target, gridVersion)
+      const result = await window.aixelStages.probePixelGrid(target, gridVersion, onlyFromScene)
       setGrid({ version: gridVersion, result })
     } catch (error) {
       setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
@@ -394,13 +395,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
     : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
-    : gridResult?.ok ? gridResult.found
-      ? `v${gridVersion}에서 ${gridResult.logical.width}×${gridResult.logical.height}칸 격자를 찾았습니다.`
-      : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridResult.source.width}×${gridResult.source.height}px를 줄일 논리 크기를 적을 수 있습니다.`
-    : gridResult ? gridResult.error : '칸을 복원하기 어렵다면 가로·세로를 직접 적어 줄일 수 있습니다.'
+    : gridFound ? gridFound.found
+      ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다.`
+      : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 논리 크기를 적을 수 있습니다.`
+    : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 가로·세로를 직접 적어 줄일 수 있습니다.'
+  // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
+  useEffect(() => {
+    if (pixelGrid && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
+  }, [pixelGrid, gridVersion])
   const gridPick = pixelGrid ? <div className="pixel-grid-options">
     <div>
-      <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid()}>시안 격자 검사</button>
+      <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>
       <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
         placeholder="자동" onChange={(event) => setLogicalWidth(event.target.value)} /></label>
       <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}

@@ -21,7 +21,7 @@ export async function renderOne(doc: SceneDocument, take: SceneTake, cut: SceneC
   const directory = await mkdtemp(join(tmpdir(), 'aixel-scene-'))
   try {
     const { cuts } = await renderSceneJob(doc, take, [cut], blobs, { directory, signal, progress() {} })
-    return { png: cuts[0].bytes, checks: cuts[0].checks }
+    return { png: cuts[0].bytes, checks: cuts[0].checks, projection: cuts[0].projection }
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

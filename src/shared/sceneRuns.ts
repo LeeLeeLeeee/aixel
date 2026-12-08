@@ -38,3 +38,9 @@ export interface SceneRunDetail {
 export interface SceneRunAccept {
   picks: { path: SceneRunPath; keep: 'ai' | 'mine' }[]
 }
+
+/**
+ * `sceneRender:preview(target, settingsHash)` in 01–03. `checks` are the cut's margin, depth and anchor checks as 04
+ * would report them; before 04 they are notices (e.g. 「위쪽 투명 여백을 침범합니다」).
+ */
+export type ScenePreviewReply = { ok: true; hash: string; checks: SceneCheck[] } | { ok: false; error: string }

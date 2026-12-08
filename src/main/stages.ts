@@ -214,9 +214,10 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
-  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number) => {
+  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number, onlyFromScene?: boolean) => {
     try {
-      return { ok: true, ...await probePixelGrid(target, version, await getStageRunOptions()) }
+      const grid = await probePixelGrid(target, version, await getStageRunOptions(), onlyFromScene === true)
+      return grid ? { ok: true, ...grid } : { ok: true, skipped: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

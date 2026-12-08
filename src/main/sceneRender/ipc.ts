@@ -2,25 +2,25 @@ import { app, ipcMain } from 'electron'
 import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../../shared/scene'
 import type { StageTarget } from '../../shared/stages'
 import { openAsset } from '../../core/asset'
-import { sha256 } from '../../core/hash'
 import { openLibrary } from '../../core/library'
 import { registerSceneWorkflow } from '../../core/methods/scene'
 import { sceneSettingsHash } from '../../core/methods/scene/document'
-import { readScenePreview, writeScenePreview } from '../../core/methods/scene/preview'
+import { renderScenePreview } from '../../core/methods/scene/previewRender'
 import { registerSceneRenderer } from '../../core/methods/scene/renderer'
 import { sceneRenderScript } from '../../core/methods/scene/renderRuns'
-import { renderOne } from '../../core/methods/scene/runTools'
 import { sceneRuns } from '../../core/methods/scene/runs'
 import { StageStore } from '../../core/stage'
-import { windowSceneRenderer } from './window'
+import type { ScenePreviewReply } from '../../shared/sceneRuns'
+import { installSceneRenderWindows, windowSceneRenderer } from './window'
 
 export function registerSceneRendering(): void {
   registerSceneRenderer(windowSceneRenderer)
   registerSceneWorkflow({ stageScript: sceneRenderScript, runs: sceneRuns })
-  const active = new Map<string, Promise<string>>()
+  installSceneRenderWindows()
+  const active = new Map<string, ReturnType<typeof renderScenePreview>>()
   const quit = new AbortController()
   app.on('before-quit', () => quit.abort())
-  ipcMain.handle('sceneRender:preview', async (_event, target: StageTarget, hash: string) => {
+  ipcMain.handle('sceneRender:preview', async (_event, target: StageTarget, hash: string): Promise<ScenePreviewReply> => {
     try {
       const { model, materials, camera } = SCENE_STAGES
       if (![model, materials, camera].some((stage) => stage === target.stageId) || !/^[a-f0-9]{64}$/.test(hash)) {
@@ -34,19 +34,12 @@ export function registerSceneRendering(): void {
       if (!doc || sceneSettingsHash(doc) !== hash) throw new Error('미리 볼 장면이 바뀌었습니다. 화면을 다시 열어 주세요.')
       const key = `${asset.blobs.dir}/${hash}`
       const pending = active.get(key)
-      if (pending) return { ok: true, hash: await pending }
-      const result = (async () => {
-        const cached = await readScenePreview(doc, asset.blobs)
-        if (cached) return sha256(cached)
-        const take = doc.takes.find(({ kind }) => kind === 'still')
-        if (!take) throw new Error('03에서 정지 그림 계획을 먼저 만들어 주세요.')
-        const { png } = await renderOne(doc, take, { direction: doc.camera.baseDirection, frame: 0 }, asset.blobs, quit.signal)
-        quit.signal.throwIfAborted()
-        return writeScenePreview(doc, asset.blobs, png)
-      })()
+      if (pending) return { ok: true, ...await pending }
+      // The render queue's window limit and time limits end a stuck render, so this entry never stays.
+      const result = renderScenePreview(asset, doc, quit.signal)
       active.set(key, result)
       try {
-        return { ok: true, hash: await result }
+        return { ok: true, ...await result }
       } finally {
         active.delete(key)
       }
