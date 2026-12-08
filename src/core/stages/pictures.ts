@@ -26,7 +26,10 @@ export function body(asset: AssetHandle, doc: PixelDocument): Promise<Rgba> {
   return renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
 }
 
-export function pngUrl(bytes: Uint8Array): string {
+export function pngUrl(bytes: Uint8Array): string
+export function pngUrl(bytes: Uint8Array | null): string | null
+export function pngUrl(bytes: Uint8Array | null): string | null {
+  if (bytes === null) return null
   return `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
 }
 

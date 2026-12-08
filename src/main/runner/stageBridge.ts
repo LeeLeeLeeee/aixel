@@ -2,7 +2,7 @@
 // pictures, Python stage scripts, and taking a result in. The runner only knows this shape; the stages module
 // is wired in one place (service.ts). `defaultBridge` works without it for stages that already have a draft
 // (04 손질, and 이유만/칠한 곳 redo on any stage with a draft).
-import type { RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
+import type { RunResult, RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
@@ -80,7 +80,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   runPixelStage?(prepared: P, runDir: string, options: ScriptOptions): Promise<S>
   /** Reads a script result back from its JSON (`<runDir>/result.json`) after an app restart. */
   parseScriptResult?(raw: unknown): S
-  scriptPreview?(prepared: P, result: MethodScriptResult): Promise<{beforePreview: string; afterPreview: string}>
+  scriptPreview?(prepared: P, result: MethodScriptResult): Promise<Pick<RunResult, 'beforePreview' | 'afterPreview'>>
   /** Takes a script result into the stage draft (checks the input version and the person's draft again). */
   acceptPixelStage?(prepared: P, result: S, runId: string, guard?: () => void): Promise<void>
   /**

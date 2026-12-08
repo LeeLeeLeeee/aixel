@@ -79,7 +79,7 @@ async function readSceneSource(file: string) {
   }
 }
 
-function defaultStill(): SceneTake {
+export function defaultStill(): SceneTake {
   return { id: 'still', kind: 'still', clip: null, frames: [{ takenAtMs: null, durationMs: 100 }], loop: false }
 }
 

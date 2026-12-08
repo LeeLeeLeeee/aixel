@@ -253,7 +253,7 @@ it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 04 렌더의 �
   await acceptPixelStage(prepared, result, 'scene-to-pixel')
   await confirm(asset, '02-pixel')
   const savedPixel = (await new StageStore<typeof result.document>(asset, '02-pixel').latestVersion())!
-  const pixels = decodePng(await pixelMethod.renderPreview(savedPixel.document, { blobs: asset.blobs })).data
+  const pixels = decodePng((await pixelMethod.renderPreview(savedPixel.document, { blobs: asset.blobs }))!).data
   expect(pixels.some((alpha, index) => index % 4 === 3 && alpha > 0)).toBe(true)
   expect(pixels.some((alpha, index) => index % 4 === 3 && alpha === 0)).toBe(true)
 })

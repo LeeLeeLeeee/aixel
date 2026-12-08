@@ -32,7 +32,10 @@ export async function chooseMethodUpstream(asset: AssetHandle, def: StageDef, in
     return
   }
   if (choice !== 'restart' || !def.copyInput) throw new Error('쓸 앞 판을 골라 스크립트를 실행해 주세요.')
-  await stage.replaceDraft(source.document, 'human', { inputs: [ref], startedFrom: ref }, draft)
+  const copied = getMethod(asset.meta.method).copyInput?.(source, draft.document) ?? { document: source.document }
+  await stage.replaceDraft(copied.document, 'human', {
+    inputs: [ref], startedFrom: ref, ...(copied.warnings?.length && { inputCopyWarnings: copied.warnings })
+  }, draft)
 }
 
 /** Human stages supplied by a method work with its document, preview and checks. */
@@ -68,9 +71,9 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
   }
   const blockers = checks.filter(({ level }) => level === 'block')
   const warnings = checks.filter(({ level }) => level === 'notice')
-  const picture = async (document: unknown) => {
+  const picture = async (document: unknown, id = def.id) => {
     try {
-      return pngUrl(await method.renderPreview(document, ctx))
+      return pngUrl(await method.renderPreview(document, { ...ctx, stage: { asset, id } }))
     } catch (error) {
       if (document === subject?.document && blockers.length) return null
       throw error
@@ -88,7 +91,7 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
   const script = def.runner === 'script' ? method.stageScript : undefined
   const scriptInputs = script && inputs[0] ? await Promise.all((await inputs[0].listVersions()).map(async (n) => {
     const version = await inputs[0].readVersion(n)
-    return { version: n, preview: await picture(version.document), panel: await script.panel?.(version.document, ctx) }
+    return { version: n, preview: await picture(version.document, version.stageId), panel: await script.panel?.(version.document, ctx) }
   })) : null
   return {
     assetId: asset.meta.assetId, def, state: upstream.length ? 'upstream-changed' :
@@ -99,7 +102,7 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null, exported: exportVersion !== null, exportVersion,
-        confirmNote: version.confirmNote, preview: await picture(version.document)
+        confirmNote: version.confirmNote, ...(version.outputChange && { outputChange: version.outputChange }), preview: await picture(version.document)
       }
     })),
     draft: draft && hash ? { documentHash: hash, matchesLatest: !changed, startedFrom: draft.origin?.startedFrom ?? null, changedCells: 0, preview: await picture(draft.document) } : null,
@@ -108,6 +111,8 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
       confirmed: versions.flatMap(({ version, candidateId }) => candidateId ? [{ version, candidateId }] : [])
     },
     proposals: [], activeRunId: null,
+    ...(subject && method.stageView?.(subject.document)),
+    ...(draft?.origin?.inputCopyWarnings && { inputCopyWarnings: draft.origin.inputCopyWarnings }),
     ...(scriptInputs ? { methodScript: { inputs: scriptInputs } } : {}),
     checks: subject ? {
       subject: draft ? { kind: 'draft' } : { kind: 'version', version: latest!.version },

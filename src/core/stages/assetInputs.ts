@@ -41,6 +41,20 @@ export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
   return { source, output: await method.output(version.document, { blobs: source.blobs, stage: { asset: source, id: ref.stageId } }) }
 }
 
+export async function assetInputOutputChange(asset: AssetHandle, used: InputRef, latest: InputRef) {
+  if (used.assetId !== latest.assetId || used.stageId !== latest.stageId) return
+  try {
+    const source = await openAsset(asset.lib, used.assetId)
+    const describe = getMethod(source.meta.method).outputChange
+    if (!describe || used.stageId !== await exportStageOf(source)) return
+    const stage = new StageStore(source, used.stageId)
+    const [before, after] = await Promise.all([stage.readVersion(used.version), stage.readVersion(latest.version)])
+    if (before.documentHash === used.hash && after.documentHash === latest.hash) return describe(before.document, after.document)
+  } catch {
+    // A missing old source version still leaves the ordinary upstream change visible.
+  }
+}
+
 export function choiceRef(choice: AssetInputChoice): AssetInputRef {
   return { ...choice.version, slot: choice.slot, ...(choice.pick ? { pick: choice.pick } : {}) }
 }

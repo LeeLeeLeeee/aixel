@@ -56,7 +56,7 @@ describe('pixel document', () => {
     expect(read.document).toEqual(doc)
 
     // Preview leaves out the reference; the rig part is drawn with its colour swap.
-    const preview = decodePng(await pixelMethod.renderPreview(read.document, { blobs: asset.blobs }))
+    const preview = decodePng((await pixelMethod.renderPreview(read.document, { blobs: asset.blobs }))!)
     expect(pixelAt(preview, 0, 0)).toBe(DARK)
     expect(pixelAt(preview, 1, 1)).toBeNull()
     expect(pixelAt(preview, 2, 1)).toBe('#f0c09a')

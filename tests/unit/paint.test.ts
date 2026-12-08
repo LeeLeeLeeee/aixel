@@ -61,7 +61,7 @@ describe('2D 그림 코어', () => {
     expect(await readdir(asset.blobs.dir)).toEqual(blobs)
     expect(await stage.readDraft()).toEqual(draft)
     image.data.fill(0, 4, 8)
-    const roundTrip = decodePng(await paintMethod.renderPreview(doc, { blobs: asset.blobs }))
+    const roundTrip = decodePng((await paintMethod.renderPreview(doc, { blobs: asset.blobs }))!)
     expect(Buffer.from(roundTrip.data).equals(Buffer.from(image.data))).toBe(true)
   })
 
