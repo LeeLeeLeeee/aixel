@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
-import type { OverlapCell, RigRunJob, RunLog, RunResult, RunTask, RunView } from '../../shared/runs'
+import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { CellPoint, InputVersionRef, StageGraph, StageResult, StageView } from '../../shared/stages'
+import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
@@ -226,6 +226,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
   const [confirmReason, setConfirmReason] = useState('')
+  const [logicalWidth, setLogicalWidth] = useState('')
+  const [logicalHeight, setLogicalHeight] = useState('')
+  const [grid, setGrid] = useState<{ version: number; result: PixelGridResult | null } | null>(null)
   const [tileCut, setTileCut] = useState<string | null>(null)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   const [hiddenParts, setHiddenParts] = useState('')
@@ -377,6 +380,42 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const inputVersion = pickInput ? form.inputVersion : null
   // A run on the draft names the input version the draft started from, not the newest one.
   const draftInput = stage.draft?.startedFrom && input && stage.def.inputs.includes(stage.draft.startedFrom.stageId) ? stage.draft.startedFrom.version : null
+  const pixelGrid = graph.method === 'pixel' && graph.kind === 'character' && stage.def.id === '02-pixel' &&
+    (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
+  const gridVersion = inputVersion ?? input?.versions.at(-1)
+  const gridResult = grid?.version === gridVersion ? grid?.result : undefined
+  const gridBusy = grid?.result === null
+  const logicalSize = pixelGrid && (logicalWidth || logicalHeight) ? { width: Number(logicalWidth), height: Number(logicalHeight) } : undefined
+  const logicalWhy = logicalSize && ![logicalSize.width, logicalSize.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)
+    ? `논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`
+    : logicalSize && gridResult?.ok && (logicalSize.width > gridResult.source.width || logicalSize.height > gridResult.source.height)
+      ? '논리 크기를 원본 PNG 이하로 적어 주세요.' : null
+  const probeGrid = async (): Promise<void> => {
+    if (!gridVersion || gridBusy) return
+    setGrid({ version: gridVersion, result: null })
+    try {
+      const result = await window.aixelStages.probePixelGrid(target, gridVersion)
+      setGrid({ version: gridVersion, result })
+    } catch (error) {
+      setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+  const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
+    : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
+    : gridResult?.ok ? gridResult.found
+      ? `v${gridVersion}에서 ${gridResult.logical.width}×${gridResult.logical.height}칸 격자를 찾았습니다.`
+      : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridResult.source.width}×${gridResult.source.height}px를 줄일 논리 크기를 적을 수 있습니다.`
+    : gridResult ? gridResult.error : '칸을 복원하기 어렵다면 가로·세로를 직접 적어 줄일 수 있습니다.'
+  const gridPick = pixelGrid ? <div className="pixel-grid-options">
+    <div>
+      <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid()}>시안 격자 검사</button>
+      <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
+        placeholder="자동" onChange={(event) => setLogicalWidth(event.target.value)} /></label>
+      <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}
+        placeholder="자동" onChange={(event) => setLogicalHeight(event.target.value)} /></label>
+    </div>
+    <p className="hint" aria-live="polite">{gridText}</p>
+  </div> : null
   const inputText = input ? `${input.label} v${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
@@ -385,7 +424,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
   const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
-  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
     // A second press before the run shows up must not register a second run.
     if (sending.current || (scriptInput === undefined ? sendWhy : p.busy || going || waiting)) return
@@ -394,7 +433,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     try {
       if (worker.type === 'cli') saveTool(worker.choice.tool)
       const started = await window.aixelRuns.startRun({
-        target, task: requested, worker, seenDraftHash: stage.draft?.documentHash ?? null,
+        target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
+        worker, seenDraftHash: stage.draft?.documentHash ?? null,
         ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
@@ -916,9 +956,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
     </section>
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     return (
       <>

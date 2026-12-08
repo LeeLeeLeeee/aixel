@@ -118,7 +118,14 @@ async function comparisonContext(asset: AssetHandle, view: RunView, dir: string,
     }
     return current === documentHash(draft.document) ? edits : null
   }
-  return { ...ctx, scope: record.scope, completion: record.completion, mineEdits: await mineEdits() }
+  let blockedWhy: string | undefined
+  try {
+    await verifyMethodInputs(asset, view.target.stageId, record)
+    if (hashJson(draft.origin ?? null) !== snapshot?.origin) throw new Error('작업본에 쓰인 입력 판이 바뀌었습니다. 다시 요청해 주세요.')
+  } catch (error) {
+    blockedWhy = error instanceof Error ? error.message : String(error)
+  }
+  return { ...ctx, scope: record.scope, completion: record.completion, mineEdits: await mineEdits(), blockedWhy }
 }
 
 async function baseDocument(asset: AssetHandle, view: RunView, record: MethodRecord, aiStage: StageStore) {

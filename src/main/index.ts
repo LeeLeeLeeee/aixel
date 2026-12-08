@@ -5,6 +5,7 @@ import { registerBuiltinMethods } from '../core/methods'
 import { IPC } from '../shared/api'
 import { currentLibrary, pickLibrary } from './library'
 import { startAiServer, stopAiServer } from './aiServer'
+import { registerSceneRendering } from './sceneRender/ipc'
 
 // App icon for the dev run (no packaging yet): window icon and macOS Dock.
 const appIcon = join(app.getAppPath(), 'resources', 'icon.png')
@@ -46,6 +47,7 @@ function createWindow(): BrowserWindow {
 
 void app.whenReady().then(() => {
   registerBuiltinMethods()
+  registerSceneRendering()
   if (process.platform === 'darwin') app.dock?.setIcon(appIcon)
   ipcMain.handle(IPC.currentLibrary, () => currentLibrary())
   ipcMain.handle(IPC.openLibrary, (event) => {

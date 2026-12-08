@@ -54,9 +54,12 @@ export interface RunTarget {
  * - `check`: read only; the run looks and answers in words (e.g. a second model's look), no AI draft is made.
  * - `method`: the asset's drawing method validates the payload and prepares the run.
  */
+export interface PixelLogicalSize { width: number; height: number }
+export const PIXEL_LOGICAL_SIZE_MAX = 2048
+
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number } }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize }
   | { kind: 'check'; question: string }
   | MethodRunTask
 

@@ -13,6 +13,7 @@ import {
   acceptFreshDocument, acceptPixelStage, addDirections, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
+import { probePixelGrid } from '../../src/core/stages/runs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../src/shared/rig'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -376,6 +377,24 @@ with open('checks.json', 'w') as report:
     const fixed = await prepareStageRun(setup(sizedTarget(PIXEL), null), { pythonPath })
     await expect(runPixelStage(fixed, await tempDir())).rejects.toThrow('원인 [size]')
     await expect(createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, size: { width: 64, height: 40, characterHeight: 48 } })).rejects.toThrow('2칸 이상')
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('확정한 시안의 격자를 미리 검사하고 직접 정한 논리 크기로 줄인다', async () => {
+    const { target } = await newCharacter()
+    await makeDesign(target(DESIGN))
+    const stage = target(PIXEL)
+    const probe = await probePixelGrid(stage, 1, { pythonPath })
+    expect(probe).toMatchObject({
+      found: expect.any(Boolean), source: { width: 80, height: 96 }, logical: { width: expect.any(Number), height: expect.any(Number) }
+    })
+    await expect(probePixelGrid(stage, 2, { pythonPath })).rejects.toThrow('01 확정 판')
+    const direct = (width: number) => prepareStageRun(
+      setup(stage, null, { kind: 'stage', logicalSize: { width, height: 48 } }), { pythonPath }
+    )
+    const result = await runPixelStage(await direct(40), await tempDir())
+    expect(result.checks.find(({ id }) => id === 'height')?.amount).toBe('38칸')
+    await expect(runPixelStage(await direct(81), await tempDir())).rejects.toThrow('원인 [size]')
+    await expect(direct(0)).rejects.toThrow('논리')
   }, 25_000)
 
   it.skipIf(!pythonPath)('03은 둘레와 색이 다른 칸에 정리 제안을 내고 검사 줄이 그 제안을 가리킨다', async () => {

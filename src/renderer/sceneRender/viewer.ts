@@ -23,6 +23,12 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
   const key = new DirectionalLight()
   scene.add(root, ambient, key)
   const target = new WebGLRenderTarget(1, 1, { colorSpace: SRGBColorSpace, samples: Math.min(4, renderer.capabilities.maxSamples) })
+  const gl = renderer.getContext()
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  const context = {
+    webglRenderer: String(gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)),
+    pixelRatio: 1 as const, antialiasSamples: target.samples
+  }
   let gltf: GLTF | undefined
   let doc: SceneDocument
   let mixer: AnimationMixer | undefined
@@ -193,7 +199,7 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
   }
 
   return {
-    load, update, capture,
+    load, update, capture, context,
     drawLive(take: SceneTake, frame: number, camera: Camera, width: number, height: number) {
       pose(take, frame)
       renderer.setSize(width, height, false)

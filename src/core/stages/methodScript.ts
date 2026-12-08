@@ -16,6 +16,7 @@ interface StoredMethodScript {
   inputs: [InputRef]
   latestAtStart: InputRef
   payload: unknown
+  inputVersion?: number
   resourceRoot: string
   pythonPath?: string
 }
@@ -43,7 +44,7 @@ export async function prepareMethodScript(request: RunStartRequest, options: Pre
   const method = getMethod(asset.meta.method)
   if (!method.stageScript) return null
   const def = method.graph?.(asset).stages.find(({ id }) => id === target.stageId)
-  if (request.worker.job !== 'script' || def?.runner !== 'script' || def.inputs.length !== 1) throw new Error('이 단계에는 그림 스크립트를 실행할 수 없습니다.')
+  if (request.worker.job !== (method.stageScript.job ?? 'script') || def?.runner !== 'script' || def.inputs.length !== 1) throw new Error('이 단계에는 그림 스크립트를 실행할 수 없습니다.')
   if (task.kind !== 'method' && task.kind !== 'stage' && (task.kind !== 'redo' || task.redo.kind !== 'restart')) {
     throw new Error('쓸 앞 판을 골라 그림을 다시 만들어 주세요.')
   }
@@ -57,9 +58,14 @@ export async function prepareMethodScript(request: RunStartRequest, options: Pre
     if ((stageDraft ? documentHash(stageDraft.document) : null) !== request.seenDraftHash) {
       throw new Error('작업본이 바뀌었습니다. 화면을 새로 보고 다시 실행해 주세요.')
     }
+    const input = pin(asset, source)
+    const inputVersion = request.inputVersion
     return {
-      methodScript: true, method: method.id, target, task, stageDraft, inputs: [pin(asset, source)], latestAtStart: pin(asset, latest),
-      payload: method.stageScript!.prepare(def.id, task.kind === 'method' ? task.payload : undefined),
+      methodScript: true, method: method.id, target, task, stageDraft, inputs: [input], latestAtStart: pin(asset, latest),
+      payload: method.stageScript!.prepare(def.id, task.kind === 'method' ? task.payload : undefined, {
+        input, stageDraft, inputVersion, explicitTask: task.kind === 'method'
+      }),
+      inputVersion,
       resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath,
       asset, draft: null, aiDraft: null, prompt: ''
     }
@@ -81,7 +87,9 @@ export async function restoreMethodScript(raw: StoredMethodScript): Promise<Prep
     throw new Error('이 실행에 저장된 그림 방식이나 입력 판이 다릅니다.')
   }
   const stageDraft = raw.stageDraft && { ...raw.stageDraft, document: method.parseDocument(raw.stageDraft.document) }
-  const payload = method.stageScript.prepare(raw.target.stageId, raw.payload)
+  const payload = method.stageScript.prepare(raw.target.stageId, raw.payload, {
+    input: source, stageDraft, inputVersion: raw.inputVersion, explicitTask: raw.task.kind === 'method'
+  })
   return { ...raw, payload, stageDraft, asset, prompt: '', aiDraft: null, draft: null }
 }
 
@@ -103,7 +111,8 @@ export async function runMethodScript(p: PreparedMethodScript, directory: string
   const method = getMethod(p.method)
   const document = await method.stageScript!.run(await inputDocument(p, true), p.payload, {
     ...options, blobs: p.asset.blobs, stage: { asset: p.asset, id: p.target.stageId },
-    directory, resourceRoot: p.resourceRoot, pythonPath: p.pythonPath
+    directory, resourceRoot: p.resourceRoot, pythonPath: p.pythonPath,
+    input: p.inputs[0], stageDraft: p.stageDraft, inputVersion: p.inputVersion, explicitTask: p.task.kind === 'method'
   })
   options.signal.throwIfAborted()
   await inputDocument(p, true)
@@ -125,7 +134,7 @@ export async function acceptMethodScript(p: PreparedMethodScript, result: Method
     await inputDocument(p, true)
     const [ref] = p.inputs
     const stage = new StageStore(p.asset, p.target.stageId)
-    await stage.replaceDraft(result.document, `run:${runId}`, {
+    await stage.replaceDraft(getMethod(p.method).parseDocument(result.document), `run:${runId}`, {
       inputs: p.inputs, startedFrom: ref, runId,
       ...(ref.version < p.latestAtStart.version ? { kept: [p.latestAtStart] } : {})
     }, p.stageDraft, guard)
