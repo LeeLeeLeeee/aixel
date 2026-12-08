@@ -151,6 +151,17 @@ describe('M7a 일괄 이전 입구', () => {
     expect((await readHold(libraryPaths.asset(lib.root, ID)))?.state).toBe('prepared')
   })
 
+  it('보류 뒤 확정 판이 그대로면 고르지 않아도 다시 준비하고 비교합니다', async () => {
+    const lib = await tempLibrary()
+    const game = await gameCopy()
+    const req = request(lib, game, await surveyed(lib, game), 'pup', ID)
+    const prepared = value(await prepare(req))
+    value(await release({ ...req, outcome: 'deferred' }))
+    const again = value(await prepare({ ...req, recheck: { entryId: 'pup' } }))
+    expect(again.heads).toEqual(prepared.heads)
+    expect(value(await compare({ ...req, prepared: again })).results.every(({ result }) => result === 'same')).toBe(true)
+  })
+
   it('다른 계획이 예약한 에셋은 조사에서 target-conflict로 둡니다', async () => {
     const lib = await tempLibrary()
     const game = await gameCopy()

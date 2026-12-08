@@ -70,6 +70,7 @@ aixel은 `meta.json`의 `migration`으로 이전 중인 에셋을 압니다. 게
 - `migration`이 있는 동안 aixel은 그 에셋의 내보내기를 거절합니다. 비교용 묶음이 예약 번호를 쓰므로, 그사이 다른 내용이 같은 번호로 나가지 않게 하려는 것입니다.
 - `state`가 `preparing`이나 `prepared`이면 편집, 실행, 확정도 거절합니다. 화면과 CLI는 「게임 사본 <sourceRoot>에서 이전 중입니다(계획 <planId>)」를 까닭으로 보입니다.
 - 항목이 보류되면 game-workbench가 `release`(`deferred`)를 부릅니다. 그러면 `state`가 `deferred`가 되어 사람이 aixel에서 준비본을 손질할 수 있습니다. 내보내기는 계속 막힙니다.
+- 준비를 마칠 때 aixel은 그때의 확정 판을 `migration.heads`에 적습니다. 보류 뒤 「다시 조사」에서 확정 판이 `heads`와 같으면 준비본을 고르지 않아도 그대로 다시 비교합니다. 판이 달라졌으면 `prepared-changed`로 보류하고 고를 판을 묻습니다. `heads`가 없는 옛 기록도 판을 묻습니다.
 - 사람이 그 항목의 이전을 그만두면 game-workbench가 `release`(`abandoned`)를 부릅니다. 기록은 지워지고 에셋은 보통 에셋으로 남습니다. 예약한 번호는 쓰지 않은 채로 넘어갑니다.
 - 정리(5절)는 `migration`이 있는 에셋과 그 비교용 묶음을 건드리지 않습니다.
 

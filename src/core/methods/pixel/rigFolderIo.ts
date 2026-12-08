@@ -385,7 +385,7 @@ export async function variantToShape(
   ctx: MethodContext
 ): Promise<RigShape> {
   const what = `${variant.part}.${variant.variant}`
-  if (!variant.rows) throw new Error(`${what}: 칸 줄이 없습니다(복제 모양은 resolveCopies로 먼저 풉니다)`)
+  if (!variant.rows) throw new Error(`${partLabel(variant.part)}의 모양 ${variant.variant}: 칸 줄(rows)도 복제할 모양(from)도 없습니다`)
   const image = rowsToImage(variant.rows, colors, what)
   const anchors: Record<string, Point> = {}
   for (const [attach, at] of Object.entries(variant.anchors ?? {})) anchors[childByAttach.get(attach) ?? attach] = pt(at)
@@ -401,26 +401,39 @@ export async function variantToShape(
 }
 
 /**
- * Copies (`from`) become plain variants: the source's rows (sources with rows first, as partrig builds them), its
- * `ref` and `anchors` when the copy has none, then `remap` by colour meaning. Rows a copy also carries must match.
+ * A `remap` colour as a symbol, the way partrig reads it: a symbol itself, `.`, a meaning (`stone.2`, `outline`)
+ * or a `#rrggbb` colour (`colors` gives each symbol's colour).
  */
-export function resolveCopies(variants: PartrigVariantJson[], symbols: Record<string, string>): PartrigVariantJson[] {
-  const symbolOf = new Map(Object.entries(symbols).map(([symbol, meaning]) => [meaning, symbol]))
+function remapSymbol(ref: string, symbols: Record<string, string>, colors?: Record<string, string | null>): string | null {
+  if (ref === '.' || Object.hasOwn(symbols, ref)) return ref
+  const byMeaning = Object.entries(symbols).find(([, meaning]) => meaning === ref)
+  if (byMeaning) return byMeaning[0]
+  if (!isHexColor(ref)) return null
+  const lower = ref.toLowerCase()
+  return Object.entries(symbols).find(([symbol, meaning]) => meaning.toLowerCase() === lower || colors?.[symbol]?.toLowerCase() === lower)?.[0] ?? null
+}
+
+/**
+ * Copies (`from`) become plain variants, in the order partrig builds them: every variant with rows, then the copies
+ * in file order (a copy may copy an earlier copy). A copy takes the source's rows, its `ref` and `anchors` when the
+ * copy has none, then `remap`. Rows a copy also carries must match.
+ */
+export function resolveCopies(variants: PartrigVariantJson[], symbols: Record<string, string>, colors?: Record<string, string | null>): PartrigVariantJson[] {
   const done = new Map<string, PartrigVariantJson>()
   for (const v of variants) {
     if (!v.from) done.set(shapeIdFor(v.part, v.variant), v)
   }
   for (const v of variants) {
     if (!v.from) continue
-    const what = `${v.part}.${v.variant}`
+    const what = `${partLabel(v.part)}의 모양 ${v.variant}`
     const dot = v.from.lastIndexOf('.')
     const source = done.get(dot < 0 ? shapeIdFor(v.part, v.from) : v.from)
     if (!source?.rows) throw new Error(`${what}: 복제할 모양 ${v.from}가 앞에 없습니다`)
     const map = new Map<string, string>()
     for (const entry of v.remap ?? []) {
-      const from = symbolOf.get(entry.from)
-      const to = symbolOf.get(entry.to)
-      if (!from || !to) throw new Error(`${what}: 색 바꾸기 ${entry.from} → ${entry.to}의 기호가 없습니다`)
+      const from = remapSymbol(entry.from, symbols, colors)
+      const to = remapSymbol(entry.to, symbols, colors)
+      if (!from || !to) throw new Error(`${what}: 색 바꾸기 ${entry.from} → ${entry.to}의 ${from ? entry.to : entry.from}가 parts.json 기호 표에 없습니다`)
       map.set(from, to)
     }
     const rows = source.rows.map((row) => [...row].map((c) => map.get(c) ?? c).join(''))
@@ -467,7 +480,7 @@ export async function readPartrig(
   const symbolColors = partrigSymbolColors(partsJson.symbols, rampsByName, folder.colors?.outline ?? null)
   const order = [...partsJson.layers].sort((a, b) => a.layer - b.layer)
   const shapes: RigShape[] = []
-  for (const variant of resolveCopies(folder.variants, partsJson.symbols)) {
+  for (const variant of resolveCopies(folder.variants, partsJson.symbols, symbolColors)) {
     const children = new Map(order.filter(({ parent }) => parent === variant.part).map((l) => [l.attach ?? l.part, l.part]))
     shapes.push(await variantToShape(variant, symbolColors, children, ctx))
   }
@@ -488,7 +501,8 @@ export async function readPartrig(
     })
     if (ids.length === 0) continue
     const direction = TAG_DIRECTIONS.find((d) => d === motion.direction) ?? 'forward'
-    tags.push({ name: motion.tag, from: ids[0], to: ids[ids.length - 1], direction, repeat: motion.repeat })
+    // Old partrig motions leave out direction and repeat: forward, looping (repeat 0), as partrig itself builds them.
+    tags.push({ name: motion.tag, from: ids[0], to: ids[ids.length - 1], direction, repeat: motion.repeat ?? 0 })
   }
   const anchorOf = (partId: string, baseShape: string): Point => {
     const shapeById = new Map(shapes.map((s) => [s.id, s]))

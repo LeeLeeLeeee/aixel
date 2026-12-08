@@ -581,7 +581,10 @@ async function prepareLocked(lib: Library, request: MigrationPrepareRequest, opt
     // A confirmed write may already hold a stage lock. Let it finish before checking the chosen heads and freezing edits.
     const snapshot = await withAssetStageLocks(dir, async () => {
       const heads = await headsOf(asset)
-      if (chosen ? !sameHeads(chosen, heads) : hold.state === 'deferred') {
+      // After a deferral a person may have changed the prepared asset; with the very versions of the last prepare
+      // nothing changed, and the recheck compares again without asking which versions to use.
+      const unchanged = hold.heads !== undefined && sameHeads(hold.heads, heads)
+      if (chosen ? !sameHeads(chosen, heads) : hold.state === 'deferred' && !unchanged) {
         if (chosen && hold.state === 'preparing') await writeHold(dir, { ...hold, state: 'deferred' })
         return { heads, allowed: false }
       }
@@ -656,7 +659,7 @@ async function finishPrepare(asset: AssetHandle, hold: MigrationHold, heads: Mig
       await writeHold(asset.dir, { ...hold, state: 'deferred' })
       return changedHeads(current)
     }
-    if (hold.state !== 'prepared') await writeHold(asset.dir, { ...hold, state: 'prepared' })
+    if (hold.state !== 'prepared' || !hold.heads || !sameHeads(hold.heads, heads)) await writeHold(asset.dir, { ...hold, state: 'prepared', heads })
     return ok(await prepared(asset, heads, registered))
   })
 }

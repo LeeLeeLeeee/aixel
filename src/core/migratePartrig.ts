@@ -38,6 +38,18 @@ async function records<T>(folder: string, skip?: string): Promise<T[]> {
   return Promise.all(names.map(({ name }) => json<T>(join(folder, name))))
 }
 
+/**
+ * The variant files parts.json lists, in its layer order (as partrig reads them): `parts/<part>.<variant>.json`.
+ * Other JSON files in parts/ (a saved tool answer, say) are not variants. A file may leave out `part` and `variant`.
+ */
+async function partrigVariants(partsDir: string, parts: PartrigFolder['parts']): Promise<PartrigFolder['variants']> {
+  return Promise.all(parts.layers.flatMap((layer) => layer.variants.map(async (variant) => {
+    const file = join(partsDir, `${layer.part}.${variant}.json`)
+    if (!(await exists(file))) throw new Error(`parts.json에 적힌 모양 파일이 없습니다: parts/${layer.part}.${variant}.json`)
+    return { ...await json<PartrigFolder['variants'][number]>(file), part: layer.part, variant }
+  })))
+}
+
 async function readSetup(folder: string, supplied: string | undefined) {
   const path = supplied ? resolve(supplied) : join(folder, 'rig.json')
   if (!(await exists(path))) {
@@ -172,7 +184,7 @@ export async function buildPartrig(lib: Library, source: PartrigSource, reserved
   const [palette, colors, variants, motions, setup, profile] = await Promise.all([
     dataPath(root, parts.palette).then(readPaletteFile),
     parts.colors ? dataPath(root, parts.colors).then(json<PartrigFolder['colors']>) : Promise.resolve(null),
-    records<PartrigFolder['variants'][number]>(partsDir, 'parts.json'),
+    partrigVariants(partsDir, parts),
     records<PartrigMotionJson>(join(folder, 'motions')),
     readSetup(folder, rigPath),
     migrationProfile(lib, gameId)

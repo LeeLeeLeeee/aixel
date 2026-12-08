@@ -170,6 +170,9 @@ export interface MigrationHold {
   heldAt: string
   /** Reserved at the first prepare by raising `lastExportVersion`. The comparison bundle and its publication use it. */
   exportVersion: number
+  /** The confirmed versions the last finished prepare saw. A recheck after a deferral goes on without a pick when the
+   * asset still has exactly these; holds written before this field ask for the pick. */
+  heads?: MigrationPreparedHead[]
 }
 
 export type MigrationRegistration =

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { MigrationHold } from '../shared/migration'
+import type { MigrationHold, MigrationPreparedHead } from '../shared/migration'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asInt, asRecord, asString } from './json'
 
@@ -15,8 +15,18 @@ export function parseMigrationHold(value: unknown): MigrationHold {
     ...(raw.registeredDir === undefined ? {} : { registeredDir: asString(raw.registeredDir, 'migration.registeredDir') }),
     state,
     heldAt: asString(raw.heldAt, 'migration.heldAt'),
-    exportVersion: asInt(raw.exportVersion, 'migration.exportVersion', 1)
+    exportVersion: asInt(raw.exportVersion, 'migration.exportVersion', 1),
+    ...(raw.heads === undefined ? {} : { heads: parseHeads(raw.heads) })
   }
+}
+
+function parseHeads(value: unknown): MigrationPreparedHead[] {
+  if (!Array.isArray(value)) throw new Error('meta.json migration.heads: 배열이 아닙니다')
+  return value.map((item, i) => {
+    const head = asRecord(item, `migration.heads[${i}]`)
+    if (head.state !== 'confirmed') throw new Error(`meta.json migration.heads[${i}].state: 확정 판만 적습니다`)
+    return { state: 'confirmed', stageId: asString(head.stageId, `migration.heads[${i}].stageId`), version: asInt(head.version, `migration.heads[${i}].version`, 1) }
+  })
 }
 
 const metaPath = (assetDir: string): string => join(assetDir, 'meta.json')

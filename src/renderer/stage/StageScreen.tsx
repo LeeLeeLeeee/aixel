@@ -628,6 +628,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const isLatest = latest !== null &&
     (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
   const sameAsLatest = stage.state === 'confirmed' && isLatest
+  // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
+  // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
+  const autoChecked = useRef(new Set<string>())
+  const autoCheck = (partsStage || stage.def.id === RIG_STAGES[0]) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
+    checkRun?.state !== 'failed' && stage.draft ? stage.draft.documentHash : null
+  useEffect(() => {
+    if (!autoCheck || autoChecked.current.has(autoCheck)) return
+    autoChecked.current.add(autoCheck)
+    void runCheck()
+  }, [autoCheck])
   const chip = stageChip(stage, run, stages)
   const titleLine = (() => {
     if (stage.def.candidates) {
