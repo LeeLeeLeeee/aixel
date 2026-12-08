@@ -1,0 +1,18 @@
+import { RIG_STAGES, RIG_STAGE_LABELS } from '../../shared/rig'
+import type { StageView } from '../../shared/stages'
+
+export function ModelNextActions({ parts, onStage, onMotions }: {
+  parts: StageView | undefined
+  onStage: (stageId: string) => void
+  onMotions: () => void
+}): React.JSX.Element {
+  return (
+    <div className="sc-actions" role="group" aria-label="모형 확정 다음 단계">
+      {parts && parts.versions.length > 0 && parts.state !== 'upstream-changed' ? (
+        <button type="button" className="btn btn-sm" onClick={onMotions}>동작</button>
+      ) : RIG_STAGES.map((stageId) => (
+        <button type="button" className="btn btn-sm" key={stageId} onClick={() => onStage(stageId)}>{RIG_STAGE_LABELS[stageId]}</button>
+      ))}
+    </div>
+  )
+}

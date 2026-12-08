@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { KeyRing } from '../../src/core/ai/keys'
@@ -109,6 +109,7 @@ afterEach(async () => {
   await Promise.all(servers.map((s) => s.close()))
   servers = []
   delete process.env.FAKE_PLAN
+  vi.unstubAllEnvs()
 })
 
 async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: RunView[] }> {
@@ -238,6 +239,47 @@ describe('runner: one run, one AI draft', () => {
     expect(ended?.failure?.reason).toContain('끝 코드 3')
     expect(await openAiDraft(s.stage.asset, '04-touch', started.run.runId).hasDraft()).toBe(false)
     expect(await cell(s.stage, 0, 0)).toBeNull()
+  })
+
+  it('retries a login failure with the original request and refuses duplicate retries', async () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', undefined)
+    const s = await setup()
+    const requests: RunStartRequest[] = []
+    const { runner } = await makeRunner({ bridge: { ...defaultBridge, prepare: (req) => {
+      requests.push(req)
+      return defaultBridge.prepare(req)
+    } } })
+    process.env.FAKE_PLAN = JSON.stringify({ loginRequired: true })
+    const original = request(s, 'claude', await hashOf(s.stage))
+    const started = await runner.start(original)
+    if (!started.ok) throw new Error(started.error)
+    const failed = await runner.settled(started.run.runId)
+    expect(failed).toMatchObject({ state: 'failed' })
+    expect(failed).not.toHaveProperty('accountOverride')
+    expect(failed?.failure?.detail).toContain('Not logged in')
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
+    const [retry, duplicate] = await Promise.all([runner.retry(started.run.runId), runner.retry(started.run.runId)])
+    if (!retry.ok) throw new Error(retry.error)
+    await runner.settled(retry.run.runId)
+    expect(duplicate.ok).toBe(false)
+    expect(requests).toEqual([requests[0], requests[0]])
+    expect(await runner.retry(started.run.runId)).toMatchObject({ ok: false })
+  })
+
+  it.each(['inherited', 'selected'])('records the Claude config directory when the account is %s', async (source) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    const account = join(await tempDir(), 'claude-override')
+    vi.stubEnv('CLAUDE_CONFIG_DIR', source === 'selected' ? join(await tempDir(), 'inherited') : account)
+    process.env.FAKE_PLAN = JSON.stringify({ loginRequired: true, expectedAccount: account })
+    const original = request(s, 'claude', await hashOf(s.stage))
+    const started = await runner.start({
+      ...original,
+      worker: { type: 'cli', choice: { tool: 'claude', account: source === 'selected' ? account : null, model: null, effort: null } }
+    })
+    if (!started.ok) throw new Error(started.error)
+    const failed = await runner.settled(started.run.runId)
+    expect(failed).toMatchObject({ state: 'failed', accountOverride: account, failure: { detail: expect.stringContaining('Not logged in') } })
   })
 
   it('numbers runs per library and closes runs an earlier app session left going', async () => {

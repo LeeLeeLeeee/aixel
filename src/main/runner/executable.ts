@@ -110,7 +110,7 @@ export async function toolEnv(executable: string, base: NodeJS.ProcessEnv = proc
 // ---------- accounts ----------
 
 /** Where each CLI keeps an account; a second account is a sibling folder (`~/.claude-b`, `~/.codex-b`). */
-const ACCOUNT_ENV: Partial<Record<RunTool, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' }
+export const ACCOUNT_ENV: Partial<Record<RunTool, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' }
 
 export interface ToolAccount {
   /** The folder name without the dot, or the absolute path of a custom folder. */

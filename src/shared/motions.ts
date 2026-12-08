@@ -1,6 +1,6 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { MannequinTemplateId } from './mannequin'
-import type { RigMotionPlan, RigPose } from './rig'
+import type { Direction, RigMotionPlan, RigPose } from './rig'
 import type { StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
@@ -139,6 +139,9 @@ export interface MotionSummary {
   name: string
   version: number | null
   upstreamChanged: boolean
+  sourceVersion: number
+  /** A direction’s motion refers to the base direction by name (of). */
+  direction?: { dir: Direction; of: string }
 }
 
 export interface MotionList {
@@ -187,7 +190,6 @@ export interface PoseOverride extends PoseReview {
 export interface MotionView extends MotionSummary {
   request: MotionRequest
   plan: MotionPlan
-  sourceVersion: number
   reference: string
   latestSourceVersion: number
   selectedSourceVersion: number
@@ -204,8 +206,6 @@ export interface MotionView extends MotionSummary {
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
   poseOverrides?: PoseOverride[]
-  /** M10f: a direction's motion: `of` is the base direction's motion it turns. */
-  direction?: { dir: string; of: string }
   /** Made from a library motion (M10d). */
   model?: {
     motionId: string

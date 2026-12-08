@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { Vector3 } from 'three'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -71,6 +71,10 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       biped = basename(source)
     } else biped = await withTouch(lib, '두발 시험', 'biped', false, figure())
     const quad = await withTouch(lib, '생쥐 그림 네발', 'quadruped', true, await readFile(MOUSE))
+    const quarter = await openAsset(lib, quad)
+    quarter.meta.directionSet = 'quarter'
+    quarter.meta.directionParts = ['ne', 'sw', 'nw']
+    await saveAssetMeta(quarter)
     const side = await withTouch(lib, '옆모습 64', 'biped', true, figure())
 
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -103,9 +107,11 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await page.locator('.strip-box[title="모형"]').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await shot(page, '01-stage-model-added')
-      await button('직접 고치기').click()
+      await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
       await expect(page.locator('.mq-check').first()).toBeVisible()
+      await expect(button('04에 맞추기')).toBeInViewport()
+      await expect(page.locator('#mq-fit-help')).toHaveText('04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.')
       await shot(page, '02-editor-opened')
 
       // Nothing moves when a part is picked.
@@ -256,16 +262,33 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       const kept = await savedFit(lib, biped)
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      const next = page.getByRole('group', { name: '모형 확정 다음 단계' })
+      await expect(next.getByRole('button', { name: '05 관절' })).toBeVisible()
+      await expect(next.getByRole('button', { name: '06 부위' })).toBeVisible()
       await shot(page, '08-confirmed')
       await savePngs('biped')
       await button('단계 보기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
-      await button('직접 고치기').click()
+      await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
-      await expect(page.locator('.mq-row', { hasText: '굽히기' }).locator('input')).toHaveValue(String(kept.rest['leg_l_lo.bend']))
+      await expect(bend).toHaveValue(String(kept.rest['leg_l_lo.bend']))
       const version = await new StageStore<PixelDocument>(await openAsset(lib, biped), MANNEQUIN_STAGE).latestVersion()
       expect(mannequinLayer(version!.document)!.layer.mannequin).toEqual(kept)
       await shot(page, '09-reopened')
+
+      const headerButtons = ['단계 보기', '04에 맞추기', '판 확정'].map(button)
+      const positions = () => Promise.all(headerButtons.map((item) => item.boundingBox()))
+      for (const width of [1440, 900]) {
+        await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
+        await expect(next).toBeVisible()
+        const before = await positions()
+        await bend.fill(kept.rest['leg_l_lo.bend'] === 40 ? '35' : '40')
+        await bend.press('Enter')
+        await expect(next).toBeHidden()
+        await expect.poll(positions).toEqual(before)
+        await button('되돌리기').click()
+        await expect(next).toBeVisible()
+      }
 
       // 900px 창: no sideways scroll, the fields and 판 확정 stay on screen.
       await page.setViewportSize({ width: 900, height: 720 })
@@ -284,8 +307,19 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       // 네발: the mouse picture with the stage chosen at creation.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await button('생쥐 그림 네발').click()
+      for (const width of [1440, 900]) {
+        await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
+        for (const direction of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
+          const strip = page.locator(`.strip-box[title="08 부위(${direction})"] .strong`)
+          const name = strip.locator('.strip-direction-name')
+          await expect(name).toHaveText(`08 ${direction}`)
+          const [labelBox, stripBox] = await Promise.all([name.boundingBox(), strip.boundingBox()])
+          expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(stripBox!.x + stripBox!.width)
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
       await page.locator('.strip-box[title="모형"]').click()
-      await button('직접 고치기').click()
+      await button('모형 맞추기').click()
       await expect(page.locator('.mq-parts')).toContainText('꼬리')
       await button('04 방향').click()
       await shot(page, '10-quadruped-opened')
@@ -308,7 +342,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await button('옆모습 64').click()
       await page.locator('.strip-box[title="모형"]').click()
-      await button('직접 고치기').click()
+      await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       await page.locator('.sc-field', { hasText: '바라보는 쪽' }).locator('select').selectOption('e')
       await expect.poll(async () => (await savedFit(lib, side)).view.azimuth).toBe(270)
@@ -343,7 +377,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect(restart).toContainText('「04에 맞추기」로 다시 맞춥니다')
       await shot(page, '13-restart-offered')
       await restart.click()
-      await button('직접 고치기').click()
+      await button('모형 맞추기').click()
       await expect(page.locator('.mq-check').first()).toBeVisible()
       expect(await savedFit(lib, side)).toEqual(before)
       await shot(page, '14-restart-opened')

@@ -9,12 +9,14 @@ import {
 import { clampRootMove, clampShift, editWords, fitEdits, opaqueBox, ringValue } from '../../shared/mannequinHandles'
 import { angleFrame, fitToBox, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
+import { RIG_STAGES } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import { ModelNextActions } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
@@ -49,11 +51,14 @@ interface DragStart {
   standIn: Vector3
 }
 
-export function MannequinEditor({ target: given, onBack, onStage }: MethodEditorProps): React.JSX.Element {
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions }: MethodEditorProps & {
+  onNextStage: (stageId: string) => void; onMotions: () => void
+}): React.JSX.Element {
   const { root, assetId } = given
   const target = useMemo((): EditorTarget & { stageId: string } => ({ root, assetId, stageId: MANNEQUIN_STAGE }), [root, assetId])
   const [view, setView] = useState<MannequinEditorView | null>(null)
   const [stage, setStage] = useState<StageView | null>(null)
+  const [parts, setParts] = useState<StageView | undefined>()
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const [error, setError] = useState('')
@@ -107,7 +112,9 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
     return () => { reading.current++ }
   }, [focus, refresh])
   useEffect(() => window.aixelStages.onStageChanged((changed) => {
-    if (changed.assetId !== target.assetId || changed.def.id !== MANNEQUIN_STAGE) return
+    if (changed.assetId !== target.assetId) return
+    if (changed.def.id === RIG_STAGES[1]) setParts(changed)
+    if (changed.def.id !== MANNEQUIN_STAGE) return
     setStage(changed)
     refresh()
   }), [target, refresh])
@@ -116,10 +123,17 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
     if (!seenHash) return
     let active = true
     void window.aixelStages.openStage(target).then((result) => {
-      if (active && result.stage) setStage(result.stage)
+      if (active && result.ok) setStage(result.stage)
     })
     return () => { active = false }
   }, [target, seenHash])
+  useEffect(() => {
+    let active = true
+    void window.aixelStages.openStage({ ...target, stageId: RIG_STAGES[1] }).then((result) => {
+      if (active) setParts(result.ok ? result.stage : undefined)
+    })
+    return () => { active = false }
+  }, [target, focus])
 
   // The 04 picture as cells, for the overlay and 「04에 맞추기」.
   const pictureUrl = view?.picture ?? null
@@ -436,10 +450,6 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
               <span className="dim-text mq-range">칸 경계</span>
             </div>
           ))}
-          <div className="sc-actions">
-            <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04}>04에 맞추기</button>
-            <span className="dim-text">{fitWhy ?? '배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</span>
-          </div>
         </div>
         {view?.directionSet ? (
           <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
@@ -496,6 +506,8 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
     <div className="app ed-app sc-app mq-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={onBack}>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 보기</button>}
+        <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">04에 맞추기</button>
+        {stage?.state === 'confirmed' && <ModelNextActions parts={parts} onStage={onNextStage} onMotions={onMotions} />}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
       </EditorHeader>
@@ -592,6 +604,7 @@ export function MannequinEditor({ target: given, onBack, onStage }: MethodEditor
           </div>
         </section>
         <aside className="ed-side">
+          <p id="mq-fit-help" className="dim-text mq-fit-help">{fitWhy ? `04에 맞추기 · ${fitWhy}` : '04에 맞추기는 배율과 바닥 기준점을 04 그림의 칠한 칸에 맞춥니다.'}</p>
           <section className="ed-side-sec mq-props">
             <h2>{partLabel}</h2>
             <div className="mq-fields">{panel}</div>

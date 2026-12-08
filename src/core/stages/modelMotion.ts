@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { cutPose, type MotionDoc } from '../../shared/mannequinMotion'
 import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
-import { directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
+import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
@@ -197,7 +197,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
     const made: { dir?: Direction; name: string; source: VersionFile<PixelDocument> }[] = [{ name, source }]
     for (const dir of asset.meta.directionParts ?? []) {
       const turned = await latestReference(asset, 'rig', dir)
-      if (!turned) later.push(`${dir} · ${directionPartsLabel(dir)}를 확정하면 이 방향 동작을 만들 수 있습니다`)
+      if (!turned) later.push(`${directionPartsLabel(dir)} 확정 뒤 이 방향 동작을 만들 수 있습니다.`)
       else made.push({ dir, name: `${name}-${dir}`, source: turned })
     }
     for (const item of made.slice(1)) {
@@ -215,7 +215,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
         notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
       }
       const settings: MotionSettings = {
-        request: { name: item.name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` ${item.dir} 방향(${name}을 돌린 동작).` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+        request: { name: item.name, description: `모형 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${name}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
         source: versionRef(asset, item.source), plan: built.plan, model,
         ...(item.dir && { dir: item.dir, of: name })
       }

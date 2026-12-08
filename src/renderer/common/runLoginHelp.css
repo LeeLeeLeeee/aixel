@@ -1,0 +1,11 @@
+.run-login { display: grid; gap: 4px; min-width: 0; }
+.run-login p.run-login-copy {
+  margin: 0;
+  max-block-size: 2lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.run-login-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.run-login-actions button { flex: none; }
+.run-login-result { max-block-size: 2lh; min-width: 0; overflow: auto; font-size: 12px; }

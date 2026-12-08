@@ -171,12 +171,20 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
   // A cut just added is picked before the saved document comes back: until then the old place stays chosen.
   const cut = motion ? cuts[cutIndex] ?? null : null
   const isKey = !!(motion && cut && motion.keys[cut.id])
+  const previousKeyIndex = motion && !isKey
+    ? cuts.slice(0, cutIndex).reduce((last, item, index) => motion.keys[item.id] ? index : last, -1)
+    : -1
+  const previousKey = cuts[previousKeyIndex]
+  const holdsLastKey = motion && !motion.loop && !cuts.slice(cutIndex + 1).some((item) => motion.keys[item.id])
+  const ease = motion && cut
+    ? motion.keys[cut.id]?.ease ?? (previousKey ? (holdsLastKey ? 'step' : motion.keys[previousKey.id].ease) : 'step')
+    : 'step'
   const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
   const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
   const editWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : playing ? '재생을 멈추면 고칠 수 있습니다.'
-    : motion && !isKey ? `컷 ${cutIndex + 1}은 계산 컷입니다. 「키로 만들기」를 누르면 고칠 수 있습니다.` : poseSet && !entry ? '자세를 하나 더해 주세요.' : null
+    : motion && !isKey ? `계산 컷 ${cutIndex + 1} · 「키로 만들기」를 누르면 이 자세를 직접 고칠 수 있습니다.` : poseSet && !entry ? '자세를 하나 더해 주세요.' : null
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
     if (motion && cut) {
@@ -582,13 +590,14 @@ export function PoseMotionEditor({ root, kind, id, onBack }: { root: string; kin
           onCommit={(ms) => setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === cut.id ? { ...c, ms } : c)) }, `컷 ${cutIndex + 1} · ${cut.ms}ms → ${ms}ms`)} />
       </div>
       <label className="pm-inline">보간
-        <select value={motion.keys[cut.id]?.ease ?? ''} disabled={!!cutWhy || !isKey} aria-label="보간"
+        <select value={ease} disabled={!!cutWhy || !isKey} aria-label="보간"
           onChange={(e) => { const ease = e.target.value as MotionDoc['keys'][string]['ease']; setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { ...motion.keys[cut.id], ease } } }, `컷 ${cutIndex + 1} 보간 ${EASE_WORDS[ease]}`) }}>
-          {isKey ? null : <option value="">계산 컷</option>}
           {EASES.map((e) => <option key={e} value={e}>{EASE_WORDS[e]}</option>)}
         </select>
       </label>
-      <button type="button" className="ed-btn-sm" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '키 풀기' : '키로 만들기'}</button>
+      <button type="button" className="ed-btn-sm pm-key-jump" disabled={!previousKey || playing} hidden={!previousKey}
+        onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>키 컷 {previousKeyIndex + 1}로</button>
+      <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '키 풀기' : '키로 만들기'}</button>
       <span className="sc-footer-label">컷</span>
       <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
       <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>

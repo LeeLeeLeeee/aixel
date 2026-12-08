@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetGameInfo } from '../../shared/api'
 import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
-import { DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
+import { RunLoginHelp } from '../common/RunLoginHelp'
+import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
@@ -56,8 +58,8 @@ export interface StageScreenProps {
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
 const DIRECTION_CHOICES = [
-  [['n', '위'], ['e', '오른쪽'], ['s', '아래'], ['w', '왼쪽']],
-  [['ne', '오른쪽 위'], ['sw', '왼쪽 아래'], ['nw', '왼쪽 위']]
+  ['n', 'e', 's', 'w'],
+  ['ne', 'sw', 'nw']
 ] as const
 
 type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
@@ -1019,13 +1021,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
     <fieldset>
       <legend>그릴 방향</legend>
       <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰 세트입니다. 기준 그림은 오른쪽 아래입니다.' : '탑다운 세트입니다. 기준 그림이 보는 방향은 빼고 고르세요.'}</p>
-      {DIRECTION_CHOICES.map((group) => group.filter(([name]) => directionAllowed.includes(name) && name !== baseDirection)).filter((group) => group.length).map((group, i) => (
+      {DIRECTION_CHOICES.map((group) => group.filter((name) => directionAllowed.includes(name) && name !== baseDirection)).filter((group) => group.length).map((group, i) => (
         <div key={i}>
-          {group.map(([name, label]) => (
+          {group.map((name) => (
             <label key={name}>
               <input type="checkbox" checked={directions.includes(name)} onChange={(event) => setChosenDirections(event.currentTarget.checked
                 ? [...directions, name] : directions.filter((item) => item !== name))} />
-              {label}{' '}
+              {RIG_DIRECTION_WORDS[name]}{' '}
             </label>
           ))}
         </div>
@@ -1228,7 +1230,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{titleLine}</span>
           </div>
-          <p className="stage-message">{stage.heldWhy ?? messageLine}</p>
+          <p className="stage-message" tabIndex={stage.heldWhy || messageLine ? 0 : undefined}>{stage.heldWhy ?? messageLine}</p>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (
@@ -1313,7 +1315,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void runCheck(true)}>
                 자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p className={!poseLookWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{poseLookWhy ?? reviewFailed ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다'}</p>
+              <p tabIndex={reviewFailed ? 0 : undefined} className={!poseLookWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{poseLookWhy ?? reviewFailed ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다'}</p>
+              <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
               {reviewRun?.state === 'done' && reviewRun.message ? (
                 <section className="card pose-review">
                   <h3>자세 검토 답 · 실행 {reviewRun.number}</h3>
@@ -1327,7 +1330,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p className={!rigBusyWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <p tabIndex={reviewFailed ? 0 : undefined} className={!rigBusyWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
             </div>
           ) : null}
           {(partsStage || directionParts || stage.def.id === RIG_STAGES[0]) && stage.draft ? (
@@ -1373,6 +1377,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint">{stage.confirmReason.text}</p>
               <textarea id="confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT} value={confirmReason}
                 onChange={(event) => setConfirmReason(event.target.value)} />
+            </section>
+          ) : null}
+          {stage.def.id === MANNEQUIN_STAGE && sameAsLatest ? (
+            <section className="card">
+              <ModelNextActions parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
+                onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
           {sendable ? (
@@ -1486,12 +1496,13 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
       <ol className="strip-row">
         {stages.map((s, i) => {
           const chip = stageChip(s, stageRun(s, runs), stages)
+          const direction = partsStageDirection(s.def.id)
           return (
-            <li key={s.def.id} className="strip-item">
+            <li key={s.def.id} className={direction ? 'strip-item strip-item-direction' : 'strip-item'}>
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
               <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
-                  {s.def.label}
+                  {direction ? <span className="strip-direction-name">08 {RIG_DIRECTION_WORDS[direction]}</span> : s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">

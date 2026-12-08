@@ -51,7 +51,7 @@ export interface Crumb {
 
 export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode }): React.JSX.Element {
   const queue = useRunQueue(root)
-  const [settings, setSettings] = useState(false)
+  const { settingsOpen, setSettingsOpen } = useStageSettings()
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />
@@ -71,11 +71,11 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
       <div className="top-right">
         {children}
         <span className="top-runs">{queue ? queueText(queue.running.length, queue.waiting.length) : ''}</span>
-        <button type="button" className="btn btn-sm" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+        <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정
         </button>
       </div>
-      {settings ? <SettingsPanel onClose={() => setSettings(false)} /> : null}
+      {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
     </header>
   )
 }
