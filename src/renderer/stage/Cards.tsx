@@ -309,11 +309,47 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   )
 }
 
+/**
+ * M10c: 05 filled from the 모형 shows how the model lies on 04 before 06 cuts by it; 06 shows what is left after the
+ * blocking checks (빈 부위, 관절 연결, 부스러기, 작은 조각) with the bend sheet, in one place. Both lead back to 모형.
+ */
+export function RigQualityCard({ stage, model, onModel }: { stage: StageView; model: boolean; onModel: () => void }): React.JSX.Element | null {
+  const joints = stage.def.id === '05-joints'
+  const ids = joints ? ['modelOverlap', 'modelJoints'] : ['emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
+  const rows = ids.flatMap((id) => stage.checks?.checks.filter((check) => check.id === id) ?? [])
+  if (rows.length === 0) return null
+  const flex = rows.find(({ id }) => id === 'flex')
+  return (
+    <section className="card rig-quality">
+      <h3>{joints ? '모형과 04' : '부위 품질'}</h3>
+      <ul>
+        {rows.map((check) => (
+          <li key={checkKey(check)}>
+            <span className="strong">{check.label}</span> <span className="state-word">{check.ok ? '통과' : check.level === 'block' ? '확정 막음' : '알림'}</span>
+            <br />
+            <span className="hint">{check.pictureUrl ? check.text.replace(/\s*—\s*\S+\.png를 봅니다$/, '') : check.text}</span>
+          </li>
+        ))}
+      </ul>
+      {flex?.pictureUrl ? <img className="rig-quality-picture" src={flex.pictureUrl} alt="팔다리를 크게 꺾어 본 전신" /> : null}
+      {flex?.pictureUrl ? <p className="hint">한 줄이 팔다리 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 가운데 관절 60° 굽힘, 위로 들기입니다.</p> : null}
+      {model ? (
+        <>
+          <button type="button" className="btn btn-sm" onClick={onModel}>모형 단계에서 다시 맞추기</button>
+          <p className="hint">{joints ? '모형을 고쳐 확정하면 05의 「앞이 바뀜」에서 모형으로 다시 채웁니다.' : '부스러기를 지운 뒤에도 남는 문제가 모형과 그림이 어긋나서라면, 모형을 다시 맞추고 05와 06을 다시 채웁니다.'}</p>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
 // ── 시작과 다시 요청 ───────────────────────────────────────
 
 export interface InputChoice {
   label: string
   versions: number[]
+  /** M10c: 05 from the model, the confirmed 모형 version fitted to the 04 version the run starts from. */
+  model?: number
 }
 
 const REDO_TABS: { kind: RedoKind; label: string }[] = [
@@ -335,7 +371,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
       : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
   }
-  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '04'} 확정 판과 모형의 최신 판으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
+  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '04'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
@@ -401,7 +437,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
           : pickInput && fromModel(stage)
-            ? `${input?.label ?? '04'} 확정 판에 모형의 최신 판을 겹쳐 관절을 채웁니다. 04 판을 고르지 않으면 최신 판을 씁니다.`
+            ? `${input?.label ?? '04'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}을 겹쳐 관절을 채웁니다. 04 판을 고르지 않으면 최신 판을 씁니다.`
           : pickInput
             ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
             : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}

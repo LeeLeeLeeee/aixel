@@ -29,9 +29,16 @@ const MANNEQUIN_INSTRUCTIONS = [
   '4) 판 확정은 사람이 앱에서 합니다. 이 서버에는 확정, 파일 쓰기, 셸 명령 도구가 없습니다.'
 ].join('\n')
 
+const MANNEQUIN_LIBRARY_INSTRUCTIONS = [
+  'aixel 라이브러리의 자세 모음이나 모형 동작 하나를 다루는 도구입니다. 이 실행의 열쇠가 허용한 문서만 읽고 고칩니다.',
+  '1) mannequin_read로 문서 해시(baseHash), 자세나 컷의 id와 값, 값 이름과 범위, 그림을 받습니다.',
+  '2) mannequin_pose로 자세나 키 컷의 값을, mannequin_pose_set으로 자세 더하기, 이름, 지우기, 뒤집기, 반대쪽 복사, 불러오기를, mannequin_cuts(동작)로 컷과 시간, 키, 보간, 반복을 고칩니다. 맞지 않는 before나 범위 밖 값이 하나라도 있으면 아무것도 바뀌지 않습니다.',
+  '3) 결과의 전후 그림을 보고, 잘못 고쳤으면 pixel_undo로 이 실행의 최근 편집을 되돌립니다. 판 확정은 사람이 앱에서 합니다.'
+].join('\n')
+
 /** One MCP server bound to one key: it lists and runs only the tools that key may use. */
 export function buildMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId !== undefined ? '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' : ctx.key.stageId === MANNEQUIN_STAGE ? MANNEQUIN_INSTRUCTIONS : INSTRUCTIONS })
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId !== undefined ? '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' : ctx.key.mannequinDoc ? MANNEQUIN_LIBRARY_INSTRUCTIONS : ctx.key.stageId === MANNEQUIN_STAGE ? MANNEQUIN_INSTRUCTIONS : INSTRUCTIONS })
   for (const tool of ctx.isLive() ? toolsFor(ctx.key) : []) {
     server.registerTool(
       tool.name,

@@ -192,6 +192,7 @@ def parts_fill(request, root, out):
 
 def parts_draw(request, root, out):
     rig, parts = rig2d.load(root / request["rig"])
+    rig = with_model(rig, root)
     base, _, _, _ = inputs(request, root, rig)
     only = request.get("parts")
     slots, images = layout(rig, parts)

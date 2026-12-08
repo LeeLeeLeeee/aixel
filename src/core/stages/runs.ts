@@ -101,6 +101,24 @@ function validatePainted(cells: CellPoint[], source: { width: number; height: nu
   }
 }
 
+/**
+ * M10c: a fresh 05 run takes the newest confirmed 모형 fitted to the 04 version it starts from, not the newest 모형
+ * (an older 04 picked after the model moved on to a newer one). Refused before the run when no 모형 fits that 04;
+ * the run still checks the pair (rigStages.setupInputs). Inputs without a 모형 are returned as they are.
+ */
+async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Promise<InputRef[]> {
+  const touch = inputs.find(({ stageId }) => stageId === TOUCH)
+  if (!touch || !inputs.some(({ stageId }) => stageId === MANNEQUIN_STAGE)) return inputs
+  const models = new StageStore<PixelDocument>(ctx.asset, MANNEQUIN_STAGE)
+  for (const version of [...await models.listVersions()].sort((a, b) => b - a)) {
+    const model = await models.readVersion(version)
+    const fitted = model.inputs.find(({ stageId }) => stageId === TOUCH)
+    if (fitted && fitted.version !== touch.version) continue
+    return inputs.map((ref) => ref.stageId === MANNEQUIN_STAGE ? versionRef(ctx.asset, model) : ref)
+  }
+  throw new Error(`04 v${touch.version}에 맞춘 확정 모형이 없습니다. 모형 단계에서 04 v${touch.version}에 맞춰 확정한 뒤 실행해 주세요`)
+}
+
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
   const { task } = request
   if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
@@ -181,9 +199,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       }
       const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
       if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
-      // M10c: 05 keeps the newest 모형 next to the 04 version picked (the run refuses a model fitted to another 04).
       inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
     }
+    if (ctx.id === JOINTS && freshInput) inputs = await withFittedModel(ctx, inputs)
     if (!freshInput && ctx.id !== DESIGN) {
       const restart = await selectedRestartInput(ctx, old, latestAtStart)
       if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')

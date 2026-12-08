@@ -7,7 +7,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RigQualityCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
@@ -456,7 +456,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
   const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
-  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  // M10c: 05 from the model starts from the newest confirmed 모형 fitted to the 04 version picked (core runs.ts).
+  const modelStage = stage.def.id === '05-joints' && stage.def.inputs.includes(MANNEQUIN_STAGE) ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
+  const touchVersion = inputVersion ?? input?.versions.at(-1) ?? null
+  const fittedModel = modelStage && pickInput && touchVersion !== null
+    ? [...modelStage.versions].reverse().find((v) => v.inputs.every((ref) => ref.stageId !== '04-touch' || ref.version === touchVersion)) ?? null
+    : undefined
+  const modelWhy = fittedModel === null ? `04 v${touchVersion}에 맞춘 확정 모형이 없습니다. 모형 단계에서 04 v${touchVersion}에 맞춰 확정해 주세요.` : null
+  const runInput = input && fittedModel ? { ...input, model: fittedModel.version } : input
+  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
     // A second press before the run shows up must not register a second run.
     if (sending.current || (scriptInput === undefined ? sendWhy : p.busy || going || waiting)) return
@@ -1136,9 +1144,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
     </section>
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={input} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={input} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     return (
       <>
@@ -1319,6 +1327,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </button>
               <p className={!rigBusyWhy && reviewFailed ? 'hint hint-warn' : 'hint'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
             </div>
+          ) : null}
+          {(partsStage || stage.def.id === RIG_STAGES[0]) && stage.draft ? (
+            <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => p.onStage(MANNEQUIN_STAGE)} />
           ) : null}
           {partsStage && stage.draft ? (
             <section className="card rig-actions">

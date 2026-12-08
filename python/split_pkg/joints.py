@@ -157,10 +157,21 @@ LIMB_COLOURS = [(230, 25, 75, 255), (60, 140, 40, 255), (0, 90, 220, 255), (245,
                 (0, 150, 150, 255), (200, 0, 200, 255), (130, 90, 0, 255), (90, 90, 90, 255), (220, 170, 0, 255)]
 
 
-def limb_names(skeleton):
-    """{bone: limb}: a near or far bone belongs to the limb of its topmost ancestor on the same side, named by the IK
-    chain in that limb (else by that bone); centre bones are the "body"."""
+def limb_sides(skeleton):
+    """{bone: side of its limb}: "l" or "r" for the 3D model's bones (a word l or r in the name, M10c), whatever their
+    depth, so a front view's four limbs stay four; else the bone's near, far or centre (sides())."""
     side = sides(skeleton)
+    out = {}
+    for n in side:
+        words = n.split("_")[1:]
+        out[n] = "l" if "l" in words else "r" if "r" in words else side[n]
+    return out
+
+
+def limb_names(skeleton):
+    """{bone: limb}: a limb bone (near, far, or the model's l and r, limb_sides()) belongs to the limb of its topmost
+    ancestor on the same side, named by the IK chain in that limb (else by that bone); centre bones are the "body"."""
+    side = limb_sides(skeleton)
     top = {}
     for b in skeleton["bones"]:   # parents come first
         n, p = b["name"], b["parent"]

@@ -136,6 +136,36 @@ class RigToolsTest(unittest.TestCase):
         with Image.open(self.root / "reviewed/recompose.png") as actual:
             self.assertEqual(actual.tobytes(), self.base.tobytes())
 
+    def test_hidden_draw_adds_the_model_outline_when_there_is_a_model(self):
+        plain = self.run_tool("split", "draw-hidden", "plain", base="base.png", rig=".", parts=["torso"])
+        name = plain["draw"][0]["name"]
+        self.assertFalse((self.root / f"plain/draw/{name}.shape.png").exists())
+        outline = [[x, y] for y in range(2, 6) for x in range(2, 9)]
+        self.write("model.json", {"parts": ["torso"], "mask": [[-1] * 11 for _ in range(9)], "silhouettes": {"torso": outline}})
+        drawn = self.run_tool("split", "draw-hidden", "drawn", base="base.png", rig=".", parts=["torso"])
+        name = drawn["draw"][0]["name"]
+        with Image.open(self.root / f"drawn/draw/{name}.in.png") as keyed, \
+                Image.open(self.root / f"drawn/draw/{name}.shape.png") as shape:
+            self.assertEqual(shape.size, keyed.size)
+            grey = (np.array(shape)[..., :3] == 150).all(-1)
+            self.assertTrue(grey.any())
+        self.assertIn("The third image", self.read(f"drawn/draw/{name}.in.json")["prompt"])
+
+    def test_fill_hidden_gives_an_empty_part_the_model_outline_under_the_parts_in_front(self):
+        """M10c review 4: a part the cut left empty (a far upper arm behind the torso) gets the model's outline of it
+        where the parts in front hide it, so it is not an empty part; the picture stays the same."""
+        self.rig["bones"].append({"name": "arm", "parent": "torso", "pivot": [3, 3], "radius": 1, "part": "arm"})
+        self.rig["slots"].insert(0, {"name": "arm", "part": "arm", "bone": "arm"})
+        self.write("rig.json", self.rig)
+        self.write("parts/arm.json", {"at": [0, 0], "rows": ["."]})
+        outline = [[3, y] for y in range(2, 7)]   # down the torso and one row below it (not painted: stays empty)
+        self.write("model.json", {"parts": ["arm"], "mask": [[-1] * 11 for _ in range(9)], "silhouettes": {"arm": outline}})
+        filled = self.run_tool("split", "fill-hidden", "filled", base="base.png", rig=".")
+        self.assertGreater(filled["changed"].get("arm", 0), 0)
+        arm = self.read("filled/parts/arm.json")
+        cells = {(arm["at"][0] + x, arm["at"][1] + y) for y, row in enumerate(arm["rows"]) for x, c in enumerate(row) if c != "."}
+        self.assertEqual(cells, {(3, y) for y in range(2, 6)})
+
     def test_turn_starts_from_the_whole_cut_pose(self):
         pose = {"move": {"torso": [1, 0]}, "rot": {"hand": 0}}
         run_rig(self, self.root, "turn", bone="hand", degrees=["0", "90"], pose=json.dumps(pose))
@@ -319,3 +349,28 @@ class KeptFaultTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LimbNamesTest(unittest.TestCase):
+    def test_front_view_keeps_four_limbs(self):
+        """M10c review 1: a model rig seen from the front stores every limb as centre; the limbs still come out as
+        the four IK chains by their l and r names, not one arm_l holding the whole body."""
+        sys.path.insert(0, str(TOOLS))
+        from split_pkg.joints import limb_names
+        bones = [("pelvis", None, "centre"), ("torso", "pelvis", "centre"), ("head", "torso", "centre")]
+        for limb, parent, end in (("arm", "torso", "hand"), ("leg", "pelvis", "foot")):
+            for s in ("l", "r"):
+                bones += [(f"{limb}_{s}_up", parent, "centre"), (f"{limb}_{s}_lo", f"{limb}_{s}_up", "centre"),
+                          (f"{end}_{s}", f"{limb}_{s}_lo", "centre")]
+        sk = {"bones": [{"name": n, "parent": p, "side": s, "pivot": [0, 0]} for n, p, s in bones],
+              "ik": {f"{l}_{s}": {"bones": [f"{l}_{s}_up", f"{l}_{s}_lo"]} for l in ("arm", "leg") for s in ("l", "r")}}
+        limb = limb_names(sk)
+        self.assertEqual({limb[n] for n in ("pelvis", "torso", "head")}, {"body"})
+        for l, end in (("arm", "hand"), ("leg", "foot")):
+            for s in ("l", "r"):
+                self.assertEqual({limb[f"{l}_{s}_up"], limb[f"{l}_{s}_lo"], limb[f"{end}_{s}"]}, {f"{l}_{s}"})
+        side = {**{n: "near" if "_l" in n else "far" for n, _, _ in bones}, "pelvis": "centre", "torso": "centre",
+                "head": "centre"}
+        for b in sk["bones"]:
+            b["side"] = side[b["name"]]
+        self.assertEqual(limb_names(sk), limb)

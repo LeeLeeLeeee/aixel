@@ -25,7 +25,7 @@ import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck,
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
-import { modelJointsCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE, templateForBody } from '../../shared/mannequin'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
@@ -359,7 +359,11 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
     const model = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
     const skeleton = rigLayer(doc)?.skeleton
     const fit = model && skeleton ? mannequinLayer((await readPinned(ctx.asset, model)).document)?.layer.mannequin : undefined
-    if (skeleton && fit) checks.push(modelJointsCheck(skeleton, fit))
+    if (skeleton && fit) {
+      checks.push(modelJointsCheck(skeleton, fit))
+      const touch = inputs.find(({ stageId }) => stageId === TOUCH)
+      if (touch) checks.push(modelOverlapCheck(fit, await body(ctx.asset, (await readPinned(ctx.asset, touch)).document), doc.frames[0].id))
+    }
   }
   if (ctx.id === PARTS) {
     saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
@@ -419,7 +423,12 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
-  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
+  const all = await Promise.all([...saved.checks, ...checks].map(async (check) => {
+    if (!check.picture) return check
+    const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
+    return bytes ? { ...check, pictureUrl: pngUrl(bytes) } : check
+  }))
+  return { checks: all, proposals: saved.proposals, kind: saved.kind }
 }
 
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */

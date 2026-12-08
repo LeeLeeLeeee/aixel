@@ -1,3 +1,4 @@
+import { mannequinLibraryTools } from './mannequinLibraryTools'
 import { getMethod } from '../method'
 import { z } from 'zod'
 import { isValueChange } from '../edits'
@@ -440,6 +441,7 @@ const MANNEQUIN_STAGE_TOOLS = new Set<string>(['pixel_read', 'pixel_preview', 'p
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
+  if (key.mannequinDoc) return mannequinLibraryTools(key.mannequinDoc.kind).filter((t) => t.readOnly || key.permission === 'edit')
   if (key.methodId !== undefined) {
     return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')
   }

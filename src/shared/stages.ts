@@ -236,6 +236,10 @@ export interface StageCheck {
   candidateId: string | null
   /** A proposal exists for these cells (정리 제안 있음); the editor shows it in the proposal row. */
   proposalId: string | null
+  /** M10c: a picture the check made (06 팔다리 굽힘), as the hash of a PNG blob of the asset. */
+  picture?: string
+  /** The stage view's copy of `picture` to show. */
+  pictureUrl?: string
 }
 
 /** What was checked: the stage draft, a run's AI draft, or a confirmed version. */

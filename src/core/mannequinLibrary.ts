@@ -24,6 +24,8 @@ interface Step {
   reason: string
   before: MannequinLibraryDoc
   after: MannequinLibraryDoc
+  /** M10c: the AI run that made it (`run:<id>`); a person's edits have none. */
+  by?: string
 }
 
 interface DraftFile {
@@ -98,7 +100,10 @@ async function readDraft(lib: Library, kind: MannequinDocKind, id: string): Prom
   const raw = asRecord(await readJson(path), path)
   const steps = (value: unknown, what: string): Step[] => asArray(value, what).map((s, i) => {
     const r = asRecord(s, `${what}[${i}]`)
-    return { reason: asString(r.reason, `${what}[${i}].reason`), before: parseLibraryDoc(r.before, `${what}[${i}].before`), after: parseLibraryDoc(r.after, `${what}[${i}].after`) }
+    return {
+      reason: asString(r.reason, `${what}[${i}].reason`), before: parseLibraryDoc(r.before, `${what}[${i}].before`), after: parseLibraryDoc(r.after, `${what}[${i}].after`),
+      ...(typeof r.by === 'string' ? { by: r.by } : {})
+    }
   })
   const document = parseLibraryDoc(raw.document, `${path} document`)
   if (document.kind !== kind) throw new Error(`${path}: 종류가 다릅니다`)
@@ -184,8 +189,37 @@ export async function openLibraryDoc(lib: Library, kind: MannequinDocKind, id: s
   }
 }
 
+/** One write at a time per document in this process: a person's step and an AI run's step never interleave. */
+const writing = new Map<string, Promise<unknown>>()
+
+function locked<T>(lib: Library, kind: MannequinDocKind, id: string, work: () => Promise<T>): Promise<T> {
+  const path = docDir(lib, kind, id)
+  const next = (writing.get(path) ?? Promise.resolve()).catch(() => undefined).then(work)
+  writing.set(path, next)
+  return next
+}
+
 /** One edit (one undo step), undo, redo or confirm, against the draft the person saw (`hash`). */
-export async function actLibraryDoc(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<MannequinDocView> {
+export function actLibraryDoc(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction): Promise<MannequinDocView> {
+  return locked(lib, kind, id, () => act(lib, kind, id, action))
+}
+
+/**
+ * M10c: an AI run's edit (`by` its author) or undo of its own last edit, on the same undo line as the person's. The
+ * undo is refused when the last edit is not the run's. `guard` runs under the lock just before writing (the run's
+ * key is still live).
+ */
+export function actLibraryDocAs(lib: Library, kind: MannequinDocKind, id: string, by: string, action: { type: 'edit'; hash: string; reason: string; document: MannequinLibraryDoc } | { type: 'undo'; hash: string }, guard: () => void): Promise<MannequinDocView> {
+  return locked(lib, kind, id, async () => {
+    if (action.type === 'undo') {
+      const last = (await readDraft(lib, kind, id)).done.at(-1)
+      if (last && last.by !== by) throw new Error(`가장 최근 편집은 ${last.by ?? '사람'}의 「${last.reason}」입니다. 이 실행의 편집만 되돌립니다`)
+    }
+    return act(lib, kind, id, action, by, guard)
+  })
+}
+
+async function act(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction, by?: string, guard?: () => void): Promise<MannequinDocView> {
   const draft = await readDraft(lib, kind, id)
   if (hashJson(draft.document) !== action.hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
   switch (action.type) {
@@ -193,7 +227,7 @@ export async function actLibraryDoc(lib: Library, kind: MannequinDocKind, id: st
       const next = parseLibraryDoc(action.document, '고친 값')
       if (next.kind !== kind || next.template !== draft.document.template) throw new Error('종류와 틀은 바꾸지 않습니다.')
       if (hashJson(next) === action.hash) return openLibraryDoc(lib, kind, id)
-      draft.done.push({ reason: action.reason, before: draft.document, after: next })
+      draft.done.push({ reason: action.reason, before: draft.document, after: next, ...(by ? { by } : {}) })
       draft.undone = []
       draft.document = next
       break
@@ -222,6 +256,7 @@ export async function actLibraryDoc(lib: Library, kind: MannequinDocKind, id: st
       return openLibraryDoc(lib, kind, id)
     }
   }
+  guard?.()
   await writeJsonAtomic(draftPath(lib, kind, id), draft)
   return openLibraryDoc(lib, kind, id)
 }

@@ -101,7 +101,7 @@ export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDo
   const parts = [...scope.parts]
   const cuts = [...scope.cuts]
   const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : '',
-    scope.mannequin ? '모형(체형, 기준 자세, 보는 방향)' : ''].filter(Boolean)
+    scope.mannequin.length > 0 ? `모형(${scope.mannequin.join(', ')})` : ''].filter(Boolean)
   const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
   // The particle follows the last word outside brackets: 「부위 2개가」, 「모형(…)이」.
   const text = words.join(', ') || '리그'

@@ -174,7 +174,11 @@ def whole(rig, slots, images):
     alone = model_silhouettes(rig, slots, (h, w))
     for i in reversed(range(len(slots))):
         own = images[i][..., 3] > 0
-        if i not in skip and own.any():
+        if i not in skip and not own.any() and alone[i].any():
+            # M10c: a part the cut left empty (all of it behind the parts in front, a far upper arm behind the torso)
+            # is the model's outline of it under those parts: the picture stays as it is.
+            out[i] = alone[i] & front
+        elif i not in skip and own.any():
             if i in shapes:
                 lines, r = shapes[i]
                 shape = own | alone[i]
@@ -203,6 +207,16 @@ def whole(rig, slots, images):
         if i not in skip:   # nothing is filled under a held part, as the cut's under-fill
             front |= own
     return out
+
+
+def twin_name(part):
+    """The same part on the other side: arm_l_up <-> arm_r_up, leg_near_lo <-> leg_far_lo; None for a middle part."""
+    words = part.split("_")
+    swap = {"l": "r", "r": "l", "near": "far", "far": "near"}
+    for k, word in enumerate(words[1:], 1):
+        if word in swap:
+            return "_".join(words[:k] + [swap[word]] + words[k + 1:])
+    return None
 
 
 def locked_cells(rig, slots, images):
@@ -276,8 +290,18 @@ def complete(rig, slots, images, line, parts_dir):
             continue
         own = img[..., 3] > 0
         colours = continued(img, add, own & ~hid, line)
-        img[add] = surface(img, line) if colours is None else colours
-        if line is not None:
+        if not own.any():   # an empty part filled from the model (whole()): the other side's colour, else its cover's
+            twin = next((t for t, o in zip(slots, images) if t["part"] == twin_name(s["part"]) and (o[..., 3] > 0).any()), None)
+            source = images[slots.index(twin)] if twin else None
+            cover = np.zeros_like(img)
+            for o in images:
+                cover[add & (o[..., 3] > 0)] = o[add & (o[..., 3] > 0)]
+            img[add] = surface(source, line) if source is not None else surface(cover, line)
+        else:
+            img[add] = surface(img, line) if colours is None else colours
+        # A thin part filled from the model keeps its plain colour to the edge: an outline ring left only a 2-cell
+        # core that showed as crumbs once the head over a neck was hidden (2026-12-08 miner).
+        if line is not None and own.any():
             p = np.pad(own | add, 1)
             img[add & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]), :3] = line
         made[s["part"]] = made.get(s["part"], 0) + int(add.sum())
@@ -315,6 +339,14 @@ DRAW_PROMPT = """Pixel art edit. The first image is one body part, "{part}", cut
 Repaint ONLY the {key} area so that "{part}" becomes complete, as if the artist had drawn the whole part before the parts in front were placed over it: continue its own colors, pattern (plates, stripes, scales, cloth folds), shading and outline from its visible pixels. Use only colors already present in this part. Keep every other pixel exactly as it is, keep the same image size, the same {s}x{s} pixel grid and the same silhouette (paint nothing outside the {key} area and the existing pixels), transparent background. Add no new features (eyes, spikes, text) unless the visible pixels clearly continue into the hidden area."""
 
 
+DRAW_SHAPE_PROMPT = """
+
+The third image is the outline of "{part}" alone from the character's 3D model, at the same size and position as the first image (each grey {s}x{s} block is a cell the whole part covers, the part's own pixels drawn over it). Where the {key} area meets the grey, it shows how far the hidden part reaches: follow it for the shape of the hidden area."""
+
+
+DRAW_SHAPE_GREY = (150, 150, 150, 255)
+
+
 def hidden_of(images):
     """Per part, its cells a part drawn after it covers: the hidden fill."""
     top = np.full(images[0].shape[:2], -1)
@@ -338,8 +370,9 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
     key = max(DRAW_KEYS, key=lambda k: np.abs(used - DRAW_KEYS[k]).sum(1).min())
     Image.fromarray(base).resize((base.shape[1] * s, base.shape[0] * s), Image.NEAREST).save(draw / "whole.png")
     h, w = base.shape[:2]
+    alone = model_silhouettes(rig, slots, (h, w))
     made = []
-    for slot, img, hid in zip(slots, images, hidden_of(images)):
+    for slot, img, hid, outline in zip(slots, images, hidden_of(images), alone):
         if hid.sum() < max(1, least) or (only is not None and slot["part"] not in only) or slot["part"] in [slots[i]["part"] for i in held(rig, slots)]:
             continue
         n = 1 + max([int(f.name[len(slot["part"]) + 2:-len(".in.png")]) for f in draw.glob(f"{slot['part']}-v*.in.png")
@@ -353,6 +386,13 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
         crop = Image.fromarray(pic[box[1]:box[3], box[0]:box[2]])
         crop.resize((crop.width * s, crop.height * s), Image.NEAREST).save(draw / f"{name}.in.png")
         prompt = DRAW_PROMPT.format(part=slot["part"], s=s, what=what, key=key, hex="#%02x%02x%02x" % DRAW_KEYS[key])
+        if outline.any():   # M10c: the model's part alone, in the same box and scale as the keyed picture
+            shape = np.zeros_like(img)
+            shape[outline] = DRAW_SHAPE_GREY
+            shape[img[..., 3] > 0] = img[img[..., 3] > 0]
+            crop = Image.fromarray(shape[box[1]:box[3], box[0]:box[2]])
+            crop.resize((crop.width * s, crop.height * s), Image.NEAREST).save(draw / f"{name}.shape.png")
+            prompt += DRAW_SHAPE_PROMPT.format(part=slot["part"], s=s, key=key)
         write_json(draw / f"{name}.in.json", {
             "part": slot["part"], "scale": s, "key": key, "cells": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
             "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid), "prompt": prompt})

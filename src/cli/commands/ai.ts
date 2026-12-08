@@ -34,6 +34,8 @@ export const AI_USAGE = `
   aixel preview <라이브러리> <assetId> --out 그림.png [--scale N] [--flip yes] [--background light|dark|checker] [--version N]
   aixel mcp <라이브러리> --asset id[,id] --run 실행ID [--permission read|edit]
       앱 없이 stdio로 AI 도구(MCP)를 엽니다. 그 에셋과 단계의 작업본만 다룹니다.
+  aixel mcp <라이브러리> --mannequin poses:<id>|motion:<id> --run 실행ID [--permission read|edit]
+      (자세 모음이나 모형 동작 하나에 묶은 모형 도구. mcp-http도 같습니다)
   aixel mcp-http <라이브러리> --asset id --run 실행ID[,실행ID] [--permission read|edit] [--port N] [--key-file 열쇠.json]
       127.0.0.1에 MCP 서버를 열고 실행마다 열쇠를 하나씩 냅니다.
   aixel run <라이브러리> <assetId> --tool claude|codex [--account 계정] [--model 모델] [--effort 깊이]

@@ -10,6 +10,7 @@ import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
+import type { MannequinFit } from '../../../shared/mannequin'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
@@ -633,9 +634,9 @@ export async function rebuildCuts(
  * The parts and cuts whose drawing differs between two versions of a document's rig layers: what the run key's
  * `parts` and `cuts` are checked against. A changed shape counts for every cut that shows it.
  */
-export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean; unknown: Set<string>; mannequin: boolean } {
-  /** M10c: the 3D model (체형, 기준 자세, 보는 방향) changed. */
-  let mannequin = false
+export function rigScope(before: PixelDocument, after: PixelDocument): { parts: Set<string>; cuts: Set<string>; whole: boolean; unknown: Set<string>; mannequin: string[] } {
+  /** M10c: the kinds of 3D model value that changed, in plain words (체형, 기준 자세, 보는 방향…). */
+  const mannequin: string[] = []
   const parts = new Set<string>()
   const cuts = new Set<string>()
   /** Pose ids (bones, IK chains, parts) whose part could not be found. */
@@ -651,7 +652,8 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) whole = true
     if (!same(a.skeleton ?? null, b.skeleton ?? null)) whole = true
-    if (!same(a.mannequin ?? null, b.mannequin ?? null)) mannequin = true
+    if (a.mannequin && b.mannequin) mannequin.push(...mannequinWords(a.mannequin, b.mannequin))
+    else if (!same(a.mannequin ?? null, b.mannequin ?? null)) mannequin.push('모형')
     for (const part of b.parts) {
       if (!same(a.parts.find((p) => p.id === part.id) ?? null, part)) parts.add(part.id)
     }
@@ -676,7 +678,16 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) for (const cut of Object.keys(b.frames)) cuts.add(cut)
   }
-  return { parts, cuts, whole, unknown, mannequin }
+  return { parts, cuts, whole, unknown, mannequin: [...new Set(mannequin)] }
+}
+
+/** The kinds of model value that differ, in the order the editor shows them. */
+function mannequinWords(a: MannequinFit, b: MannequinFit): string[] {
+  const kinds: [string, (f: MannequinFit) => unknown][] = [
+    ['틀', (f) => [f.template, f.templateVersion]], ['체형', (f) => f.body], ['관절 위치 보정', (f) => f.joints], ['붙임 부위', (f) => f.extras],
+    ['기준 자세', (f) => f.rest], ['보는 방향', (f) => f.view], ['배율', (f) => f.scale], ['바닥 기준점', (f) => f.ground]
+  ]
+  return kinds.filter(([, pick]) => !same(pick(a), pick(b))).map(([word]) => word)
 }
 
 /** Adds the parts a pose change reaches: the changed bones and their children, the IK chain bones, attach and order parts. */

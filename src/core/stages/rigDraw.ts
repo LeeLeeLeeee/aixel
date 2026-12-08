@@ -7,6 +7,8 @@ import { paintShape } from '../methods/pixel/rigChanges'
 import type { RigFolderPart } from '../methods/pixel/rigFolder'
 import { rowsToImage, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { decodePng, encodePng, pixelAt } from '../png'
+import { writeJsonAtomic } from '../fsx'
+import { modelFolderJson } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { body } from './pictures'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
@@ -21,9 +23,11 @@ async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   const frameId = baseDocument.frames[0].id
   const ctx = { blobs: asset.blobs }
   const files = await writeRigFolder(baseDocument, layer, ctx, { char: asset.meta.name, frameId, moves: layer.moves ?? [] })
-  const { setup } = await setupInputs(prepared)
+  const { setup, model } = await setupInputs(prepared)
   await writeRigInputs(folder, files)
   await writeFile(join(folder, 'base.png'), encodePng(await body(asset, setup)))
+  // M10c: each part's silhouette from the model goes to the drawing as a third picture.
+  if (model) await writeJsonAtomic(join(folder, 'model.json'), modelFolderJson(model, setup.width, setup.height))
   const source = documentHash(baseDocument)
   const options = { resourceRoot, pythonPath }
   const result = await runRigPython(folder, 'draw-hidden', source, options, { parts })
@@ -54,9 +58,16 @@ export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
       const path = join(dir, file)
       images.push(path)
       await writeFile(path, await result.read(`draw/${name}.in.png`))
+      const shape = result.files.includes(`draw/${name}.shape.png`) ? `reference-0${index + 1}-shape.png` : null
+      if (shape) {
+        images.push(join(dir, shape))
+        await writeFile(join(dir, shape), await result.read(`draw/${name}.shape.png`))
+      }
       const prompt = (await result.read(`draw/${name}.prompt.txt`)).toString('utf8')
         .replace('The first image', `The image in ${file}`).replace('The second image', 'The image in reference-00.png')
-      instructions.push(`${file}에서 부위만 손질하고 reference-00.png는 캐릭터 전체를 보는 데 쓰세요. 결과는 out/candidate-${index + 1}.png로 저장하세요.\n${prompt}`)
+        .replace('The third image', `The image in ${shape}`)
+      const seeShape = shape ? ` ${shape}는 모형에서 이 부위만 그린 실루엣(같은 크기, 같은 자리)이니 가려진 곳의 모양을 맞추는 데 쓰세요.` : ''
+      instructions.push(`${file}에서 부위만 손질하고 reference-00.png는 캐릭터 전체를 보는 데 쓰세요.${seeShape} 결과는 out/candidate-${index + 1}.png로 저장하세요.\n${prompt}`)
     }
     const prompt = instructions.join('\n\n')
     await writeFile(join(dir, 'prompt.txt'), prompt)

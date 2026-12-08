@@ -175,3 +175,43 @@ export function modelJointGaps(skeleton: RigSkeleton, fit: MannequinFit): { id: 
   }
   return out
 }
+
+/** A model part with less than this share of its shown cells on the picture is 「그림과 어긋나는 부위」. */
+export const MODEL_PART_ON_PICTURE_MIN = 50
+
+/**
+ * How the 모형 the joints came from lies on the 04 picture before 06 cuts by it (리뷰 4, 2026-12-08): the painted cells
+ * it covers (= its own cells on paint; the rest go to the nearest bone), the shown parts mostly off the picture, and the parts it hides
+ * altogether (06 fills those from the model's outline). `uncovered` are the painted cells no part covers.
+ */
+export function modelOverlap(fit: MannequinFit, picture: Rgba): {
+  painted: number; covered: number; modelCells: number
+  off: { id: string; label: string; share: number }[]; hidden: { id: string; label: string }[]; uncovered: Point[]
+} {
+  const mask = partMask(fit, posedModel(fit), picture.width, picture.height)
+  const shown = mask.parts.map(() => 0)
+  const on = mask.parts.map(() => 0)
+  let painted = 0, covered = 0, modelCells = 0
+  const uncovered: Point[] = []
+  for (let y = 0; y < picture.height; y++) {
+    for (let x = 0; x < picture.width; x++) {
+      const part = mask.cells[y * picture.width + x] - 1
+      const paint = picture.data[(y * picture.width + x) * 4 + 3] > 0
+      if (paint) painted++
+      if (part >= 0) {
+        modelCells++
+        shown[part]++
+        if (paint) {
+          on[part]++
+          covered++
+        }
+      } else if (paint) uncovered.push({ x, y })
+    }
+  }
+  const off = mask.parts.flatMap((id, i) => {
+    const share = shown[i] ? Math.round((on[i] / shown[i]) * 100) : 100
+    return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id), share }] : []
+  })
+  const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id) }] : []))
+  return { painted, covered, modelCells, off, hidden, uncovered }
+}

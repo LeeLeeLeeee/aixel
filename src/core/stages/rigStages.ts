@@ -9,8 +9,8 @@ import type { RigFitJson, RigFolderJson } from '../methods/pixel/rigFolder'
 import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng, type Rgba } from '../png'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
-import { mannequinLayer } from '../methods/pixel/mannequin'
-import { MODEL_JOINT_GAP, modelFolderJson, modelJointGaps, skeletonFromModel } from '../methods/pixel/mannequinRig'
+import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
+import { MODEL_JOINT_GAP, modelFolderJson, modelJointGaps, modelOverlap, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { body, reference } from './pictures'
@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', directions: '방향 그림', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절'
+  look: '다른 모델의 검토', directions: '방향 그림', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 04 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
@@ -53,6 +53,28 @@ export function modelJointsCheck(skeleton: RigSkeleton, fit: MannequinFit): Stag
     ...rigCheck('modelJoints', gaps.length === 0, gaps.length === 0 ? `모든 관절이 모형과 ${MODEL_JOINT_GAP}칸 안에 있습니다.`
       : `모형과 ${MODEL_JOINT_GAP}칸 넘게 다른 관절 ${gaps.length}개: ${shown}${gaps.length > 6 ? ' …' : ''}. 그림이 모형보다 우선이라 확정은 막지 않습니다.`),
     amount: `${gaps.length}개`
+  }
+}
+
+/**
+ * M10c 「모형과 04 겹침」 (05, 알림): how much of the 04 picture the 모형 covers and which parts lie off it, with the
+ * uncovered painted cells marked. 06 cuts by the model, so a poor fit shows here first; 모형 단계에서 다시 맞춥니다.
+ */
+export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: string): StageCheck {
+  const o = modelOverlap(fit, picture)
+  const share = o.painted ? Math.round((o.covered / o.painted) * 100) : 0
+  const onPicture = o.modelCells ? Math.round((o.covered / o.modelCells) * 100) : 0
+  const ok = onPicture >= ON_PICTURE_MIN && o.off.length === 0
+  const words = [
+    `모형이 04 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`,
+    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 06에서 가까운 뼈의 부위로 갑니다.` : '',
+    o.off.length ? `그림과 어긋나는 부위: ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}.` : '',
+    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}는 06에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
+    ok ? '' : '모형 단계에서 다시 맞춘 뒤 05를 모형으로 다시 채우면 06이 나아집니다.'
+  ].filter(Boolean)
+  return {
+    ...rigCheck('modelOverlap', ok, words.join(' ')), amount: `덮음 ${share}%`,
+    cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId
   }
 }
 
@@ -230,6 +252,12 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(model, setup.width, setup.height))
     const output = await execute(check ? 'look-input' : 'recut')
     checks = readRigChecks(await output.json('checks.json'))
+    // M10c: the bend sheet goes with the flex check, so 06 shows it beside the empty parts and joint failures.
+    const flexFile = ['review/flex-4x.png', 'look/flex-4x.png'].find((name) => output.files.includes(name))
+    if (flexFile) {
+      const picture = (await asset.blobs.put(await output.read(flexFile), 'png')).hash
+      checks = checks.map((c) => (c.id === 'flex' ? { ...c, picture } : c))
+    }
     if (!check) {
       const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id })
       const original = reference('base-reference', '04 기준 그림', await asset.blobs.put(base, 'png'), false)

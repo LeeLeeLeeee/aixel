@@ -4,7 +4,7 @@
  * `mannequinChanges`, the rule the editor's handles and number fields use: each `before` must be the value now, each
  * `after` must be in its range, and the call changes all or nothing (plan 6-4 promises 1–3). An edit is one bundle
  * by the run, so `pixel_undo` undoes it and the person's edits stack with it (promise 4). Edits answer with the
- * guide over the 04 picture before and after, 1x and enlarged (promise 5). Inputs are objects, never tuples: Codex
+ * guide over the 04 picture before and after, 1x and 4x (promise 5). Inputs are objects, never tuples: Codex
  * drops a tool whose schema holds `prefixItems` (M9 `scene_set`).
  */
 import { z } from 'zod'
@@ -14,7 +14,7 @@ import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { documentHash } from '../stage'
 import {
   MANNEQUIN_STAGE, MANNEQUIN_TEMPLATES, ROOT_LABEL, numberText, poseKeys, poseValueProblem, rangeText,
-  type MannequinEdit, type MannequinFit, type MannequinPose
+  type MannequinEdit, type MannequinFit, type MannequinPose, type MannequinTemplate
 } from '../../shared/mannequin'
 import { bodyValues } from '../../shared/mannequinModel'
 import {
@@ -38,6 +38,9 @@ async function modelDoc(ctx: ToolContext, assetId: string | undefined, tool: str
   return { t, doc, fit: found.layer.mannequin }
 }
 
+/** Edits show the guide before and after at 1x and this scale (design 8-1: 기준 방향 1배와 4배). */
+const EDIT_SCALE = 4
+
 /** The guide of a pose over the 04 picture, 1x and enlarged. */
 async function guides(t: Target, doc: PixelDocument, fit: MannequinFit, pose: MannequinPose, scale?: number): Promise<{ one: ReturnType<typeof guideImage>; big: ReturnType<typeof guideImage>; s: number }> {
   const under = await renderFrame({ ...doc, layers: doc.layers.filter((l) => l.kind === 'pixel') }, t.ctx, doc.frames[0].id, BODY_KINDS)
@@ -46,12 +49,20 @@ async function guides(t: Target, doc: PixelDocument, fit: MannequinFit, pose: Ma
   return { one, big: enlarge(one, s), s }
 }
 
+/** Every pose value of a template by part: its name, meaning and range (mannequin_read on a stage or a library document). */
+export function valueNames(template: MannequinTemplate): string[] {
+  const keys = poseKeys(template)
+  const parts = [...template.parts.map((p) => ({ id: p.id, label: p.label, parent: p.parent })), { id: 'root', label: ROOT_LABEL, parent: null }]
+  return [
+    '부위와 값 이름(이름 = 뜻 범위). 각도는 도, 위치는 키 단위입니다. 적지 않은 값은 0입니다:',
+    ...parts.map((p) => `- ${p.id} "${p.label}" 부모 ${p.parent ?? (p.id === 'root' ? '없음(몸 전체)' : '몸 전체')}: ${keys.filter((k) => k.part === p.id).map((k) => `${k.key} = ${k.label} ${rangeText(k)}`).join(' · ')}`)
+  ]
+}
+
 function describe(fit: MannequinFit): string[] {
   const template = MANNEQUIN_TEMPLATES[fit.template]
   const body = bodyValues(template, fit.body)
   const set = Object.entries(fit.rest).filter(([, v]) => v !== 0)
-  const keys = poseKeys(template)
-  const parts = [...template.parts.map((p) => ({ id: p.id, label: p.label, parent: p.parent })), { id: 'root', label: ROOT_LABEL, parent: null }]
   return [
     `틀: ${template.label}(${template.id}) 판 ${fit.templateVersion}`,
     `보는 방향: 방위각 ${numberText(fit.view.azimuth)}° · 내려다보는 각도 ${numberText(fit.view.elevation)}° · 배율 키 1 = ${numberText(fit.scale)}칸 · 바닥 기준점 (${numberText(fit.ground.x)}, ${numberText(fit.ground.y)})`,
@@ -59,8 +70,7 @@ function describe(fit: MannequinFit): string[] {
     ...template.body.map((d) => `- ${d.id} ${d.label} ${numberText(body[d.id])} (${numberText(d.min)}–${numberText(d.max)})`),
     `관절 위치 보정(키 단위, ±0.15): ${Object.entries(fit.joints).map(([id, v]) => `${id}(${numberText(v.x)}, ${numberText(v.y)}, ${numberText(v.z)})`).join(' ') || '없음'}`,
     `기준 자세에서 0이 아닌 값: ${set.map(([k, v]) => `${k}=${numberText(v)}`).join(' ') || '없음(모두 0)'}`,
-    '부위와 값 이름(이름 = 뜻 범위). 각도는 도, 위치는 키 단위입니다. 적지 않은 값은 0입니다:',
-    ...parts.map((p) => `- ${p.id} "${p.label}" 부모 ${p.parent ?? (p.id === 'root' ? '없음(몸 전체)' : '몸 전체')}: ${keys.filter((k) => k.part === p.id).map((k) => `${k.key} = ${k.label} ${rangeText(k)}`).join(' · ')}`)
+    ...valueNames(template)
   ]
 }
 
@@ -108,8 +118,8 @@ async function applyModel(ctx: ToolContext, t: Target, doc: PixelDocument, fit: 
     `새 문서 해시(다음 편집의 baseHash): ${saved.bundle.afterHash}`
   ]
   return withPictures(text, '그림: 왼쪽 바꾸기 전, 오른쪽 바꾼 뒤(04 위 모형). 되돌리려면 pixel_undo.', async () => {
-    const before = await guides(t, doc, fit, fit.rest)
-    const next = await guides(t, saved.document, after, after.rest, before.s)
+    const before = await guides(t, doc, fit, fit.rest, EDIT_SCALE)
+    const next = await guides(t, saved.document, after, after.rest, EDIT_SCALE)
     const images: ToolImage[] = [
       { label: '×1 전후', png: png(sideBySide([before.one, next.one], 2)) },
       { label: `×${before.s} 전후`, png: png(sideBySide([before.big, next.big], before.s * 2)) }

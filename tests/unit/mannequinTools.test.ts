@@ -78,6 +78,8 @@ describe('모형 AI 도구 (M10c)', () => {
     const { ctx, ai, stage, asset } = await setup()
     const out = await callTool(ctx, 'mannequin_pose', { baseHash: await hashOf(ai), reason: '팔 들기', values: { 'arm_l_up.raise': { before: 0, after: 30 } } })
     expect(out.text).toContain('arm_l_up.raise 0 → 30')
+    // Design 8-1: the before and after guide at 1x and 4x.
+    expect(out.images.map(({ label }) => label)).toEqual(['×1 전후', '×4 전후'])
     expect((await rest(ai))['arm_l_up.raise']).toBe(30)
     await callTool(ctx, 'pixel_undo', { baseHash: await hashOf(ai) })
     expect((await rest(ai))['arm_l_up.raise']).toBeUndefined()
@@ -87,7 +89,7 @@ describe('모형 AI 도구 (M10c)', () => {
     const before = await stage.readDraft()
     const base = await readAiBase(asset, MANNEQUIN_STAGE, runId)
     const aiDoc = (await ai.readDraft()).document
-    expect(compareRig(base, aiDoc, before.document).summary).toBe('모형(체형, 기준 자세, 보는 방향)이 바뀜')
+    expect(compareRig(base, aiDoc, before.document).summary).toBe('모형(기준 자세)이 바뀜')
     // The slider shows the guide over the picture, so the two sides differ where the shin moved.
     expect(await previewDataUrl(aiDoc, { blobs: asset.blobs })).not.toBe(await previewDataUrl(base, { blobs: asset.blobs }))
     const taken = await takeRun({

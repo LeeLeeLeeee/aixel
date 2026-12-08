@@ -794,3 +794,20 @@
   max-height: 240px;
   overflow-y: auto;
 }
+
+/* M10c 모형과 04 (05), 부위 품질 (06): the checks that judge the cut in words, and the bend sheet. */
+.rig-quality ul {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.rig-quality li {
+  margin: 0 0 6px;
+}
+.rig-quality-picture {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+  margin: 0 0 6px;
+}

@@ -1,6 +1,9 @@
 import type { RunScope } from '../../shared/kinds'
 import { randomBytes } from 'node:crypto'
 
+/** The `stageId` of a key on a library 자세 모음 or 모형 동작 (`KeyGrant.mannequinDoc`). */
+export const MANNEQUIN_LIBRARY_KEY = 'mannequin-library'
+
 /** `read`: only reading tools. `edit`: may also change the stage draft. Nobody but a person confirms a version. */
 export type KeyPermission = 'read' | 'edit'
 
@@ -28,6 +31,11 @@ export interface KeyGrant {
    */
   parts?: string[]
   scope?: RunScope
+  /**
+   * M10c: a 자세 모음 or 모형 동작 in the library's `mannequin/` folder (design 8-1). Set: the key reaches that one
+   * document only, through the library 모형 tools, and no asset (`assets` is empty, `stageId` MANNEQUIN_LIBRARY_KEY).
+   */
+  mannequinDoc?: { kind: 'poses' | 'motion'; id: string }
   /** Validated by the drawing method at preparation; the caller cannot supply it. */
   methodScope?: unknown
   methodId?: string
@@ -56,11 +64,13 @@ export class KeyRing {
 
   issue(grant: KeyGrant): RunKey {
     if (!grant.runId.trim()) throw new Error('열쇠: 실행 ID가 비어 있습니다')
-    if (grant.assets.length === 0) throw new Error('열쇠: 허용할 에셋이 없습니다')
+    if (grant.mannequinDoc ? grant.assets.length > 0 || grant.stageId !== MANNEQUIN_LIBRARY_KEY || grant.aiDraft !== undefined : grant.assets.length === 0) {
+      throw new Error(grant.mannequinDoc ? '열쇠: 자세 모음과 동작 열쇠에는 에셋과 단계를 묶지 않습니다' : '열쇠: 허용할 에셋이 없습니다')
+    }
     if (!grant.stageId.trim()) throw new Error('열쇠: 단계가 비어 있습니다')
     if (grant.aiDraft !== undefined && grant.assets.length !== 1) throw new Error('열쇠: AI 작업본 열쇠는 에셋 하나에만 묶습니다')
     if (grant.cuts !== undefined && grant.cuts.length === 0) throw new Error('열쇠: 고칠 컷이 비어 있습니다')
-    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), ...(grant.methodId !== undefined ? { methodScope: structuredClone(grant.methodScope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
+    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.mannequinDoc ? { mannequinDoc: { ...grant.mannequinDoc } } : {}), ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), ...(grant.methodId !== undefined ? { methodScope: structuredClone(grant.methodScope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
     this.keys.set(key.token, key)
     return key
   }

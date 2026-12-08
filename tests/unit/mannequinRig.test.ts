@@ -9,7 +9,7 @@ import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { rigLayer } from '../../src/core/stages/rigStages'
+import { modelOverlapCheck, rigLayer } from '../../src/core/stages/rigStages'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -98,6 +98,45 @@ describe('모형에서 05·06 (M10c)', () => {
     const shown = json.mask.flat().filter((i) => i === torso).length
     // The torso drawn alone is bigger than what shows of it: the near arm hides some.
     expect(json.silhouettes.torso.length).toBeGreaterThan(shown)
+  })
+
+  it('05에서 모형과 04가 겹치는 정도와 어긋나는 부위를 알린다', () => {
+    const fit = biped()
+    const picture = modelPicture(fit)
+    expect(modelOverlapCheck(fit, picture, 'f')).toMatchObject({ ok: true, amount: '덮음 100%', cellCount: 0 })
+    const more = modelPicture(fit)
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) setPixel(more, x, y, '#123456')
+    const wide = modelOverlapCheck(fit, more, 'f')
+    expect(wide.cellCount).toBe(100)
+    expect(wide.text).toContain('덮지 않은 칸 100개')
+    const off = modelOverlapCheck(fit, box(), 'f')
+    expect(off.ok).toBe(false)
+    expect(off.text).toContain('그림과 어긋나는 부위')
+    expect(off.text).toContain('모형 단계에서 다시 맞춘 뒤')
+  })
+
+  it('05는 고른 04 판에 맞춘 확정 모형을 고르고, 맞는 모형이 없으면 실행 전에 거절한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '모형 판', request: '사람', gameId: null, partRig: 'biped', mannequin: true })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    const blob = await asset.blobs.put(encodePng(box()), 'png')
+    await touch.createDraft(pixelDocument(64, 64, ['#c0602e'], blob), 'human', { inputs: [], startedFrom: null })
+    const touch1 = await touch.commitVersion('human')
+    await openStage(target(MANNEQUIN_STAGE))
+    await confirmStage(target(MANNEQUIN_STAGE), hash(await openStage(target(MANNEQUIN_STAGE))))
+    const touch2 = await touch.commitVersion('human', [{ assetId: asset.meta.assetId, stageId: '03-clean', version: 9, hash: 'x' }])
+    // 모형 v2 fitted to 04 v2.
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    await model.commitVersion('human', [{ assetId: asset.meta.assetId, stageId: TOUCH, version: touch2.version, hash: touch2.documentHash }])
+    const pairs = async (inputVersion?: number) => (await prepareStageRun({ target: target('05-joints'), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { inputVersion }))
+      .inputs.map(({ stageId, version }) => [stageId, version])
+    expect(touch1.version).toBe(1)
+    expect(await pairs(1)).toEqual([[TOUCH, 1], [MANNEQUIN_STAGE, 1]])
+    expect(await pairs(2)).toEqual([[TOUCH, 2], [MANNEQUIN_STAGE, 2]])
+    expect(await pairs()).toEqual([[TOUCH, 2], [MANNEQUIN_STAGE, 2]])
+    await touch.commitVersion('human', [{ assetId: asset.meta.assetId, stageId: '03-clean', version: 10, hash: 'y' }])
+    await expect(pairs(3)).rejects.toThrow('04 v3에 맞춘 확정 모형이 없습니다')
   })
 
   it.skipIf(!pythonPath)('새 두발을 propose 없이 모형에서 05와 06까지 채우고 확정한다', async () => {
