@@ -122,12 +122,12 @@ const motionsApi: AixelMotionsApi = {
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
   confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
-  takeModel: (target, choices) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices),
-  attachShort: (target) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target),
-  buildPastReview: (target, runId, seenDraftHash) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash),
+  takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
+  attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
+  buildPastReview: (target, runId, seenDraftHash, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash, skipCutCleanup),
   pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
   resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
-  tryCut: (target, doc, cut, dir) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir),
+  tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
   keyEdit: (target, doc) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc)
 }
 

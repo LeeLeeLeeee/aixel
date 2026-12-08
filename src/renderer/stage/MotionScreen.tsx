@@ -243,6 +243,7 @@ function MotionDetail({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [result, setResult] = useState<RunResult | null>(null)
+  const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const pick = useRunChoice()
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
@@ -326,7 +327,8 @@ function MotionDetail({
   const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
     if (worker === picked) saveTool(pick.choice.tool)
-    const answer = await window.aixelRuns.startRun({ target, task, worker, seenDraftHash: motion.draftHash })
+    const buildTask = motion.model && (task.kind === 'stage' || task.kind === 'redo') ? { ...task, skipCutCleanup } : task
+    const answer = await window.aixelRuns.startRun({ target, task: buildTask, worker, seenDraftHash: motion.draftHash })
     if (!answer.ok) throw new Error(answer.error)
     if (task.kind === 'redo') onOpen(stageId)
   }
@@ -367,7 +369,7 @@ function MotionDetail({
         {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
           <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
             <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} onClick={() => void act(async () => {
-              setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash))
+              setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
               setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
               onSummaryChange()
             })}>그래도 짓기</button>
@@ -398,7 +400,7 @@ function MotionDetail({
       <ModelUpdate key={`${view.model?.version}:${view.model?.latest?.version}`} view={view} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
         let left: ModelMotionConflict[] = []
         await act(async () => {
-          const answer = await window.aixelMotions.takeModel(target, choices)
+          const answer = await window.aixelMotions.takeModel(target, choices, skipCutCleanup)
           setView(answer.view)
           setPlan(null)
           setRigText(null)
@@ -413,7 +415,7 @@ function MotionDetail({
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} todoFocus={todoFocus} />
+          <MotionPreview view={view} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup} />
           {pending ? (
             <section className="motion-card" aria-label="실행 중">
               <div className="motion-actions">
@@ -527,7 +529,7 @@ function MotionDetail({
           {view.model?.shapes.length ? (
             <ShortShapesCard view={view} pick={pick} why={runWhy ?? (needsFrames ? '먼저 컷을 지어 주세요. 새 모양은 지은 컷에 붙입니다.' : null)}
               onAttach={() => act(async () => {
-                setView(await window.aixelMotions.attachShort(target))
+                setView(await window.aixelMotions.attachShort(target, skipCutCleanup))
                 setStatus('새 모양을 붙여 그 컷들을 다시 지었습니다. 그림 검토를 다시 받은 뒤 확정해 주세요.')
                 onSummaryChange()
               })}
@@ -657,7 +659,9 @@ function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: Moti
   )
 }
 
-function MotionPreview({ view, todoFocus }: { view: MotionView; todoFocus?: TodoFocus }) {
+function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
+  view: MotionView; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
+}) {
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const selected = Math.min(index, Math.max(0, view.frames.length - 1))
@@ -680,6 +684,10 @@ function MotionPreview({ view, todoFocus }: { view: MotionView; todoFocus?: Todo
   }, [playing, duration, selected, count, loop])
   return (
     <section className="motion-card" aria-label="동작 미리보기" tabIndex={-1}>
+      {view.model ? <label className="motion-cleanup-option">
+        <input type="checkbox" checked={skipCutCleanup} onChange={(e) => onSkipCutCleanup(e.currentTarget.checked)} />
+        새로 짓는 컷 자동 정리 안 함
+      </label> : null}
       <div className="motion-pictures">
         <Single src={view.reference} label={`기준 그림 v${view.sourceVersion}`} backdrop="dark" marks={[]} paint={null} />
         {frame ? <Single src={frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
@@ -703,6 +711,9 @@ function MotionPreview({ view, todoFocus }: { view: MotionView; todoFocus?: Todo
               <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} data-todo={`plan:${i + 1}`} onClick={() => { setPlaying(false); setIndex(i) }}>
                 <img src={item.preview} alt="" draggable={false} />
                 <span>{i + 1} · {item.durationMs}ms</span>
+                {view.model ? <span className="motion-cleanup-count">
+                  {item.cleanedCells === undefined ? '정리 기록 없음' : `자동 정리 ${item.cleanedCells}칸`}
+                </span> : null}
                 <span className={i === selected ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             ))}

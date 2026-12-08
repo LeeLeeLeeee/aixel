@@ -1,11 +1,12 @@
 import type { MethodContext } from '../../method'
-import { blankImage, decodePng, paste, type Rgba } from '../../png'
+import { hashJson } from '../../hash'
+import { blankImage, decodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { BlobRef } from '../../blobs'
-import type { LayerKind, PixelDocument } from './document'
+import type { LayerKind, PixelDocument, RigPartLayer } from './document'
 
 interface Drawable {
   order: [number, number]
-  image: BlobRef
+  image: BlobRef | Rgba
   x: number
   y: number
   swap?: Record<string, string>
@@ -33,16 +34,69 @@ export function rigDrawOrder<P extends { partId: string; z: number }>(partIds: s
   return [...placements].sort((a, b) => compareDrawOrder(key(a), key(b)))
 }
 
+export function cutCleanupSource(layer: RigPartLayer, frameId: string): string {
+  const parts = layer.parts.map(({ id }) => id)
+  const body = new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ id }) => id))
+  const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
+  const placements = (layer.frames[frameId] ?? []).filter(({ partId }) => body.has(partId))
+  return hashJson(rigDrawOrder(parts, placements).map((p) => [p, shapes.get(p.shapeId)]))
+}
+
+export function currentCutCleanup(layer: RigPartLayer, frameId: string) {
+  const cleanup = layer.cutCleanup?.[frameId]
+  return cleanup && cleanup.source === cutCleanupSource(layer, frameId) ? cleanup : undefined
+}
+
+async function cleanedRig(
+  doc: PixelDocument, ctx: MethodContext, layer: RigPartLayer, frameId: string, preserveAlpha: boolean
+): Promise<Rgba | null> {
+  const cells = currentCutCleanup(layer, frameId)?.cells
+  if (!cells?.length) return null
+  const flat = blankImage(doc.width, doc.height)
+  const body = blankImage(doc.width, doc.height)
+  const fx = blankImage(doc.width, doc.height)
+  const covered = new Set<number>()
+  const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape]))
+  const parts = new Map(layer.parts.map((part) => [part.id, part]))
+  for (const p of rigDrawOrder([...parts.keys()], layer.frames[frameId] ?? [])) {
+    const shape = shapes.get(p.shapeId)
+    if (!shape) continue
+    const image = decodePng(await ctx.blobs.get(shape.image))
+    const effect = parts.get(p.partId)?.role === 'fx'
+    paste(effect ? fx : body, image, p.x, p.y, p.swap, preserveAlpha)
+    paste(flat, image, p.x, p.y, p.swap, preserveAlpha)
+    cells.forEach(({ x, y }, i) => {
+      const dx = x - p.x, dy = y - p.y
+      if (dx < 0 || dy < 0 || dx >= image.width || dy >= image.height || pixelAt(image, dx, dy) === null) return
+      if (effect) covered.add(i)
+      else covered.delete(i)
+    })
+  }
+  cells.forEach(({ x, y, before, after }, i) => {
+    if (x < 0 || y < 0 || x >= doc.width || y >= doc.height || covered.has(i) || pixelAt(body, x, y) !== before) return
+    if (after === null) {
+      const at = (y * doc.width + x) * 4
+      flat.data.set(fx.data.subarray(at, at + 4), at)
+    } else setPixel(flat, x, y, after)
+  })
+  return flat
+}
+
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
 export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false): Promise<Rgba> {
   const drawables: Drawable[] = []
-  doc.layers.forEach((layer, index) => {
-    if (!layer.visible || !kinds.includes(layer.kind)) return
+  for (const [index, layer] of doc.layers.entries()) {
+    if (!layer.visible || !kinds.includes(layer.kind)) continue
     if (layer.kind === 'reference') {
       drawables.push({ order: celDrawOrder(index, 0), image: layer.image, x: layer.x, y: layer.y })
-      return
+      continue
     }
     if (layer.kind === 'rig-part') {
+      const cleaned = await cleanedRig(doc, ctx, layer, frameId, preserveAlpha)
+      if (cleaned) {
+        drawables.push({ order: [index, 0], image: cleaned, x: 0, y: 0 })
+        continue
+      }
       const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
       const placements = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? [])
       // Inside the layer's slot: the rig order maps to [0, 1), so the layer as a whole keeps its place.
@@ -50,14 +104,14 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
         const shape = shapes.get(p.shapeId)
         if (shape) drawables.push({ order: [index, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap })
       })
-      return
+      continue
     }
     const cel = layer.cels[frameId]
     if (cel) drawables.push({ order: celDrawOrder(index, cel.z), image: cel.image, x: cel.x, y: cel.y })
-  })
+  }
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
-  for (const d of drawables) paste(out, decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap, preserveAlpha)
+  for (const d of drawables) paste(out, 'data' in d.image ? d.image : decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap, preserveAlpha)
   return out
 }
 

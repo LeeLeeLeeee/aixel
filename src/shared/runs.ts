@@ -58,8 +58,8 @@ export interface PixelLogicalSize { width: number; height: number }
 export const PIXEL_LOGICAL_SIZE_MAX = 2048
 
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
   | { kind: 'check'; question: string }
   | MethodRunTask
 

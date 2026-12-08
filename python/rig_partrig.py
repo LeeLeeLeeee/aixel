@@ -7,6 +7,7 @@ import numpy as np
 
 import pixel
 import rig2d
+import rig_cut_cleanup
 import rig_ops
 import rig_outline_rules as outline_rules
 from rig_io import part_name, read_json, write_json
@@ -263,7 +264,8 @@ def build(root, out, scratch, args):
     report = scratch / "plan"
     report.mkdir()
     request = {**pose_request(args, source), **earlier_pictures(args, root),
-               "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", [])}
+               "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", []),
+               "preserveTurnFill": args.get("cutCleanup", False)}
     checks = rig_ops.rigplan(request, source, report)
     # M10d: rules the stage shows as notices (a model motion's 디딤 and 무게) do not stop the build.
     notices = args.get("notices", [])
@@ -274,15 +276,26 @@ def build(root, out, scratch, args):
             (report / name).replace(out / name)
         return
     rig_ops.rigbuild(request, source, staged, known=known)
-    cleaned = scratch / "cleaned"
-    cleaned.mkdir()
-    # A first draft owns its copy of the setup shapes. A rebuild, and any replayed partrig motion, keeps every
-    # existing drawing: only the newly turned shapes are tidied.
-    locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
-    cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
-    repaired = cleanup["shapes"]
+    if args.get("cutCleanup"):
+        images, changes = rig_cut_cleanup.build(staged, request["keep"])
+        rig_ops.render_motion(staged, images)
+        write_json(staged / "outline-check.json", outline_rules.check(staged, images=images))
+        selected = set(args["cuts"]) if "cuts" in args else None
+        frames = read_json(staged / "motion.json")["frames"]
+        patches = {f["label"]: cells for f, cells in zip(frames, changes) if selected is None or f["label"] in selected}
+        request["placedCuts"] = list(patches)
+        cleanup = {"enabled": True, "cuts": [{"id": cut, "cells": len(cells)} for cut, cells in patches.items()]}
+        write_json(out / "cut-cleanup.json", patches)
+        repaired = ()
+    else:
+        cleaned = scratch / "cleaned"
+        cleaned.mkdir()
+        # Preserve the previous builder, including its shape repair, when cut cleanup is turned off.
+        locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
+        cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
+        repaired = cleanup["shapes"]
+        staged = cleaned
     write_json(out / "cleanup.json", cleanup)
-    staged = cleaned
     rig_ops.rigplan(request, source, out, built=staged)
     (staged / "frames-sheet.png").replace(out / "built-sheet.png")
     formal_build(staged, out, rig, header, shapes, args.get("cuts"), repaired)
@@ -292,7 +305,9 @@ def inspect(root, out, scratch, args):
     source, _, header, shapes, known = setup(root, scratch)
     built = scratch / "build"
     built.mkdir()
-    request = {**pose_request(args, source), **earlier_pictures(args, root)}
+    placed = args.get("placedCuts", [])
+    request = {**pose_request(args, source), **earlier_pictures(args, root),
+               "placedCuts": placed, "preserveTurnFill": bool(placed)}
     rig_ops.rigbuild(request, source, built, known=known)
     native = outline_rules.Rig(built, pristine=True)
     registered = outline_rules.registered_faults(native), native.drawn_joints

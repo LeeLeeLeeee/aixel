@@ -88,7 +88,12 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     diagnostics = {}
     if drawn is not None:
         palette = {c.lower() for c in plan.rig["symbols"].values() if c is not None}
-        reference = plan_checks.built_reference(plan, outline_rules.Rig(built, pristine=not data.get("reconstructed"))) if built else plan
+        reference = plan
+        if built:
+            trusted = request.get("placedCuts", ()) if not data.get("reconstructed") else ()
+            reference = plan_checks.built_reference(
+                plan, outline_rules.Rig(built, pristine=not data.get("reconstructed")),
+                outline_rules.Rig(built) if trusted else None, set(trusted))
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
             reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
         )
@@ -173,7 +178,7 @@ def variant_name(angle):
     return ("p" if angle > 0 else "n") + f"{abs(angle):05.1f}".replace(".", "_")
 
 
-def variant_tile(rig, parts, attachment, pivot, angle, children, cache):
+def variant_tile(rig, parts, attachment, pivot, angle, children, cache, line=None):
     part = parts[attachment]
     ax, ay = part["at"]
     h, w = part["img"].shape[:2]
@@ -184,6 +189,8 @@ def variant_tile(rig, parts, attachment, pivot, angle, children, cache):
         raise ValueError(f"부위의 회전 영역이 너무 큽니다: {attachment}")
     plane = np.zeros((side, side, 4), np.uint8)
     rig2d.draw(plane, attachment, part, pivot, [radius, radius], angle, cache=cache)
+    if line is not None and angle:
+        preserve_turn_fill(plane, part, pivot, [radius, radius], angle, line)
     ys, xs = np.nonzero(plane[..., 3])
     if len(xs):
         left, top = int(xs.min()), int(ys.min())
@@ -197,6 +204,34 @@ def variant_tile(rig, parts, attachment, pivot, angle, children, cache):
     colors = {rig2d.rgb(color): symbol for symbol, color in rig["symbols"].items() if color is not None}
     rows = ["".join(colors[tuple(cell[:3])] if cell[3] else "." for cell in row) for row in crop]
     return {"rows": rows, "ref": ref, "anchors": anchors}
+
+
+def preserve_turn_fill(turned, part, pivot, centre, angle, line):
+    """Keep source fill whose centre landed on an inner outline cell when the turn was sampled."""
+    source = part["img"]
+    mask = source[..., 3] > 0
+    fill = mask & (source[..., :3] != line).any(-1)
+    on = turned[..., 3] > 0
+    outlined = on & (turned[..., :3] == line).all(-1)
+    still_fill = int(on.sum() - outlined.sum())
+    required = math.ceil(int(on.sum()) * outline_rules.THIN_SHARE * float(fill.sum()) / max(1, int(mask.sum())))
+    if still_fill >= required:
+        return
+    padded = np.pad(on, 1)
+    inner = on & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
+    candidates = []
+    for y, x in np.argwhere(fill):
+        goal = rig2d.rot(np.add(part["at"], [x, y]) - pivot, angle) + centre
+        xx, yy = np.rint(goal).astype(int)
+        if 0 <= yy < on.shape[0] and 0 <= xx < on.shape[1] and outlined[yy, xx] and inner[yy, xx]:
+            candidates.append((float(((goal - [xx, yy]) ** 2).sum()), y, x, yy, xx))
+    for _, y, x, yy, xx in sorted(candidates):
+        if outlined[yy, xx]:
+            turned[yy, xx] = source[y, x]
+            outlined[yy, xx] = False
+            still_fill += 1
+            if still_fill >= required:
+                break
 
 
 def layers_for(rig):
@@ -263,7 +298,7 @@ def collect_poses(rig, data, layers, tolerance, fixed, known_angles=()):
     return angles, poses
 
 
-def build_shapes(rig, parts, layers, angles, previous, out, known=None):
+def build_shapes(rig, parts, layers, angles, previous, out, known=None, *, line=None):
     (out / "parts").mkdir()
     by_name = {s["name"]: s["part"] for s in rig["slots"]}
     by_layer = {layer["part"]: layer for layer in layers}
@@ -278,7 +313,7 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None):
             variant = variant_name(angle) + suffix
             key = f"{name}.{variant}"
             file = Path("parts") / f"{key}.json"
-            source = variant_tile(rig, parts, attachment, by_layer[name]["pivot"], angle, children, cache)
+            source = variant_tile(rig, parts, attachment, by_layer[name]["pivot"], angle, children, cache, line)
             digest = hashlib.sha256(json.dumps([rig["symbols"], attachment, source], sort_keys=True).encode()).hexdigest()
             shape = {"part": name, "variant": variant, "attachment": attachment, "angle": angle,
                      "baseVariant": "base" + suffix, "sourceShape": source, "sourceSha256": digest, **source}
@@ -367,14 +402,16 @@ def ground_parts(entries, shapes, fx, ground, *, pristine=False):
             entry["at"][1] += delta
 
 
-def render_motion(build):
+def render_motion(build, body_images=None):
     composer = outline_rules.Rig(build)
     folder = build / "frames"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     frames, images = [], []
     for number, motion in enumerate(composer.motion["frames"], 1):
         entries = motion["parts"]
         body = composer.render(composer.compose([p for p in entries if p["part"] not in composer.fx]))
+        if body_images is not None:
+            body = body_images[number - 1]
         effects = {p["part"]: composer.render(composer.compose([p])) for p in composer.draw_order(entries)
                    if p["part"] in composer.fx}
         flat = rig2d.flat(body.copy(), effects)
@@ -428,11 +465,12 @@ def rigbuild(request, root, out, *, known=None):
                 angles[key] = [0.0]
                 known[name, attachment, 0.0] = known[name, attachment, None]
     previous = root / request["previous"] if "previous" in request else None
-    shapes, kept, made = build_shapes(rig, parts, layers, angles, previous, out, known)
     palette = {s: c for s, c in rig["symbols"].items() if c is not None}
     if not palette:
         raise ValueError("리그 팔레트에 칠할 색이 없습니다.")
     darkest = pixel.darkest(list(palette.values()))
+    shapes, kept, made = build_shapes(rig, parts, layers, angles, previous, out, known,
+                                     line=darkest if request.get("preserveTurnFill") else None)
     line = next(s for s, c in palette.items() if rig2d.rgb(c) == darkest)
     write_json(out / "variant-rig.json", {"canvas": rig["canvas"], "ground_y": rig["ground_y"],
                                          "symbols": rig["symbols"], "outlineSymbol": line, "layers": layers})

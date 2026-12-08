@@ -221,7 +221,7 @@ const HAND_NOTE = '손으로 놓은 부위가 있어 새 모양을 붙이지 않
  * one undo takes it all back.
  */
 export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelDocument>, options: PythonOptions,
-  by: { author: Author; reason: string; drawn?: RigShape[]; baseHash?: string; guard?: () => void }): Promise<void> {
+  by: { author: Author; reason: string; drawn?: RigShape[]; baseHash?: string; guard?: () => void; skipCutCleanup?: boolean }): Promise<void> {
   const settings = await readMotion(stage)
   const ctx = await shortContext(asset, settings)
   const groups = ctx.model.shapes!
@@ -323,7 +323,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
         poses[i] = pose
       }
     }
-    const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES }, join(folder, 'build'), options, confirmed)).document
+    const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES, skipCutCleanup: by.skipCutCleanup }, join(folder, 'build'), options, confirmed)).document
     const changes = [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }] as EditChange[]
     const result = changes.reduce((doc, change) => {
       if (!isValueChange(change)) throw new Error('지원하지 않는 변경입니다')
@@ -341,9 +341,9 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
 }
 
 /** 「모양 붙여 다시 짓기」 from the motion screen. */
-export async function attachShortShapes(target: StageTarget, options: PythonOptions): Promise<void> {
+export async function attachShortShapes(target: StageTarget, options: PythonOptions, skipCutCleanup?: boolean): Promise<void> {
   const { asset, stage } = await motionContext(target)
-  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '새로 그릴 모양 붙여 다시 짓기' }))
+  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '새로 그릴 모양 붙여 다시 짓기', skipCutCleanup }))
 }
 
 const png = (image: Rgba): string => pngUrl(encodePng(image))
@@ -454,7 +454,7 @@ function guideRowsFor(cells: Point[], width: number, height: number): string[] {
  * Taking a drawing run: only the run's shapes may differ from the draft. They are saved as one edit, then the groups
  * are attached and built again so every cut shows the new drawing.
  */
-export async function acceptShortDraw(asset: AssetHandle, stage: StageStore<PixelDocument>, settings: MotionSettings, draft: PixelDocument, document: PixelDocument, parts: string[], runId: string, options: PythonOptions, guard?: () => void): Promise<void> {
+export async function acceptShortDraw(asset: AssetHandle, stage: StageStore<PixelDocument>, settings: MotionSettings, draft: PixelDocument, document: PixelDocument, parts: string[], runId: string, options: PythonOptions, guard?: () => void, skipCutCleanup?: boolean): Promise<void> {
   const allowed = new Set(drawableGroups(settings, draft, parts).map(shortShapeId))
   const layer = rigOf(draft)
   const index = draft.layers.indexOf(layer)
@@ -463,5 +463,5 @@ export async function acceptShortDraw(asset: AssetHandle, stage: StageStore<Pixe
   // Only the groups' shapes are taken from the run; anything else it changed (a cut it built to look) is left out.
   const drawn = after.shapes.filter((s) => allowed.has(s.id))
   if (!drawn.some((s) => drawingOf(s) !== drawingOf(layer.shapes.find((t) => t.id === s.id)!))) throw new Error('AI가 새 모양을 바꾸지 않았습니다.')
-  await attachShortIn(asset, stage, options, { author: `run:${runId}`, reason: 'AI가 그린 새 모양으로 컷 다시 짓기', drawn, baseHash: documentHash(draft), guard })
+  await attachShortIn(asset, stage, options, { author: `run:${runId}`, reason: 'AI가 그린 새 모양으로 컷 다시 짓기', drawn, baseHash: documentHash(draft), guard, skipCutCleanup })
 }

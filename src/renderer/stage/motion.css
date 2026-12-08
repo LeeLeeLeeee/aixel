@@ -29,6 +29,8 @@
 .motion-cuts { display: flex; overflow: auto; gap: 6px; padding: 2px; }
 .motion-cuts button { display: grid; gap: 4px; min-width: 80px; place-items: center; font-size: 11px; }
 .motion-cuts img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
+.motion-cleanup-option { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.motion-cleanup-count { min-width: 86px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .motion-description, .motion-review { white-space: pre-wrap; overflow-wrap: anywhere; }
 .motion-review { max-height: 22rem; overflow: auto; }
 .motion-banner { margin: 0 0 12px; padding: 10px 12px; background: var(--panel, #292b30); border: 1px solid var(--line, #45484e); border-radius: 8px; }

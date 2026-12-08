@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createAsset } from '../../src/core/asset'
 import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelMethod } from '../../src/core/methods/pixel'
+import { cutCleanupSource, renderFrame } from '../../src/core/methods/pixel/render'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { DARK, RED, tempLibrary } from './helpers'
@@ -60,6 +61,35 @@ describe('pixel document', () => {
     expect(pixelAt(preview, 0, 0)).toBe(DARK)
     expect(pixelAt(preview, 1, 1)).toBeNull()
     expect(pixelAt(preview, 2, 1)).toBe('#f0c09a')
+  })
+
+  it('renders cleanup only on the recorded cut and drops it when that part moves', async () => {
+    const asset = await createAsset(await tempLibrary(), { kind: 'character', method: 'pixel', name: '컷 정리' })
+    const image = await asset.blobs.put(dot(1, 1, 0, 0, RED), 'png')
+    const draw = { partId: 'arm', shapeId: 'arm-a', x: 1, y: 1, z: 0, swap: {} }
+    const layer: Extract<PixelDocument['layers'][number], { kind: 'rig-part' }> = {
+      id: 'rig', kind: 'rig-part', name: '리그', visible: true,
+      parts: [{ id: 'arm', parent: null, name: '팔', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }],
+      shapes: [{ id: 'arm-a', partId: 'arm', name: '팔 기본', image }],
+      frames: { f1: [draw], f2: [draw] }
+    }
+    layer.cutCleanup = {
+      f1: { source: cutCleanupSource(layer, 'f1'), cells: [{ x: 1, y: 1, before: RED, after: DARK }] }
+    }
+    const raw: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION, width: 4, height: 4, palette: [DARK, RED],
+      frames: [{ id: 'f1', durationMs: 100 }, { id: 'f2', durationMs: 100 }], tags: [], layers: [layer]
+    }
+    const doc = parsePixelDocument(raw)
+    const render = (id: string) => renderFrame(doc, { blobs: asset.blobs }, id, ['rig-part'])
+    expect(pixelAt(await render('f1'), 1, 1)).toBe(DARK)
+    expect(pixelAt(await render('f2'), 1, 1)).toBe(RED)
+    expect(pixelAt(decodePng(await asset.blobs.get(image)), 0, 0)).toBe(RED)
+    const stored = doc.layers[0]
+    if (stored.kind !== 'rig-part') throw new Error('리그가 없습니다')
+    stored.frames.f1[0].x = 2
+    expect(pixelAt(await render('f1'), 1, 1)).toBeNull()
+    expect(pixelAt(await render('f1'), 2, 1)).toBe(RED)
   })
 
   it('refuses unknown layer kinds, fx names without fx., and parts with missing parents', () => {

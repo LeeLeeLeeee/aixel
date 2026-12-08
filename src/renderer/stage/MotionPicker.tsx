@@ -75,6 +75,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [nameOverride, setNameOverride] = useState<string | null>(null)
   const [cutIndex, setCutIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const [dirIndex, setDirIndex] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -206,7 +207,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             {tried ? (
               <figure className="pick-try">
                 {tried.image ? <img src={tried.image} alt={`${tried.label} 짓기 전 미리보기`} /> : <div className="pick-try-empty" />}
-                <figcaption>짓기 전 미리보기 · {tried.label}</figcaption>
+                <figcaption>짓기 전 미리보기 · {tried.label}{tried.cleanedCells !== undefined && ` · 자동 정리 ${tried.cleanedCells}칸`}</figcaption>
               </figure>
             ) : (
               <figure className="pick-try">
@@ -236,7 +237,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby="pick-try-why" onClick={() => void act('컷 하나를 짓는', async () => {
               const label = `${direction?.label ?? ''} 컷 ${cut + 1}`
               setPlaying(false)
-              const answer = await window.aixelMotions.tryCut({ root, assetId }, doc!, cut, direction?.dir ?? null)
+              const answer = await window.aixelMotions.tryCut({ root, assetId }, doc!, cut, direction?.dir ?? null, skipCutCleanup)
               setTried({ ...answer, label })
             })}>이 컷만 지어 보기</button>
           </div>
@@ -263,13 +264,14 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           )}
           <label>만들 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
           <RunChoiceFields pick={runChoice} />
+          <label><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
             <button type="button" className="btn" disabled={buildWhy !== null} aria-describedby="pick-build-why" onClick={() => void act('짓기를 시작하는', async () => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
               const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
-              const started = await window.aixelMotions.pick({ root, assetId }, request, { type: 'cli', choice: runChoice.choice })
+              const started = await window.aixelMotions.pick({ root, assetId }, { ...request, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
               setStatus(started.resumed ? `「${started.job.name}」을 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
                 : `「${started.job.name}」을 짓기 시작했습니다. 방향마다 자세 검토와 짓기를 차례로 돌립니다.`)
               onChanged()

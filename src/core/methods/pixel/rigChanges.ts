@@ -11,8 +11,8 @@ import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
-import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './document'
-import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
+import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
+import { BODY_KINDS, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
 import { solveSkeleton, solvedCell } from './rigSolve'
 import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
@@ -557,6 +557,7 @@ export interface BuildOutput {
   parts: PartrigPartsJson
   variants: PartrigVariantJson[]
   motion: PartrigMotionJson
+  cutCleanup?: Record<string, RigCutCleanup['cells']>
 }
 
 /**
@@ -626,6 +627,16 @@ export async function rebuildCuts(
     poses[frame.label] = opts.plan.poses[doc.frames.findIndex((f) => f.id === frame.label)]
   }
   const next: RigPartLayer = { ...layer, shapes, frames, poses }
+  if (layer.cutCleanup || opts.built.cutCleanup) {
+    const patches = { ...layer.cutCleanup }
+    for (const id of targets) {
+      const cells = opts.built.cutCleanup?.[id]
+      if (cells) patches[id] = { source: cutCleanupSource(next, id), cells }
+      else delete patches[id]
+    }
+    if (Object.keys(patches).length) next.cutCleanup = patches
+    else delete next.cutCleanup
+  }
   const left = (layer.needsRebuild ?? []).filter((cut) => !targets.has(cut))
   if (layer.needsRebuild) next.needsRebuild = left
   return layerChange(doc, index, next)
@@ -677,7 +688,7 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
       // A pose value counts for its parts even when the build gives the same cells (the saved pose drives later rebuilds).
       if (poseChanged) poseParts(b, a.poses?.[cut] ?? null, b.poses?.[cut] ?? null, parts, unknown)
       const partChanged = pb.some((p) => parts.has(p.partId) && !same(a.parts.find((q) => q.id === p.partId) ?? null, b.parts.find((q) => q.id === p.partId) ?? null))
-      if (moved.length > 0 || usesChanged || poseChanged || partChanged) cuts.add(cut)
+      if (moved.length > 0 || usesChanged || poseChanged || partChanged || !same(a.cutCleanup?.[cut], b.cutCleanup?.[cut])) cuts.add(cut)
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) for (const cut of Object.keys(b.frames)) cuts.add(cut)
   }

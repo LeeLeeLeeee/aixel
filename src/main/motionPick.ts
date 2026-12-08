@@ -40,14 +40,14 @@ async function stop(target: AssetTarget, name: string, stageId: string | null, t
 type Stopped = { text: string; runId?: string }
 
 /** One direction: run its 자세 검토 and 짓기 and take the cuts. Returns why it stopped (and the failed run), or null when built. */
-async function buildOne(target: AssetTarget, step: PickStep, worker: RunWorker): Promise<Stopped | null> {
+async function buildOne(target: AssetTarget, step: PickStep, worker: RunWorker, skipCutCleanup: boolean): Promise<Stopped | null> {
   const runs = runService()
   const stageTarget = { ...target, stageId: step.stageId }
   let run = runs.active(stageTarget)
   if (!run) {
     const view = await openMotion(stageTarget)
     if (view.model?.blocks.length) return { text: `${step.label} · 계획 검사에서 막힘: ${view.model.blocks.join(' / ')}` }
-    const started = await runs.start({ target: stageTarget, task: { kind: 'stage' }, worker, seenDraftHash: view.draftHash })
+    const started = await runs.start({ target: stageTarget, task: { kind: 'stage', skipCutCleanup }, worker, seenDraftHash: view.draftHash })
     if (!started.ok) return { text: `${step.label} · ${started.error}` }
     run = started.run
   }
@@ -71,7 +71,7 @@ async function go(target: AssetTarget, name: string, worker: RunWorker): Promise
     if (step.state === 'built') continue
     // A step stopped only by the press (its run failed) runs again; one stopped by its files waits on a person.
     if (step.state === 'stopped' && !step.retry) return stop(target, name, step.stageId, `${step.label} · ${step.text}`)
-    const why = await buildOne(target, step, worker)
+    const why = await buildOne(target, step, worker, job.skipCutCleanup === true)
     if (!why) continue
     // A refused pose review fails its run too; it is said as a refusal (open the direction), not as a run to log in to.
     const now = (await readPick(target, name))?.steps.find(({ stageId }) => stageId === step.stageId)

@@ -372,7 +372,7 @@ const wordsOf = (diff: CutDiff): string[] => [
  * or that are new are built again (touched shapes stay, `rebuildCuts`). A hand-placed cut whose pose changed is kept
  * or rebuilt as `choices` says; without a choice for it nothing changes and the conflicts come back.
  */
-export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
+export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions, skipCutCleanup?: boolean): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
   const { asset, stage } = await motionContext(target)
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
@@ -425,6 +425,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       frames: Object.fromEntries(Object.entries(layer.frames).filter(([id]) => newIds.includes(id))),
       poses: Object.fromEntries(Object.entries(layer.poses ?? {}).filter(([id]) => newIds.includes(id)))
     }
+    if (layer.cutCleanup) nextLayer.cutCleanup = Object.fromEntries(Object.entries(layer.cutCleanup).filter(([id]) => newIds.includes(id)))
     if (layer.needsRebuild) nextLayer.needsRebuild = layer.needsRebuild.filter((id) => newIds.includes(id))
     const tags = before.tags.map((tag) => tag.name === settings.request.name ? { ...tag, from: newIds[0], to: newIds.at(-1)!, repeat: doc.loop ? 0 : 1 } : tag)
     const shaped: PixelDocument = { ...before, frames, tags, layers: before.layers.map((item, i) => (i === index ? nextLayer : item)) }
@@ -434,7 +435,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     if (rebuild.length) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-take-'))
       try {
-        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES }, folder, options, confirmed)).document
+        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES, skipCutCleanup }, folder, options, confirmed)).document
       } finally {
         await rm(folder, { recursive: true, force: true })
       }

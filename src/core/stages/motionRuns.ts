@@ -182,7 +182,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
 }
 
 async function rigBuildInput(prepared: PreparedMotionRun) {
-  const { asset, settings } = prepared
+  const { asset, settings, task } = prepared
   const plan = validatePlan(settings, settings.plan)
   const document = prepared.aiDraft?.document
   if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
@@ -190,7 +190,9 @@ async function rigBuildInput(prepared: PreparedMotionRun) {
   return {
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document,
     plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id),
-    ...(settings.model ? { notices: MODEL_MOTION_NOTICES } : {})
+    ...(settings.model ? {
+      notices: MODEL_MOTION_NOTICES, skipCutCleanup: (task.kind === 'stage' || task.kind === 'redo') && task.skipCutCleanup === true
+    } : {})
   }
 }
 
@@ -461,7 +463,7 @@ export async function acceptMotion(
     const short = shortParts(prepared.task)
     if (short) {
       if (!draft) throw new Error('새 모양을 넣을 작업본이 없습니다.')
-      await acceptShortDraw(prepared.asset, stage, prepared.settings, draft.document, document, short, runId, prepared, guard)
+      await acceptShortDraw(prepared.asset, stage, prepared.settings, draft.document, document, short, runId, prepared, guard, prepared.task.kind === 'stage' && prepared.task.skipCutCleanup === true)
       return
     }
     if (selected.length) {
@@ -531,13 +533,13 @@ export async function acceptMotion(
  * Called from the app screen only (not an AI tool or the CLI). The person's choice is kept in `pose-overrides.json`.
  */
 export async function buildPastPoseReview(
-  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null }, options: PrepareStageOptions
+  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null; skipCutCleanup?: boolean }, options: PrepareStageOptions
 ): Promise<void> {
   const { stage } = await motionContext(target)
   if (!/^[\w-]+$/.test(input.runId) || !(await exists(poseReviewPath(stage, input.runId)))) throw new Error('넘길 자세 검토 거절이 없습니다.')
   const rejection = await readJson(poseReviewPath(stage, input.runId)) as PoseRejection
   const prepared = await prepareMotionRun({
-    target, task: { kind: 'stage' }, seenDraftHash: input.seenDraftHash,
+    target, task: { kind: 'stage', skipCutCleanup: input.skipCutCleanup }, seenDraftHash: input.seenDraftHash,
     worker: { type: 'cli', choice: { tool: rejection.tool, account: null, model: null, effort: null } }
   }, options)
   if (prepared.generationKind !== 'rig') throw new Error('리그로 짓는 캐릭터 동작만 자세 검토를 넘길 수 있습니다.')
@@ -547,16 +549,22 @@ export async function buildPastPoseReview(
   }
   if (prepared.settings.model?.blocks?.length) throw new Error('계획 검사에서 막힌 곳(팔다리 닿음, 바닥 줄)은 넘길 수 없습니다.')
   const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-override-'))
+  let cutCleanup: { id: string; cells: number }[] | undefined
   try {
     const build = await rigBuildInput(prepared)
     await planRigMotion(build, join(folder, 'plan'), prepared)
-    const { document, failures } = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+    const result = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+    const { document, failures } = result
+    cutCleanup = result.cutCleanup
     await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
     await acceptMotion(prepared, document, rejection.runId)
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
-  const record = { runId: rejection.runId, at: rejection.at, tool: rejection.tool, note: rejection.note, by: 'human' as const, builtAt: new Date().toISOString() }
+  const record = {
+    runId: rejection.runId, at: rejection.at, tool: rejection.tool, note: rejection.note, by: 'human' as const,
+    builtAt: new Date().toISOString(), ...(cutCleanup && { cutCleanup })
+  }
   await writeJsonAtomic(poseOverridesPath(stage), [...await readPoseOverrides(stage), record])
 }
 

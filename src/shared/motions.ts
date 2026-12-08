@@ -196,12 +196,14 @@ export interface PickInfo {
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
 export interface PickRequest {
   name: string
+  skipCutCleanup?: boolean
   motion: { kind: 'template'; doc: MotionDoc } | { kind: 'library'; id: string; version: number }
 }
 
 /** `pick.json` beside the base motion: one press, its inputs fixed when it started (리뷰 8). */
 export interface PickJob {
   name: string
+  skipCutCleanup?: boolean
   motion: { id: string; version: number; template: string | null; values: Record<string, number> | null }
   /** The character motions made at the start, base first; each pins its 06 or 08 and the 모형. */
   stages: { stageId: string; dir: Direction | null }[]
@@ -224,6 +226,7 @@ export interface PickStep {
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
 export interface PickTry {
+  cleanedCells?: number
   image: string | null
   text: string | null
 }
@@ -264,6 +267,7 @@ export interface PoseOverride extends PoseReview {
   by: 'human'
   /** When the person pressed it (`at` is the review's time). */
   builtAt: string
+  cutCleanup?: { id: string; cells: number }[]
 }
 
 export interface MotionView extends MotionSummary {
@@ -273,7 +277,7 @@ export interface MotionView extends MotionSummary {
   latestSourceVersion: number
   selectedSourceVersion: number
   draftHash: string | null
-  frames: { id: string; durationMs: number; preview: string }[]
+  frames: { id: string; durationMs: number; preview: string; cleanedCells?: number }[]
   versions: number[]
   review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[] } | null
   producer: 'claude' | 'codex' | null
@@ -324,17 +328,17 @@ export interface AixelMotionsApi {
   keep(target: StageTarget): Promise<MotionView>
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
-  takeModel(target: StageTarget, choices: ModelMotionChoice[]): Promise<TakeModelAnswer>
+  takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
-  buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null): Promise<MotionView>
+  buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean): Promise<MotionView>
   /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
-  attachShort(target: StageTarget): Promise<MotionView>
+  attachShort(target: StageTarget, skipCutCleanup?: boolean): Promise<MotionView>
   /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
   pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
   resumePick(target: AssetTarget, name: string, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 「이 컷만 지어 보기」. */
-  tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null): Promise<PickTry>
+  tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
   keyEdit(target: AssetTarget, doc: MotionDoc): Promise<string>
 }
