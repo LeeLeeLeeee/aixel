@@ -119,6 +119,21 @@ export interface RigMotionIssue {
   notice?: boolean
 }
 
+/** A rig run's pose review that said no (the run stopped before building). */
+export interface PoseReview {
+  runId: string
+  at: string
+  tool: 'claude' | 'codex'
+  note: string
+}
+
+/** 「그래도 짓기」: a person built past a rejected pose review. */
+export interface PoseOverride extends PoseReview {
+  by: 'human'
+  /** When the person pressed it (`at` is the review's time). */
+  builtAt: string
+}
+
 export interface MotionView extends MotionSummary {
   request: MotionRequest
   plan: MotionPlan
@@ -135,6 +150,10 @@ export interface MotionView extends MotionSummary {
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
   canConfirm: boolean
+  /** A rig pose review that said no to building this plan from this draft state: 「그래도 짓기」 can pass it. */
+  poseRejected?: PoseReview | null
+  /** Each time a person built past a rejected pose review (newest last). */
+  poseOverrides?: PoseOverride[]
   /** Made from a library motion (M10d). */
   model?: {
     motionId: string
@@ -152,7 +171,7 @@ export interface MotionView extends MotionSummary {
 export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
-  fromModel: 'motions:from-model', takeModel: 'motions:take-model'
+  fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -170,6 +189,8 @@ export interface AixelMotionsApi {
   confirm(target: StageTarget, seenHash: string): Promise<MotionView>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[]): Promise<TakeModelAnswer>
+  /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
+  buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null): Promise<MotionView>
 }
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */

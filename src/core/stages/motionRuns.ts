@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { MotionKind, MotionMeasurement, MotionPose } from '../../shared/motions'
@@ -8,7 +9,7 @@ import type { RunStartRequest, RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { BlobStore } from '../blobs'
 import { applyValueChange, isValueChange, type EditChange } from '../edits'
-import { exists, writeJsonAtomic } from '../fsx'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { sheetColumns as columnsFor, writeDrawSheet } from '../kinds/draw'
 import { pixelMethod } from '../methods/pixel'
@@ -21,8 +22,8 @@ import { blankImage, decodePng, encodePng, paste } from '../png'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
   latestReference, motionContext, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
-  recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
-  type MotionSettings, type MotionTool
+  poseOverridesPath, poseReviewPath, readPoseOverrides, recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
+  type MotionSettings, type MotionTool, type PoseRejection
 } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
@@ -328,13 +329,24 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
 }
 
 export async function completeMotionCli(
-  prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null
+  prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string
 ) {
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
     if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
     await writeJsonAtomic(join(folder, 'rig-plan-review.json'), answer)
-    if (!answer.ok) throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
+    if (!answer.ok) {
+      // Kept with the motion so a person can read it and still build (「그래도 짓기」, the app screen only).
+      const tool = workerTool(prepared.worker)
+      if (runId && tool) {
+        const rejection: PoseRejection = {
+          runId, at: new Date().toISOString(), tool, note: answer.note.trim(), task: prepared.task.kind,
+          settingsHash: hashJson(prepared.settings), draftHash: prepared.draft ? documentHash(prepared.draft.document) : null
+        }
+        await writeJsonAtomic(poseReviewPath(prepared.stage, runId), rejection)
+      }
+      throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
+    }
     await assertMotionStart(prepared)
     guard()
     const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
@@ -487,6 +499,41 @@ export async function acceptMotion(
     }
     await stage.replaceDraft(replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
   })
+}
+
+/**
+ * 「그래도 짓기」: a person read a rejected pose review and builds the rig cuts anyway. Only for the first build of the
+ * plan and draft the review saw; the plan check still runs and its failures (reach, ground) still stop the build.
+ * Called from the app screen only (not an AI tool or the CLI). The person's choice is kept in `pose-overrides.json`.
+ */
+export async function buildPastPoseReview(
+  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null }, options: PrepareStageOptions
+): Promise<void> {
+  const { stage } = await motionContext(target)
+  if (!/^[\w-]+$/.test(input.runId) || !(await exists(poseReviewPath(stage, input.runId)))) throw new Error('넘길 자세 검토 거절이 없습니다.')
+  const rejection = await readJson(poseReviewPath(stage, input.runId)) as PoseRejection
+  const prepared = await prepareMotionRun({
+    target, task: { kind: 'stage' }, seenDraftHash: input.seenDraftHash,
+    worker: { type: 'cli', choice: { tool: rejection.tool, account: null, model: null, effort: null } }
+  }, options)
+  if (prepared.generationKind !== 'rig') throw new Error('리그 동작만 자세 검토를 넘길 수 있습니다.')
+  if (rejection.task !== 'stage' || rejection.settingsHash !== hashJson(prepared.settings) ||
+      rejection.draftHash !== (prepared.draft ? documentHash(prepared.draft.document) : null)) {
+    throw new Error('검토한 뒤에 계획이나 작업본이 바뀌었습니다. 자세 검토를 다시 받아 주세요.')
+  }
+  if (prepared.settings.model?.blocks?.length) throw new Error('계획 검사에서 막힌 곳(팔다리 닿음, 바닥 줄)은 넘길 수 없습니다.')
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-override-'))
+  try {
+    const build = await rigBuildInput(prepared)
+    await planRigMotion(build, join(folder, 'plan'), prepared)
+    const { document, failures } = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
+    await acceptMotion(prepared, document, rejection.runId)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+  const record = { runId: rejection.runId, at: rejection.at, tool: rejection.tool, note: rejection.note, by: 'human' as const, builtAt: new Date().toISOString() }
+  await writeJsonAtomic(poseOverridesPath(stage), [...await readPoseOverrides(stage), record])
 }
 
 export async function motionPreview(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string> {

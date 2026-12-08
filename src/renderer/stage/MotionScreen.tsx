@@ -261,6 +261,7 @@ function MotionDetail({
   const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
   const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
   const drawWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳이 있어 컷을 만들 수 없습니다.' : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
+  const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
   const chosen = frameIds?.length ? frameIds : null
   const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
@@ -418,6 +419,18 @@ function MotionDetail({
                 </div>
               </fieldset>
               <p id="motion-plan-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
+              {view.poseRejected ? (
+                <div role="group" aria-label="자세 검토 거절">
+                  <p className="hint hint-warn">{RUN_TOOL_LABELS[view.poseRejected.tool]} 자세 검토가 짓기를 거절했습니다: {view.poseRejected.note}</p>
+                  <p className="hint">까닭을 읽고도 이 계획대로 지으려면 「그래도 짓기」를 누릅니다. 누른 기록이 이 동작에 남습니다. 계획 검사에서 막힌 곳은 넘기지 않습니다.</p>
+                  <button type="button" className="btn" disabled={overrideWhy !== null} aria-describedby="motion-override-why" onClick={() => void act(async () => {
+                    setView(await window.aixelMotions.buildPastReview(target, view.poseRejected!.runId, view.draftHash))
+                    setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
+                    onSummaryChange()
+                  })}>그래도 짓기</button>
+                  <p id="motion-override-why" className="hint hint-warn why-slot">{overrideWhy ?? ''}</p>
+                </div>
+              ) : null}
             </form>
           ) : null}
           {view.canRetryDraw && !chosen ? (
@@ -485,6 +498,16 @@ function MotionDetail({
                 })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
               </div>
               {!view.review ? <p className="hint">그림 검토를 마치면 확정할 수 있습니다.</p> : null}
+            </section>
+          ) : null}
+          {view.poseOverrides?.length ? (
+            <section className="motion-card">
+              <h2>자세 검토를 넘긴 기록</h2>
+              <ul className="motion-rig-issues" aria-label="자세 검토를 넘긴 기록">
+                {view.poseOverrides.map(({ runId, builtAt, tool, note }) => (
+                  <li key={`${runId}-${builtAt}`}>{new Date(builtAt).toLocaleString('ko-KR')} · 사람이 {RUN_TOOL_LABELS[tool]} 자세 검토의 거절을 넘기고 지음. 검토 까닭: {note}</li>
+                ))}
+              </ul>
             </section>
           ) : null}
           {view.version !== null ? (

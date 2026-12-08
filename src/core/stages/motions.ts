@@ -1,9 +1,11 @@
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -32,6 +34,30 @@ export const motionStageId = (id: string): string => `motion-${id}`
 export const settingsPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'motion.json')
 const reviewPath = (stage: StageStore<PixelDocument>, hash: string): string => join(stage.dir, 'reviews', `${hash}.json`)
 export const producerPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'producers', `${runId}.json`)
+
+/** A rig run's rejected pose review, with what it was given (`settingsHash`, `draftHash`, the run's task). */
+export const poseReviewPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'pose-reviews', `${runId}.json`)
+export const poseOverridesPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'pose-overrides.json')
+
+export interface PoseRejection extends PoseReview {
+  task: string
+  settingsHash: string
+  draftHash: string | null
+}
+
+/** The newest rejected pose review of a first build that still fits the plan and the draft as they are. */
+export async function currentRejection(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<PoseRejection | null> {
+  const dir = join(stage.dir, 'pose-reviews')
+  if (!(await exists(dir))) return null
+  const draftHash = draft ? documentHash(draft.document) : null
+  const all = await Promise.all((await readdir(dir)).filter((name) => name.endsWith('.json')).map(async (name) => await readJson(join(dir, name)) as PoseRejection))
+  return all.filter((r) => r.task === 'stage' && r.settingsHash === hashJson(settings) && r.draftHash === draftHash)
+    .sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null
+}
+
+export async function readPoseOverrides(stage: StageStore<PixelDocument>): Promise<PoseOverride[]> {
+  return await exists(poseOverridesPath(stage)) ? await readJson(poseOverridesPath(stage)) as PoseOverride[] : []
+}
 
 export const retryPath = (stage: StageStore<PixelDocument>, source: InputRef): string => join(stage.dir, 'retries', `v${source.version}.json`)
 
@@ -150,11 +176,17 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
+    ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
     canConfirm: !!review && (!rig || !!rigFailures && rigFailures.every(({ notice }) => notice)) &&
       !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
       sameSource(used, settings.source) &&
       (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   }
+}
+
+async function poseRejectedView(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
+  const found = await currentRejection(stage, settings, draft)
+  return found && { runId: found.runId, at: found.at, tool: found.tool, note: found.note }
 }
 
 export async function createMotion(target: AssetTarget, input: MotionRequest): Promise<MotionView> {

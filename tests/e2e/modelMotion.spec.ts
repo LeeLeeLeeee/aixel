@@ -17,8 +17,8 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 
-// M10d: a rig motion made from a library 모형 동작: plan → build (the pose review is a stand-in Codex that says ok) →
-// accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
+// M10d: a rig motion made from a library 모형 동작: plan → the pose review (a stand-in Codex) says no, the person reads
+// why and presses 「그래도 짓기」 → accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
 // remove, order, hit) and a hand-placed cut the new 판 changes (keep, undo and redo, rebuild). The built cuts of this
 // test character (its 04 is the model's own lineless picture) fail the drawn checks (outline, joints a cell apart), so
 // 「동작 확정」 stays off until a person cleans them in the editor; confirming is not part of this test.
@@ -75,11 +75,11 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
     if (shots) await page.screenshot({ path: join(shots, `m10d-${name}.png`) })
   }
   try {
-    // Stand-in CLIs: Codex answers the pose review ok, Claude answers the picture review with no issues.
+    // Stand-in CLIs: Codex rejects the pose review, Claude answers the picture review with no issues.
     const bin = join(temp, 'bin')
     await mkdir(bin)
     const fake = resolve('tests/fixtures/fake-cli.mjs')
-    const pose = JSON.stringify({ message: JSON.stringify({ ok: true, note: '컷마다 자세가 요청대로입니다.' }) })
+    const pose = JSON.stringify({ message: JSON.stringify({ ok: false, note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }) })
     const look = JSON.stringify({ message: JSON.stringify({ requested: true, natural: true, summary: '요청대로 보입니다.', issues: [] }) })
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${pose}' exec node "${fake}" "$@"\n`)
     await writeFile(join(bin, 'claude'), `#!/bin/sh\nFAKE_PLAN='${look}' exec node "${fake}" "$@"\n`)
@@ -158,11 +158,20 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
       await shot(page, '01-plan')
 
-      // 짓기: the pose review (stand-in Codex) says ok, the cuts are built and accepted, then the picture review.
+      // 짓기: the pose review (stand-in Codex) says no and nothing is built; the reason shows with 「그래도 짓기」.
       await button('계획 승인하고 컷 만들기').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 300_000 })
+      const rejected = page.getByRole('group', { name: '자세 검토 거절' })
+      await expect(rejected).toContainText('Codex 자세 검토가 짓기를 거절했습니다: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
+      expect(await (await stage()).hasDraft()).toBe(false)
+      await shot(page, '02-pose-rejected')
+      // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
+      await rejected.getByRole('button', { name: '그래도 짓기' }).click()
+      await expect(page.locator('.motion-status')).toContainText('자세 검토를 넘기고 컷을 지었습니다', { timeout: 300_000 })
+      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toContainText('사람이 Codex 자세 검토의 거절을 넘기고 지음. 검토 까닭: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.')
+      const overrides = JSON.parse(await readFile(join((await stage()).dir, 'pose-overrides.json'), 'utf8')) as { by: string; tool: string; note: string; at: string; builtAt: string }[]
+      expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])
+      await expect(rejected).toHaveCount(0)
       await shot(page, '02-built')
-      await button('받아들이기').click()
       await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
       await button('Claude에게 검토 요청').click()
       await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })

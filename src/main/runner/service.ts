@@ -84,7 +84,7 @@ export function stagesBridge(
     },
     async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
       if ('methodScript' in prepared) return null
-      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first)
+      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId)
       return await completeRigStageCli(prepared, runDir, message, guard, first) ??
         await completeKindStageCli(prepared, runDir, guard, runId, note)
     },
