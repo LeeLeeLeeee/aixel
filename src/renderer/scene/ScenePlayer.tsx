@@ -1,0 +1,101 @@
+import { useEffect, useState } from 'react'
+import type { SceneCutKey, SceneDirectionId } from '../../shared/scene'
+import type { SceneSetView } from '../../shared/sceneEditor'
+import type { StageTarget } from '../../shared/stages'
+import { Single, type Backdrop, type Mark } from '../stage/Picture'
+import { DIRECTION_WORDS } from './sceneValues'
+import './sceneEditor.css'
+
+type Loaded = { key: string; set: SceneSetView | null; error: string | null }
+
+/**
+ * 04/05 on the stage screen: one render set played by direction and cut. The picture keeps its box and the bar keeps
+ * its buttons whatever the direction, cut, playback or 1배 보기; a check that names a cut opens that cut with its marks.
+ */
+export function ScenePlayer(p: {
+  target: StageTarget
+  /** The version shown, or null for the draft. */
+  version: number | null
+  /** Changes when what `version` names changes (the draft hash), so the set is read again. */
+  readKey: string
+  label: string
+  open: { checkId: string; marks: Mark[] } | null
+  backdrop: Backdrop
+}): React.JSX.Element {
+  const key = `${p.target.assetId}/${p.target.stageId}/${p.version ?? 'draft'}/${p.readKey}`
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [direction, setDirection] = useState<SceneDirectionId | null>(null)
+  const [frame, setFrame] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [oneToOne, setOneToOne] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    void window.aixelScene.renderSet(p.target, p.version).then((r) => {
+      if (live) setLoaded({ key, set: r.ok ? r.value : null, error: r.ok ? null : r.error })
+    })
+    return () => { live = false }
+    // The key names the target, the version and what it holds.
+  }, [key])
+
+  const set = loaded?.key === key ? loaded.set : null
+  const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
+  const count = row?.frames.length ?? 0
+  const at = Math.min(frame, Math.max(0, count - 1))
+  const cut = row?.frames[at] ?? null
+  const openCut: SceneCutKey | null = (p.open && set?.cutChecks[p.open.checkId]) || null
+
+  // A check that names a cut opens it and stops playback.
+  useEffect(() => {
+    if (!openCut) return
+    setDirection(openCut.direction)
+    setFrame(openCut.frame)
+    setPlaying(false)
+  }, [openCut?.direction, openCut?.frame, p.open?.checkId])
+
+  useEffect(() => {
+    if (!playing || !cut || count < 2) return
+    const timer = setTimeout(() => {
+      if (at + 1 < count) return setFrame(at + 1)
+      if (set?.loop) return setFrame(0)
+      setPlaying(false)
+    }, cut.durationMs)
+    return () => clearTimeout(timer)
+  }, [playing, at, count, cut, set?.loop])
+
+  const step = (by: number): void => {
+    setPlaying(false)
+    setFrame((at + by + count) % count)
+  }
+  const waitWhy = loaded?.key !== key ? '렌더 세트를 읽는 중입니다.'
+    : loaded.error ? `렌더 세트를 읽지 못했습니다. ${loaded.error}`
+    : !set ? '아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.' : null
+  const cutWhy = waitWhy ?? (count < 2 ? '정지 세트는 컷이 하나입니다.' : null)
+  const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} ${row.id} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
+  const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
+  return (
+    <div className="scene-player">
+      <Single src={cut?.png ?? null} label={`${p.label}${where}${oneToOne ? ' · 1배' : ''}`} marks={sameCut ? p.open!.marks : []}
+        backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
+      <div className="scene-player-bar">
+        <span className="scene-player-label">방향</span>
+        {(set?.directions ?? []).map(({ id }) => (
+          <button key={id} type="button" className="btn btn-sm scene-player-dir" aria-pressed={row?.id === id}
+            style={row?.id === id ? { background: '#404040', color: '#fff' } : undefined}
+            onClick={() => { setDirection(id); setPlaying(false) }}>
+            {DIRECTION_WORDS[id]}{id === set?.baseDirection ? ' 기준' : ''}
+          </button>
+        ))}
+        <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(-1)}>이전 컷</button>
+        <button type="button" className="btn btn-sm" disabled={!!cutWhy} onClick={() => step(1)}>다음 컷</button>
+        <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={playing} disabled={!!cutWhy} onClick={() => setPlaying(!playing)}>
+          재생 {playing ? '켬' : '끔'}
+        </button>
+        <button type="button" className="btn btn-sm scene-player-onoff" aria-pressed={oneToOne} disabled={!!waitWhy} onClick={() => setOneToOne(!oneToOne)}>
+          1배 보기 {oneToOne ? '켬' : '끔'}
+        </button>
+        <span className="scene-player-why">{cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')}</span>
+      </div>
+    </div>
+  )
+}

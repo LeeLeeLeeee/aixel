@@ -32,16 +32,18 @@ function useBoxSize(ref: React.RefObject<HTMLElement | null>): { width: number; 
 const PAD = 32
 
 /** A picture centred in its layer at a whole-number zoom, with marks on its cells. */
-function Layer({ src, size, box, marks, children, style }: {
+function Layer({ src, size, box, marks, children, style, oneToOne }: {
   src: string | null
   size: { width: number; height: number } | null
   box: { width: number; height: number }
   marks?: Mark[]
   children?: (scale: number) => React.ReactNode
   style?: React.CSSProperties
+  /** Show the picture at 1×, one screen pixel per picture pixel, instead of zooming it to fit. */
+  oneToOne?: boolean
 }): React.JSX.Element {
   if (!size || box.width === 0) return <div className="pic-layer" style={style} />
-  const scale = fitScale(size, { width: Math.max(1, box.width - PAD * 2), height: Math.max(1, box.height - PAD * 2) })
+  const scale = oneToOne ? 1 : fitScale(size, { width: Math.max(1, box.width - PAD * 2), height: Math.max(1, box.height - PAD * 2) })
   const w = size.width * scale
   const h = size.height * scale
   return (
@@ -136,7 +138,7 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
 }
 
 /** Two pictures next to each other, each fitted to its half. */
-export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, rightMarks, backdrop, caption }: {
+export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, rightMarks, backdrop, caption, oneToOne }: {
   left: string | null
   right: string | null
   leftLabel: string
@@ -145,42 +147,44 @@ export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, righ
   rightMarks: Mark[]
   backdrop: Backdrop
   caption: string | null
+  oneToOne?: boolean
 }): React.JSX.Element {
   return (
     <div className={`pic pic-${backdrop} pic-split`}>
-      <Half src={left} label={leftLabel} marks={leftMarks} side="left" />
-      <Half src={right} label={rightLabel} marks={rightMarks} side="left" />
+      <Half src={left} label={leftLabel} marks={leftMarks} side="left" oneToOne={oneToOne} />
+      <Half src={right} label={rightLabel} marks={rightMarks} side="left" oneToOne={oneToOne} />
       {caption ? <p className="pic-caption">{caption}</p> : null}
     </div>
   )
 }
 
-function Half({ src, label, marks, side }: { src: string | null; label: string; marks: Mark[]; side: 'left' | 'right' }): React.JSX.Element {
+function Half({ src, label, marks, side, oneToOne }: { src: string | null; label: string; marks: Mark[]; side: 'left' | 'right'; oneToOne?: boolean }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
   const size = useImageSize(src)
   return (
     <div ref={ref} className="pic-half">
-      <Layer src={src} size={size} box={box} marks={marks} />
+      <Layer src={src} size={size} box={box} marks={marks} oneToOne={oneToOne} />
       <Tag side={side} text={label} />
     </div>
   )
 }
 
 /** One picture with marks; while `paint` is set the person paints cells to redo on it. */
-export function Single({ src, label, marks, backdrop, paint }: {
+export function Single({ src, label, marks, backdrop, paint, oneToOne }: {
   src: string | null
   label: string
   marks: Mark[]
   backdrop: Backdrop
   paint: { cells: CellPoint[]; onCell: PaintHandler } | null
+  oneToOne?: boolean
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
   const size = useImageSize(src)
   return (
     <div ref={ref} className={`pic pic-${backdrop}`}>
-      <Layer src={src} size={size} box={box} marks={marks}>
+      <Layer src={src} size={size} box={box} marks={marks} oneToOne={oneToOne}>
         {(scale) => (paint && size ? <PaintLayer size={size} scale={scale} cells={paint.cells} onCell={paint.onCell} /> : null)}
       </Layer>
       <Tag side="left" text={label} />

@@ -1,5 +1,5 @@
 import type { EditorTarget } from './editor'
-import { SCENE_STAGES, type SceneCheck, type SceneDocument, type SceneEditField } from './scene'
+import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake } from './scene'
 
 /** Stages whose draft the 3D editor changes. 04 and 05 are made by the render script and only viewed. */
 export const SCENE_EDITOR_STAGES: readonly string[] = [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]
@@ -56,6 +56,25 @@ export interface ScenePreviewState {
   stored: boolean
 }
 
+/** One 04/05 render set as the stage screen plays it: every cut's PNG and the checks that name a cut. */
+export interface SceneSetView {
+  takeId: string
+  canvas: { width: number; height: number }
+  baseDirection: SceneDirectionId
+  loop: boolean
+  directions: { id: SceneDirectionId; frames: { png: string; durationMs: number; takenAtMs: number | null }[] }[]
+  /** Check id → the cut it is about (the stage screen's check rows carry the same ids). */
+  cutChecks: Record<string, SceneCutKey>
+}
+
+/** A confirmed 03 version a 04/05 render can start from, with the plans it holds. */
+export interface SceneRenderInput {
+  version: number
+  hash: string
+  takes: SceneTake[]
+  clips: { name: string }[]
+}
+
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface AixelSceneApi {
@@ -71,6 +90,10 @@ export interface AixelSceneApi {
   previewState(target: EditorTarget): Promise<Reply<ScenePreviewState | null>>
   /** Draws the stage's base-direction preview with the off-screen renderer (M9-tools' `sceneRender:preview`). `hash` is the scene settings hash. */
   preview(target: EditorTarget, hash: string): Promise<{ ok: true; hash: string } | { ok: false; error: string }>
+  /** 04/05: the render set of a version, or of the draft when `version` is null. Null when it holds no render yet. */
+  renderSet(target: EditorTarget, version: number | null): Promise<Reply<SceneSetView | null>>
+  /** 04/05: the confirmed 03 versions to render from. */
+  renderInputs(target: EditorTarget): Promise<Reply<SceneRenderInput[]>>
 }
 
 export const SCENE_IPC = {
@@ -81,5 +104,7 @@ export const SCENE_IPC = {
   replaceModel: 'scene-editor:replace-model',
   importGlb: 'scene-editor:import-glb',
   previewState: 'scene-editor:preview-state',
-  preview: 'sceneRender:preview'
+  preview: 'sceneRender:preview',
+  renderSet: 'scene-editor:render-set',
+  renderInputs: 'scene-editor:render-inputs'
 } as const

@@ -148,7 +148,9 @@ const sceneApi: AixelSceneApi = {
       const text = error instanceof Error ? error.message : String(error)
       return { ok: false, error: text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }
     }
-  }
+  },
+  renderSet: (target, version) => ipcRenderer.invoke(SCENE_IPC.renderSet, target, version),
+  renderInputs: (target) => ipcRenderer.invoke(SCENE_IPC.renderInputs, target)
 }
 
 contextBridge.exposeInMainWorld('aixelScene', sceneApi)

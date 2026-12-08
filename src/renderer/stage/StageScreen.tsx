@@ -16,6 +16,8 @@ import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
+import { ScenePlayer } from '../scene/ScenePlayer'
+import { SceneRenderCard } from '../scene/SceneRenderCard'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
@@ -241,6 +243,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign, lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
+  // Pixel 02: 나란히 at 1×, the 01 picture (a 3D render, say) beside the pixel result as the game shows them.
+  const [splitOneToOne, setSplitOneToOne] = useState(false)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
   const [brush, setBrush] = useState<{ erase: boolean; size: number }>({ erase: false, size: 2 })
@@ -375,7 +379,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
     } satisfies PaintDesignRunTask['payload']
   } : task
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
-  const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice } : workerFor(stage.def, pickedWorker.choice)
+  const pixel02 = graph.method === 'pixel' && stage.def.id === '02-pixel'
+  const pixelOneToOne = pixel02 && split && splitOneToOne
+  // 3D 04/05: the scene's render script runs as the app's off-screen render job.
+  const sceneRenderStage = scene && (stage.def.id === SCENE_STAGES.render || stage.def.id === SCENE_STAGES.motion)
+  const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice }
+    : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label } : workerFor(stage.def, pickedWorker.choice)
   const pickInput = takesInputVersion(stage, task)
   const inputVersion = pickInput ? form.inputVersion : null
   // A run on the draft names the input version the draft started from, not the newest one.
@@ -817,6 +826,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (sceneRenderStage) {
+      return <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
+        readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
+        label={stage.draft ? '작업본' : latest ? `v${latest.version}` : '작업본 없음'}
+        open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop} />
+    }
     if (stage.directionPictures?.length) {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
       const same = !stage.draft && compare?.kind === 'version' && compare.version === latest?.version
@@ -828,7 +843,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (stage.draft && comparePreview && !going && !activeTile) {
       return split ? (
-        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={compareLabel} rightLabel="작업본" leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} />
+        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={pixelOneToOne ? '작업본 · 1배' : '작업본'}
+          leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} oneToOne={pixelOneToOne} />
       ) : (
         <Slider before={comparePreview} after={stage.draft.preview} beforeLabel={compareLabel} afterLabel="작업본" marks={checkMarks} backdrop={backdrop} />
       )
@@ -936,6 +952,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
+    if (sceneRenderStage && stage.state !== 'upstream-changed') return (
+      <>
+        {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
+        <SceneRenderCard target={target} readKey={(stage.methodScript?.inputs.map(({ version }) => version) ?? []).join(',')}
+          busyWhy={p.busy ? '보내는 중입니다…' : null} onSend={(payload, version) => void send({ kind: 'method', payload }, version)} />
+      </>
+    )
     if (stage.methodScript && p.graph.method === 'paint') return (
       <>
         {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
@@ -1065,9 +1088,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
                     밀어 보기
                   </button>
-                  <button type="button" aria-pressed={split || upstreamShown} onClick={() => setSplit(true)} disabled={stage.def.candidates || upstreamShown}>
+                  <button type="button" aria-pressed={(split && !pixelOneToOne) || upstreamShown} onClick={() => { setSplit(true); setSplitOneToOne(false) }} disabled={stage.def.candidates || upstreamShown}>
                     나란히
                   </button>
+                  {pixel02 ? <button type="button" aria-pressed={pixelOneToOne && !upstreamShown} onClick={() => { setSplit(true); setSplitOneToOne(true) }} disabled={upstreamShown}>
+                    1배 나란히
+                  </button> : null}
                 </div>
                 <span className="hint">배경</span>
                 <div className="seg">

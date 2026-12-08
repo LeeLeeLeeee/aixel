@@ -7,6 +7,8 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { importScene } from '../../src/core/methods/scene/import'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 
 const FIXTURES = join(__dirname, '..', 'fixtures', 'm9-3d')
 
@@ -165,6 +167,107 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         await expect(page.locator('h1')).toContainText('손질 화면')
         await page.screenshot({ path: join(shots, 'pixel-editor-1280.png') })
       }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('3D 04/05 render from the stage screen, play by direction and cut, open a check\'s cut, then feed a pixel 01', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-scene-sets-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '3D 시험')
+    const asset = await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
+    const model = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
+    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
+      frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
+    // 03 v1 keeps the default camera, whose PNG cuts the head (a margin check that names its cut); v2 fits the model.
+    await camera.createDraft({ ...model, takes: [...model.takes, walk] }, 'human')
+    await camera.commitVersion('human')
+    await camera.replaceDraft({ ...model, model: { ...model.model, scale: 0.6 }, takes: [...model.takes, walk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
+    await camera.commitVersion('human')
+
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await button('블록 캐릭터').click()
+      await button('단계 보기').click().catch(() => undefined)
+      await page.getByRole('button', { name: /04 렌더/ }).first().click()
+
+      const render = async (version: string, take: RegExp): Promise<void> => {
+        await page.getByLabel('입력 판').selectOption({ label: version })
+        await expect(page.getByLabel('계획')).toContainText(take)
+        await button('렌더 실행').click()
+        await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+        await button('받아들이기').click()
+        await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · ', { timeout: 10_000 })
+      }
+      await expect(page.locator('.scene-player-why')).toHaveText('아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.')
+      await expect(button('렌더 실행')).toBeEnabled()
+      await render('03 조명과 카메라 v1', /still · 정지/)
+
+      // One still set: four directions, one cut each; the bar keeps its buttons where they are.
+      const tag = page.locator('.scene-player .pic-tag').first()
+      await expect(tag).toContainText('동 e · 컷 1/1')
+      await expect(button('다음 컷')).toBeDisabled()
+      await expect(page.locator('.scene-player-why')).toHaveText('정지 세트는 컷이 하나입니다.')
+      const barY = (await page.locator('.scene-player-bar').boundingBox())!.y
+      const picBox = await page.locator('.scene-player .pic').boundingBox()
+      for (const name of ['남', '북', '서']) {
+        await button(name).click()
+        await expect(tag).toContainText(`${name} `)
+        expect((await page.locator('.scene-player-bar').boundingBox())!.y).toBe(barY)
+        expect(await page.locator('.scene-player .pic').boundingBox()).toEqual(picBox)
+      }
+      await button('1배 보기 끔').click()
+      await expect(tag).toContainText('· 1배')
+      expect(await page.locator('.scene-player .pic').boundingBox()).toEqual(picBox)
+      await button('1배 보기 켬').click()
+
+      // The head leaves the margin: pressing that check opens its direction and cut with the mark.
+      await button('서').click()
+      await page.locator('.check-row').first().click()
+      const text = (await page.locator('.zoom-text').textContent()) ?? ''
+      expect(text).toContain('투명 여백')
+      const direction = /^(e|s|n|w) 1번째 컷/.exec(text)?.[1]
+      expect(direction).toBeTruthy()
+      await expect(tag).toContainText(` ${direction} · 컷 1/1`)
+      await expect(page.locator('.scene-player .pic-mark').first()).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'scene-04-check-1280.png') })
+
+      // 03 v2 fits: render again from it and confirm 04.
+      await render('03 조명과 카메라 v2', /still · 정지/)
+      await expect(page.locator('.check-row .num-block')).toHaveCount(0)
+      await expect(page.locator('.confirm-card .btn-primary')).toBeEnabled()
+      await page.locator('.confirm-card .btn-primary').click()
+      await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+
+      // 05 plays the motion plan's cuts.
+      await page.getByRole('button', { name: /05 동작/ }).first().click()
+      await render('03 조명과 카메라 v2', /walk · 동작/)
+      await expect(tag).toContainText('컷 1/3 · 120ms')
+      await button('다음 컷').click()
+      await expect(tag).toContainText('컷 2/3')
+      await button('재생 끔').click()
+      await expect(button('재생 켬')).toBeVisible()
+      await expect(tag).toContainText('컷 1/3', { timeout: 2_000 })
+      await button('재생 켬').click()
+      if (shots) await page.screenshot({ path: join(shots, 'scene-05-play-1280.png') })
+
+      // A pixel character takes the confirmed 04 set as its design input; 01 starts from the base PNG.
+      await page.getByRole('button', { name: '라이브러리' }).first().click()
+      await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · v1' })
+      await expect(page.getByText('시작 그림 · e')).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'scene-01-pick-1280.png') })
     } finally {
       await app.close()
     }

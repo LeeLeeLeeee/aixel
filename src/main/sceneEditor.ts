@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from 'electron'
 import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../shared/scene'
 import type { EditorTarget } from '../shared/editor'
-import { SCENE_EDITOR_STAGES, SCENE_IPC, SCENE_STAGE_FIELDS, type SceneEditorAction, type SceneEditorView, type SceneImportInput } from '../shared/sceneEditor'
+import { SCENE_EDITOR_STAGES, SCENE_IPC, SCENE_STAGE_FIELDS, type SceneEditorAction, type SceneEditorView, type SceneImportInput, type SceneSetView } from '../shared/sceneEditor'
 import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
 import { checkSceneDocument } from '../core/methods/scene/checks'
@@ -10,6 +10,7 @@ import { sceneFieldChange } from '../core/methods/scene/changes'
 import { sceneSettingsHash } from '../core/methods/scene/document'
 import { readScenePreview } from '../core/methods/scene/preview'
 import { documentHash, StageStore } from '../core/stage'
+import { pngUrl } from '../core/stages/pictures'
 import { notifyStageChanged } from './stages'
 
 async function store(target: EditorTarget): Promise<StageStore<SceneDocument>> {
@@ -66,6 +67,30 @@ async function act(target: EditorTarget, action: SceneEditorAction): Promise<Sce
   return view(stage)
 }
 
+/** 04 and 05 hold the render script's sets; the stage screen only reads them. */
+async function renderStage(target: EditorTarget): Promise<StageStore<SceneDocument>> {
+  if (target.stageId !== SCENE_STAGES.render && target.stageId !== SCENE_STAGES.motion) throw new Error('렌더 세트는 04 렌더와 05 동작에 있습니다.')
+  const asset = await openAsset(await openLibrary(target.root), target.assetId)
+  if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋이 아닙니다.')
+  return new StageStore<SceneDocument>(asset, target.stageId)
+}
+
+async function renderSet(target: EditorTarget, version: number | null): Promise<SceneSetView | null> {
+  const stage = await renderStage(target)
+  if (version === null && !(await stage.hasDraft())) return null
+  const doc = version === null ? (await stage.readDraft()).document : (await stage.readVersion(version)).document
+  if (!doc.render) return null
+  const { pictureSet: set, takeId } = doc.render
+  const checks = await checkSceneDocument(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } })
+  return {
+    takeId, canvas: set.canvas, baseDirection: set.baseDirection, loop: set.loop,
+    directions: await Promise.all(set.directions.map(async ({ id, frames }) => ({
+      id, frames: await Promise.all(frames.map(async ({ blob, durationMs, takenAtMs }) => ({ png: pngUrl(await stage.asset.blobs.get(blob)), durationMs, takenAtMs })))
+    }))),
+    cutChecks: Object.fromEntries(checks.flatMap(({ id, cut }) => cut ? [[id, cut]] : []))
+  }
+}
+
 async function reply<T>(operation: () => Promise<T>) {
   try {
     return { ok: true as const, value: await operation() }
@@ -101,6 +126,16 @@ export function registerSceneEditorIpc(): void {
     const { removedMaterials, removedTakes } = await replaceSceneModel(stage.asset, { file, baseHash: hash })
     notifyStageChanged(target)
     return { view: await view(stage), removedMaterials, removedTakes }
+  }))
+  ipcMain.handle(SCENE_IPC.renderSet, (_event, target: EditorTarget, version: number | null) => reply(() => renderSet(target, version)))
+  ipcMain.handle(SCENE_IPC.renderInputs, (_event, target: EditorTarget) => reply(async () => {
+    const stage = await renderStage(target)
+    const camera = new StageStore<SceneDocument>(stage.asset, SCENE_STAGES.camera)
+    return Promise.all((await camera.listVersions()).map(async (n) => {
+      const version = await camera.readVersion(n)
+      const clips = await inspectSceneModel(version.document, stage.asset.blobs).then(({ clips }) => clips.map(({ name }) => ({ name })), () => [])
+      return { version: n, hash: version.documentHash, takes: version.document.takes, clips }
+    }))
   }))
   ipcMain.handle(SCENE_IPC.importGlb, (_event, input: SceneImportInput) => reply(async () => {
     const asset = await importScene(await openLibrary(input.root), { file: input.file, name: input.name, ...(input.profileId ? { profileId: input.profileId } : {}) })
