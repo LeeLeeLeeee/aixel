@@ -127,6 +127,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         # Per frame of the plan: top and lowest painted row, the parts on the floor row, each part's lowest row (the
         # stage moves a model motion's body onto the floor, lifts a swinging foot off it and sets a standing one on it).
         "rows": [{"top": None if f["top"] is None else int(f["top"]), "bottom": None if f["bottom"] is None else int(f["bottom"]),
+                  "unclippedBottom": f["unclipped_bottom"],
                   "touch": sorted(f["touch"]),
                   "lows": {n: int(np.nonzero(m.any(1))[0].max()) for n, m in f["layers"].items() if m.any()},
                   "centre": float(f["centre"][0]),

@@ -112,6 +112,9 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       return Object.entries(skeleton.ik).find(([, chain]) => bone === chain.bones[0] || under(bone, chain.bones[1]))?.[0]
     }
     const probe = async () => (await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id) }, folder, options)).rows
+    // At the canvas edge, the visible row can stay put even after drawing the pose higher.
+    const bottomForFit = (row: { bottom: number | null; unclippedBottom: number | null }) =>
+      row.bottom === setup.height - 1 && row.bottom > skeleton.groundY ? row.unclippedBottom ?? row.bottom : row.bottom
     // Read the drawn poses and fit them: a cut off the floor moves onto it whole; on the floor, a swinging limb on the
     // floor row goes up and a standing foot drawn above the floor goes down onto it (kept within the leg's reach).
     for (let pass = 0; rig.ground === 'floor' && pass < FIT_PASSES; pass++) {
@@ -119,10 +122,12 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       let moved = false
       rig.poses = rig.poses.map((pose, i) => {
         const row = drawn[i]
-        if (rig.cuts[i].air || !row || row.bottom === null) return pose
-        if (row.bottom !== skeleton.groundY) {
+        if (rig.cuts[i].air || !row) return pose
+        const bottom = bottomForFit(row)
+        if (bottom === null) return pose
+        if (bottom !== skeleton.groundY) {
           moved = true
-          return shiftCut(pose, root, skeleton.groundY - row.bottom)
+          return shiftCut(pose, root, skeleton.groundY - bottom)
         }
         const { standing, free } = projected.cuts[i]
         for (const name of new Set(row.touch.filter((part) => !rig.slide?.includes(part) && (!rig.support || rig.support.includes(part))).map(chainOf))) {
@@ -152,8 +157,9 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       const drawn = await probe()
       let moved = false
       rig.poses = rig.poses.map((pose, i) => {
-        const bottom = drawn[i]?.bottom
-        if (rig.cuts[i].air || bottom === null || bottom === undefined || bottom === skeleton.groundY) return pose
+        if (rig.cuts[i].air || !drawn[i]) return pose
+        const bottom = bottomForFit(drawn[i])
+        if (bottom === null || bottom === skeleton.groundY) return pose
         const miss = skeleton.groundY - bottom
         const before = missed.get(i)
         missed.set(i, miss)
