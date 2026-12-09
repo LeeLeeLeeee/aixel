@@ -125,10 +125,11 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   // 시험 뒤 (D): blocks until a test run proves them safe.
   { key: 'floor', label: '바닥 닿음', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['floor'], why: TESTED_WHY },
   { key: 'padding', label: '투명 여백', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['padding', '*.padding'], why: TESTED_WHY },
-  { key: 'alpha', label: '반투명 칸', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND, ...TILE], ids: ['alpha', '*.alpha', 'effect.alpha.*'], why: TESTED_WHY },
-  { key: 'seams', label: '타일 이음새', group: 'tested', offable: 'after-test', stages: TILE, ids: ['seams', 'selfSeams', 'mixedSeams', 'neighbours'], why: TESTED_WHY },
-  { key: 'tile-variants', label: '타일 변형·가장자리·비율', group: 'tested', offable: 'after-test', stages: TILE, ids: ['variants', 'edges', 'swatchVariants', 'weights', 'variants-upper', 'variants-lower'], why: TESTED_WHY },
-  { key: 'pose-length', label: '무기 자세 길이·각도', group: 'tested', offable: 'after-test', stages: ['06-poses'], ids: ['*.length', '*.angle', 'lengthSpread'], why: TESTED_WHY },
+  // M19d: tried with AIXEL_CHECK_TRIAL=1 (tests/unit/checkTrial.test.ts). These three stay on, with the reason found.
+  { key: 'alpha', label: '반투명 칸', group: 'locked', offable: 'never', stages: [...PIXEL, ...KIND, ...TILE], ids: ['alpha', '*.alpha', 'effect.alpha.*'], why: '재질과 타일셋은 변환 단계가 투명 칸 규칙을 스스로 지켜, 꺼 두어도 그림을 만들지 못합니다.' },
+  { key: 'seams', label: '타일 이음새', group: 'locked', offable: 'never', stages: TILE, ids: ['seams', 'selfSeams', 'mixedSeams', 'neighbours'], why: '견본에서 만든 재질은 게임에 보낼 때 이음새를 다시 검사해 막습니다. 이음새는 까닭을 적고 확정할 수 있습니다.' },
+  { key: 'tile-variants', label: '타일 변형·가장자리·비율', group: 'locked', offable: 'never', stages: TILE, ids: ['variants', 'edges', 'swatchVariants', 'weights', 'variants-upper', 'variants-lower'], why: '게임에 보낼 때 마무리 검사를 다시 돌려, 꺼 두어도 보내지 못합니다.' },
+  { key: 'pose-length', label: '무기 자세 길이·각도', group: 'item-wall', offable: 'now', stages: ['06-poses'], ids: ['*.length', '*.angle', 'lengthSpread'], note: '확정을 막는 검사입니다. 끄면 게임에서 무기가 기준 각도와 다르게 보일 수 있습니다.' },
   { key: 'plan', label: '동작 계획 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['plan.reach', 'plan.ground', 'plan.arc', 'plan.side', 'plan.loop'], why: TESTED_WHY },
   { key: 'drawn', label: '동작 그림 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['drawn.placement', 'drawn.ground', 'drawn.height', 'drawn.joints', 'drawn.rigid', 'drawn.turned', 'drawn.keep', 'drawn.clean', 'drawn.palette', 'drawn.jitter', 'drawn.outline'], why: TESTED_WHY },
   // 끌 수 없는 검사: listed so the settings list can say why.
