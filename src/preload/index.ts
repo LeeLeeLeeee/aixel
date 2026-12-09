@@ -81,6 +81,10 @@ const stagesApi: AixelStagesApi = {
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
+  checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),
+  setCheckSettings: (target, off) => ipcRenderer.invoke(STAGE_IPC.setCheckSettings, target, off),
+  libraryCheckDefaults: (root) => ipcRenderer.invoke(STAGE_IPC.libraryCheckDefaults, root),
+  setLibraryCheckDefaults: (root, off) => ipcRenderer.invoke(STAGE_IPC.setLibraryCheckDefaults, root, off),
   onStageChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, stage: StageView): void => listener(stage)
     ipcRenderer.on(STAGE_IPC.changed, handler)
