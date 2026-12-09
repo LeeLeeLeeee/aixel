@@ -865,6 +865,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
+  const editLabel = traits.mannequin ? '모형 맞추기' : '직접 고치기'
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1352,7 +1353,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmWords : '바꿀 것이 있으면 손질 화면에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmWords}`}>
           <div className="todo-next-buttons">
             {onEditor ? <button type="button" className="btn" disabled={p.busy || editWhy !== null} onClick={onEditor}>
-              {traits.mannequin ? '모형 맞추기' : '직접 고치기'}
+              {editLabel}
             </button> : null}
             <button type="button" className="btn-primary" disabled={p.busy || going} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
           </div>
@@ -1417,7 +1418,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // M20 3: with no confirm or send card at the bottom, 직접 고치기 stays in the cards' flow unless 「할 일」 has it.
   const editOnly = onEditor && !editInTodo ? (
     <>
-      <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{traits.mannequin ? '모형 맞추기' : '직접 고치기'}</button>
+      <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{editLabel}</button>
       {editWhy ? <p className="hint why-slot">{editWhy}</p> : null}
     </>
   ) : null
