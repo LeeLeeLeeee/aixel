@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EditorRigPart } from '../../shared/editor'
+import { typesText } from './Canvas'
 import { cellsCanvas } from './paint'
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
   zoom: number
   flip: boolean
   selected: string | null
+  blocked: boolean
   onSelect: (id: string) => void
   onMove: (id: string, to: number) => void
 }
@@ -23,6 +25,8 @@ export function RigLayers(props: Props): React.JSX.Element | null {
   const [angle, setAngle] = useState(0)
   const [hover, setHover] = useState<string | null>(null)
   const drag = useRef<Drag | null>(null)
+  const blocked = useRef(props.blocked)
+  blocked.current = props.blocked
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const parts = props.parts.filter((p) => p.frameOrder !== null).sort((a, b) => a.frameOrder! - b.frameOrder!)
   const width = props.width * props.zoom
@@ -30,8 +34,8 @@ export function RigLayers(props: Props): React.JSX.Element | null {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.key !== 'Alt' || e.repeat) return
-      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, [role="dialog"]'))) return
+      if (e.key !== 'Alt' || e.repeat || e.defaultPrevented || blocked.current) return
+      if (typesText(e.target) || e.target instanceof HTMLInputElement) return
       if (timer.current) clearTimeout(timer.current)
       setPhase('ready')
     }

@@ -4,6 +4,7 @@ import type { ChainSpec, MannequinPose } from './mannequin'
 import { defaultMotions, DEFAULT_POSE_PLANS, flipPose, previewFit, type DefaultMotion, type MotionDoc } from './mannequinMotion'
 import type { BodyPlanItem } from './mannequinLibrary'
 import { gaitCuts } from './gaits'
+import { posedModel } from './mannequinModel'
 
 /** 주먹 짚고 걷기: the forward leans tried, least first. */
 const LEANS = [45, 50, 55]
@@ -82,6 +83,31 @@ function defaultsFor(ref: BodyPlanRef): DefaultMotion[] {
       ]), { ground: 'floor', travel: 0.06, requires: ['flip_l', 'flip_r'] }))
     }
     return options
+  }
+  // M12d (설계 9-4): a body with more than four legs on the floor (a crab drafted from its 06) walks with each side's
+  // legs in two groups that take turns, the next leg along the body in the other group, the other side the other way.
+  const standing = new Set(body.contacts)
+  const legs = chains.filter((chain): chain is Extract<ChainSpec, { kind: 'limb' }> => chain.kind === 'limb' &&
+    body.parts.some((part) => standing.has(part.id) && (part.id === chain.parts[1] || part.parent === chain.parts[1])))
+  if (legs.length > 4) {
+    const travel = 0.05
+    const fit = previewFit(ref, { azimuth: 270, elevation: 0 })
+    const sideOf = (chain: (typeof legs)[number]) => body.parts.find((part) => part.id === chain.parts[0])?.side ?? null
+    // Along the body (the model's z, either end first): the next leg on a side goes in the other group.
+    const { world } = posedModel(fit)
+    const along = (chain: (typeof legs)[number]) => world.get(chain.parts[0])?.elements[14] ?? 0
+    const order = new Map<string | null, number>()
+    const gait = {
+      legs: [...legs].sort((a, b) => along(a) - along(b)).map((chain) => {
+        const side = sideOf(chain)
+        const i = order.get(side) ?? 0
+        order.set(side, i + 1)
+        return { chain: chain.name, phase: ((i + (side === 'r' ? 1 : 0)) % 2) * 0.5 }
+      }),
+      duty: 0.6, cycle: travel * 4, reach: 0.375, lift: 0.08, toe: 0, crouch: 0
+    }
+    const cuts = gaitCuts(fit, gait, Array.from({ length: 4 }, () => ({})))
+    return [add('walk', '걷기', [140, 140, 140, 140], cuts.map((c) => c.pose), { ground: 'floor', travel, requires: legs.map(({ name }) => name) })]
   }
   const wheels = chains.filter((chain) => chain.kind === 'wheel')
   if (wheels.length) {

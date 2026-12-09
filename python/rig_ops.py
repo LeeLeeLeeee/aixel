@@ -84,6 +84,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         failures += [issue for issue in ground_failures
                      if issue["rule"] in ("contact", "weight", "arc") and fixed.issuperset(issue["transition"])
                      and issue not in failures]
+    failures = [{**issue, "check": "plan"} for issue in failures]
     warnings += plan_checks.check_visible(plan, keep, original)
     diagnostics = {}
     if drawn is not None:
@@ -94,12 +95,13 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
             reference = plan_checks.built_reference(
                 plan, outline_rules.Rig(built, pristine=not data.get("reconstructed")),
                 outline_rules.Rig(built) if trusted else None, set(trusted))
+        line = pixel.darkest(sorted(palette)) if request.get("outline", "darkest") == "darkest" else None
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
-            reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
+            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None,
         )
         for issue in failures_drawn:
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
-            target.append(issue)
+            target.append({**issue, "check": "drawn"})
         warnings += warnings_drawn
         diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
@@ -112,7 +114,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         for issue in outline_rules.summary(outline):
             # Existing partrig artwork was made with its own outlines: its kept cuts only warn, rebuilt cuts are checked.
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
-            target.append({**issue, "outlineRule": issue["rule"], "rule": "outline"})
+            target.append({**issue, "outlineRule": issue["rule"], "rule": "outline", "check": "drawn"})
         for issue in outline_rules.summary(kept) if kept else []:
             warnings.append({**issue, "outlineRule": issue["rule"], "rule": "outline",
                              "text": issue["text"] + " · 원래 그림 그대로인 칸"})

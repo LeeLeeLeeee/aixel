@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   blankGrid,
+  clearOutside,
   copyRect,
+  fillRect,
+  flipRect,
   floodFill,
   linePoints,
   moveRect,
@@ -96,5 +99,15 @@ describe('pixel tools', () => {
     expect(normalizeHex('FA0')).toBe('#ffaa00')
     expect(normalizeHex('#12345g')).toBeNull()
     expect(blankGrid(2, 1).cells).toEqual([null, null])
+  })
+
+  it('region edits: clear outside, flip each way and fill stay inside their area', () => {
+    const grid = gridOf(['ab..', 'a...', '...b'])
+    const rect = { x: 0, y: 0, width: 2, height: 2 }
+    expect(rowsOf(withEdits(grid, clearOutside(grid, rect)))).toEqual(['ab..', 'a...', '....'])
+    expect(rowsOf(withEdits(grid, flipRect(grid, rect, 'x')))).toEqual(['ba..', '.a..', '...b'])
+    expect(rowsOf(withEdits(grid, flipRect(grid, rect, 'y')))).toEqual(['a...', 'ab..', '...b'])
+    expect(rowsOf(withEdits(grid, fillRect(grid, { x: 1, y: 1, width: 2, height: 1 }, B)))).toEqual(['ab..', 'abb.', '...b'])
+    expect(fillRect(grid, { x: 0, y: 0, width: 1, height: 2 }, A)).toEqual([])
   })
 })

@@ -2,9 +2,12 @@ import type { RigMotionIssueCell } from '../../shared/motions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cellAt,
+  clearOutside,
   clearRect,
   colorsOutside,
   copyRect,
+  fillRect,
+  flipRect,
   floodFill,
   moveRect,
   nearestColor,
@@ -15,20 +18,23 @@ import {
   withEdits,
   type CellEdit,
   type Clip,
+  type Grid,
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { OutlineDialog } from './OutlineDialog'
 import { RigPanel } from './RigPanel'
 import { RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
-import { Canvas, type Look } from './Canvas'
+import { Canvas, typesText, type Look } from './Canvas'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
 import { index as cutIndexOf, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
@@ -47,7 +53,7 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
-const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[] = [
+const TOOLS: { id: Tool | 'outline'; label: string; key: string; d: string; hint: string }[] = [
   { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
   { id: 'eraser', label: '지우개', key: 'e', d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
   { id: 'picker', label: '스포이트', key: 'i', d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
@@ -64,9 +70,14 @@ const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[]
     label: '사각형 선택',
     key: 'm',
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
-    hint: '사각형 선택 (M) · 화살표로 한 칸씩 옮김, ⌘C ⌘V 복사와 붙여넣기, Delete 지우기, Esc 풀기'
-  }
+    hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
+  },
+  { id: 'outline', label: '외곽선 그리기', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 바깥 둘레 한 칸' }
 ]
+
+/** M13a: keys that open the small windows by the mouse. They stay clear of the tool keys above, , . and Space. */
+const POP_KEYS: Record<string, 'palette' | 'tools'> = { p: 'palette', t: 'tools' }
+const POP_HINT = 'P 팔레트, T 도구'
 
 const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
 
@@ -110,6 +121,7 @@ export function Editor({
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [tool, setTool] = useState<Tool>('pencil')
+  const [outlineOpen, setOutlineOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
@@ -131,6 +143,15 @@ export function Editor({
   const [zoom, setZoom] = useState(0)
   const [selection, setSelection] = useState<Rect | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
+  /** M13a: the palette or tool window open by the mouse, at the pointer's screen place when it opened. */
+  const [pop, setPop] = useState<{ kind: 'palette' | 'tools'; x: number; y: number } | null>(null)
+  const pointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  /** The picture cell under the pointer (⌘V pastes there), or null when the pointer is off the picture. */
+  const hover = useRef<Point | null>(null)
+  /** M13a: dragging the selected area: where the drag started and the area it started from. */
+  /** `frameId`, `layerId`, `partId`: what the drag started on; a drag let go on another cut, layer or part moves nothing. */
+  const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Rect; dx: number; dy: number; frameId: string; layerId: string | null; partId: string | null } | null>(null)
+  const [selecting, setSelecting] = useState(false)
   const [palNote, setPalNote] = useState<PaletteNote>({ kind: 'none' })
   /** The stroke being drawn, shown before it is saved. */
   const [live, setLive] = useState<{ layerId: string; cells: CellEdit[] } | null>(null)
@@ -267,14 +288,14 @@ export function Editor({
   }, [act, frameId, issueCell, view])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {
+  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string): void => {
     if (!view || cells.length === 0) return
     const cut = frameId ?? view.frameId
     if (cut === view.frameId) {
       const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
       setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
     }
-    act({ type: 'cells', layerId: layer.id, cells, frameId: cut })
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason })
   }
 
   const drawable = (): EditorLayer | null => {
@@ -287,7 +308,7 @@ export function Editor({
       return null
     }
     if (active.kind === 'rig-part') {
-      setNote({ text: '부위 모양은 연필과 지우개로만 고칩니다', refused: true })
+      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다', refused: true })
       return null
     }
     return active
@@ -301,6 +322,88 @@ export function Editor({
     const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint)
     if (edits.length === 0) return
     act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+  }
+
+  const outlineBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
+    : !active ? '그릴 레이어를 먼저 골라 주세요'
+    : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
+      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 04 손질에서 그려 주세요'
+      : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+
+  const selectTool = (id: Tool | 'outline'): void => {
+    if (id !== 'outline') return setTool(id)
+    if (outlineBlocker) return setNote({ text: outlineBlocker, refused: true })
+    setOutlineOpen(true)
+  }
+
+  const applyOutline = (edits: CellEdit[]): void => {
+    setOutlineOpen(false)
+    if (!view || !active || outlineBlocker) return
+    const placed = rigActive ? part?.placed : null
+    if (placed) {
+      act({ type: 'rigPaint', outline: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
+      return
+    }
+    applyCells(active, edits, view.frameId, `외곽선 그리기 · ${edits.length}칸`)
+  }
+
+  /**
+   * M13a. What an area action changes: the chosen layer, or on the rig layer the chosen part's shape in this cut,
+   * so only that part's cells change. Null (with the reason shown) when nothing may be changed.
+   */
+  const region = (): { grid: Grid; apply: (edits: CellEdit[]) => boolean } | null => {
+    if (!view) return null
+    if (active?.kind !== 'rig-part') {
+      const layer = drawable()
+      return layer ? { grid: gridOf(view, layer), apply: (edits) => (applyCells(layer, edits), true) } : null
+    }
+    const refuse = (text: string): null => {
+      setNote({ text, refused: true })
+      return null
+    }
+    if (active.lockedWhy) return refuse(active.lockedWhy)
+    if (!part) return refuse('고칠 부위를 먼저 고르세요')
+    const placed = part.placed
+    if (!placed) return refuse(`이 컷에 ${part.name}가 없습니다`)
+    // 리뷰 중간 1: the shape's own picture (not its painted cells, which a cut empties) is what the part may hold. An
+    // action reaching past it is refused whole: dropping those cells would erase what moved out.
+    const x0 = Math.max(0, placed.x)
+    const y0 = Math.max(0, placed.y)
+    const x1 = Math.min(view.width, placed.x + placed.width) - 1
+    const y1 = Math.min(view.height, placed.y + placed.height) - 1
+    return {
+      grid: { width: view.width, height: view.height, cells: part.cells },
+      apply: (edits) => {
+        const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
+        if (off > 0) {
+          setNote({ text: `${part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
+          return false
+        }
+        act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+        return true
+      }
+    }
+  }
+
+  /** Runs one area action on the selection as one edit (one history row, one undo). */
+  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string): void => {
+    if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
+    const r = region()
+    if (!r) return
+    const edits = make(r.grid, selection)
+    if (edits.length === 0) return setNote({ text: empty, refused: false })
+    if (r.apply(edits)) setNote({ text: done(edits.length), refused: false })
+  }
+
+  const clearArea = (): void => onArea(clearRect, '영역에 지울 칸이 없습니다', (n) => `영역의 ${n}칸을 지웠습니다`)
+  const clearOutsideArea = (): void => onArea(clearOutside, '영역 밖에 지울 칸이 없습니다', (n) => `영역 밖 ${n}칸을 지웠습니다`)
+  const flipArea = (axis: 'x' | 'y'): void => {
+    const way = axis === 'x' ? '좌우' : '위아래'
+    onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 칸이 없습니다`, (n) => `영역을 ${way}로 뒤집었습니다 · ${n}칸 바뀜`)
+  }
+  const fillArea = (): void => {
+    if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다', (n) => `영역의 ${n}칸을 ${paintColor} 색으로 채웠습니다`)
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
@@ -372,10 +475,20 @@ export function Editor({
       return
     }
     if (tool === 'select') {
-      if (kind === 'down') stroke.current = { samples: [], start: cell }
+      if (kind === 'down' && selection && cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) {
+        return setAreaDrag({ start: cell, from: selection, dx: 0, dy: 0, frameId: view.frameId, layerId: active?.id ?? null, partId: part?.id ?? null })
+      }
+      if (areaDrag) return dragArea(kind, cell)
+      if (kind === 'down') {
+        stroke.current = { samples: [], start: cell }
+        setSelecting(true)
+      }
       const start = stroke.current?.start
       if (start) setSelection(rectFromCorners({ width: view.width, height: view.height, cells: [] }, start, cell))
-      if (kind === 'up') stroke.current = null
+      if (kind === 'up') {
+        stroke.current = null
+        setSelecting(false)
+      }
       return
     }
     if (tool === 'pencil' || tool === 'eraser') {
@@ -411,34 +524,90 @@ export function Editor({
     applyCells(layer, edits)
   }
 
-  const moveBy = (dx: number, dy: number): void => {
-    const layer = drawable()
-    if (!view || !layer) return
-    const rect = selection ?? { x: 0, y: 0, width: view.width, height: view.height }
-    const result = moveRect(gridOf(view, layer), rect, dx, dy)
+  /** M13a: dragging inside the selection shows the area moved, and moves its cells when the button comes up. */
+  const dragArea = (kind: 'down' | 'move' | 'up', cell: Point): void => {
+    if (!view || !areaDrag) return
+    const dx = cell.x - areaDrag.start.x
+    const dy = cell.y - areaDrag.start.y
+    const moved = { ...areaDrag.from, x: areaDrag.from.x + dx, y: areaDrag.from.y + dy }
+    if (kind !== 'up') {
+      setAreaDrag({ ...areaDrag, dx, dy })
+      const layer = active && active.kind !== 'rig-part' && !active.lockedWhy ? active : null
+      const shown = layer ? moveRect(gridOf(view, layer), areaDrag.from, dx, dy) : null
+      setLive(layer && shown?.ok ? { layerId: layer.id, cells: shown.edits } : null)
+      return
+    }
+    setAreaDrag(null)
+    setLive(null)
+    if (dx === 0 && dy === 0) return
+    // 리뷰 중간 2: , or . (or a click) showing another cut, layer or part while dragging must not move that one.
+    if (view.frameId !== areaDrag.frameId || (active?.id ?? null) !== areaDrag.layerId || (active?.kind === 'rig-part' && (part?.id ?? null) !== areaDrag.partId)) {
+      return setNote({ text: '끄는 사이 컷이나 레이어가 바뀌어 영역을 옮기지 않았습니다', refused: true })
+    }
+    const r = region()
+    if (!r) return
+    const result = moveRect(r.grid, areaDrag.from, dx, dy)
     if (!result.ok) return setNote({ text: result.reason, refused: true })
-    if (selection) setSelection(result.rect)
+    if (result.edits.length === 0) return setSelection(moved)
+    if (!r.apply(result.edits)) return
+    setSelection(moved)
+    setNote({ text: `영역을 (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})칸 옮겼습니다`, refused: false })
+  }
+
+  const moveBy = (dx: number, dy: number): void => {
+    if (!view) return
+    if (selection) {
+      const r = region()
+      if (!r) return
+      const result = moveRect(r.grid, selection, dx, dy)
+      if (!result.ok) return setNote({ text: result.reason, refused: true })
+      if (result.edits.length === 0 || r.apply(result.edits)) setSelection(result.rect)
+      return
+    }
+    const layer = drawable()
+    if (!layer) return
+    const result = moveRect(gridOf(view, layer), { x: 0, y: 0, width: view.width, height: view.height }, dx, dy)
+    if (!result.ok) return setNote({ text: result.reason, refused: true })
     applyCells(layer, result.edits)
   }
 
-  const copy = (): void => {
-    if (!view || !active) return
+  const copy = (): boolean => {
+    if (!view || !active) return false
     const rect = selection ?? { x: 0, y: 0, width: view.width, height: view.height }
-    setClip(copyRect(gridOf(view, active), rect))
-    setNote({ text: `「${active.name}」의 ${rect.width}×${rect.height}칸을 복사했습니다`, refused: false })
+    // On the rig layer the chosen part's cells are copied, the same cells the area actions change.
+    const rigPart = active.kind === 'rig-part' ? part : null
+    setClip(copyRect(rigPart ? { width: view.width, height: view.height, cells: rigPart.cells } : gridOf(view, active), rect))
+    setNote({ text: `「${rigPart?.name ?? active.name}」의 ${rect.width}×${rect.height}칸을 복사했습니다`, refused: false })
+    return true
   }
 
-  const paste = (): void => {
-    const layer = drawable()
-    if (!view || !layer || !clip) return
+  /** ⌘X: copies the area, then clears it as one edit. */
+  const cut = (): void => {
+    if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
+    const r = region()
+    if (!r || !copy()) return
+    const edits = clearRect(r.grid, selection)
+    if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}칸을 복사했습니다 · 지울 칸이 없습니다`, refused: false })
+    if (r.apply(edits)) setNote({ text: `${edits.length}칸을 잘라냈습니다`, refused: false })
+  }
+
+  /**
+   * ⌘V puts the copied cells with their top-left at the cell under the mouse; off the picture, at the selection's
+   * top-left, else where they were copied from. `inPlace` (⌘⇧V, 「제자리 붙이기」) always uses where they came from.
+   */
+  const paste = (inPlace: boolean): void => {
+    if (!view) return
+    if (!clip) return setNote({ text: '붙일 것이 없습니다. 먼저 ⌘C나 ⌘X로 복사해 주세요', refused: false })
     const outside = colorsOutside(clip, view.palette)
     if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 붙이지 않았습니다: ${outside.slice(0, 4).join(', ')}`, refused: true })
-    const at = selection ? { x: selection.x, y: selection.y } : clip.origin
-    const edits = pasteEdits(gridOf(view, layer), clip, at)
+    const r = region()
+    if (!r) return
+    const at = inPlace ? clip.origin : (hover.current ?? (selection ? { x: selection.x, y: selection.y } : clip.origin))
+    const edits = pasteEdits(r.grid, clip, at)
+    if (edits.length > 0 && !r.apply(edits)) return
     setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
     setTool('select')
     setNote({ text: edits.length ? `${edits.length}칸을 붙였습니다` : '붙여넣을 칸에 바뀔 내용이 없습니다', refused: false })
-    applyCells(layer, edits)
   }
 
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
@@ -446,47 +615,90 @@ export function Editor({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      // Typing boxes, lists (the motion range) and the motion dialog keep their own keys; arrows there never move cells.
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
-      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
+      // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
+      // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
+      if (outlineOpen || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      // Option belongs to the part stack when editing a rig.
+      if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
+      const popKey = !mod && !e.shiftKey && !e.altKey ? POP_KEYS[key] : undefined
+      if (popKey) {
+        if (e.repeat) return
+        return setPop(pop?.kind === popKey ? null : { kind: popKey, x: pointer.current.x, y: pointer.current.y })
+      }
+      // While a window by the mouse is open only Esc and the tool keys (tool window) do anything.
+      if (pop) {
+        if (key === 'escape') return setPop(null)
+        const t = pop.kind === 'tools' && !mod ? TOOLS.find((x) => x.key === key) : undefined
+        if (t) {
+          selectTool(t.id)
+          setPop(null)
+        }
+        return
+      }
       if (mod && key === 'z') {
         e.preventDefault()
         return e.shiftKey ? redo() : undo()
       }
-      if (mod && key === 'c') return copy()
-      const changesCells = (mod && key === 'v') || key in ARROWS || key === 'delete' || key === 'backspace'
+      if (mod && key === 'c') return void copy()
+      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f')
+      const changesCells = (mod && (key === 'v' || key === 'x')) || key in ARROWS || key === 'delete' || key === 'backspace' || shiftArea
       if (compare && changesCells) {
         // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
         if (!(key in ARROWS)) setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })
         return
       }
-      if (mod && key === 'v') return paste()
+      if (mod && key === 'v') {
+        e.preventDefault()
+        return paste(e.shiftKey)
+      }
+      if (mod && key === 'x') {
+        e.preventDefault()
+        return cut()
+      }
       if (mod) return
+      if (shiftArea && key === 'h') return flipArea('x')
+      if (shiftArea && key === 'v') return flipArea('y')
+      if (shiftArea && key === 'f') return fillArea()
       const arrow = ARROWS[key]
       if (arrow) {
         e.preventDefault()
         return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
+      }
+      if (key === 'escape' && areaDrag) {
+        // 리뷰 중간 2: Esc while dragging the area drops the drag; the selection stays where it was.
+        setAreaDrag(null)
+        setLive(null)
+        return setNote({ text: '영역 끌기를 취소했습니다', refused: false })
       }
       if (key === 'escape') return setSelection(null)
       if ((key === ',' || key === '.') && view && view.frames.length > 1) {
         const at = cutIndexOf(view)
         const next = view.frames[(at + (key === ',' ? -1 : 1) + view.frames.length) % view.frames.length]
         setLive(null)
+        if (areaDrag) {
+          setAreaDrag(null)
+          setNote({ text: '컷을 바꿔 영역 끌기를 취소했습니다', refused: false })
+        }
         return act({ type: 'selectFrame', frameId: next.id })
       }
       if ((key === 'delete' || key === 'backspace') && selection && view) {
-        const layer = drawable()
-        if (layer) applyCells(layer, clearRect(gridOf(view, layer), selection))
-        return
+        return e.shiftKey ? clearOutsideArea() : clearArea()
       }
       const t = TOOLS.find((x) => x.key === key)
-      if (t) setTool(t.id)
+      if (t) selectTool(t.id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+  useEffect(() => {
+    const move = (e: PointerEvent): void => {
+      pointer.current = { x: e.clientX, y: e.clientY }
+    }
+    window.addEventListener('pointermove', move)
+    return () => window.removeEventListener('pointermove', move)
+  }, [])
 
   if (!view) {
     return (
@@ -502,7 +714,7 @@ export function Editor({
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const hint = compare
     ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요'
-    : (TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? '')
+    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${POP_HINT}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
@@ -528,6 +740,17 @@ export function Editor({
     if (part.pivot.x !== part.anchor.x || part.pivot.y !== part.anchor.y) own.push({ x: part.pivot.x, y: part.pivot.y, strong: true, label: `기준점 (${part.pivot.x}, ${part.pivot.y})` })
     return [...others, ...own]
   })()
+  const shownSel = areaDrag ? { ...areaDrag.from, x: areaDrag.from.x + areaDrag.dx, y: areaDrag.from.y + areaDrag.dy } : selection
+  const regionActions: RegionAction[] = [
+    { id: 'copy', label: '복사', keys: '⌘C', why: null, run: () => void copy() },
+    { id: 'cut', label: '잘라내기', keys: '⌘X', why: null, run: cut },
+    { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: clip ? null : '복사한 것이 없습니다', run: () => paste(true) },
+    { id: 'clear', label: '지우기', keys: 'Delete', why: null, run: clearArea },
+    { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
+    { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
+    { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
+    { id: 'fill', label: '색 채우기', keys: '⇧F', why: paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea }
+  ]
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
     { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
     { label: '격자', on: grid, w: 60, set: () => setGrid(!grid) },
@@ -536,6 +759,16 @@ export function Editor({
 
   return (
     <div className="app ed-app">
+      {outlineOpen && active && !outlineBlocker ? (
+        <OutlineDialog
+          grid={rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)}
+          options={{ palette: view.palette, rect: selection ?? undefined, otherParts: rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined }}
+          paint={paintColor}
+          target={`${rigActive && part ? part.name : active.name}${selection ? ' · 사각형 선택 안' : ''}`}
+          onApply={applyOutline}
+          onClose={() => setOutlineOpen(false)}
+        />
+      ) : null}
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
         {onStage ? (
           <>
@@ -575,7 +808,7 @@ export function Editor({
               aria-pressed={tool === t.id}
               className="ed-tool"
               style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
-              onClick={() => setTool(t.id)}
+              onClick={() => selectTool(t.id)}
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
                 <path d={t.d} />
@@ -667,18 +900,23 @@ export function Editor({
                 focus={focus}
                 points={points}
                 compare={compare}
-                selection={selection}
+                selection={shownSel}
                 marks={compare ? [] : marks}
                 ground={ground}
                 onion={onion ? onionCells : null}
-                overlay={rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <>
-                  {rigActive && part ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
-                  <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                overlay={<>
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  {selection && !areaDrag && !selecting ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                    blocked={!!areaDrag || selecting || !!pop || outlineOpen}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
-                    onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} />
-                </> : null}
+                    onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
+                </>}
                 onCell={onCell}
                 onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
+                onHover={(cell) => {
+                  hover.current = cell
+                }}
               />
             ) : null}
             {view.timeline ? (
@@ -809,6 +1047,31 @@ export function Editor({
           ) : null}
         </aside>
       </div>
+      {pop ? (
+        <CursorPop at={pop} label={pop.kind === 'palette' ? '마우스 옆 팔레트' : '마우스 옆 도구'} onClose={() => setPop(null)}>
+          {pop.kind === 'palette' ? (
+            <PalettePop
+              palette={view.palette}
+              color={paintColor}
+              onPick={(hex) => {
+                setColor(hex)
+                setPalNote({ kind: 'none' })
+                setPop(null)
+              }}
+            />
+          ) : (
+            <ToolPop
+              tools={[...TOOLS, ...rigTools]}
+              tool={tool}
+              onPick={(id) => {
+                const t = [...TOOLS, ...rigTools].find((x) => x.id === id)
+                if (t) selectTool(t.id)
+                setPop(null)
+              }}
+            />
+          )}
+        </CursorPop>
+      ) : null}
     </div>
   )
 }

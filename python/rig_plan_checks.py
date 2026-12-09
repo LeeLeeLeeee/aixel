@@ -93,6 +93,8 @@ OUTLINE_COUNTS = {'clumps', 'stairs', 'thick', 'open'}
 
 def inner_line(a, line):
     """Outline-coloured cells inside the body: all 8 neighbours opaque (not on the silhouette)."""
+    if line is None:
+        return 0
     on = a[..., 3] > 0
     lin = on & (a[..., :3] == line).all(-1)
     p = np.pad(on, 1)
@@ -145,7 +147,6 @@ def defects(a, line, plan_on=None):
     shut inside the body counts only where the plan has a part (a hole punched into a part); a gap the plan itself
     leaves between parts goes to 'gaps' for the verifier to judge."""
     on = a[..., 3] > 0
-    ys, xs = np.nonzero(on & (a[..., :3] == line).all(-1))
     p = np.pad(on, 1)
     n4 = p[:-2, 1:-1].astype(int) + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]
     out = np.pad(~on, 1)
@@ -161,12 +162,14 @@ def defects(a, line, plan_on=None):
     hole = (out & ~reach)[1:-1, 1:-1]
     gaps = hole & ~plan_on if plan_on is not None else np.zeros_like(hole)
     hole = hole & plan_on if plan_on is not None else hole
-    clump = quality.clump_cells(a, line)
-    return {'clumps': [tuple(v) for v in np.argwhere(clump)],
-            'stray': int(quality.stray_cells(a, line).sum()),
-            'stairs': [(int(y), int(x)) for y, x in zip(ys, xs) if cleanup.stair_double(a, y, x, line)],
-            'thick': [(int(y), int(x)) for y, x, _ in cleanup.inner_doubles(a, line)],
-            'open': [tuple(v) for v in pixel.outline_gaps(a, line)],
+    outline = dict.fromkeys(OUTLINE_COUNTS, ())
+    if line is not None:
+        ys, xs = np.nonzero(on & (a[..., :3] == line).all(-1))
+        outline = {'clumps': [tuple(v) for v in np.argwhere(quality.clump_cells(a, line))],
+                   'stairs': [(int(y), int(x)) for y, x in zip(ys, xs) if cleanup.stair_double(a, y, x, line)],
+                   'thick': [(int(y), int(x)) for y, x, _ in cleanup.inner_doubles(a, line)],
+                   'open': [tuple(v) for v in pixel.outline_gaps(a, line)]}
+    return {**outline, 'stray': int(quality.stray_cells(a, line).sum()),
             'holes': [tuple(int(v) for v in t) for t in np.argwhere(hole)],
             'gaps': [tuple(int(v) for v in t) for t in np.argwhere(gaps)],
             'spurs': [tuple(int(v) for v in t) for t in np.argwhere(on & (n4 <= 1))]}
@@ -591,9 +594,12 @@ def edge_aware(f, frame, rows, line):
         got = np.zeros((len(ys), 4), np.uint8)
         got[ok] = frame[Y[ok], X[ok]]
         same = (got == f['img'][ys, xs]).all(1) & (got[:, 3] > 0)
-        same |= (f['img'][ys, xs, :3] == line).all(1) & (got[:, 3] > 0) & ~(got[:, :3] == line).all(1)
-        lined = ~inner[ys, xs] & (got[:, :3] == line).all(1) & (got[:, 3] > 0)
-        r['keep'] = round(float((same | lined).mean()), 3)
+        kept = same
+        if line is not None:
+            same |= (f['img'][ys, xs, :3] == line).all(1) & (got[:, 3] > 0) & ~(got[:, :3] == line).all(1)
+            lined = ~inner[ys, xs] & (got[:, :3] == line).all(1) & (got[:, 3] > 0)
+            kept = same | lined
+        r['keep'] = round(float(kept.mean()), 3)
         ins = inner[ys, xs]
         r['inner_n'] = int(ins.sum())
         r['inner'] = round(float(same[ins].mean()), 3) if ins.any() else None
@@ -762,7 +768,8 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             if P['cells'] and r['cover'] < MIN['shape']:
                 fail('shape', f"{ko(n)} 모양이 계획 칸의 {r['cover']:.0%}만 덮음")
             if P['cells'] and abs(r['deg']) < 1 and r['keep'] < MIN['rigid']:
-                fail('rigid', f"{eun(ko(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음(가장자리를 외곽선으로 바꾼 칸은 같음으로 침) → 원본 칸 그대로")
+                edge_note = '(가장자리를 외곽선으로 바꾼 칸은 같음으로 침)' if line is not None else ''
+                fail('rigid', f"{eun(ko(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음{edge_note} → 원본 칸 그대로")
             if P['cells'] and abs(r['deg']) >= 1 and r['inner_n'] >= MIN['inner_cells'] and r['inner'] < MIN['turned'] \
                     and r.get('carried', 0) < MIN['turned']:
                 fail('turned', f"{eun(ko(n))} 돌린 부위인데 안쪽 칸({r['inner_n']}칸)이 자세 그림과 {r['inner']:.0%}만 같음 → 가장자리만 고치고 안쪽은 그대로")

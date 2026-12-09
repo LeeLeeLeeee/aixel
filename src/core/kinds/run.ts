@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { WEAPON_POSES, type KindFinish, type WeaponPose } from '../../shared/kinds'
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
-import { openAsset, type AssetHandle } from '../asset'
+import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { readJson, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -83,7 +83,7 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   const { asset } = prepared
   const settings = (await readKindRequest(asset))?.settings
   if (!settings || settings.kind === 'effect') throw new Error('아이템이나 소품의 제작 설정을 읽을 수 없습니다.')
-  const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: 'darkest' }
+  const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: outlineRule(asset.meta) }
   const args: KindPyRequest['args'] = {}
   const pictures: Record<string, Uint8Array> = {}
   const poseIds = new Map<string, string>()

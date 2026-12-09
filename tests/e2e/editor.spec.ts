@@ -58,7 +58,16 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.setViewportSize({ width: 1440, height: 900 })
     // The library opens the stage screen; 직접 고치기 opens the editor.
     await page.getByRole('button', { name: '생쥐 2' }).click()
-    await page.getByRole('button', { name: '직접 고치기' }).click()
+    const outlineSetting = page.getByRole('checkbox', { name: '외곽선 필수' })
+    await expect(outlineSetting).toBeChecked()
+    const editButton = page.getByRole('button', { name: '직접 고치기' })
+    const beforeToggle = await editButton.boundingBox()
+    await outlineSetting.uncheck()
+    await expect(page.getByText('외곽선 선택', { exact: true })).toBeVisible()
+    await expect(outlineSetting).toBeEnabled()
+    expect(await editButton.boundingBox()).toEqual(beforeToggle)
+    expect((await openAsset(lib, assetId)).meta.outline).toBe(false)
+    await editButton.click()
     await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)
@@ -78,6 +87,21 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
     await expect(page.locator('.ed-history-row').first()).toContainText('4칸')
     await expect(page.locator('.ed-cursor')).toContainText('칸 (3, 0)')
+
+    // The selected palette color outlines the new stroke as one undoable edit.
+    await page.getByRole('button', { name: palette.includes(DARK) ? DARK : GREEN, exact: true }).click()
+    await page.keyboard.press('t')
+    const tools = page.getByRole('group', { name: '마우스 옆 도구' })
+    await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
+    await expect(tools).toBeHidden()
+    const outlineDialog = page.getByRole('dialog', { name: '외곽선 그리기' })
+    await outlineDialog.getByLabel('색', { exact: true }).selectOption('paint')
+    await expect(outlineDialog.getByText(/바뀔 칸 \d+개/)).toBeVisible()
+    await outlineDialog.getByRole('button', { name: '그리기', exact: true }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(base + 2)
+    await expect(page.locator('.ed-history-row').first()).toContainText('외곽선 그리기')
+    await page.getByRole('button', { name: '되돌리기' }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
 
     // An AI run paints (1, 1) from outside: the window reads it again.
     let d = await ai.readDraft()
@@ -183,6 +207,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '사각형 선택' }).click()
     await page.mouse.click(...at(0, 1))
     await page.keyboard.press('ControlOrMeta+c')
+    // Esc lets go of the area (and its action row, which may sit over the next cell) before picking a new one.
+    await page.keyboard.press('Escape')
     await page.mouse.click(...at(0, 2))
     const beforePaste = await page.locator('.ed-history-row').count()
     await page.keyboard.press('ControlOrMeta+v')

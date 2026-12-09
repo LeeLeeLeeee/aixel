@@ -7,7 +7,7 @@ import rig_outline_rules as outline
 from rig_plan_checks import MIN
 
 
-def clean(rig, comp, registered, keep, touched):
+def clean(rig, comp, registered, keep, touched, *, use_outline=True):
     sym, idx = comp['sym'], comp['idx']
     h, w = sym.shape
     tips = outline.part_tips(comp)
@@ -19,16 +19,19 @@ def clean(rig, comp, registered, keep, touched):
     # A thin part cannot spare as many silhouette cells as the body. Use the same coverage
     # limit as the final drawing check and keep the ground and the tips fixed.
     clear_budget = [int((idx == part['rank']).sum() * (1 - MIN['shape'])) for part in comp['placed']]
-    line_lab = pixel.oklab(np.asarray(rig.line_rgb, dtype=float))
-    edge_colors = {symbol for symbol, color in rig.rgb.items()
-                   if np.linalg.norm(pixel.oklab(np.asarray(color, dtype=float)) - line_lab) <= pixel.GAP_DE}
+    line = rig.line_rgb if use_outline else None
+    edge_colors = set()
+    if use_outline:
+        line_lab = pixel.oklab(np.asarray(line, dtype=float))
+        edge_colors = {symbol for symbol, color in rig.rgb.items()
+                       if np.linalg.norm(pixel.oklab(np.asarray(color, dtype=float)) - line_lab) <= pixel.GAP_DE}
     preserve = {symbol for symbol, color in rig.symbols.items() if color and color.lower() in keep}
 
     def inspect():
-        defects = [f for f in outline.faults(rig, comp) if (f['kind'], f['cell']) not in registered]
+        defects = [f for f in outline.faults(rig, comp) if (f['kind'], f['cell']) not in registered] if use_outline else []
         image = rig.render(comp)
-        stray = quality.stray_cells(image, rig.line_rgb)
-        opened = len(pixel.outline_gaps(image, rig.line_rgb))
+        stray = quality.stray_cells(image, line)
+        opened = len(pixel.outline_gaps(image, line)) if use_outline else 0
         return defects, stray, opened
 
     def fill(y, x):
@@ -96,7 +99,7 @@ def clean(rig, comp, registered, keep, touched):
     defects, stray, opened = inspect()
     current = score(defects, stray, opened)
     # Resolve what belongs to the back or joined edge first, then touch up the assembled silhouette.
-    for overlap in (True, False):
+    for overlap in ((True, False) if use_outline else (False,)):
         improved = True
         while improved:
             improved = False
@@ -119,9 +122,9 @@ def clean(rig, comp, registered, keep, touched):
                     sym[y, x] = color
 
 
-def build(folder, keep=(), touched=()):
+def build(folder, keep=(), touched=(), *, use_outline=True):
     rig = outline.Rig(folder)
-    registered = outline.registered_faults(rig)
+    registered = outline.registered_faults(rig) if use_outline else set()
     images, changes = [], []
     keep = {color.lower() for color in keep}
     touched = set(touched)
@@ -130,7 +133,7 @@ def build(folder, keep=(), touched=()):
     for parts in rig.frames():
         comp = rig.compose(parts)
         before = comp['sym'].copy()
-        clean(rig, comp, registered, keep, touched)
+        clean(rig, comp, registered, keep, touched, use_outline=use_outline)
         after = comp['sym']
         patches = [{'x': int(x), 'y': int(y), 'before': rig.symbols.get(before[y, x]), 'after': rig.symbols.get(after[y, x])}
                    for y, x in np.argwhere(before != after)]

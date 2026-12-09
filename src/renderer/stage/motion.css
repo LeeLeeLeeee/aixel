@@ -80,6 +80,8 @@
 .motion-rejection p { margin: 0; max-block-size: 3lh; overflow: auto; }
 .motion-confirm-help { block-size: 2.5rem; overflow: auto; }
 .motion-confirm-help > p { margin: 0; }
+.motion-issue-confirm { display: flex; align-items: center; gap: 8px; block-size: 3.5rem; overflow: auto; }
+.motion-issue-confirm > * { flex: none; }
 .motion-model-notes { max-block-size: 6lh; overflow: auto; overflow-wrap: anywhere; }
 .motion-cut-notes { block-size: 3lh; margin-bottom: 0; }
 

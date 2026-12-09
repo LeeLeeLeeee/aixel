@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
@@ -6,7 +7,7 @@ import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../sha
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
-import { saveAssetMeta, type AssetHandle } from '../asset'
+import { saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -21,7 +22,7 @@ import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { directionInputChange, drawnPicture, flipNotice } from './directionParts'
-import { EFFECT_FRAMES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, type KindFinish } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
@@ -29,7 +30,7 @@ import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direct
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { assetBodyPlan } from '../../shared/bodyPlan'
+import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
@@ -314,8 +315,12 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
   })
 }
 
-function artifactPath(stage: StageStore<PixelDocument>, hash: string): string {
-  return join(stage.dir, 'checks', `${hash}.json`)
+const outlineStages = new Set([CLEAN, TOUCH, DIRECTIONS_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE])
+const outlineCheck = /(?:outline2px|outlineGaps|outlineMix|outlineClumps|\.outline)$/
+
+function artifactPath(stage: StageStore<PixelDocument>, hash: string, outline = stage.asset.meta.outline !== false): string {
+  const mode = !outline && outlineStages.has(stage.stageId) ? '-no-outline' : ''
+  return join(stage.dir, 'checks', `${hash}${mode}.json`)
 }
 
 /** Whether this stage's script has judged any draft (a saved checks file under any hash). */
@@ -330,9 +335,19 @@ export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, 
 }
 
 async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
-  const file = artifactPath(stage, hash)
+  const path = artifactPath(stage, hash)
+  const file = await exists(path) ? path : artifactPath(stage, hash, true)
   if (!await exists(file)) return null
   const saved = await readJson(file) as StageArtifacts
+  if (file !== path) {
+    const removed = saved.checks.filter(({ id }) => outlineCheck.test(id))
+    const proposals = new Set(removed.map(({ proposalId }) => proposalId))
+    saved.checks = saved.checks.filter(({ id }) => !outlineCheck.test(id))
+    saved.proposals = saved.proposals.filter(({ id }) => !proposals.has(id))
+    if (stage.stageId === ITEM_POSES_STAGE && saved.kind) {
+      saved.kind.review = saved.kind.review.filter(({ label }) => !label.endsWith(' · 지금 그림 / 제안 / 바뀐 칸'))
+    }
+  }
   // 07 checks saved before they had names show as `n-height`; use the same words as the stage.
   return stage.stageId === DIRECTIONS_STAGE
     ? { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
@@ -362,9 +377,8 @@ export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs:
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
   if (ctx.id === TOUCH && input && !own) {
-    const source = artifactPath(store({ ...ctx, id: CLEAN }), input.hash)
-    if (await exists(source)) {
-      const original = await readJson(source) as StageArtifacts
+    const original = await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash)
+    if (original) {
       const image = await body(ctx.asset, doc)
       const proposals = original.proposals.flatMap((proposal) => {
         const layer = doc.layers.find(({ id }) => id === proposal.layerId)
@@ -667,14 +681,27 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   return viewStage(ctx)
 }
 
+export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, required: boolean): Promise<void> {
+  const first = await stageAsset(target)
+  await graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    await refuseHeld(asset.dir, 'edit')
+    if (!supportsOutline(asset.meta) || typeof required !== 'boolean') throw new Error('이 에셋은 외곽선 설정을 바꿀 수 없습니다')
+    asset.meta.outline = required
+    await saveAssetMeta(asset)
+  })
+}
+
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
-  return { graph: { ...graph, directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
-    mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null }, stages }
+  const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
+  return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
+    mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
+    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}) }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
@@ -727,8 +754,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
     if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
     // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
-    // draft only, so undoing them before confirming leaves the character where it was).
-    const confirmed = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.bodyPlan ? mannequinLayer(draft.document)?.layer.mannequin : null
+    // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
+    // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
+    const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
+    const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
     if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
       ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
       await saveAssetMeta(ctx.asset)

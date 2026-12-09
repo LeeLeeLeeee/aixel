@@ -32,6 +32,18 @@ interface Props {
   /** Space held or middle button: drag moves the view instead of drawing. */
   onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
   onWheelZoom: (delta: 1 | -1) => void
+  /** M13a: the cell under the pointer, or null when it leaves the picture. */
+  onHover?: (cell: Point | null) => void
+}
+
+/**
+ * Boxes that take typing keep Space for a space; checkboxes and radios (the cut ticks) do not take text, so
+ * Space there pans like anywhere else.
+ */
+export function typesText(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable || target.closest('textarea, select, [role="dialog"]')) return true
+  return target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'radio'
 }
 
 /** The zoomed canvas: layers, grid, selection, before/after slider and the cursor cell chip. */
@@ -87,14 +99,16 @@ export function Canvas(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space' || e.defaultPrevented) return
-      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"]'))) return
+      if (e.code !== 'Space' || e.defaultPrevented || typesText(e.target)) return
       // Space is reserved for panning here, even when a canvas toolbar button still has focus.
       e.preventDefault()
       setSpace(true)
     }
     const up = (e: KeyboardEvent): void => {
-      if (e.code === 'Space') setSpace(false)
+      if (e.code !== 'Space') return
+      setSpace(false)
+      // A focused checkbox or button acts on the key coming up; Space was the pan key here, so it does not.
+      if (!typesText(e.target)) e.preventDefault()
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -133,6 +147,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const onMove = (e: React.PointerEvent): void => {
     const cell = cellOf(e)
     setCursor(cell)
+    props.onHover?.(cell)
     const box = scrollRef.current
     if (pan.current && box) {
       box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
@@ -238,7 +253,10 @@ export function Canvas(props: Props): React.JSX.Element {
               />
             </>
           ) : (
-            <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setCursor(null)} />
+            <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => {
+                setCursor(null)
+                props.onHover?.(null)
+              }} />
           )}
           {!props.compare ? props.overlay : null}
         </div>

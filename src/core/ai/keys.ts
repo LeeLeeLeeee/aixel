@@ -36,6 +36,11 @@ export interface KeyGrant {
    * document only, through the library 모형 tools, and no asset (`assets` is empty, `stageId` MANNEQUIN_LIBRARY_KEY).
    */
   mannequinDoc?: { kind: 'poses' | 'motion'; id: string }
+  /**
+   * M12d: a library 몸 틀 drafted from one character's 06 (design-m12d 3-3). Set: the key reaches that plan through the
+   * `body_*` tools and reads that character only (`assets` is that one, no AI draft).
+   */
+  bodyPlan?: { id: string; assetId: string }
   /** Validated by the drawing method at preparation; the caller cannot supply it. */
   methodScope?: unknown
   methodId?: string
@@ -69,8 +74,11 @@ export class KeyRing {
     }
     if (!grant.stageId.trim()) throw new Error('열쇠: 단계가 비어 있습니다')
     if (grant.aiDraft !== undefined && grant.assets.length !== 1) throw new Error('열쇠: AI 작업본 열쇠는 에셋 하나에만 묶습니다')
+    if (grant.bodyPlan && (grant.aiDraft !== undefined || grant.assets.length !== 1 || grant.assets[0] !== grant.bodyPlan.assetId)) {
+      throw new Error('열쇠: 몸 틀 열쇠는 그 몸 틀을 시작한 캐릭터 하나에만 묶고 AI 작업본을 두지 않습니다')
+    }
     if (grant.cuts !== undefined && grant.cuts.length === 0) throw new Error('열쇠: 고칠 컷이 비어 있습니다')
-    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.mannequinDoc ? { mannequinDoc: { ...grant.mannequinDoc } } : {}), ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), ...(grant.methodId !== undefined ? { methodScope: structuredClone(grant.methodScope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
+    const key: RunKey = { ...grant, assets: [...grant.assets], ...(grant.mannequinDoc ? { mannequinDoc: { ...grant.mannequinDoc } } : {}), ...(grant.bodyPlan ? { bodyPlan: { ...grant.bodyPlan } } : {}), ...(grant.cuts ? { cuts: [...grant.cuts] } : {}), ...(grant.scope ? { scope: structuredClone(grant.scope) } : {}), ...(grant.methodId !== undefined ? { methodScope: structuredClone(grant.methodScope) } : {}), token: randomBytes(32).toString('hex'), issuedAt: new Date().toISOString() }
     this.keys.set(key.token, key)
     return key
   }

@@ -120,8 +120,8 @@ export interface EditorRigPart {
   /** Position in this cut's actual draw order; null if absent. */
   frameOrder: number | null
   turnBones: { id: string; pivot: { x: number; y: number }; disabledWhy: string | null }[]
-  /** Where it sits in the shown cut, or null when the cut does not show it. */
-  placed: { shapeId: string; x: number; y: number; z: number } | null
+  /** Where it sits in the shown cut, or null when the cut does not show it; `width`, `height`: its shape picture's size. */
+  placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
   cells: (string | null)[]
   shapes: EditorRigShape[]
@@ -195,7 +195,7 @@ export type EditorAction =
   | { type: 'rigOrder'; partId: string; before: number; after: number }
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
   | { type: 'rigResetOrder'; frameId: string }
-  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[] }
+  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; outline?: true }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }

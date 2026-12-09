@@ -102,12 +102,12 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>{part.parentName ?? '없음 · 맨 위 부위'}</dd>
         <dt>앵커</dt>
         <dd>
-          <span>({part.anchor.x}, {part.anchor.y}) · 그림의 점을 끌어 옮김</span>
+          <span>({part.anchor.x}, {part.anchor.y}) · {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮김</span>
           {part.parentName ? <span className="dim-text">부모 부위에 붙는 점</span> : null}
         </dd>
         <dt>기준점</dt>
         <dd>
-          <span>({part.pivot.x}, {part.pivot.y}) · 그림의 점을 끌어 옮김</span>
+          <span>({part.pivot.x}, {part.pivot.y}) · {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮김</span>
           <span className="dim-text">{part.parentName ? '이 부위가 도는 점' : '몸 전체가 도는 점'}</span>
         </dd>
         {(rig.stage === 'parts' || rig.stage === 'motion') ? <>

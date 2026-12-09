@@ -251,10 +251,12 @@ export class EditorSession {
     const placements = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? [])
     const owners: (string | null)[] = new Array<string | null>(size).fill(null)
     const cellsOf = new Map<string, (string | null)[]>()
+    const sizes = new Map<string, { width: number; height: number }>()
     for (const p of placements) {
       const shape = shapes.get(p.shapeId)
       if (!shape) continue
       const image = decodePng(await this.asset.blobs.get(shape.image))
+      sizes.set(p.shapeId, { width: image.width, height: image.height })
       const cells: (string | null)[] = new Array<string | null>(size).fill(null)
       for (let y = 0; y < image.height; y++) {
         for (let x = 0; x < image.width; x++) {
@@ -270,7 +272,7 @@ export class EditorSession {
       }
       cellsOf.set(p.partId, cells)
     }
-    const parts = this.rigParts(doc, layer, frameId, cellsOf)
+    const parts = this.rigParts(doc, layer, frameId, cellsOf, sizes)
     const kind = rigStageKind(this.stage.stageId)
     const sk = layer.skeleton
     const joints = sk
@@ -298,7 +300,7 @@ export class EditorSession {
     }
   }
 
-  private rigParts(doc: PixelDocument, layer: RigPartLayer, frameId: string, cellsOf: Map<string, (string | null)[]>): EditorRigPart[] {
+  private rigParts(doc: PixelDocument, layer: RigPartLayer, frameId: string, cellsOf: Map<string, (string | null)[]>, sizes: Map<string, { width: number; height: number }>): EditorRigPart[] {
     const names = new Map(layer.parts.map((p) => [p.id, p.name]))
     const frameOrder = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? []).map((p) => p.partId)
     const pose = layer.poses?.[frameId] ?? { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
@@ -308,6 +310,7 @@ export class EditorSession {
     const visit = (parent: string | null, depth: number): void => {
       for (const part of children(parent)) {
         const placed = (layer.frames[frameId] ?? []).find((p) => p.partId === part.id) ?? null
+        const shown = placed ? sizes.get(placed.shapeId) : undefined
         const base = layer.shapes.find((s) => s.id === part.baseShape)
         const hidden = base?.hidden
         out.push({
@@ -324,7 +327,7 @@ export class EditorSession {
             disabledWhy: bone.id in pose.world ? '화면 기준 각도가 정해져 있어 돌릴 수 없습니다'
               : Object.entries(layer.skeleton?.ik ?? {}).some(([id, chain]) => id in pose.ik && chain.bones.includes(bone.id)) ? '이 관절은 IK가 움직이고 있습니다' : null
           })),
-          placed: placed ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z } : null,
+          placed: placed && shown ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z, ...shown } : null,
           cells: cellsOf.get(part.id) ?? new Array<string | null>(doc.width * doc.height).fill(null),
           shapes: layer.shapes
             .filter((s) => s.partId === part.id)
@@ -459,8 +462,10 @@ export class EditorSession {
       }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
-        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
-        return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
+        if (action.outline && kind !== 'motion') throw new Error('기준 그림의 외곽선은 04 손질에서 그려 주세요')
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.outline })
+        const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
+        return { changes, reason: action.outline ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }

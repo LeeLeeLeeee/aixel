@@ -59,6 +59,8 @@ export interface StageScreenProps {
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string, method: string, note?: string) => void
   onMotions: () => void
+  /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
+  onOpenBody: (id: string, stageId: string) => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -644,6 +646,56 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
+  // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
+  const partsBody = partsStage ? p.graph.partsBody ?? null : null
+  const bodyRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'body').sort((a, b) => b.number - a.number)[0] ?? null
+  const bodyGoing = bodyRun !== null && !isEnded(bodyRun)
+  const bodyEnded = bodyRun && isEnded(bodyRun) ? `${bodyRun.runId}:${bodyRun.state}` : null
+  const graphChanged = useRef(p.onGraphChanged)
+  graphChanged.current = p.onGraphChanged
+  // The draft's line is read again once the run ends (the run changes the library plan, not this stage).
+  useEffect(() => {
+    if (bodyEnded) graphChanged.current()
+  }, [bodyEnded])
+  const bodyWhy = partsBody?.why ?? (bodyGoing ? `AI가 부위 ${partsBody?.parts ?? 0}개를 읽고 몸 틀 초안을 만드는 중입니다`
+    : p.busy ? '처리하는 중입니다…' : pickedWorker.why)
+  const bodyFailed = bodyRun && (bodyRun.state === 'failed' || bodyRun.state === 'canceled')
+    ? `실행 ${bodyRun.number} ${bodyRun.state === 'failed' ? '실패' : '취소'} · ${bodyRun.failure?.reason ?? bodyRun.cancelReason ?? '까닭을 남기지 않았습니다.'}` : null
+  const runBody = async (): Promise<void> => {
+    if (sending.current || bodyWhy) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      saveTool(pickedTool)
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'body' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft?.documentHash ?? null
+      })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
+  // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
+  const aiJoints = stage.def.id === RIG_STAGES[0] && !!p.graph.aiJoints
+  const jointsRun = aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
+  const jointsWhy = !aiJoints ? null : !stage.draft ? '먼저 「실행」으로 05 작업본을 만든 뒤 AI로 관절을 놓습니다'
+    : jointsRun && !isEnded(jointsRun) ? 'AI가 04를 보고 관절을 놓는 중입니다' : p.busy ? '처리하는 중입니다…' : pickedWorker.why
+  const runJoints = async (): Promise<void> => {
+    if (!stage.draft || sending.current || jointsWhy) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      saveTool(pickedTool)
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'stage' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft.documentHash
+      })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
     if (!stage.draft || sending.current || pickedWorker.why) return
     sending.current = true
@@ -706,8 +758,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note)
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
-      // Confirming 07 lists one 08 stage per drawn direction.
-      if (result.ok && stage.def.id === DIRECTIONS_STAGE) p.onGraphChanged()
+      // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
+      // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
+      if (result.ok && (stage.def.id === DIRECTIONS_STAGE || partsStage || stage.def.id === MANNEQUIN_STAGE)) p.onGraphChanged()
       if (result.ok && stage.def.id === '04-touch' && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
@@ -1244,6 +1297,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
+        {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
+          onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
           {gameError ? (
@@ -1252,6 +1307,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
+      </div>
+      <div className="asset-actions">
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
         {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
@@ -1262,7 +1319,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === MANNEQUIN_STAGE) && p.graph.partRigAddable ? (
-          <AddPartRig root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+          <AddPartRig root={root} assetId={assetId} custom={!!p.graph.mannequinAddable} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -1401,6 +1458,29 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
                 </>
               ) : null}
+            </section>
+          ) : null}
+          {aiJoints ? (
+            <section className="card rig-actions" aria-label="AI로 관절 놓기">
+              <RunChoiceFields pick={pickedWorker} />
+              <div>
+                <button type="button" className="btn btn-sm" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 관절 놓기</button>
+              </div>
+              <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 04를 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
+            </section>
+          ) : null}
+          {partsBody ? (
+            <section className="card rig-actions" aria-label="부위로 몸 틀">
+              {/* 06 runs the app's script, so the stage card shows no AI choice: the body run picks its AI here. */}
+              <RunChoiceFields pick={pickedWorker} />
+              <div>
+                <button type="button" className="btn btn-sm" disabled={bodyWhy !== null} onClick={() => void runBody()}>부위로 몸 틀 초안 만들기</button>
+                {' '}
+                <button type="button" className="btn btn-sm" disabled={!partsBody.plan || bodyGoing}
+                  onClick={() => partsBody.plan && p.onOpenBody(partsBody.plan.id, stage.def.id)}>몸 틀 열기</button>
+              </div>
+              <p className={!bodyWhy && bodyFailed ? 'hint hint-warn' : 'hint'} role="status">{bodyWhy ?? bodyFailed ?? '이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)'}</p>
+              <p className="hint">{partsBody.plan ? `${partsBody.plan.label} · ${partsBody.plan.summary}` : '아직 몸 틀 초안이 없습니다'}</p>
             </section>
           ) : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
@@ -1562,20 +1642,42 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
   )
 }
 
-/** 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. */
-function AddPartRig(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+/**
+ * 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. M12d: without a
+ * 모형 (`custom`), a 직접 구성 rig whose 05 the AI joints, for a body no plan fits (게).
+ */
+function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState(false)
   const add = async (): Promise<void> => {
+    setAsking(false)
     setAdding(true)
     const r = await window.aixelStages.addPartRig({ root: p.root, assetId: p.assetId })
     setAdding(false)
     if (!r.ok) return p.setMessage(`부위 리그를 더하지 못했습니다: ${r.error}`)
-    p.setMessage('부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
+    p.setMessage(p.custom
+      ? '직접 구성 부위 리그를 더했습니다. 05 관절에서 AI로 관절을 놓고, 06 부위를 확정하면 06 카드에서 이 그림에 맞춘 몸 틀을 만들 수 있습니다. 지금 동작은 04를 그대로 씁니다.'
+      : '부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
     p.onAdded()
   }
+  // The 직접 구성 rig takes the 모형 button away for good (its body has no plan until 06 makes one): ask first.
+  const ask = (): void => {
+    setAsking(true)
+    p.setMessage('직접 구성 부위 리그를 더하면 「모형 단계 더하기」가 사라지고 되돌릴 수 없습니다. 모형은 05 관절과 06 부위를 확정하고 06에서 몸 틀을 만든 뒤에야 생깁니다. 사람형이나 네발이면 모형 단계를 먼저 더하세요. 게처럼 내장 몸 틀이 맞지 않는 몸에만 씁니다.')
+  }
+  const back = (): void => {
+    setAsking(false)
+    p.setMessage(null)
+  }
+  if (asking) return (
+    <span className="hint">
+      <button type="button" className="btn btn-sm" onClick={() => void add()}>직접 구성으로 더하기</button>
+      <button type="button" className="btn btn-sm" onClick={back}>그만두기</button>
+    </span>
+  )
   return (
     <span className="hint">
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>부위 리그 더하기</button>
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => (p.custom ? ask() : void add())}>{p.custom ? '부위 리그 더하기 · 직접 구성' : '부위 리그 더하기'}</button>
       {adding ? ' 더하는 중…' : null}
     </span>
   )
@@ -1764,4 +1866,31 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
       })}
     </div>
   )
+}
+
+function OutlineSetting({ root, assetId, required, onSaved, setMessage }: {
+  root: string
+  assetId: string
+  required: boolean
+  onSaved: () => void
+  setMessage: (text: string) => void
+}) {
+  const [pending, setPending] = useState<boolean | null>(null)
+  useEffect(() => setPending(null), [root, assetId, required])
+  const save = async (next: boolean) => {
+    setPending(next)
+    try {
+      const result = await window.aixelStages.setOutline({ root, assetId }, next)
+      if (result.ok) return onSaved()
+      setMessage(result.error)
+    } catch (error) {
+      setMessage(String(error))
+    }
+    setPending(null)
+  }
+  return <label className="asset-outline">
+    <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
+      onChange={(event) => void save(event.currentTarget.checked)} />
+    <span>외곽선 {(pending ?? required) ? '필수' : '선택'}</span>
+  </label>
 }

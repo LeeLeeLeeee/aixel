@@ -251,6 +251,19 @@ class RigToolsTest(unittest.TestCase):
                 self.assertIn([1, 2], [issue["transition"] for issue in report["failures"]
                                        if issue["rule"] == "contact"])
 
+    def test_ground_failures_identify_plan_and_drawn_checks(self):
+        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "ms": 75}]})
+        Image.fromarray(np.roll(np.array(self.base), -1, axis=0)).save(self.root / "lifted.png")
+        self.run_tool("rig_ops", "rigplan", "drawn", rig=".", plan="poses.json", frames=["lifted.png"])
+        drawn = self.read("drawn/check.json")["failures"]
+        self.assertIn("drawn", [issue["check"] for issue in drawn if issue["rule"] == "ground"])
+        self.assertNotIn("plan", [issue["check"] for issue in drawn if issue["rule"] == "ground"])
+
+        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "ms": 75, "move": {"torso": [0, -1]}}]})
+        self.run_tool("rig_ops", "rigplan", "planned", rig=".", plan="poses.json", frames=["lifted.png"])
+        planned = self.read("planned/check.json")["failures"]
+        self.assertIn("plan", [issue["check"] for issue in planned if issue["rule"] == "ground"])
+
     def test_loop_distinguishes_scheduled_wheel_patterns(self):
         plan = {"tag": "motion", "loop": True, "poses": [{"frame": i, "ms": 75} for i in range(1, 4)]}
         plan["poses"][1]["wheelPatterns"] = {"hand": 1}

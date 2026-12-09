@@ -61,6 +61,7 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  outline?: boolean
   /**
    * M6a. The stage whose confirmed version is sent to the game and shown in the library list: a kind's last stage, a
    * character's bundle stage (06 부위 with a part rig, else 04 손질). Missing: the drawing method's `exportStage`.
@@ -78,6 +79,18 @@ export interface StageGraph {
   mannequinNeedsBody?: boolean
   /** M12c. 「부위 리그 더하기」 may add 05 and 06 on the 모형's body (a character drawn without a part rig). */
   partRigAddable?: boolean
+  /** M12d 이어서. 05 「AI로 관절 놓기」: a 직접 구성 rig without a 모형, whose 05 nobody can joint by hand (게). */
+  aiJoints?: boolean
+  /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
+  partsBody?: PartsBodyStatus
+}
+
+/** Why the 06 button waits (null: it may run), and the character's 몸 틀 drafted from its 06 with the draft's one line. */
+export interface PartsBodyStatus {
+  why: string | null
+  /** 06 parts the run reads (0 while 06 cannot be read). */
+  parts: number
+  plan: { id: string; label: string; summary: string } | null
 }
 
 // ── 판 ────────────────────────────────────────────────────
@@ -383,6 +396,7 @@ export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
+  setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -435,6 +449,7 @@ export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
+  outline: 'stages:outline',
   open: 'stages:open',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',

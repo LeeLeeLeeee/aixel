@@ -1,9 +1,9 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
-import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
+import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
@@ -189,6 +189,12 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
     conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : []
   }
+  const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
+  const pictureIssueCount = blockingIssues.filter(isPictureRigIssue).length
+  const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) &&
+    !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
+    sameSource(used, settings.source) &&
+    (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   return {
     ...(model && { model }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
@@ -201,11 +207,11 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
+    ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
-    canConfirm: !!review && (!rig || !!rigFailures && rigFailures.every(({ notice }) => notice)) &&
-      !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
-      sameSource(used, settings.source) &&
-      (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
+    canConfirm: readyToConfirm && blockingIssues.length === 0,
+    pictureIssueCount,
+    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length
   }
 }
 
@@ -341,16 +347,26 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
 
 const reviewKey = (hash: string, source: InputRef): string => `v${source.version}-${hash}`
 
-function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): string {
+function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, outline = outlineRule(stage.asset.meta) !== null): string {
   // Earlier takes are kept as hidden reference layers when a result is accepted.
   const body = { ...document, layers: document.layers.filter((layer) => layer.kind !== 'reference') }
-  return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}.json`)
+  const mode = outline ? '' : '-no-outline'
+  return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}${mode}.json`)
 }
 
 export async function readRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): Promise<RigMotionIssue[] | undefined> {
-  const file = rigCheckPath(stage, document, source)
-  if (!await exists(file)) return undefined
-  return (await readJson(file) as (RigMotionIssue | string)[]).map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+  const outline = outlineRule(stage.asset.meta) !== null
+  let file = rigCheckPath(stage, document, source, outline)
+  if (!await exists(file)) {
+    if (outline) return undefined
+    file = rigCheckPath(stage, document, source, true)
+    if (!await exists(file)) return undefined
+  }
+  const saved = await readJson(file) as (RigMotionIssue | string)[]
+  const issues = saved.map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+  if (outline) return issues
+  // Older outline results had just a cell or the Python report's text, before checks carried a rule.
+  return issues.filter(({ rule, cell, text }) => rule ? rule !== 'outline' : !cell && !/^\d+번: 외곽선 기준 /.test(text))
 }
 
 export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[]): Promise<void> {
@@ -366,16 +382,19 @@ export async function recordMotionReview(stage: StageStore<PixelDocument>, hash:
   await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
 }
 
-export async function confirmMotion(target: StageTarget, seenHash: string): Promise<MotionView> {
+export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const view = await openMotion(target)
-    if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
-    if (!view.canConfirm || view.draftHash !== seenHash) throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
+    const canConfirm = leavePictureIssues ? view.canConfirmWithIssues : view.canConfirm
+    if (!canConfirm || view.draftHash !== seenHash) {
+      if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
+      throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
+    }
     const doc = (await stage.readDraft()).document
     await stage.commitVersion('human', undefined, seenHash, (current) => {
       if (documentHash(current.document) !== documentHash(doc)) throw new Error('확정하려던 사이 작업본이 바뀌었습니다')
-    })
+    }, undefined, undefined, leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined)
   })
   return openMotion(target)
 }

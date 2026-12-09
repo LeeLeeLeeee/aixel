@@ -113,7 +113,7 @@ export function RigHandles(props: Props): React.JSX.Element {
   const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
   const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
   return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
-    {rig.stage === 'parts' ? <>{pointButton('anchor', -7)}{pointButton('pivot', 7)}</> : null}
+    {pointButton('anchor', -7)}{pointButton('pivot', 7)}
     {rig.stage === 'motion' && part.placed ? <>
       {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />

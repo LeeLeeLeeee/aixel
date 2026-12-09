@@ -1,5 +1,5 @@
 export { addDirections, addMannequin, addPartRig, createCharacter, defaultsFor } from './character'
-export { appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate, setFinish, undoFinish } from './state'
+export { appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate, setFinish, setOutline, undoFinish } from './state'
 export type { CandidateInput } from './state'
 export {
   acceptFreshDocument, acceptPixelStage, assertStageInputs, checkPython, parseScriptResult, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun,

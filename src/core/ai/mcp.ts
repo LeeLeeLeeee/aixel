@@ -7,6 +7,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { KeyRing, RunKey } from './keys'
 import { callTool, toolsFor, type ToolContext } from './tools'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { BODY_INSTRUCTIONS } from './bodyTools'
 
 export const MCP_SERVER_NAME = 'aixel'
 const VERSION = '0.0.1'
@@ -38,7 +39,7 @@ const MANNEQUIN_LIBRARY_INSTRUCTIONS = [
 
 /** One MCP server bound to one key: it lists and runs only the tools that key may use. */
 export function buildMcpServer(ctx: ToolContext): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId !== undefined ? '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' : ctx.key.mannequinDoc ? MANNEQUIN_LIBRARY_INSTRUCTIONS : ctx.key.stageId === MANNEQUIN_STAGE ? MANNEQUIN_INSTRUCTIONS : INSTRUCTIONS })
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: VERSION }, { instructions: ctx.key.methodId !== undefined ? '실행 열쇠가 허용한 도구만 사용해 주세요. 판 확정은 사람이 앱에서 합니다.' : ctx.key.mannequinDoc ? MANNEQUIN_LIBRARY_INSTRUCTIONS : ctx.key.bodyPlan ? BODY_INSTRUCTIONS : ctx.key.stageId === MANNEQUIN_STAGE ? MANNEQUIN_INSTRUCTIONS : INSTRUCTIONS })
   for (const tool of ctx.isLive() ? toolsFor(ctx.key) : []) {
     server.registerTool(
       tool.name,

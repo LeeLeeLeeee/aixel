@@ -20,6 +20,10 @@ import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
+import { buildBodyPlan } from '../shared/partsToBody'
+import { draftPlan, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
+import type { AssetHandle } from './asset'
+import type { PartsBodyStatus } from '../shared/stages'
 
 type Raw = Record<string, unknown>
 
@@ -27,6 +31,8 @@ type Raw = Record<string, unknown>
 interface Step {
   document: Raw
   reason: string
+  /** M12d: the AI run that made it; that run's later changes join this step instead of adding more. */
+  run?: string
 }
 
 interface DraftFile {
@@ -34,6 +40,8 @@ interface DraftFile {
   document: Raw
   undo?: Step[]
   redo?: Step[]
+  /** M12d: started from this character's 06 (design-m12d 3-2); its fit is worked out again at 확정. */
+  forAsset?: { assetId: string }
 }
 
 /** Steps kept to take back. */
@@ -80,14 +88,51 @@ async function readDraft(lib: Library, id: string): Promise<DraftFile> {
   const file = asRecord(await readJson(path), path)
   const steps = (value: unknown): Step[] => (Array.isArray(value) ? value : []).flatMap((s) => {
     const step = s && typeof s === 'object' ? s as Raw : null
-    return step && step.document && typeof step.document === 'object' && typeof step.reason === 'string' ? [{ document: step.document as Raw, reason: step.reason }] : []
+    if (!step || !step.document || typeof step.document !== 'object' || typeof step.reason !== 'string') return []
+    return [{ document: step.document as Raw, reason: step.reason, ...(typeof step.run === 'string' ? { run: step.run } : {}) }]
   })
-  return { schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo) }
+  const owner = file.forAsset && typeof file.forAsset === 'object' ? (file.forAsset as Raw).assetId : undefined
+  return {
+    schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo),
+    ...(typeof owner === 'string' ? { forAsset: { assetId: owner } } : {})
+  }
+}
+
+/** The plan already started from this character's 06, or null. */
+export async function planForAsset(lib: Library, assetId: string): Promise<string | null> {
+  for (const id of await planIds(lib)) {
+    const draft = await readDraft(lib, id).catch(() => null)
+    if (draft?.forAsset?.assetId === assetId) return id
+  }
+  return null
+}
+
+/**
+ * M12d 「부위로 몸 틀 초안 만들기」 (design-m12d 1-1, 3-2): the rule draft of a character's confirmed 06, every AI value
+ * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
+ */
+async function startFromParts(lib: Library, assetId: string, label: string): Promise<string> {
+  const asset = await openAsset(lib, assetId)
+  const source = await readPartsSource(asset)
+  const name = label.trim() || `${asset.meta.name} 몸`
+  const existing = await planForAsset(lib, assetId)
+  const id = existing ?? freeId(source.start?.template ?? 'body', new Set([...await planIds(lib), ...bodyPlanIds()]))
+  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name }
+  readBodyPlan(document, name)
+  if (existing) {
+    const view = await openBodyPlan(lib, existing)
+    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: { ...document, label: String(view.document.label) }, reason: '규칙 초안(06에서 다시)' })
+    return existing
+  }
+  await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, forAsset: { assetId } } satisfies DraftFile)
+  return id
 }
 
 /** 「새 몸 틀」: a user plan copied from an example or a plan version, named `label`; returns its id. */
 export async function startBodyPlan(lib: Library, source: BodyPlanSource, label: string): Promise<string> {
   await loadLibraryBodyPlans(lib)
+  if ('parts' in source) return startFromParts(lib, source.parts, label)
   let raw: Raw
   let from: { id: string; version: number } | null
   let base: string
@@ -150,7 +195,7 @@ async function users(lib: Library, id: string): Promise<BodyPlanView['users']> {
 
 export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanView> {
   await loadLibraryBodyPlans(lib)
-  const { document, undo, redo } = await readDraft(lib, id)
+  const { document, undo, redo, forAsset } = await readDraft(lib, id)
   const list = await versions(lib, id)
   const version = list.at(-1) ?? null
   const hash = hashJson(document)
@@ -159,7 +204,7 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
   return {
     id, draft, document, hash, undoReason: undo?.at(-1)?.reason ?? null, redoReason: redo?.at(-1)?.reason ?? null,
     version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
-    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id)
+    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null
   }
 }
 
@@ -190,22 +235,35 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
   }
   const undo = draft.undo ?? []
   const redo = draft.redo ?? []
+  const owner = draft.forAsset ? { forAsset: draft.forAsset } : {}
   if (action.type === 'undo' || action.type === 'redo') {
     const [from, to] = action.type === 'undo' ? [undo, redo] : [redo, undo]
     const step = from.at(-1)
     if (!step) throw new Error(action.type === 'undo' ? '되돌릴 편집이 없습니다.' : '다시 할 편집이 없습니다.')
     // The version number stays the draft's: a step from before 확정 does not take the plan back to an older version.
     const document = { ...step.document, version: draft.document.version }
-    const back = [...to, { document: draft.document, reason: step.reason }].slice(-HISTORY)
+    const back = [...to, { ...step, document: draft.document }].slice(-HISTORY)
     await writeJsonAtomic(draftPath(lib, id), {
-      schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) })
+      schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) }), ...owner
     } satisfies DraftFile)
     return openBodyPlan(lib, id)
   }
-  const { document, reason } = edited(draft.document, action.edit)
+  const { document, reason } = action.type === 'replace' ? replaced(draft.document, action) : edited(draft.document, action.edit)
   readBodyPlan(document, '고친 몸 틀')
-  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: [...undo, { document: draft.document, reason }].slice(-HISTORY), redo: [] } satisfies DraftFile)
+  // An AI run's changes are one step back to before the run (design-m12d 이어서 3).
+  const run = action.run
+  const top = undo.at(-1)
+  const steps = run && top?.run === run
+    ? [...undo.slice(0, -1), { ...top, reason: `AI 실행 묶음: ${reason}` }]
+    : [...undo, { document: draft.document, reason, ...(run ? { run } : {}) }].slice(-HISTORY)
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: steps, redo: [], ...owner } satisfies DraftFile)
   return openBodyPlan(lib, id)
+}
+
+/** M12d: a whole new document (an AI draft); the plan keeps its id and version, the checks run after. */
+function replaced(document: Raw, action: Extract<BodyPlanAction, { type: 'replace' }>): { document: Raw; reason: string } {
+  if (!action.reason.trim()) throw new Error('바꾸는 이유를 적어 주세요')
+  return { document: { ...structuredClone(action.document), id: document.id, version: document.version }, reason: action.reason.trim() }
 }
 
 function finite(n: unknown, what: string): number {
@@ -257,5 +315,24 @@ function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' 
       else part.size = { length, thick }
       return out
     }
+  }
+}
+
+/** M12d: what the 06 card says about 「부위로 몸 틀 초안 만들기」, with the draft's one line once there is one. */
+export async function partsBodyStatus(asset: AssetHandle): Promise<PartsBodyStatus> {
+  const why = await partsSourceProblem(asset)
+  const id = await planForAsset(asset.lib, asset.meta.assetId)
+  let parts = 0
+  try {
+    const source = why ? null : await readPartsSource(asset)
+    parts = source?.input.parts.length ?? 0
+    if (!id) return { why, parts, plan: null }
+    const view = await openBodyPlan(asset.lib, id)
+    if (!source) return { why, parts, plan: { id, label: view.draft.label, summary: '06을 읽을 수 없어 초안을 검사하지 않았습니다' } }
+    const plan = draftPlan(view)
+    return { why, parts, plan: { id, label: view.draft.label, summary: partsDraftReport(plan, partsFit(plan, source), source).summary } }
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error)
+    return id ? { why, parts, plan: { id, label: id, summary: `초안을 읽지 못했습니다: ${text}` } } : { why: why ?? `06을 읽지 못했습니다: ${text}`, parts, plan: null }
   }
 }

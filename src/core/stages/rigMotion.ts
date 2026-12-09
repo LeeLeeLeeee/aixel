@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { MotionPlan, RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { RigBuilder } from '../ai/rigTools'
-import type { AssetHandle } from '../asset'
+import { outlineRule, type AssetHandle } from '../asset'
 import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -43,7 +43,7 @@ function hasRig(doc: PixelDocument) {
   return layer
 }
 
-const sourceHash = ({ plan, setup, document }: RigMotionBuild, keep: string[]) => hashJson({ plan, setup, document, keep })
+const sourceHash = ({ asset, plan, setup, document }: RigMotionBuild, keep: string[]) => hashJson({ plan, setup, document, keep, outline: outlineRule(asset.meta) })
 
 async function setupRigFiles(asset: AssetHandle, setup: PixelDocument, document: PixelDocument, palette: string[]) {
   const setupLayer = hasRig(setup)
@@ -108,7 +108,8 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
-    const summary = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }) }
+    const check = issue.check === 'plan' || issue.check === 'drawn' ? issue.check : undefined
+    const summary: RigMotionIssue = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }), ...(check && { check }) }
     if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ ...summary, notice: true }]
     if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [summary]
     const advice = outlineAdvice[issue.kind]
@@ -121,6 +122,7 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
       const overlap = rearOverlap === true ? '앞 부위의 외곽선 바로 뒤에 선이 겹쳤습니다. ' : ''
       return {
         text: `컷 ${issue.frame} · ${owner?.name ?? '부위 경계'} · 칸 (${x}, ${y}) — ${overlap}${how ?? text}`,
+        ...(check && { check }),
         cell: { frameId: frame.id, x, y, partId: owner?.id ?? null }
       }
     })
@@ -130,7 +132,7 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
 export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
-  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
+  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta) })
   const failures = (await readFailures(result, input.document, input.notices)).filter(({ notice }) => !notice)
   if (failures.length) throw new Error(failures.map(({ text }) => text).join('\n'))
   return [await result.path('sheet.png'), join(folder, 'base.png')]
@@ -143,7 +145,7 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
 export async function probeRigPlan(input: RigMotionBuild, folder: string, options: PythonOptions) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
-  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts })
+  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta) })
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
   const rows = asArray(report.rows, '리그 자세 검사의 행').map((row) => {
     const { top, bottom, touch, lows, centre, span } = asRecord(row, '리그 자세 검사의 행')
@@ -171,7 +173,7 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const touchedShapes = cutCleanup ? hasRig(input.document).shapes.filter(({ touched }) => touched)
     .map((shape) => `${shape.partId}.${variantOf(shape)}`) : []
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
-    keep, cuts: input.cuts, firstBuild, cutCleanup, touchedShapes, ...before, ...placements,
+    keep, outline: outlineRule(input.asset.meta), cuts: input.cuts, firstBuild, cutCleanup, touchedShapes, ...before, ...placements,
     ...(input.notices?.length ? { notices: [...input.notices] } : {})
   })
   const failures = await readFailures(result, input.document, input.notices)
@@ -303,7 +305,7 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   const before = old && confirmed ? await earlierArgs(asset, document, confirmed, folder) : {}
   const placedCuts = document.frames.filter(({ id }) => layer.cutCleanup?.[id] !== undefined).map(({ id }) => id)
   const report = await runRigPython(folder, 'inspect', sourceHash(input, keep), options, {
-    keep, frames: files, placedCuts, ...(changed ? { cuts: changed } : {}), ...before
+    keep, outline: outlineRule(asset.meta), frames: files, placedCuts, ...(changed ? { cuts: changed } : {}), ...before
   })
   const pending = new Set(layer.needsRebuild)
   const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ frameId: id, text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])

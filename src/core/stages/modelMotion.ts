@@ -143,7 +143,7 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       })
       if (!moved) break
     }
-    // Last, only the floor row, in whole cells (as the document stores the pose): each ground cut moves whole until its
+    // Last, only the floor row, in whole cells: each ground cut moves whole until its
     // lowest row is the floor. Python rounds pivots half to even, so a move can jump a row past the floor and back:
     // a cut whose miss changed sign stays where it is, and the plan says it.
     rig.poses = rig.poses.map(roundPose)
@@ -294,8 +294,19 @@ export async function addModelDirections(target: { root: string; assetId: string
     for (const dir of dirs) {
       const turned = await latestReference(asset, 'rig', dir)
       const name = `${settings.request.name}-${dir}`
-      if (!turned || Object.keys(asset.meta.motions).some((other) => other.toLowerCase() === name.toLowerCase())) {
-        if (!turned) later.push(dir)
+      if (!turned) {
+        later.push(dir)
+        continue
+      }
+      const existing = Object.entries(asset.meta.motions).find(([other]) => other.toLowerCase() === name.toLowerCase())
+      if (existing) {
+        const stageId = motionStageId(existing[1])
+        const saved = await readMotion(new StageStore<PixelDocument>(asset, stageId))
+        if (saved.dir !== dir || saved.of !== settings.request.name || saved.model?.motionId !== settings.model.motionId || saved.model.version !== settings.model.version) {
+          throw new Error(`같은 이름의 다른 동작이 있습니다: ${name}`)
+        }
+        // A previous attempt may have made this stage before it could update the pick record.
+        added.push({ dir, stageId })
         continue
       }
       const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options)

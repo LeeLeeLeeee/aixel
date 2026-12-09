@@ -4,7 +4,7 @@
  * it came from (`MotionDoc.from`), so the same values make the same keys again and a hand-edited key is noticed.
  * This 판 has walking and running for 사람형 and 네발 only (the other bodies come after M11c). Pure.
  */
-import { bodyPlanFor } from './bodyPlan'
+import { bodyPlan, bodyPlanFor } from './bodyPlan'
 import { poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { runPoses, walkPoses, type GaitPlan } from './gaits'
 import { motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
@@ -116,9 +116,15 @@ export function templateById(id: string, version?: number): MotionTemplate | nul
   return MOTION_TEMPLATES.find((t) => t.id === id && (version === undefined || t.version === version)) ?? null
 }
 
-/** The templates a character's 모형 can use (its plan id and version). */
+/**
+ * The templates a character's 모형 can use (its plan id and version). M12d (검토 1-6): a character's own plan drafted
+ * from 사람형 or 네발 keeps that plan's templates; the picker moves their motion onto it (motionForBody).
+ */
 export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersion'>): MotionTemplate[] {
-  return fit.templateVersion === PLAN_VERSION ? MOTION_TEMPLATES.filter((t) => t.plan === fit.template) : []
+  const own = MOTION_TEMPLATES.filter((t) => t.plan === fit.template)
+  if (own.length) return fit.templateVersion === PLAN_VERSION ? own : []
+  const from = bodyPlan(fit.template, fit.templateVersion)?.from
+  return from && from.version === PLAN_VERSION ? MOTION_TEMPLATES.filter((t) => t.plan === from.id) : []
 }
 
 export function defaultValues(template: MotionTemplate): Record<string, number> {

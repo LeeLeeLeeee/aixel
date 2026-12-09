@@ -1,0 +1,204 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
+import { layerGrid } from '../../src/core/methods/pixel/grid'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+
+// M13a: the palette and tool windows by the mouse, and the selected area's actions (each one edit, one undo).
+test('palette and tools open by the mouse; area actions each make one edit that one undo takes back', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-quick-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    // Rows 2–3: a dark block at x 2–5 with one red cell, so flips and moves show.
+    const image = blankImage(24, 16)
+    for (let x = 2; x < 6; x++) for (let y = 2; y < 4; y++) setPixel(image, x, y, DARK)
+    setPixel(image, 2, 2, RED)
+    const png = join(temp, '기준그림.png')
+    await writeFile(png, encodePng(image))
+    const { assetId } = await importPicture(lib, png, { name: '블록' })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const refImage = blankImage(8, 8)
+    setPixel(refImage, 0, 0, DARK)
+    const refBlob = await stage.asset.blobs.put(encodePng(refImage), 'png')
+    const d0 = await stage.readDraft()
+    await stage.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(d0.document), changes: addReferenceLayer(d0.document, refBlob, '밑그림').changes })
+
+    const rows = async (): Promise<string[]> => {
+      const d = await stage.readDraft()
+      const body = d.document.layers.find((l) => l.id === 'body')
+      if (!body) throw new Error('no body layer')
+      const g = await layerGrid(d.document, { blobs: stage.asset.blobs }, body, 'f1')
+      const out: string[] = []
+      for (let y = 0; y < 6; y++) out.push(g.cells.slice(y * 24, y * 24 + 10).map((c) => (c === DARK ? 'd' : c === RED ? 'r' : c ? '?' : '.')).join(''))
+      return out
+    }
+    const original = await rows()
+    expect(original.slice(2, 4)).toEqual(['..rddd....', '..dddd....'])
+
+    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '블록' }).click()
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(1)
+
+    const box = await page.locator('.ed-hit').boundingBox()
+    if (!box) throw new Error('no canvas')
+    const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+    const at = (x: number, y: number): [number, number] => [box.x + x * zoom + zoom / 2, box.y + y * zoom + zoom / 2]
+    const places = async (): Promise<unknown[]> =>
+      Promise.all(['.ed-canvas-area', '.ed-side', '.ed-status', '.ed-tools', '.ed-art'].map((s) => page.locator(s).boundingBox()))
+    const still = await places()
+
+    // Hint line names the keys.
+    await expect(page.locator('.ed-hint')).toContainText('P 팔레트, T 도구')
+
+    // P opens the palette by the mouse; picking a colour closes it. Nothing else moves.
+    await page.mouse.move(...at(12, 8))
+    await page.keyboard.press('p')
+    const pop = page.getByRole('group', { name: '마우스 옆 팔레트' })
+    await expect(pop).toBeVisible()
+    const popBox = await pop.boundingBox()
+    if (!popBox) throw new Error('no pop')
+    expect(popBox.x).toBeGreaterThan(at(12, 8)[0])
+    expect(popBox.y).toBeGreaterThan(at(12, 8)[1])
+    expect(await places()).toEqual(still)
+    if (shots) await page.screenshot({ path: join(shots, 'quick-palette.png') })
+    await pop.getByRole('button', { name: RED, exact: true }).click()
+    await expect(pop).toHaveCount(0)
+    await expect(page.locator('.ed-current .mono')).toHaveText(RED)
+    // Esc and a click outside close it too; the outside click does not paint.
+    await page.keyboard.press('p')
+    await expect(pop).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(pop).toHaveCount(0)
+    await page.keyboard.press('p')
+    await page.mouse.click(...at(8, 8))
+    await expect(pop).toHaveCount(0)
+    await expect(page.locator('.ed-history-row')).toHaveCount(1)
+    // At the window's corner it stays inside.
+    await page.mouse.move(1435, 895)
+    await page.keyboard.press('p')
+    const edge = await pop.boundingBox()
+    if (!edge) throw new Error('no pop')
+    expect(edge.x + edge.width).toBeLessThanOrEqual(1440)
+    expect(edge.y + edge.height).toBeLessThanOrEqual(900)
+    await page.keyboard.press('p')
+    await expect(pop).toHaveCount(0)
+
+    // T opens the tools; a click or a tool key picks one and closes it.
+    await page.mouse.move(...at(12, 8))
+    await page.keyboard.press('t')
+    const tools = page.getByRole('group', { name: '마우스 옆 도구' })
+    await expect(tools).toBeVisible()
+    await expect(tools.getByRole('button')).toHaveCount(7)
+    await expect(tools.getByRole('button', { name: '외곽선 그리기', exact: true })).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 'quick-tools.png') })
+    await tools.getByRole('button', { name: /지우개/ }).click()
+    await expect(tools).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '지우개', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('t')
+    await page.keyboard.press('m')
+    await expect(tools).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '사각형 선택', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(await places()).toEqual(still)
+
+    // Select the block (2,2)–(5,3): the action row appears next to it.
+    const select = async (x0: number, y0: number, x1: number, y1: number): Promise<void> => {
+      await page.keyboard.press('Escape')
+      await page.mouse.move(...at(x0, y0))
+      await page.mouse.down()
+      await page.mouse.move(...at(x1, y1))
+      await page.mouse.up()
+    }
+    const bar = page.getByRole('toolbar', { name: '고른 영역' })
+    await select(2, 2, 5, 3)
+    await expect(bar).toBeVisible()
+    expect(await places()).toEqual(still)
+    if (shots) await page.screenshot({ path: join(shots, 'quick-region.png') })
+
+    let count = 1
+    /** One action: one more history row, the expected rows, then one undo puts the picture back. */
+    const once = async (label: string, run: (p: Page) => Promise<void>, want: string[]): Promise<void> => {
+      await select(2, 2, 5, 3)
+      await run(page)
+      await expect(page.locator('.ed-history-row'), label).toHaveCount(count + 1)
+      await expect.poll(rows, { message: label }).toEqual(want)
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(page.locator('.ed-history-row'), label).toHaveCount(count)
+      await expect.poll(rows, { message: `${label} 되돌리기` }).toEqual(original)
+    }
+    const empty = '..........'
+    const top = ['..........', '..........']
+    const tail = [empty, empty]
+    await once('지우기', (p) => p.keyboard.press('Delete'), [...top, empty, empty, ...tail])
+    await once('좌우 뒤집기', (p) => p.keyboard.press('Shift+H'), [...top, '..dddr....', '..dddd....', ...tail])
+    await once('위아래 뒤집기', () => bar.getByRole('button', { name: /위아래 뒤집기/ }).click(), [...top, '..dddd....', '..rddd....', ...tail])
+    await once('색 채우기', (p) => p.keyboard.press('Shift+F'), [...top, '..rrrr....', '..rrrr....', ...tail])
+    await once('잘라내기', (p) => p.keyboard.press('ControlOrMeta+x'), [...top, empty, empty, ...tail])
+    await once('끌어 옮기기', async (p) => {
+      await p.mouse.move(...at(3, 2))
+      await p.mouse.down()
+      await p.mouse.move(...at(5, 3))
+      await p.mouse.up()
+    }, [...top, empty, '....rddd..', '....dddd..', empty])
+    await once('화살표', (p) => p.keyboard.press('ArrowLeft'), [...top, '.rddd.....', '.dddd.....', ...tail])
+
+    // Copy, then paste with the mouse on (6, 0): the block's top-left lands there.
+    await select(2, 2, 5, 3)
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect(page.locator('.ed-msg')).toContainText('4×2칸을 복사했습니다')
+    await once('붙이기', async (p) => {
+      await p.mouse.move(...at(6, 0))
+      await p.keyboard.press('ControlOrMeta+v')
+    }, ['......rddd', '......dddd', '..rddd....', '..dddd....', ...tail])
+    // 「제자리 붙이기」 after a cut puts it back where it was: cut, paste, two rows, two undos.
+    await select(2, 2, 5, 3)
+    await page.keyboard.press('ControlOrMeta+x')
+    await expect(page.locator('.ed-history-row')).toHaveCount(count + 1)
+    await bar.getByRole('button', { name: /제자리 붙이기/ }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(count + 2)
+    await expect.poll(rows).toEqual(original)
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator('.ed-history-row')).toHaveCount(count)
+
+    // Clearing outside: paint one cell outside first, then only the area stays.
+    await page.getByRole('button', { name: '연필', exact: true }).click()
+    await page.mouse.click(...at(8, 0))
+    count += 1
+    await expect(page.locator('.ed-history-row')).toHaveCount(count)
+    const painted = await rows()
+    await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
+    await select(2, 2, 5, 3)
+    await page.keyboard.press('Shift+Delete')
+    await expect(page.locator('.ed-history-row')).toHaveCount(count + 1)
+    await expect.poll(rows).toEqual(original)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(rows).toEqual(painted)
+
+    // A locked layer refuses area actions the same way it refuses the pencil.
+    await page.getByRole('button', { name: '밑그림', exact: true }).click()
+    await select(0, 0, 3, 3)
+    await bar.getByRole('button', { name: /^지우기/ }).click()
+    await expect(page.locator('.ed-msg')).toContainText('거절함')
+    await expect(page.locator('.ed-history-row')).toHaveCount(count)
+    expect(await places()).toEqual(still)
+    await app.close()
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

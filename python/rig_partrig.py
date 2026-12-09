@@ -226,7 +226,8 @@ def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
 
 
 def pose_request(args, source):
-    request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", [])}
+    request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", []),
+               "outline": args.get("outline", "darkest")}
     data = read_json(source / "poses.json")
     if data.get("reconstructed"):
         # Replayed partrig angles name existing drawings exactly; a near angle must not take another cut's drawing.
@@ -265,7 +266,7 @@ def build(root, out, scratch, args):
     report.mkdir()
     request = {**pose_request(args, source), **earlier_pictures(args, root),
                "keptPlacements": args.get("keptPlacements", {}), "groundFrames": args.get("groundFrames", []),
-               "preserveTurnFill": args.get("cutCleanup", False)}
+               "preserveTurnFill": args.get("cutCleanup", False) and args.get("outline", "darkest") == "darkest"}
     checks = rig_ops.rigplan(request, source, report)
     # M10d: rules the stage shows as notices (a model motion's 디딤 and 무게) do not stop the build.
     notices = args.get("notices", [])
@@ -280,9 +281,10 @@ def build(root, out, scratch, args):
         touched = args.get("touchedShapes", [])
         if not isinstance(touched, list) or any(not isinstance(key, str) for key in touched):
             raise ValueError("손질한 모양 목록을 확인해 주세요.")
-        images, changes = rig_cut_cleanup.build(staged, request["keep"], touched)
+        images, changes = rig_cut_cleanup.build(staged, request["keep"], touched,
+                                                use_outline=request["outline"] == "darkest")
         rig_ops.render_motion(staged, images)
-        write_json(staged / "outline-check.json", outline_rules.check(staged, images=images))
+        write_json(staged / "outline-check.json", outline_rules.check(staged, request["outline"], images=images))
         selected = set(args["cuts"]) if "cuts" in args else None
         frames = read_json(staged / "motion.json")["frames"]
         patches = {f["label"]: cells for f, cells in zip(frames, changes) if selected is None or f["label"] in selected}
@@ -295,7 +297,7 @@ def build(root, out, scratch, args):
         cleaned.mkdir()
         # Preserve the previous builder, including its shape repair, when cut cleanup is turned off.
         locked = set() if args.get("firstBuild") else {f"{part}.{variant}" for part, variant in shapes}
-        cleanup = rig_ops.rigoutline({"build": "build"}, scratch, cleaned, locked=locked)
+        cleanup = rig_ops.rigoutline({"build": "build", "outline": request["outline"]}, scratch, cleaned, locked=locked)
         repaired = cleanup["shapes"]
         staged = cleaned
     write_json(out / "cleanup.json", cleanup)
@@ -310,10 +312,10 @@ def inspect(root, out, scratch, args):
     built.mkdir()
     placed = args.get("placedCuts", [])
     request = {**pose_request(args, source), **earlier_pictures(args, root),
-               "placedCuts": placed, "preserveTurnFill": bool(placed)}
+               "placedCuts": placed, "preserveTurnFill": bool(placed) and args.get("outline", "darkest") == "darkest"}
     rig_ops.rigbuild(request, source, built, known=known)
     native = outline_rules.Rig(built, pristine=True)
-    registered = outline_rules.registered_faults(native), native.drawn_joints
+    registered = (outline_rules.registered_faults(native), native.drawn_joints) if request["outline"] == "darkest" else None
     motion = native.motion
     bases = {layer["part"]: layer["base_variant"] for layer in header["layers"]}
     placements = read_json(root / "draft-placements.json")
@@ -327,12 +329,15 @@ def inspect(root, out, scratch, args):
         frame["parts"] = parts
     write_json(built / "motion.json", motion)
     images = [pixel.load_rgba(root / file) for file in args["frames"]]
-    result = outline_rules.check(built, images=images, registered=registered)
+    result = outline_rules.check(built, request["outline"], images=images, registered=registered)
     write_json(built / "outline-check.json", result)
     rig_ops.rigplan({**request, "frames": [str(root / file) for file in args["frames"]]}, source, out, built=built)
 
 
 def outline(root, out, scratch, args):
+    if args.get("outline", "darkest") != "darkest":
+        write_json(out / "proposals.json", [])
+        return
     source, rig, _, shapes, known = setup(root, scratch)
     wanted = args.get("shapes")
     before = scratch / "build"

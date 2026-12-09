@@ -67,6 +67,7 @@ const stagesApi: AixelStagesApi = {
     ipcRenderer.on(STAGE_IPC.characterTodosChanged, handler)
     return () => ipcRenderer.removeListener(STAGE_IPC.characterTodosChanged, handler)
   },
+  setOutline: (target, required) => ipcRenderer.invoke(STAGE_IPC.outline, target, required),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
@@ -121,7 +122,7 @@ const motionsApi: AixelMotionsApi = {
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
-  confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash),
+  confirm: (target, hash, leavePictureIssues) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
   takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
   attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
@@ -196,7 +197,8 @@ const mannequinLibraryApi: AixelMannequinLibraryApi = {
   bodies: (root) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.bodies, root),
   startBody: (root, source, label) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.startBody, root, source, label),
   openBody: (root, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.openBody, root, id),
-  actBody: (root, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.actBody, root, id, action)
+  actBody: (root, id, action) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.actBody, root, id, action),
+  useBody: (root, id) => ipcRenderer.invoke(MANNEQUIN_LIBRARY_IPC.useBody, root, id)
 }
 
 contextBridge.exposeInMainWorld('aixelMannequinLibrary', mannequinLibraryApi)

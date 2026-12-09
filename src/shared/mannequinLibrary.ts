@@ -123,7 +123,8 @@ export interface BodyPlanList {
 }
 
 /** What a new user plan starts from: one of the six examples, or a plan version the app or library has. */
-export type BodyPlanSource = { example: string } | { plan: { id: string; version: number } }
+/** M12d: `{ parts }` starts the plan of a character from its confirmed 06 (the rule draft, design-m12d 3-2). */
+export type BodyPlanSource = { example: string } | { plan: { id: string; version: number } } | { parts: string }
 
 /** The draft of a user plan as the editor shows it. */
 export interface BodyPlanDraft {
@@ -150,6 +151,8 @@ export interface BodyPlanView {
   from: { id: string; version: number } | null
   /** Characters on this plan, by the version each reads. */
   users: { assetId: string; name: string; version: number }[]
+  /** M12d: the character whose 06 this plan was started from (「부위로 몸 틀 초안 만들기」), or null. */
+  forAsset: { assetId: string } | null
 }
 
 export type BodyPlanEdit =
@@ -158,7 +161,14 @@ export type BodyPlanEdit =
   | { type: 'size'; part: string; length: number; thick: number }
   | BodyPlanStructureEdit
 
-export type BodyPlanAction = { type: 'edit'; hash: string; edit: BodyPlanEdit } | { type: 'confirm'; hash: string } | { type: 'undo'; hash: string } | { type: 'redo'; hash: string }
+export type BodyPlanAction =
+  /** `run`: an AI run's change (M12d); the run's changes after its first join that one undo step. */
+  | { type: 'edit'; hash: string; edit: BodyPlanEdit; run?: string }
+  | { type: 'confirm'; hash: string }
+  | { type: 'undo'; hash: string }
+  | { type: 'redo'; hash: string }
+  /** M12d: the whole document at once (an AI draft from `body_propose`), one undo step with `reason`. */
+  | { type: 'replace'; hash: string; document: Record<string, unknown>; reason: string; run?: string }
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -174,6 +184,8 @@ export interface AixelMannequinLibraryApi {
   startBody(root: string, source: BodyPlanSource, label: string): Promise<Reply<string>>
   openBody(root: string, id: string): Promise<Reply<BodyPlanView>>
   actBody(root: string, id: string, action: BodyPlanAction): Promise<Reply<BodyPlanView>>
+  /** M12d 「확정하고 캐릭터에 쓰기」: the plan drafted from a character's 06 goes onto that character (the message to show). */
+  useBody(root: string, id: string): Promise<Reply<string>>
 }
 
 export const MANNEQUIN_LIBRARY_IPC = {
@@ -186,5 +198,6 @@ export const MANNEQUIN_LIBRARY_IPC = {
   bodies: 'mannequin-library:bodies',
   startBody: 'mannequin-library:start-body',
   openBody: 'mannequin-library:open-body',
-  actBody: 'mannequin-library:act-body'
+  actBody: 'mannequin-library:act-body',
+  useBody: 'mannequin-library:use-body'
 } as const
