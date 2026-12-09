@@ -758,8 +758,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note)
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
-      // Confirming 07 lists one 08 stage per drawn direction.
-      if (result.ok && stage.def.id === DIRECTIONS_STAGE) p.onGraphChanged()
+      // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
+      // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
+      if (result.ok && (stage.def.id === DIRECTIONS_STAGE || partsStage || stage.def.id === MANNEQUIN_STAGE)) p.onGraphChanged()
       if (result.ok && stage.def.id === '04-touch' && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
