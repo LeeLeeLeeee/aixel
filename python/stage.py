@@ -227,7 +227,8 @@ def inspect(image, spec, colors, recovered=None, grid=None):
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
                             f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
                             f"{widened['width']}×{widened['height']} → {width}×{height}"))
-    clusters = quality.clusters(image)
+    dither = quality.pattern_mask(image.shape[:2], spec.get("dither"))
+    clusters = quality.clusters(image, dither)
     checks.append(check("clusters", "색 덩어리", not clusters["warning"],
                         f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
     if recovered is not None:
@@ -240,7 +241,7 @@ def inspect(image, spec, colors, recovered=None, grid=None):
             clumps = quality.clump_cells(image, line)
             checks.append(check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
                                 "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps))
-        strays = quality.stray_cells(image, line)
+        strays = quality.stray_cells(image, line, dither)
         checks.append(check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
                             "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays))
     return checks
@@ -335,7 +336,7 @@ def proposal_cells(before, after):
             for y, x in np.argwhere((before != after).any(-1))]
 
 
-def tidy(image, line, protected):
+def tidy(image, line, protected, dither=None):
     """(clumps thinned, strays recoloured) as two pictures, like the outline tidy of the 04 touch tool: an inner cell of
     each 2x2 outline block takes its darkest fill neighbour; a stray inside the silhouette takes its most common fill
     neighbour. Rare accent colours (eyes) are neither changed nor used; transparency never changes."""
@@ -365,7 +366,7 @@ def tidy(image, line, protected):
         if not changed:
             break
     recoloured = image.copy()
-    for y, x in zip(*np.nonzero(quality.stray_cells(image, line))):
+    for y, x in zip(*np.nonzero(quality.stray_cells(image, line, dither))):
         if clean.key(image[y, x]) in protected or None in clean.neighbours(image, y, x, clean.N4):
             continue
         options = fills(image, y, x)
@@ -391,14 +392,14 @@ def near_merge(image, protected):
     return merged, pairs
 
 
-def inspect_proposals(image, colors, checks, outline="darkest"):
+def inspect_proposals(image, colors, checks, outline="darkest", dither=None):
     """정리 제안 the person takes or skips cell by cell in the editor; the check rows they belong to point at them."""
     if len(colors) < 2:
         return []
     line = pixel.darkest(colors) if outline == "darkest" else None
     used = Counter(clean.key(px) for px in image[image[..., 3] > 0])
     protected = {c for c, k in used.items() if k <= clean.ACCENT_SHARE * sum(used.values())}
-    thinned, recoloured = tidy(image, line, protected)
+    thinned, recoloured = tidy(image, line, protected, dither)
     merged, pairs = near_merge(image, protected)
     near = quality.near_colours(image)
     checks.append(check("nearColours", "거의 같은 색", not near,
@@ -424,6 +425,7 @@ def main(run_dir):
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid, counts = spec["palette"], None, None, None
     tile = spec.get("fit") in TILE_FITS
+    dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
     if spec.get("check") and tile:
         checks = tile_inspect(source, spec, colors)
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": []},
@@ -434,7 +436,7 @@ def main(run_dir):
         print("지금 작업본을 검사합니다", flush=True)
         judged = {**spec, "stageId": "03-clean"}
         checks = inspect(source, judged, colors)
-        proposals = inspect_proposals(source, colors, checks, spec.get("outline", "darkest")) if source[..., 3].any() else []
+        proposals = inspect_proposals(source, colors, checks, spec.get("outline", "darkest"), dither) if source[..., 3].any() else []
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
@@ -458,6 +460,8 @@ def main(run_dir):
                 protected[cell["y"], cell["x"]] = False
         if spec["stageId"] == "03-clean" and not tile:
             rule = spec.get("outline", "darkest")
+            if dither is not None:
+                protected = dither if protected is None else protected | dither
             image, counts = clean.clean(source, colors, rule, protected_cells=protected)
             print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" else "떨어진 색을 정리했습니다", flush=True)
         else:
@@ -468,7 +472,7 @@ def main(run_dir):
         checks, proposals = [*tile_inspect(image, spec, colors), *notes], []
     else:
         checks = inspect(image, spec, colors, recovered, grid)
-        proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest")) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
+        proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
         "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,

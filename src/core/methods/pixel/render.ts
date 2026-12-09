@@ -1,6 +1,8 @@
 import type { MethodContext } from '../../method'
 import { hashJson } from '../../hash'
 import { blankImage, decodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
+import { placeDither } from './ditherMarks'
+import type { Point } from './tools/grid'
 import type { BlobRef } from '../../blobs'
 import type { LayerKind, PixelDocument, RigPartLayer } from './document'
 
@@ -10,6 +12,7 @@ interface Drawable {
   x: number
   y: number
   swap?: Record<string, string>
+  dither?: readonly Point[]
 }
 
 /**
@@ -48,7 +51,7 @@ export function currentCutCleanup(layer: RigPartLayer, frameId: string) {
 }
 
 async function cleanedRig(
-  doc: PixelDocument, ctx: MethodContext, layer: RigPartLayer, frameId: string, preserveAlpha: boolean
+  doc: PixelDocument, ctx: MethodContext, layer: RigPartLayer, frameId: string, preserveAlpha: boolean, marks?: Set<number>
 ): Promise<Rgba | null> {
   const cells = currentCutCleanup(layer, frameId)?.cells
   if (!cells?.length) return null
@@ -65,6 +68,7 @@ async function cleanedRig(
     const effect = parts.get(p.partId)?.role === 'fx'
     paste(effect ? fx : body, image, p.x, p.y, p.swap, preserveAlpha)
     paste(flat, image, p.x, p.y, p.swap, preserveAlpha)
+    if (marks) drawDither(marks, flat, image, p.x, p.y, shape.dither)
     cells.forEach(({ x, y }, i) => {
       const dx = x - p.x, dy = y - p.y
       if (dx < 0 || dy < 0 || dx >= image.width || dy >= image.height || pixelAt(image, dx, dy) === null) return
@@ -74,6 +78,7 @@ async function cleanedRig(
   }
   cells.forEach(({ x, y, before, after }, i) => {
     if (x < 0 || y < 0 || x >= doc.width || y >= doc.height || covered.has(i) || pixelAt(body, x, y) !== before) return
+    marks?.delete(y * doc.width + x)
     if (after === null) {
       const at = (y * doc.width + x) * 4
       flat.data.set(fx.data.subarray(at, at + 4), at)
@@ -82,8 +87,18 @@ async function cleanedRig(
   return flat
 }
 
+function drawDither(marks: Set<number>, canvas: Rgba, image: Rgba, x: number, y: number, dither?: readonly Point[]): void {
+  for (const i of marks) {
+    const dx = i % canvas.width - x, dy = Math.floor(i / canvas.width) - y
+    if (dx >= 0 && dy >= 0 && dx < image.width && dy < image.height && pixelAt(image, dx, dy) !== null) marks.delete(i)
+  }
+  for (const i of placeDither(dither, x, y, canvas.width, canvas.height) ?? []) {
+    if (pixelAt(image, i % canvas.width - x, Math.floor(i / canvas.width) - y) !== null) marks.add(i)
+  }
+}
+
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
-export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false): Promise<Rgba> {
+export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false, dither?: Set<number>): Promise<Rgba> {
   const drawables: Drawable[] = []
   for (const [index, layer] of doc.layers.entries()) {
     if (!layer.visible || !kinds.includes(layer.kind)) continue
@@ -92,9 +107,10 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       continue
     }
     if (layer.kind === 'rig-part') {
-      const cleaned = await cleanedRig(doc, ctx, layer, frameId, preserveAlpha)
+      const local = dither && new Set<number>()
+      const cleaned = await cleanedRig(doc, ctx, layer, frameId, preserveAlpha, local)
       if (cleaned) {
-        drawables.push({ order: [index, 0], image: cleaned, x: 0, y: 0 })
+        drawables.push({ order: [index, 0], image: cleaned, x: 0, y: 0, dither: local && [...local].map((i) => ({ x: i % doc.width, y: Math.floor(i / doc.width) })) })
         continue
       }
       const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
@@ -102,16 +118,20 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       // Inside the layer's slot: the rig order maps to [0, 1), so the layer as a whole keeps its place.
       placements.forEach((p, rank) => {
         const shape = shapes.get(p.shapeId)
-        if (shape) drawables.push({ order: [index, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap })
+        if (shape) drawables.push({ order: [index, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap, dither: shape.dither })
       })
       continue
     }
     const cel = layer.cels[frameId]
-    if (cel) drawables.push({ order: celDrawOrder(index, cel.z), image: cel.image, x: cel.x, y: cel.y })
+    if (cel) drawables.push({ order: celDrawOrder(index, cel.z), image: cel.image, x: cel.x, y: cel.y, dither: cel.dither })
   }
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
-  for (const d of drawables) paste(out, 'data' in d.image ? d.image : decodePng(await ctx.blobs.get(d.image)), d.x, d.y, d.swap, preserveAlpha)
+  for (const d of drawables) {
+    const image = 'data' in d.image ? d.image : decodePng(await ctx.blobs.get(d.image))
+    paste(out, image, d.x, d.y, d.swap, preserveAlpha)
+    if (dither) drawDither(dither, out, image, d.x, d.y, d.dither)
+  }
   return out
 }
 

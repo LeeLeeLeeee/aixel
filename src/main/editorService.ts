@@ -7,7 +7,8 @@ import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
-import type { Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
+import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
+import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigDrawOrder } from '../core/methods/pixel/render'
@@ -178,12 +179,16 @@ export class EditorSession {
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
-      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), cells: grid.cells })
+      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), cells: grid.cells, dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined })
     }
     const history: EditorHistoryRow[] = []
     for (const id of draft.history.done.slice(-HISTORY_ROWS).reverse()) {
       const bundle = await this.stage.readEdit(id)
-      const cells = bundle.changes.reduce((sum, c) => sum + (c.type === 'cells' ? (c as CellsChange).cells.length : 0), 0)
+      const cells = bundle.changes.reduce((sum, change) => {
+        if (change.type !== 'cells') return sum
+        const { cells, dither } = change as CellsChange
+        return sum + (dither ? cells.filter(({ before, after }) => before !== after).length : cells.length)
+      }, 0)
       history.push({ id, who: whoLabel(bundle.author), reason: bundle.reason, amount: cells > 0 ? `${cells}칸` : '-', at: bundle.at })
     }
     const hash = documentHash(doc)
@@ -313,6 +318,7 @@ export class EditorSession {
         const shown = placed ? sizes.get(placed.shapeId) : undefined
         const base = layer.shapes.find((s) => s.id === part.baseShape)
         const hidden = base?.hidden
+        const shape = placed && layer.shapes.find((s) => s.id === placed.shapeId)
         out.push({
           id: part.id,
           name: part.name,
@@ -329,6 +335,7 @@ export class EditorSession {
           })),
           placed: placed && shown ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z, ...shown } : null,
           cells: cellsOf.get(part.id) ?? new Array<string | null>(doc.width * doc.height).fill(null),
+          dither: placed && shape ? placeDither(shape.dither, placed.x, placed.y, doc.width, doc.height) : undefined,
           shapes: layer.shapes
             .filter((s) => s.partId === part.id)
             .map((s) => {
@@ -380,7 +387,13 @@ export class EditorSession {
     switch (action.type) {
       case 'cells': {
         const frameId = action.frameId ?? this.shownFrame(doc)
-        const change: CellsChange = { type: 'cells', layerId: action.layerId, frameId, cells: action.cells }
+        if (action.dither) {
+          const layer = doc.layers.find(({ id }) => id === action.layerId)
+          if (!layer || !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')
+          const locked = lockedWhy(layer, this.partRig() !== null && !!findRigLayer(doc))
+          if (locked) throw new Error(locked)
+        }
+        const change: CellsChange = { type: 'cells', layerId: action.layerId, frameId, cells: action.cells, dither: action.dither }
         const reason = action.reason ?? (doc.frames.length > 1 ? `${cut(frameId)} · 손으로 고침` : undefined)
         return { changes: action.cells.length === 0 ? [] : [change], reason }
       }
@@ -461,11 +474,12 @@ export class EditorSession {
         return { changes: resetFrameOrder(doc, layer.id, action.frameId, reconstructed), reason: `컷 ${cutIndex(doc, action.frameId) + 1} · 부위 순서 되돌림` }
       }
       case 'rigPaint': {
+        if (action.dither && !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         if (action.finish && kind !== 'motion') throw new Error('기준 그림의 외곽선 효과는 04 손질에서 적용해 주세요')
-        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish })
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish, dither: action.dither })
         const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
-        return { changes, reason: action.finish ? `외곽선 효과 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
+        return { changes, reason: action.dither ? `섞기 · ${name(shape?.partId ?? '')} 모양` : action.finish ? `외곽선 효과 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
@@ -563,4 +577,8 @@ export class EditorSession {
     this.watcher = null
     if (this.timer) clearTimeout(this.timer)
   }
+}
+
+function celDither(cel: Cel | undefined, width: number, height: number): number[] | undefined {
+  return cel && placeDither(cel.dither, cel.x, cel.y, width, height)
 }

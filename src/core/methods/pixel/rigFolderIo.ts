@@ -229,7 +229,7 @@ function parentPart(bones: RigBone[], bone: RigBone | undefined, partIds: Set<st
 export async function readRigFolder(
   files: RigFolderFiles,
   ctx: MethodContext,
-  opts: { layerId: string; frameId: string; name?: string }
+  opts: { layerId: string; frameId: string; name?: string; dither?: ReadonlySet<number> }
 ): Promise<{ layer: RigPartLayer; moves: RigCellMove[]; colors: string[] }> {
   const { rig } = files
   const skeleton = skeletonFromJson(rig)
@@ -257,22 +257,36 @@ export async function readRigFolder(
   })
   const shapes: RigShape[] = []
   const placements: RigPlacement[] = []
-  for (const [i, part] of parts.entries()) {
+  // Claim marked canvas cells in the same front-to-back order as the visible cut.
+  const unclaimed = new Set(opts.dither)
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i]
     const file = files.parts[slots[i].part]
     const at = pt(file.at)
     const image = rowsToImage(file.rows, rig.symbols, `parts/${part.id}.json`)
     const anchors: Record<string, Point> = {}
     for (const child of parts.filter((p) => p.parent === part.id)) anchors[child.id] = { x: child.anchor.x - at.x, y: child.anchor.y - at.y }
-    shapes.push({
+    const marks = file.dither?.map(pt) ?? []
+    if (part.role !== 'fx' && unclaimed.size) {
+      const [width, height] = rig.canvas
+      for (const index of unclaimed) {
+        const x = index % width - at.x, y = Math.floor(index / width) - at.y
+        if (index >= width * height || x < 0 || x >= image.width || y < 0 || y >= image.height || pixelAt(image, x, y) === null) continue
+        if (!marks.some((p) => p.x === x && p.y === y)) marks.push({ x, y })
+        unclaimed.delete(index)
+      }
+    }
+    shapes.unshift({
       id: shapeIdFor(part.id, 'base'),
       partId: part.id,
       name: 'base',
       image: await ctx.blobs.put(encodePng(image), 'png'),
       pivot: { x: part.anchor.x - at.x, y: part.anchor.y - at.y },
       anchors,
-      angle: null
+      angle: null,
+      ...(marks.length ? { dither: marks } : {})
     })
-    placements.push({ partId: part.id, shapeId: shapeIdFor(part.id, 'base'), x: at.x, y: at.y, z: 0, swap: {} })
+    placements.unshift({ partId: part.id, shapeId: shapeIdFor(part.id, 'base'), x: at.x, y: at.y, z: 0, swap: {} })
   }
   const layer: RigPartLayer = {
     id: opts.layerId,
@@ -309,7 +323,8 @@ export async function writeRigFolder(
     if (!placement) continue
     const shape = shapes.get(placement.shapeId)
     if (!shape) throw new Error(`부위 ${part.id}의 모양 ${placement.shapeId}가 없습니다`)
-    parts[part.id] = { at: [placement.x, placement.y], rows: imageToRows(decodePng(await ctx.blobs.get(shape.image)), symbols, `부위 ${part.id}`) }
+    parts[part.id] = { at: [placement.x, placement.y], rows: imageToRows(decodePng(await ctx.blobs.get(shape.image)), symbols, `부위 ${part.id}`),
+      ...(shape.dither?.length ? { dither: shape.dither.map(xy) } : {}) }
   }
   const thickness: Record<string, number> = {}
   for (const part of layer.parts) {
@@ -410,7 +425,8 @@ export async function variantToShape(
     image: await ctx.blobs.put(encodePng(image), 'png'),
     pivot: pt(variant.ref ?? [0, 0]),
     anchors,
-    angle: variant.angle ?? angleFromVariant(variant.variant)
+    angle: variant.angle ?? angleFromVariant(variant.variant),
+    ...(variant.dither?.length ? { dither: variant.dither.map(pt) } : {})
   }
 }
 
@@ -577,6 +593,7 @@ export async function writePartrig(
       anchors: xyMap(shape.anchors ?? {}),
       rows: imageToRows(image, symbols, `모양 ${shape.id}`),
       angle: shape.angle ?? null,
+      ...(shape.dither?.length ? { dither: shape.dither.map(xy) } : {}),
       ...(shape.short ? { turns: true } : {})
     })
   }

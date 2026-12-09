@@ -11,7 +11,8 @@ def clean(rig, comp, registered, keep, touched, *, use_outline=True):
     sym, idx = comp['sym'], comp['idx']
     h, w = sym.shape
     tips = outline.part_tips(comp)
-    protected = np.zeros((h, w), dtype=bool)
+    dither = rig.dither(comp)
+    protected = dither.copy()
     for part in comp['placed']:
         shape = rig.shape(part['key'])['raw']
         if part['key'] in touched or shape['attachment'] in touched:
@@ -30,7 +31,7 @@ def clean(rig, comp, registered, keep, touched, *, use_outline=True):
     def inspect():
         defects = [f for f in outline.faults(rig, comp) if (f['kind'], f['cell']) not in registered] if use_outline else []
         image = rig.render(comp)
-        stray = quality.stray_cells(image, line)
+        stray = quality.stray_cells(image, line, dither)
         opened = len(pixel.outline_gaps(image, line)) if use_outline else 0
         return defects, stray, opened
 

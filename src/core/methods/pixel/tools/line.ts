@@ -58,11 +58,12 @@ export function pixelPerfect(path: readonly Point[]): Point[] {
 }
 
 /** Pencil (colour) or eraser (`null`) along the pointer samples. One call is one stroke and one edit bundle. */
-export function strokeEdits(grid: Grid, samples: readonly Point[], color: string | null, opts: { pixelPerfect?: boolean } = {}): CellEdit[] {
+export function strokeEdits(grid: Grid, samples: readonly Point[], color: string | null, opts: { pixelPerfect?: boolean; dither?: readonly number[] } = {}): CellEdit[] {
   const path = strokePath(samples)
   const cells = opts.pixelPerfect === false ? path : pixelPerfect(path)
   return editsFor(
     grid,
-    cells.map((p) => ({ ...p, color }))
+    cells.map((p) => ({ ...p, color })),
+    opts.dither?.length ? new Set(opts.dither) : undefined
   )
 }

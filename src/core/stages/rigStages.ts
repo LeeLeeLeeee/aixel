@@ -192,7 +192,8 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   const check = prepared.task.kind === 'check'
   const { setup, joints, model } = await setupInputs(prepared)
   const method = { blobs: asset.blobs }
-  const setupImage = await body(asset, setup)
+  const dither = new Set<number>()
+  const setupImage = await body(asset, setup, dither)
   const base = encodePng(setupImage)
   const source = documentHash(baseDocument)
   const py = { resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal }
@@ -260,7 +261,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       checks = checks.map((c) => (c.id === 'flex' ? { ...c, picture } : c))
     }
     if (!check) {
-      const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id })
+      const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
       const original = reference('base-reference', '04 기준 그림', await asset.blobs.put(base, 'png'), false)
       document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...(old ?? setup).layers.filter(({ kind }) => kind === 'fx')] }
     }

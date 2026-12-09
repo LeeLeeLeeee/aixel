@@ -21,13 +21,15 @@ export async function checkPixelDocument(doc: PixelDocument, ctx: MethodContext,
   const palette = new Set(doc.palette)
   for (const frameId of frameIds ?? doc.frames.map((f) => f.id)) {
     if (!doc.frames.some((f) => f.id === frameId)) throw new Error(`없는 프레임: ${frameId}`)
-    const image = await renderFrame(doc, ctx, frameId, BODY_KINDS)
+    const dither = new Set<number>()
+    const image = await renderFrame(doc, ctx, frameId, BODY_KINDS, false, dither)
     const opaque = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < image.width && y < image.height && pixelAt(image, x, y) !== null
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {
         const color = pixelAt(image, x, y)
         if (color === null) continue
         if (!palette.has(color)) findings.push({ check: 'palette', frameId, blocking: true, x, y, width: 1, height: 1, label: `팔레트 밖 색 ${color}` })
+        if (dither.has(y * image.width + x)) continue
         let neighbours = 0
         for (const [dx, dy] of NEIGHBOURS) if (opaque(x + dx, y + dy)) neighbours++
         if (neighbours === 0) findings.push({ check: 'stray', frameId, blocking: false, x, y, width: 1, height: 1, label: '외톨이 점(둘레 8칸이 모두 투명)' })

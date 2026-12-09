@@ -96,6 +96,31 @@ describe('rig folder converters', () => {
     expect(back.rig).toEqual({ ...original, symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT } })
   })
 
+  it('carries visible setup dither into its part and follows a cell transferred to another part', async () => {
+    const ctx = { blobs: new BlobStore(await tempDir()) }
+    const dither = new Set([3 * 6 + 3, 1])
+    const { layer, moves } = await readRigFolder({ rig: rigJson(), parts: PARTS }, ctx, { layerId: 'rig', frameId: 'f1', dither })
+    const doc: PixelDocument = {
+      schemaVersion: PIXEL_SCHEMA_VERSION, width: 6, height: 6, palette: [DARK, RED, LIGHT],
+      frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer]
+    }
+    const marks = new Set<number>()
+    await renderFrame(doc, ctx, 'f1', ['rig-part'], false, marks)
+    expect(marks).toEqual(dither)
+    const original = await writeRigFolder(doc, layer, ctx, { char: 'test', frameId: 'f1', moves })
+    expect(original.parts.arm_near_up.dither).toEqual([[0, 1]])
+    expect(original.parts.torso.dither).toEqual([[0, 0]])
+    const changes = await moveCells(doc, ctx, layer.id, 'f1', 'arm_near_up', [{ x: 1, y: 0, from: 'torso' }])
+    const moved = applyValueChange(doc, changes[0] as ValueChange, 'forward')
+    const movedLayer = moved.layers[0]
+    if (movedLayer.kind !== 'rig-part') throw new Error('missing rig')
+    expect(movedLayer.shapes.find(({ id }) => id === 'torso.base')?.dither).toBeUndefined()
+    expect(movedLayer.shapes.find(({ id }) => id === 'arm_near_up.base')?.dither).toEqual([{ x: 2, y: 3 }, { x: 0, y: 0 }])
+    const transferred = new Set<number>()
+    await renderFrame(moved, ctx, 'f1', ['rig-part'], false, transferred)
+    expect(transferred).toEqual(dither)
+  })
+
   it.skipIf(!pythonPath)('renders three 1× previews around the selected rotation using the setup shapes', async () => {
     const asset = await createAsset(await tempLibrary(), { kind: 'character', method: 'pixel', name: '시험' })
     const rig = { ...rigJson(), canvas: [12, 12] as [number, number] }

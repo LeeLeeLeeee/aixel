@@ -24,8 +24,8 @@ export function reference(id: string, name: string, image: BlobRef, visible = tr
   return { id, name, kind: 'reference', visible, image, x: 0, y: 0 }
 }
 
-export function body(asset: AssetHandle, doc: PixelDocument): Promise<Rgba> {
-  return renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
+export function body(asset: AssetHandle, doc: PixelDocument, dither?: Set<number>): Promise<Rgba> {
+  return renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS, false, dither)
 }
 
 export function pngUrl(bytes: Uint8Array): string

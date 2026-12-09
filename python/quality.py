@@ -29,11 +29,22 @@ def density(target, recovered):
             "warning": not DENSITY_LOW <= ratio <= DENSITY_HIGH}
 
 
-def clusters(img):
+def pattern_mask(shape, cells):
+    if not cells:
+        return None
+    mask = np.zeros(shape, dtype=bool)
+    for x, y in cells:
+        if 0 <= y < shape[0] and 0 <= x < shape[1]:
+            mask[y, x] = True
+    return mask
+
+
+def clusters(img, dither=None):
     """{"isolated", "mean", "warning"} over the opaque cells (4-neighbours, same colour)."""
     k = colour_keys(img)
     op = k >= 0
-    n = int(op.sum())
+    measured = op if dither is None else op & ~dither
+    n = int(measured.sum())
     if not n:
         return {"isolated": 0.0, "mean": 0.0, "warning": False}
     p = np.pad(k, 1, constant_values=-2)
@@ -41,8 +52,10 @@ def clusters(img):
     same = np.zeros_like(op)
     for dy, dx in N4:
         same |= p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] == k
-    isolated = round(float((op & ~same).sum() / n), 3)
-    mean = round(n / len(colour_pieces(img, N4)), 1)
+    isolated = round(float((measured & ~same).sum() / n), 3)
+    pieces = colour_pieces(img, N4)
+    count = len(pieces) if dither is None else sum(any(measured[y, x] for y, x in piece) for piece in pieces)
+    mean = round(n / count, 1)
     return {"isolated": isolated, "mean": mean,
             "warning": isolated > ISOLATED_MAX or (n >= MEAN_MIN_CELLS and mean < MEAN_MIN)}
 
@@ -89,10 +102,11 @@ def clump_cells(img, line):
     return outline_blocks(colour_keys(img) == line_key(line))
 
 
-def stray_cells(img, line):
+def stray_cells(img, line, dither=None):
     """Non-outline cells whose 8 neighbours all have another colour (B7), a mask."""
     k = colour_keys(img)
-    return isolated_pixels(k, k >= 0, line_key(line))
+    mask = isolated_pixels(k, k >= 0, line_key(line))
+    return mask if dither is None else mask & ~dither
 
 
 def near_colours(img):

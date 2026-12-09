@@ -60,6 +60,12 @@ def decode_parts(rig, raw):
                 if sym[c]:
                     a[y, x] = (*sym[c], 255)
         parts[name] = {"at": p["at"], "img": a}
+        if p.get("dither"):
+            mask = np.zeros(a.shape[:2], dtype=bool)
+            for x, y in p["dither"]:
+                if 0 <= y < a.shape[0] and 0 <= x < a.shape[1]:
+                    mask[y, x] = bool(a[y, x, 3])
+            parts[name]["dither"] = mask
     names = {b["name"] for b in rig["bones"]}
     for s in rig["slots"]:
         if s["bone"] not in names or (s["part"] is not None and s["part"] not in parts):
@@ -166,7 +172,7 @@ def solve(rig, p):
     return W
 
 
-def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None):
+def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None, dither=None):
     """Paint part (setup position) moved so its bone pivot sp lands on pw (rounded) and turned by deg."""
     img, (ax, ay) = part["img"], part["at"]
     h, w = img.shape[:2]
@@ -182,6 +188,9 @@ def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None):
             bottom_rows.append((int(Y.max()), float(pw[1] - pivot_y)))
         ok = (X >= 0) & (X < W) & (Y >= 0) & (Y < H)
         canvas[Y[ok], X[ok]] = img[ys[ok], xs[ok]]
+        if dither is not None:
+            mask = part.get("dither")
+            dither[Y[ok], X[ok]] = False if mask is None else mask[ys[ok], xs[ok]]
         return int((~ok).sum())
     k = upscaled(name, img, cache)
     corners = [np.array([ax + x, ay + y], float) for x in (0, w) for y in (0, h)]
@@ -205,10 +214,17 @@ def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None):
     ok = hit & (gx >= 0) & (gx < W) & (gy >= 0) & (gy < H)
     v = val[ok] - 1
     canvas[gy[ok], gx[ok]] = np.stack([v >> 16 & 255, v >> 8 & 255, v & 255, np.full_like(v, 255)], -1)
+    if dither is not None:
+        mask = part.get("dither")
+        dither[gy[ok], gx[ok]] = False
+        if mask is not None:
+            sy, sx = uy[ok] // UP, ux[ok] // UP
+            matches = (canvas[gy[ok], gx[ok]] == img[sy, sx]).all(-1)
+            dither[gy[ok], gx[ok]] = mask[sy, sx] & matches
     return int((hit & ~ok).sum())
 
 
-def compose(rig, parts, p, *, world=None, cache=None, bottom_rows=None):
+def compose(rig, parts, p, *, world=None, cache=None, bottom_rows=None, dither=None):
     """(body, {fx slot: image}, clipped px), optionally recording body bottoms before clipping."""
     Wd, Hd = rig["canvas"]
     W = solve(rig, p) if world is None else world
@@ -226,7 +242,7 @@ def compose(rig, parts, p, *, world=None, cache=None, bottom_rows=None):
             target = fx.setdefault(s["name"], np.zeros((Hd, Wd, 4), np.uint8))
         deg, pw = W[s["bone"]]
         clipped += draw(target, name, parts[name], np.array(bones[s["bone"]]["pivot"], float), pw, deg, cache,
-                        bottom_rows=bottom_rows if target is body else None)
+                        bottom_rows=bottom_rows if target is body else None, dither=dither if target is body else None)
     return body, fx, clipped
 
 

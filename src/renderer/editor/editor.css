@@ -1442,3 +1442,15 @@
 .ed-outline fieldset { border: 0; margin: 0; padding: 0 0 0 24px; }
 .ed-outline select, .ed-outline input[type='number'] { min-width: 0; }
 .ed-outline-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.ed-dither-swatches {
+  display: flex;
+  gap: 4px;
+  justify-content: end;
+}
+
+.ed-dither-swatches > span {
+  width: 24px;
+  height: 16px;
+  border: 1px solid currentColor;
+}
