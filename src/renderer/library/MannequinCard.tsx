@@ -71,7 +71,7 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
   return (
     <section className="card mannequin-card">
       <h2>몸 틀</h2>
-      <p className="hint">캐릭터의 3D 모형이 따르는 몸 구조입니다. 확정한 판은 바뀌지 않고, 캐릭터는 만들 때의 판을 계속 읽습니다.</p>
+      <p className="hint">캐릭터의 3D 모형이 따르는 몸의 관절과 부위 구성입니다. 확정한 판은 바뀌지 않고, 캐릭터는 만들 때의 판을 계속 읽습니다.</p>
       <div className="mannequin-group">
         {bodies === null ? <p className="hint">읽는 중입니다…</p> : null}
         {plans.map((item) => (

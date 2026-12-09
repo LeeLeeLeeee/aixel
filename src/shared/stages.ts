@@ -399,6 +399,8 @@ export interface StageView {
   heldWhy?: string | null
   /** 흠 12: set when the previews are sheets of every cut (the draft's, else the latest version's layout). */
   frameSheet?: FrameSheet | null
+  /** 06 부위 only: the parts of the draft (else the latest version), by id, for 「가려진 곳 그리기」 to pick by name. */
+  partIds?: string[]
 }
 
 export interface StageTarget {

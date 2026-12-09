@@ -326,7 +326,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   const model = change.stageId === MANNEQUIN_STAGE
   return (
     <section className="card">
-      <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
+      <h3>앞 단계가 바뀜 · 어떻게 할지 고르세요</h3>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
@@ -623,8 +623,10 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true, after = null }: {
   stage: StageView
+  /** 사용성 16: what follows a press that is done (게임에 보내기: the next step in game-workbench). */
+  after?: React.ReactNode
   /** U2: plain when 「할 일」 holds the screen's orange button (the next action). */
   primary?: boolean
   text: string
@@ -653,6 +655,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
       </div>
       {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
       {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
+      {after}
     </section>
   )
 }

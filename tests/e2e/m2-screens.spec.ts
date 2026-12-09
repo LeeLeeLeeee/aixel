@@ -373,7 +373,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v2로 확정' }).click()
     await box(page, '04 손질').click()
-    await expect(page.locator('.card', { hasText: '앞이 바뀜' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.card', { hasText: '앞 단계가 바뀜' })).toBeVisible({ timeout: 15_000 })
     // The picture compares the two 03 versions; the summary and the message speak of the same two.
     await expect(page.locator('.pic-summary')).toContainText('03 정리 v1과 v2가 다른 칸')
     await expect(page.locator('.stage-message')).toContainText('03 정리에 새 판 v2가 생겼습니다')
@@ -397,8 +397,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
 
     await page.getByRole('button', { name: '라이브러리' }).click()
     await expect(page.locator('table.assets')).toContainText('04 손질')
-    await expect(page.locator('.lib-state .chip')).toHaveText('앞이 바뀜', { timeout: 15_000 })
-    await expect(page.getByRole('button', { name: '앞이 바뀜 1' })).toBeVisible()
+    await expect(page.locator('.lib-state .chip')).toHaveText('앞 단계가 바뀜', { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: '앞 단계가 바뀜 1' })).toBeVisible()
     await shot(page, '1-library')
     await app.close()
   } finally {

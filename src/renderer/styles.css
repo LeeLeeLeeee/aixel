@@ -508,13 +508,14 @@ input.step-chips-type {
   overflow: auto;
 }
 
-/* M6a: 새 에셋의 종류별 칸. One height for every kind so picking a kind moves nothing below. */
+/* M6a: 새 에셋의 종류별 칸. 사용성 14: no kept height, so 「에셋 만들기」 sits right under the fields (picking another
+   kind is a new form, and the button moves with it). */
 .profile-hint { min-height: 72px; }
-.kind-fields { display: flex; flex-direction: column; gap: 8px; min-height: 330px; }
+.kind-fields { display: flex; flex-direction: column; gap: 8px; }
 .kind-fields .check-line { margin-top: 0; }
-/* M11b 리뷰 6: the 몸 구조 hint keeps three lines and the 모형 box's hint its own line, so picking a body never moves
-   the fields below. */
-.body-hint { min-height: 3lh; }
+/* M11b 리뷰 6: the 몸 틀 hint keeps two lines (every body's hint fits) and the 모형 box's hint its own line, so picking a
+   body never moves the fields below. */
+.body-hint { min-height: 2lh; }
 .body-check { flex-wrap: wrap; row-gap: 2px; }
 .body-check-hint { flex-basis: 100%; }
 .scene-import-fields .hint { min-block-size: 2lh; }
@@ -631,3 +632,11 @@ input.step-chips-type {
 .runs-menu li { display: flex; align-items: center; gap: 12px; }
 .runs-menu li > div { flex: 1; min-width: 0; }
 .runs-menu p { margin: 0; }
+
+/* Words for screen readers only: a disabled choice's reason, also its title. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* 사용성 14: 새 에셋의 「더 정하기」. Closed, its line says the defaults in words. */
+.new-more { margin-top: 14px; }
+.new-more > summary { cursor: pointer; }
+.new-more > summary .hint { display: block; margin-top: 2px; }

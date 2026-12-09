@@ -3,6 +3,7 @@ import { listAssetIds, assetProfileState, profileText, type Library } from './li
 import { getMethod } from './method'
 import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './methods/pictureSet'
 import { SCENE_METHOD } from '../shared/scene'
+import { sendCount } from '../shared/api'
 import { SCENE_SEND_WHY } from '../shared/sceneEditor'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
@@ -65,7 +66,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
     const migrationState = asset.meta.migration?.state ?? null
     const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
-    const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? `게임에 보낸 판 v${exported.exportVersion}` : '아직 안 보냄'
+    const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
     return {
       assetId,
       name: asset.meta.name,

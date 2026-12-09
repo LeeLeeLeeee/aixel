@@ -61,7 +61,7 @@ export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOut
     output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, key: versionKey(version) }] : [])
   const pinned = choice && !sets.some((row) => row.key === value) ? choice : null
   return <div className="kind-fields">
-    <label htmlFor="new-design-source">디자인 입력</label>
+    <label htmlFor="new-design-source">시작할 그림</label>
     <select id="new-design-source" className="input" value={value} onChange={(event) => {
       if (event.target.value === value) return
       const row = sets.find(({ key }) => key === event.target.value)

@@ -64,8 +64,8 @@ describe('마무리 설정 (M14b)', () => {
     expect((await assetFinishView(await openAsset(lib, assetId))).sent).toBeNull()
     await setAssetFinish(target, { ...OUTLINE, outline: { neighbors: 8, color: 'auto' } })
     const sent = (await assetFinishView(await openAsset(lib, assetId))).sent
-    expect(sent).toContain('외곽선 효과 설정이 게임에 보낸 판과 다릅니다')
-    expect(sent).toContain('보낸 판: 외곽선, 지금: 외곽선')
+    expect(sent).toContain('보낼 때 외곽선 설정이 지난번에 보낸 것과 다릅니다')
+    expect(sent).toContain('보낸 것: 외곽선, 지금: 외곽선')
     await setAssetFinish(target, FINISH_OFF)
     const off = await writeExportBundle(lib, assetId)
     expect(off.exportJson).not.toHaveProperty('finish')
@@ -89,7 +89,7 @@ describe('마무리 설정 (M14b)', () => {
     expect(JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))).toMatchObject({ exportVersion: 2, finish: OUTLINE })
     expect(pixelAt(decodePng(await readFile(join(dir, '기준그림.png'))), 4, 1)).toBe(DARK)
     expect(await version()).toMatchObject({ exported: true, exportVersion: 2 })
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보낸 판')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보냈습니다')
 
     const eight = { ...OUTLINE, outline: { neighbors: 8 as const, color: 'auto' } }
     await setAssetFinish(target, eight)
@@ -120,7 +120,7 @@ describe('마무리 설정 (M14b)', () => {
     const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
     await stage.commitVersion('human')
     await expect(writeExportBundle(lib, assetId, { afterPublish: () => { throw new Error('앱이 꺼짐') } }, 1)).rejects.toThrow('앱이 꺼짐')
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보낸 판')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보냈습니다')
     await setAssetFinish(target, OUTLINE)
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 2 })
     expect(await exportedAs(new StageStore(await openAsset(lib, assetId), '04-touch'), 1)).toBe(2)

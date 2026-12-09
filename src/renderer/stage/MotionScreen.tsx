@@ -3,6 +3,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
+import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
@@ -274,6 +275,8 @@ function MotionDetail({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
+  /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
+  const [sent, setSent] = useState(false)
   const [result, setResult] = useState<RunResult | null>(null)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
@@ -572,7 +575,7 @@ function MotionDetail({
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
-              {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선 효과로 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
+              {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선은 보낼 때 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
@@ -649,8 +652,10 @@ function MotionDetail({
               <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
                 const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
                 if (!answer.ok) throw new Error(answer.error)
+                setSent(true)
                 setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
               })}>게임에 보내기</button>
+              {sent ? <SentNext root={root} assetId={assetId} /> : null}
             </section>
           ) : null}
         </div>

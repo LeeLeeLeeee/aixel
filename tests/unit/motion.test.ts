@@ -97,7 +97,7 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     expect(manifest.motions['기준그림'].cutIds).toEqual(['f1'])
     const sheet = decodePng(await readFile(join(bundle, '걷기.png')))
     expect([sheet.width, sheet.height]).toEqual([32, 16])
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보낸 판')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('이미 게임에 보냈습니다')
     expect((await stage.latestVersion())?.version).toBe(1)
 
     const source = (await base.readDraft()).document

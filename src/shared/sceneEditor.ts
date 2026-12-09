@@ -13,7 +13,7 @@ export const SCENE_STAGE_FIELDS: Readonly<Record<string, readonly SceneEditField
 }
 
 /** Why a 3D asset has no 「게임에 보내기」: shown beside the disabled button and in the library row. */
-export const SCENE_SEND_WHY = '3D 렌더는 픽셀이나 2D 에셋의 디자인 입력으로 고른 뒤 그 에셋에서 게임에 보냅니다.'
+export const SCENE_SEND_WHY = '3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.'
 
 /** 01 keeps a place for a model generator; none is chosen in M9. */
 export const SCENE_GENERATOR_WHY = 'GLB 파일을 가져와 주세요.'

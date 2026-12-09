@@ -1,5 +1,5 @@
-import { ipcMain } from 'electron'
-import { openLibrary } from '../core/library'
+import { ipcMain, shell } from 'electron'
+import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, sendToGame } from '../core/sendToGame'
 import { EXPORT_IPC, sentText, type SendResult } from '../shared/api'
 import { getStageRunOptions } from './stages'
@@ -14,6 +14,16 @@ export function registerExportIpc(): void {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, await getStageRunOptions())
       return { ok: true, ...sent, message: sentText(sent) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  // 사용성 16: 「폴더 열기」 after a send. The asset's folder exists once it was sent; `exports/` always does.
+  ipcMain.handle(EXPORT_IPC.open, async (_event, target: { root: string; assetId?: string }) => {
+    try {
+      const lib = await openLibrary(target.root)
+      const failed = await shell.openPath(target.assetId ? libraryPaths.export(lib.root, target.assetId) : libraryPaths.exports(lib.root))
+      return failed ? { ok: false, error: failed } : { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

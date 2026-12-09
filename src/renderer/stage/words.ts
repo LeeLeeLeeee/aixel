@@ -19,7 +19,7 @@ export const CHIP_WORDS: Record<ChipTone, string> = {
   mine: '내 차례',
   work: '작업 중',
   wait: '실행 기다림',
-  changed: '앞이 바뀜',
+  changed: '앞 단계가 바뀜',
   blocked: '막힘'
 }
 

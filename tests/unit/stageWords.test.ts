@@ -75,7 +75,7 @@ describe('stage words', () => {
   it('chips: blocked, changed, queued, running and a result that waits', () => {
     const touch = view(TOUCH, { state: 'review', draft, blocked: 1 })
     expect(stageChip(touch, null)?.text).toBe('막힘')
-    expect(stageChip({ ...touch, state: 'upstream-changed' }, null)?.text).toBe('앞이 바뀜')
+    expect(stageChip({ ...touch, state: 'upstream-changed' }, null)?.text).toBe('앞 단계가 바뀜')
     expect(stageChip(touch, run({ state: 'queued', ahead: 1 }))?.text).toBe('실행 기다림')
     expect(stageChip(touch, run())?.text).toBe('작업 중')
     expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')
@@ -177,9 +177,9 @@ describe('redo requests', () => {
     expect(motionConfirmedText('walk', 2)).toBe('walk v2를 확정했습니다.')
     expect(motionConfirmedText('walk', 3)).toBe('walk v3을 확정했습니다.')
     expect(sentText({ version: 1, exportVersion: 3 }, { name: 'walk', version: 2 }))
-      .toBe('walk v2를 기준 그림 v1과 함께 게임에 보낸 판 v3으로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다.')
+      .toBe('walk v2를 기준 그림 v1과 함께 게임에 보냈습니다 (3번째 보냄). 내보내기 폴더에 썼습니다.')
     expect(sentText({ version: 2, exportVersion: 4, olderSourceMotions: ['run v1'] }))
-      .toBe('v2를 게임에 보낸 판 v4로 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다. 옛 04 기준으로 확정한 동작도 함께 보냈습니다 (run v1).')
+      .toBe('v2를 게임에 보냈습니다 (4번째 보냄). 내보내기 폴더에 썼습니다. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 
   it('06 자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {

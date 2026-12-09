@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
-import type { AssetGameInfo } from '../../shared/api'
+import { sendCount, type AssetGameInfo } from '../../shared/api'
+import { SentNext } from '../common/SentNext'
+import { partLabel } from '../../core/methods/pixel/rigNames'
 import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { AssetFinishView, CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
@@ -259,7 +261,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [grid, setGrid] = useState<{ version: number; result: PixelGridResult | null } | null>(null)
   const [tileCut, setTileCut] = useState<string | null>(null)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
-  const [hiddenParts, setHiddenParts] = useState('')
+  // U5 뒤 사용성 20: the parts to draw are picked by name; the run still gets their ids.
+  const [hiddenParts, setHiddenParts] = useState<string[]>([])
   const [passReason, setPassReason] = useState('')
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
   const lastChoice = [...runs].sort((a, b) => b.number - a.number)
@@ -677,13 +680,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
     void runCheck(false, autoCheck)
   }, [autoCheck])
   const pickedLook =chosen?.check.id.startsWith('look-') && chosen.check.amount !== '지난 결과' ? chosen.check : null
-  const partsToDraw = hiddenParts.trim().split(/[,\s]+/).filter(Boolean)
+  const partsToDraw = hiddenParts.filter((id) => stage.partIds?.includes(id))
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
   const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : p.busy ? '처리하는 중입니다…' : null
   const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
   const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
     ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
-  const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위 ID를 적어 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
+  const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   const fixWhy = rigBusyWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
@@ -1216,7 +1219,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         : '시안을 하나 고르면 확정할 수 있습니다.'
     }
     if (scene) {
-      const after = stage.def.id === SCENE_STAGES.render ? '다른 에셋의 디자인 입력으로 고를 수 있습니다.'
+      const after = stage.def.id === SCENE_STAGES.render ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
         : stage.def.id === SCENE_STAGES.motion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
       return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.`
     }
@@ -1516,8 +1519,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
         {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish?.settings ? <FinishToggle /> : null}
         <span className="hint asset-export">
-          내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
-          {graph.finish?.sent ? <span title={graph.finish.sent}> · 외곽선 효과 설정이 보낸 판과 다름</span> : null}
+          내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion) : '아직 안 보냄') : '읽는 중'}
+          {graph.finish?.sent ? <span title={graph.finish.sent}> · 보낼 때 외곽선이 지난번과 다름</span> : null}
           {gameError ? (
             <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
               다시 읽기
@@ -1662,8 +1665,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {partsStage && stage.draft ? (
             <section className="card rig-actions">
-              <label htmlFor="hidden-parts">가려진 곳을 그릴 부위 ID</label>
-              <input id="hidden-parts" value={hiddenParts} onChange={(event) => setHiddenParts(event.target.value)} placeholder="편집기에 표시된 ID · 여러 개는 쉼표로 구분" />
+              <div className="field-label" id="hidden-parts">가려진 곳을 그릴 부위</div>
+              <div className="pill-row hidden-parts" role="group" aria-labelledby="hidden-parts">
+                {(stage.partIds ?? []).map((id) => <button key={id} type="button" className="pill" aria-pressed={hiddenParts.includes(id)}
+                  onClick={() => setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])}>{partLabel(id)}</button>)}
+              </div>
               <button type="button" className="btn btn-sm" disabled={drawWhy !== null}
                 onClick={() => void runRigJob({ job: 'draw-hidden', parts: partsToDraw })}>가려진 곳 그리기</button>
               <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개의 가려진 곳을 AI가 이어 그립니다`}</p>
@@ -1671,7 +1677,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 <>
                   <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
                     onClick={() => void runRigJob({ job: 'fix-look', parts: [lookPart] })}>이 부위만 다시</button>
-                  <p className="hint">{fixWhy ?? `「${lookPart}」 부위만 AI가 다시 그립니다`}</p>
+                  <p className="hint">{fixWhy ?? `「${partLabel(lookPart)}」 부위만 AI가 다시 그립니다`}</p>
                   <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
                   <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
                   <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>넘기기</button>
@@ -1735,10 +1741,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {sendable ? (
             <ConfirmCard
               stage={stage}
-              text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 게임에 보낸 판 v${(game?.exported?.exportVersion ?? 0) + 1}${ro((game?.exported?.exportVersion ?? 0) + 1)} 내보내기 폴더에 씁니다.`}
+              text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
+              after={sendable.exportVersion ? <SentNext root={root} assetId={assetId} /> : null}
               why={sendable.exportVersion
-                ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다(게임에 보낸 판 v${sendable.exportVersion}). 내보내기 폴더에 썼고, game-workbench가 가져갈 수 있습니다.`
+                ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sendable.exportVersion)}). 내보내기 폴더에 썼습니다.`
                 : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
@@ -1842,15 +1850,15 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
     const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId }, body?.plan)
     setAdding(false)
     if (!r.ok) return p.setMessage(`모형 단계를 더하지 못했습니다: ${r.error}`)
-    p.setMessage(`모형 단계를 더했습니다${body ? ` (몸 구조 ${body.label})` : ''}. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.`)
+    p.setMessage(`모형 단계를 더했습니다${body ? ` (몸 틀 ${body.label})` : ''}. 손질 단계 다음 「모형」에서 3D 모형을 그림에 맞춥니다.`)
     p.onAdded()
   }
   return (
     <span className="hint">
       {p.needsBody ? (
         <label>
-          몸 구조{' '}
-          <select value={chosen} disabled={adding || !bodies} aria-label="모형 몸 구조" onChange={(e) => setChosen(e.target.value)}>
+          몸 틀{' '}
+          <select value={chosen} disabled={adding || !bodies} aria-label="모형 몸 틀" onChange={(e) => setChosen(e.target.value)}>
             {bodies ? null : <option value="">{readWhy ? '읽지 못함' : '읽는 중'}</option>}
             {(bodies ?? []).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>{' '}
@@ -2006,7 +2014,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
               </span>
               <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
               {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
-              <span className="ver-line">{v.exported ? '게임에 보낸 판' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}</span>
+              <span className="ver-line">{v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}</span>
             </span>
           </button>
         )
@@ -2077,7 +2085,7 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
               {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
             </span>
             <span className="ver-line">
-              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '디자인 입력' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '시작할 그림' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
             </span>
             {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} v{version}</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
@@ -2111,7 +2119,7 @@ function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage
     }
     setPending(null)
   }
-  if (byFinish) return <span className="asset-outline hint" title="외곽선 효과가 외곽선을 그어, 그린 그림의 외곽선 검사는 하지 않습니다">외곽선 효과로 그림</span>
+  if (byFinish) return <span className="asset-outline hint" title="게임에 보낼 때 외곽선을 그어, 그린 그림의 외곽선 검사는 하지 않습니다">외곽선은 보낼 때 그림</span>
   return <label className="asset-outline">
     <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
@@ -2148,9 +2156,9 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
   const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
   return (
     <details className="asset-finish">
-      <summary>외곽선 효과: {finishWords(now)}</summary>
+      <summary>보낼 때 외곽선: {finishWords(now)}</summary>
       <div className="asset-finish-pop">
-        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선 효과를 적용하기 전 그림으로 합니다.</p>
+        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
         <label>
           <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선
         </label>
