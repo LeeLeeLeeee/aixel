@@ -91,10 +91,12 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, selected, onSelect, proposal, cell, remaining, onProposal, onTake, onSkip }: {
+export function CheckPanel({ stage, selected, onSelect, onShow, proposal, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
   selected: string | null
   onSelect: (id: string) => void
+  /** M18b 「그 칸 보기」: picks the check and brings its cells up large, out from under this drawer. */
+  onShow: (id: string) => void
   /** The proposal being walked through, the cell shown now and how many cells of it are left to see. */
   proposal: Proposal | null
   cell: Proposal['cells'][number] | null
@@ -119,7 +121,7 @@ export function CheckPanel({ stage, selected, onSelect, proposal, cell, remainin
       </div>
       <ol className="ed-check-list">
         {shown.map(({ n, check }) => (
-          <li key={check.id}>
+          <li key={check.id} className="ed-check-item">
             <button type="button" className="ed-check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
               <span className={check.level === 'block' ? 'ed-num ed-num-block' : 'ed-num'}>{n}</span>
               <span className="ed-check-label">
@@ -128,6 +130,11 @@ export function CheckPanel({ stage, selected, onSelect, proposal, cell, remainin
               </span>
               <span className="dim-text">{selected === check.id ? `${check.amount} · 보는 중` : check.amount}</span>
             </button>
+            {check.cells.length ? (
+              <button type="button" className="ed-btn-sm ed-check-show" aria-label={`${check.label} 그 칸 보기`} onClick={() => onShow(check.id)}>
+                그 칸 보기
+              </button>
+            ) : null}
           </li>
         ))}
       </ol>

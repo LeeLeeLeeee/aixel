@@ -42,6 +42,10 @@ interface Props {
   preview?: CanvasPreview | null
   /** U4: px at the bottom covered by an open drawer; the picture centres in the space above it. */
   inset?: number
+  /** M18b: a cut being played from the bottom bar, drawn in place of the picture being edited. */
+  playCells?: (string | null)[] | null
+  /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
+  spot?: { area: Rect; key: number } | null
 }
 
 export interface CanvasPreview {
@@ -88,6 +92,10 @@ export function Canvas(props: Props): React.JSX.Element {
     drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove, underlayView: props.underlayView })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
+    if (props.playCells) {
+      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
+      return
+    }
     if (props.onion) {
       ctx.globalAlpha = 0.3
       ctx.drawImage(cellsCanvas(view.width, view.height, props.onion), 0, 0, width, height)
@@ -119,7 +127,20 @@ export function Canvas(props: Props): React.JSX.Element {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
     for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
     for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff, props.preview])
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff, props.preview, props.playCells])
+
+  // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
+  // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.
+  const spot = props.spot
+  useEffect(() => {
+    const box = scrollRef.current
+    const art = box?.firstElementChild
+    if (!spot || !box || !(art instanceof HTMLElement)) return
+    const x = flip ? view.width - spot.area.x - spot.area.width : spot.area.x
+    box.scrollLeft = art.offsetLeft + (x + spot.area.width / 2) * zoom - box.clientWidth / 2
+    box.scrollTop = art.offsetTop + (spot.area.y + spot.area.height / 2) * zoom - box.clientHeight / 2
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spot?.key])
 
   useEffect(() => {
     const canvas = beforeRef.current
