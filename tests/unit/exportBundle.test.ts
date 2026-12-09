@@ -1,5 +1,8 @@
 import { access, readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
@@ -13,6 +16,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { propCanvas } from '../../src/shared/kinds'
 
 async function confirmedAsset() {
   const lib = await tempLibrary()
@@ -152,5 +158,64 @@ describe('게임에 보내기 (M3)', () => {
     await expect(writeExportBundle(lib, assetId, stop)).rejects.toThrow('앱이 꺼짐')
     expect(await exportedAs(stage, 1)).toBeNull()
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+  })
+})
+
+// M19e: the bundle spec's production palette has 2–256 colours, and game-workbench refuses one with fewer
+// (「asset.json의 제작 팔레트를 확인하세요.」). The spec lets props, items not held and one-cut effects go without one,
+// so those send a one-colour picture without it. Other kinds keep sending it (left for later, rare).
+const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
+
+describe('한 색 그림 보내기 (M19e)', () => {
+  it('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
+    const lib = await tempLibrary()
+    const settings = { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
+      shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+    } } as const
+    const { asset } = await createKindAsset({ root: lib.root, name: '빨간 상자', request: '상자', gameId: null, settings })
+    const { width, height } = propCanvas(settings.prop)
+    const image = blankImage(width, height)
+    for (let y = height - 8; y < height; y++) for (let x = 4; x < 12; x++) setPixel(image, x, y, RED)
+    const doc: PixelDocument = {
+      ...pixelDocument(width, height, [RED], await asset.blobs.put(encodePng(image), 'png')),
+      finish: { kind: 'prop', anchor: { x: 8, y: height }, collision: { x: 4, y: height - 2, width: 8, height: 2 }, light: null }
+    }
+    const stage = new StageStore<PixelDocument>(asset, '05-prop')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    expect(await sendToGame(lib, asset.meta.assetId, 1)).toMatchObject({ exportVersion: 1 })
+    const bundle = join(lib.root, 'exports', asset.meta.assetId)
+    expect(JSON.parse(await readFile(join(bundle, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'prop' })
+
+    if (!existsSync(GW_IMPORT)) return
+    const { importAixelBundle } = await import(/* @vite-ignore */ GW_IMPORT) as {
+      importAixelBundle: (dir: string, game: string) => Promise<{ status: string }>
+    }
+    const game = await mkdtemp(join(tmpdir(), 'aixel-m19e-game-'))
+    await writeFile(join(game, 'project.godot'), '[application]\nconfig/name="m19e"\n')
+    try {
+      expect((await importAixelBundle(bundle, game)).status).toBe('installed')
+    } finally {
+      await rm(game, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the palette of a held item, which the spec does not let go without one', async () => {
+    const lib = await tempLibrary()
+    const settings = { kind: 'item', item: { size: 16, held: true, madeFor: null } } as const
+    const { asset } = await createKindAsset({ root: lib.root, name: '빨간 막대', request: '막대', gameId: null, settings })
+    const image = blankImage(16, 16)
+    for (let y = 2; y < 14; y++) setPixel(image, 8, y, RED)
+    const doc: PixelDocument = {
+      ...pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png')),
+      finish: { kind: 'item', grip: { x: 8, y: 12 } }
+    }
+    const stage = new StageStore<PixelDocument>(asset, '05-item')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    await sendToGame(lib, asset.meta.assetId, 1)
+    const json = JSON.parse(await readFile(join(lib.root, 'exports', asset.meta.assetId, 'asset.json'), 'utf8'))
+    expect(json.palette).toEqual({ file: null, colors: [RED] })
   })
 })

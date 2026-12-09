@@ -69,7 +69,7 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
       const at = asRecord(value, '견본 위치')
       return { cut: cut(at.cut), x: asInt(at.x, '견본 x', 0), y: asInt(at.y, '견본 y', 0) }
     })
-    if (swatch.length < 2 || new Set(swatch.map(({ cut }) => cut)).size !== swatch.length) throw new Error('견본에서 가져온 컷을 확인해 주세요.')
+    if (!swatch.length || new Set(swatch.map(({ cut }) => cut)).size !== swatch.length) throw new Error('견본에서 가져온 컷을 확인해 주세요.')
     return { kind: 'material', route: 'swatch', swatch }
   }
   if (raw.kind === 'tileset') {

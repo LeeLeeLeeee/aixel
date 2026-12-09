@@ -23,8 +23,13 @@ type Files = MethodExport['files']
 const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
 const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) })
 
-function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: KindExportFields = {}) {
-  const assetJson: KindAssetJson = { version: 1, kind, palette: { file: null, colors: doc.palette } }
+/**
+ * The bundle spec's production palette has 2–256 colours. Props, items not held and one-cut effects may go without
+ * one (「자유 색」, `mayOmitPalette`), so a picture of one colour still imports; the other kinds always send it.
+ */
+function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: KindExportFields = {}, mayOmitPalette = false) {
+  const omit = mayOmitPalette && (doc.palette.length < 2 || doc.palette.length > 256)
+  const assetJson: KindAssetJson = { version: 1, kind, ...(!omit && { palette: { file: null, colors: doc.palette } }) }
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
 }
 
@@ -89,7 +94,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     files.push({ path: names.poses, bytes: encodePng(sheet) })
   }
   files.push(json(names.json, item))
-  return bundle(iconVersion.document, 'item', files, exportFields)
+  return bundle(iconVersion.document, 'item', files, exportFields, item.grip === null && !item.poseSet)
 }
 
 const exportProp: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
@@ -107,7 +112,7 @@ const exportProp: KindEntry['exportFiles'] = async (asset, { document: doc }) =>
     ...(prop.exitFrame && { exitFrame: true })
   }
   const names = KIND_BUNDLE_FILES.prop
-  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)])
+  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)], {}, true)
 }
 
 const exportEffect: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
@@ -125,7 +130,7 @@ const exportEffect: KindEntry['exportFiles'] = async (asset, { document: doc }) 
       durations: frames.map(({ durationMs }) => durationMs), loop: finish.loop, anchor: finish.anchor
     }
   }
-  return bundle(doc, 'effect', [{ path: names.sheet, bytes: encodePng(sheet) }, json(names.json, value)])
+  return bundle(doc, 'effect', [{ path: names.sheet, bytes: encodePng(sheet) }, json(names.json, value)], {}, frames.length === 1)
 }
 
 const KIND_EXPORTS: Readonly<Record<M6aKind, KindEntry>> = {
