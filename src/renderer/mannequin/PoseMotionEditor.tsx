@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
-import { motionGround, motionPose } from '../../shared/bodyMotion'
+import { keyRootY, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
   CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
@@ -65,7 +65,13 @@ interface DragStart {
   standIn: Vector3
   /** World → the part's parent frame (rotation only), for moving a part. */
   toParent: Matrix4
+  /** A rootYCells motion: the key's own root.y (cells) and cells per 키 unit; null for any other pose. */
+  rootCells: { kept: number | undefined; perUnit: number } | null
 }
+
+/** What the key keeps for a pose the handles moved: for a rootYCells motion root.y goes back into cells once. */
+const forKey = (start: DragStart, pose: MannequinPose): { pose: MannequinPose; stopped: boolean } =>
+  start.rootCells ? keyRootY(pose, start.pose['root.y'], start.rootCells.kept, start.rootCells.perUnit) : { pose, stopped: false }
 
 export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   root: string
@@ -236,6 +242,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const model = useMemo(() => posedModel(baseFit, sampled, ground), [baseFit, sampled, ground])
   const latest = useRef(fit)
   latest.current = fit
+  // A rootYCells key keeps root.y in picture cells; the view and the handles work on it in 키 units (motionPose).
+  const rootCells = useRef<DragStart['rootCells']>(null)
+  rootCells.current = motion?.rootYCells ? { kept: shown['root.y'], perUnit: rootCellsPerUnit(baseFit) } : null
   // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
   const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => motionPose(baseFit, motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [baseFit, motion, poseSet])
   // A character's 모형 keeps its 04 canvas in every view. The frame depends on the poses only, not on the cut shown,
@@ -265,7 +274,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
       if (!name || !angle || turned.axis !== angle.axis) return
       const { rest, stopped } = ringValue({ ...now, rest: start.pose }, pid, name, start.pose[`${pid ?? ROOT}.${name}`] ?? 0, turned.degrees, turned.snap)
-      setPreview(rest)
+      setPreview(forKey(start, rest).pose)
       setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
       return
     }
@@ -273,8 +282,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     const delta = new Vector3().setFromMatrixPosition(standIn.matrixWorld).sub(start.standIn)
     // Every value comes from the pose taken when the drag began (the 모형 editor builds on its current fit instead).
     const { rest, stopped } = def ? partMove(start.pose, start.pose, def, delta.applyMatrix4(start.toParent)) : rootMove(start.pose, start.pose, delta)
-    setPreview(rest)
-    setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
+    const kept = forKey(start, rest)
+    setPreview(kept.pose)
+    const why = kept.stopped ? '몸 전체 바닥에서 띄우기는 0–2칸입니다' : stopped
+    setProblem(why ? `${why} · 끝에서 멈췄습니다` : null)
   }, [])
 
   const viewport = useMannequinViewport({
@@ -284,13 +295,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       const posed = posedModel(now)
       const parent = parentFrame(now, posed, now.rest, pid)
       const world = pid ? posed.world.get(pid) ?? parent : parent
-      dragStart.current = { pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert() }
+      dragStart.current = {
+        pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert(),
+        rootCells: rootCells.current
+      }
     },
     drag: onDrag,
     dragEnd: () => {
       const start = dragStart.current
       dragStart.current = null
-      if (start && !lockRef.current) commitRef.current(latest.current.rest)
+      if (start && !lockRef.current) commitRef.current(forKey(start, latest.current.rest).pose)
     }
   })
   const { viewer, viewSize } = viewport

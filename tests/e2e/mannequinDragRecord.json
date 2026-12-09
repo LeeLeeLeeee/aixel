@@ -163,7 +163,7 @@
     "keys": {
       "c1": {
         "pose": {
-          "root.y": 0.0006510416666666666,
+          "root.y": 1.5,
           "leg_l_lo.bend": 3
         },
         "ease": "linear"
@@ -174,14 +174,14 @@
     "ring": [
       "굽히기 3°"
     ],
-    "one": "14x54:356cd6a3",
-    "zoomed": "42x162:63a1ecbb"
+    "one": "14x55:c4e13cee",
+    "zoomed": "42x165:3d2db47a"
   },
   "motion-ring-end": {
     "keys": {
       "c1": {
         "pose": {
-          "root.y": 2.8257016782407406e-7,
+          "root.y": 1.5,
           "leg_l_lo.bend": 150
         },
         "ease": "linear"
@@ -192,14 +192,14 @@
     "ring": [
       "굽히기 150°"
     ],
-    "one": "21x54:267cccdd",
-    "zoomed": "63x162:7a7df0d"
+    "one": "21x55:9c654113",
+    "zoomed": "63x165:1f14674b"
   },
   "motion-part-end": {
     "keys": {
       "c1": {
         "pose": {
-          "root.y": 1.2264330200697658e-10,
+          "root.y": 1.5,
           "leg_l_lo.bend": 150,
           "arm_l_up.x": 0.03,
           "arm_l_up.y": -0.03,
@@ -211,14 +211,14 @@
     "problem": "왼 위팔 위치는 몸 높이의 ±0.03배 안입니다 · 끝에서 멈췄습니다",
     "label": "컷 1 · 왼 위팔 · 옮기기",
     "ring": [],
-    "one": "21x54:c70cc43d",
-    "zoomed": "63x162:d2139921"
+    "one": "21x55:fbfbb876",
+    "zoomed": "63x165:80d9c792"
   },
   "motion-root": {
     "keys": {
       "c1": {
         "pose": {
-          "root.y": 0.0019166666666666666,
+          "root.y": 2,
           "leg_l_lo.bend": 150,
           "arm_l_up.x": 0.03,
           "arm_l_up.y": -0.03,
@@ -229,17 +229,17 @@
         "ease": "linear"
       }
     },
-    "problem": "",
+    "problem": "몸 전체 바닥에서 띄우기는 0–2칸입니다 · 끝에서 멈췄습니다",
     "label": "컷 1 · 몸 전체 · 옮기기",
     "ring": [],
-    "one": "20x54:a1aec716",
-    "zoomed": "60x162:22432696"
+    "one": "20x55:d2146106",
+    "zoomed": "60x165:a5c05da6"
   },
   "motion-root-end": {
     "keys": {
       "c1": {
         "pose": {
-          "root.y": 0.007666666666666666,
+          "root.y": 2,
           "leg_l_lo.bend": 150,
           "arm_l_up.x": 0.03,
           "arm_l_up.y": -0.03,
@@ -250,11 +250,11 @@
         "ease": "linear"
       }
     },
-    "problem": "",
+    "problem": "몸 전체 바닥에서 띄우기는 0–2칸입니다 · 끝에서 멈췄습니다",
     "label": "컷 1 · 몸 전체 · 옮기기",
     "ring": [],
-    "one": "21x54:f894c072",
-    "zoomed": "63x162:4c8a69ca"
+    "one": "21x55:d819ba12",
+    "zoomed": "63x165:1dc91112"
   },
   "plain-open": {
     "keys": {
@@ -350,8 +350,26 @@
         "pose": {
           "leg_l_lo.bend": 57,
           "root.x": 0.216,
-          "root.y": 0.0019166666666666666,
+          "root.y": 2,
           "root.z": 0.181
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "몸 전체 바닥에서 띄우기는 0–2칸입니다 · 끝에서 멈췄습니다",
+    "label": "컷 1 · 몸 전체 · 옮기기",
+    "ring": [],
+    "one": "20x55:c413ce62",
+    "zoomed": "60x165:6fefa8ea"
+  },
+  "floor-root-down": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "leg_l_lo.bend": 57,
+          "root.x": 0.207,
+          "root.y": 0.672,
+          "root.z": 0.183
         },
         "ease": "linear"
       }
@@ -359,7 +377,7 @@
     "problem": "",
     "label": "컷 1 · 몸 전체 · 옮기기",
     "ring": [],
-    "one": "20x54:6cbac572",
-    "zoomed": "60x162:a8b849ba"
+    "one": "20x54:9d18e27f",
+    "zoomed": "60x162:7a407ee3"
   }
 }

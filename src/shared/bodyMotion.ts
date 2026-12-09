@@ -1,5 +1,5 @@
 import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
-import { clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
+import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 
@@ -120,6 +120,31 @@ export function wheelSpin(wheel: Wheel, radii: Map<string, number>, distance: nu
   return radius ? distance / radius * 180 / Math.PI : 0
 }
 
+/** Picture cells per 키 unit of root height: a rootYCells motion keeps root.y in cells (see `motionPose`). */
+export function rootCellsPerUnit(fit: MannequinFit): number {
+  return fit.scale * Math.cos(fit.view.elevation * Math.PI / 180)
+}
+
+/**
+ * A pose moved by the 3D handles, with root.y back in a rootYCells key's cells. The handles work on the pose
+ * `motionPose` shows (root.y in 키 units). `shown` is root.y as shown when the drag began and `kept` as the key keeps
+ * it: an unmoved height keeps the key's own value, a moved one turns into cells once and stays in the key's 0–2 cells.
+ */
+export function keyRootY(pose: MannequinPose, shown: number | undefined, kept: number | undefined, cellsPerUnit: number): { pose: MannequinPose; stopped: boolean } {
+  const y = pose['root.y']
+  const out = { ...pose }
+  if (y === shown) {
+    if (kept === undefined) delete out['root.y']
+    else out['root.y'] = kept
+    return { pose: out, stopped: false }
+  }
+  if (y === undefined) return { pose: out, stopped: false }
+  const cells = Math.round(y * cellsPerUnit * 1000) / 1000
+  const [min, max] = ROOT_MOVE.y
+  out['root.y'] = Math.min(max, Math.max(min, cells))
+  return { pose: out, stopped: out['root.y'] !== cells }
+}
+
 /** Add automatic values after interpolation. Rig geometry uses an unspun wheel and attaches its pattern separately. */
 export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, raw = cutPose(motion, index), spin = true): MannequinPose {
   const body = bodyPlanFor(fit)
@@ -127,7 +152,7 @@ export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, 
   if (!motion.waves?.length && !wheels.length && !motion.rootYCells) return raw
   const pose = { ...raw }
   if (motion.rootYCells && pose['root.y']) {
-    const pixelsPerUnit = fit.scale * Math.cos(fit.view.elevation * Math.PI / 180)
+    const pixelsPerUnit = rootCellsPerUnit(fit)
     pose['root.y'] = pixelsPerUnit > 1e-8 ? pose['root.y'] / pixelsPerUnit : 0
   }
   if (motion.waves?.length) {

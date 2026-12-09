@@ -4,7 +4,7 @@ import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { shortPose } from '../../src/core/stages/shortShapes'
 import { blankImage } from '../../src/core/png'
-import { motionForBody, motionMatch, motionPose, wheelRadius } from '../../src/shared/bodyMotion'
+import { keyRootY, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
@@ -186,5 +186,34 @@ describe('다리 많은 몸의 기본 걷기 (M12d 설계 9-4)', () => {
     for (const feet of planted) expect(feet.length).toBeGreaterThanOrEqual(3)
     // The two groups: each side's front and back legs with the other side's middle leg.
     expect(planted.map((feet) => feet.join())).toEqual(expect.arrayContaining(['fl_l_foot,hl_l_foot,ml_r_lo', 'fl_r_foot,hl_r_foot,ml_l_lo']))
+  })
+})
+
+// M23 fix: a handle drag on a rootYCells key turns root.y between cells and 키 units once each way.
+describe('keyRootY', () => {
+  const fit = previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 })
+  const perUnit = rootCellsPerUnit(fit)
+  const motion: MotionDoc = {
+    kind: 'motion', name: 't', template: 'humanoid', templateVersion: 1, cuts: [{ id: 'c1', label: '1', ms: 100 }],
+    keys: { c1: { pose: { 'root.y': 1.5, 'leg_l_lo.bend': 30 }, ease: 'linear' } }, loop: false, rootYCells: true, travel: 0, hit: null
+  }
+  const shown = motionPose(fit, motion, 0)
+
+  it('keeps the key\'s height when the drag did not move it', () => {
+    expect(shown['root.y']).toBeCloseTo(1.5 / perUnit)
+    expect(keyRootY({ ...shown, 'leg_l_lo.bend': 60 }, shown['root.y'], 1.5, perUnit)).toEqual({ pose: { 'root.y': 1.5, 'leg_l_lo.bend': 60 }, stopped: false })
+  })
+
+  it('turns a moved height into cells once, within the key\'s 0–2 cells', () => {
+    const up = (by: number) => keyRootY({ ...shown, 'root.y': shown['root.y'] + by }, shown['root.y'], 1.5, perUnit)
+    expect(up(0.2 / perUnit).pose['root.y']).toBeCloseTo(1.7, 3)
+    expect(up(0.2 / perUnit).stopped).toBe(false)
+    expect(up(0.1)).toEqual({ pose: { 'root.y': 2, 'leg_l_lo.bend': 30 }, stopped: true })
+  })
+
+  it('keeps a key with no height without one, and a moved one from the floor in cells', () => {
+    expect(keyRootY({ 'leg_l_lo.bend': 60 }, undefined, undefined, perUnit).pose).toEqual({ 'leg_l_lo.bend': 60 })
+    expect(keyRootY({ 'root.y': 0, 'leg_l_lo.bend': 60 }, undefined, undefined, perUnit).pose).toEqual({ 'root.y': 0, 'leg_l_lo.bend': 60 })
+    expect(keyRootY({ 'root.y': 0.5 / perUnit }, undefined, undefined, perUnit).pose).toEqual({ 'root.y': 0.5 })
   })
 })

@@ -24,9 +24,10 @@ import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 // AIXEL_SNAPSHOT_WRITE=1 writes the record again.
 // Review A-1: the two editors build a drag on different values. The 모형 editor builds on the fit it shows now (its
 // preview, once the drag has moved); the 동작 editor on the pose taken when the drag began, which for a motion with
-// rootYCells is the root height already turned from cells into 키 units. Two steps hold what that gives today:
-// model-ring-outside-edit (an edit saved from outside while the ring is held is put back by the drag's save) and the
-// motion steps' root.y (each drag saves the turned height, so it shrinks). Both are recorded as they are, not as wanted.
+// rootYCells is the root height already turned from cells into 키 units. model-ring-outside-edit holds what that
+// gives today (an edit saved from outside while the ring is held is put back by the drag's save), as it is, not as wanted.
+// M23 fix: a rootYCells key's root.y goes back into cells once when a drag saves (it used to shrink on every drag);
+// the motion-* and floor-root* steps were recorded again after that fix, the plain-* steps hold as before it.
 
 const RECORD = resolve('tests/e2e/mannequinDragRecord.json')
 const ORBIT = { azimuth: 315, elevation: 15 }
@@ -289,6 +290,11 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 60, -20, 8)
         await step(`${prefix}-root`, motionReadOf(id))
       }
+      // Still in 「바닥 동작」 with 몸 전체 옮기기: a short drag down from the 2-cell top lands inside 0–2 cells
+      // (recorded after the M23 fix; before it this motion's height was saved in 키 units over the cells).
+      ;({ fit, posed } = await shownModelOf(floorId))
+      await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 0, 6, 4)
+      await step('floor-root-down', motionReadOf(floorId))
     } finally {
       await app.close()
     }
