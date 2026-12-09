@@ -24,7 +24,8 @@ const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
 const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) })
 
 function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: KindExportFields = {}) {
-  const assetJson: KindAssetJson = { version: 1, kind, palette: { file: null, colors: doc.palette } }
+  // The bundle spec's production palette has 2–256 colours; a picture with fewer goes without one (「자유 색」).
+  const assetJson: KindAssetJson = { version: 1, kind, ...(doc.palette.length >= 2 && doc.palette.length <= 256 && { palette: { file: null, colors: doc.palette } }) }
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
 }
 
