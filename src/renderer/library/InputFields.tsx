@@ -2,7 +2,7 @@ import type { AssetInputChoice, AssetOutputChoice, PictureSet, PictureSetDirecti
 import type { InputVersionRef } from '../../shared/stages'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
-  directions: { id: PictureSetDirection; frames: { durationMs: number }[] }[]
+  directions: { id: PictureSetDirection; frames: { durationMs: number; png?: string | null }[] }[]
 }
 
 export interface DesignSelection {

@@ -54,7 +54,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
 
       // 라이브러리: 3D can be chosen for a character; the import button says why it waits.
       await button('3D').click()
-      await expect(page.locator('.card').filter({ has: page.getByRole('heading', { name: '새 에셋 만들기' }) }).locator('.why-slot')).toHaveText('GLB 파일을 골라 주세요.')
+      await expect(page.locator('.new-asset-actions .why-slot')).toHaveText('GLB 파일을 골라 주세요.')
       await expect(page.getByText('3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.')).toBeVisible()
 
       await button('블록 캐릭터').click()
@@ -68,7 +68,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('h1')).toHaveText('01 모델 · 손질 화면')
       await expect(page.locator('.sc-props h2')).toHaveText('01 모델 · 모델')
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
-      await expect(page.locator('.sc-view-label')).toHaveText('자유 보기 · 저장 안 함')
+      await expect(page.locator('.sc-view-label')).toHaveText('자유 보기 · 보기만 바뀜')
       // U6: the imported model is not asked for again; the generator place says it is not used.
       await expect(page.getByText('GLB 파일을 가져와 주세요.')).toHaveCount(0)
       await expect(page.getByText('가져온 GLB 모형을 쓰는 중 · 바꾸려면 「GLB 바꾸기」로 다시 가져옵니다. 모델 생성기는 쓰지 않습니다.')).toBeVisible()
@@ -507,13 +507,15 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       const previousPlayer = comparedPlayers.first()
       await previousPlayer.getByRole('button', { name: '서', exact: true }).click()
       await expect(previousPlayer.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
+      const previousPng = (await previousPlayer.locator('.pic img').getAttribute('src'))!
       const makeButton = '이 그림으로 픽셀 캐릭터 만들기'
       await expect(comparedPlayers.last().getByRole('button', { name: makeButton })).toBeEnabled()
       await previousPlayer.getByRole('button', { name: makeButton }).click()
-      await expect(page.locator('#new-design-source option:checked')).toHaveText('블록 캐릭터 · v1')
-      await expect(page.getByText('시작 그림 · w')).toBeVisible()
-      await page.getByLabel('요청 글', { exact: true }).fill('이전 렌더 판을 옮긴 블록 캐릭터')
-      await page.getByLabel(/^이름/).fill('이전 판 픽셀 블록')
+      await expect(page.locator('.new-more')).toHaveJSProperty('open', false)
+      await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', previousPng)
+      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · v1 · 서 · 컷 1')
+      await expect(page.getByLabel('요청 글', { exact: true })).toHaveValue('')
+      await expect(button('에셋 만들기')).toBeEnabled()
       await button('에셋 만들기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
       await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 v1 · w · 1번째 컷', { timeout: 15_000 })

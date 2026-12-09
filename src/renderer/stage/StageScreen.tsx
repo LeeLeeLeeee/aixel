@@ -20,11 +20,11 @@ import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type M
 import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
-import type { PictureSetFields } from '../library/InputFields'
-import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY } from '../../shared/sceneEditor'
+import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY, type SceneSetView } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
 import { ScenePlayer } from '../scene/ScenePlayer'
 import { SceneRenderCard } from '../scene/SceneRenderCard'
+import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
@@ -66,7 +66,7 @@ export interface StageScreenProps {
   onTodo: (todo: CharacterTodo) => void
   onLibrary: () => void
   /** Starts a character from the cut being viewed in a confirmed 04 render. */
-  onCreateFromRender: (source: { version: InputVersionRef; set: PictureSetFields; cut: SceneCutKey }) => void
+  onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string, method: string, note?: string) => void
@@ -847,6 +847,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  const startDefaultRender = async (): Promise<void> => {
+    if (!stage.draft || p.busy || going || sending.current) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      const result = await renderWithDefaults(target, stage.draft.documentHash)
+      p.onStage(result.stageId, result.message)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
@@ -1142,7 +1154,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => stage.def.id === SCENE_STAGES.render ? {
         why,
         secondary,
-        onMake: (set: PictureSetFields, cut: SceneCutKey) => {
+        onMake: (set: SceneSetView, cut: SceneCutKey) => {
           if (version) p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: version.version, hash: version.documentHash }, set, cut })
         }
       } : undefined
@@ -1387,11 +1399,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <NextAction title={justTaken ? '작업본에 넣었습니다' : scene && !latest ? '기본값 그대로 확정해도 됩니다' : '확정할 차례입니다'}
           text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmText : '바꿀 것이 있으면 손질 화면에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmText}`}>
           <div className="todo-next-buttons">
-            {onEditor ? <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>
+            {onEditor ? <button type="button" className="btn" disabled={p.busy || editWhy !== null} onClick={onEditor}>
               {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
             </button> : null}
             <button type="button" className="btn-primary" disabled={p.busy || going} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
           </div>
+          {scene && stage.def.id === SCENE_STAGES.model && !latest ? (
+            <div className="todo-next-buttons">
+              <button type="button" className="btn" disabled={p.busy || going} onClick={() => void startDefaultRender()}>기본값으로 렌더까지</button>
+            </div>
+          ) : null}
           {aiJoints ? (
             <>
               <div className="todo-next-buttons">

@@ -1,3 +1,4 @@
+:root { color-scheme: dark; }
 * {
   box-sizing: border-box;
 }
@@ -326,12 +327,38 @@ h1 {
 .lib-side {
   flex: none;
   width: 384px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid #262626;
+}
+.lib-side-scroll {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   /* The scroll bar's room is kept from the start: cards that load late (자세와 동작, 몸 틀) would otherwise bring the
      bar in, narrow every card and move the buttons below them (M11d-2: 「지우기」 of 라이브러리 정리). */
-  scrollbar-gutter: stable;
-  padding: 20px 24px;
-  border-left: 1px solid #262626;
+  padding: 20px 24px 12px;
+}
+.lib-side-scroll, .new-asset-actions { scrollbar-gutter: stable; }
+.new-asset-actions {
+  flex: none;
+  overflow: hidden;
+  padding: 0 24px 20px;
+}
+.new-asset-actions .btn-primary { align-self: flex-start; }
+.new-design-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #d4d4d4;
+  overflow-wrap: anywhere;
+}
+.new-design-preview img {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 .lib-filters {
   display: flex;
@@ -426,9 +453,6 @@ input.step-chips-type {
 }
 .lib-state .chip {
   margin-bottom: 4px;
-}
-.lib-side .run-actions {
-  margin-top: 14px;
 }
 .lib-side .hint {
   margin-top: 6px;

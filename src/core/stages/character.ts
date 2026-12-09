@@ -17,6 +17,7 @@ import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
 import { assetBodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
+import { SCENE_STAGES } from '../../shared/scene'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -282,7 +283,8 @@ export function withSize(defaults: StageDefaults, size: CharacterSize | null): S
 export async function createCharacter(root: string, input: CharacterRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {
   const name = input.name.trim()
   const request = input.request.trim()
-  if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  const startsFromRender = input.assetInputs?.some(({ slot, version, pick }) => slot === 'design' && version.stageId === SCENE_STAGES.render && !!pick)
+  if (!name || (!request && !startsFromRender)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }

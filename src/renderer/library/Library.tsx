@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
@@ -21,7 +21,7 @@ import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount } from '../useFocus'
-import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
+import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 
 const THUMB = { width: 112, height: 72 }
@@ -164,10 +164,11 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
-            }} />
-            <ExportCard key={library.root} library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
-            <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
-            <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
+            }}>
+              <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+              <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
+              <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
+            </NewAsset>
           </aside>
         ) : null}
       </div>
@@ -378,8 +379,8 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
-  root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void; initialDesign?: DesignSelection
+function NewAsset({ root, bodies, characters, onMade, initialDesign, children }: {
+  root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void; initialDesign?: DesignSelection; children: ReactNode
 }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
@@ -391,8 +392,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
   const [design, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
-  // 「더 정하기」 opens by itself when the form came with a starting picture (렌더에서 픽셀 캐릭터), to show its cuts.
-  const [more, setMore] = useState(!!initialDesign)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
@@ -441,7 +440,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
   // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
   const modelable = partRig !== '' && body.value !== 'custom'
   const withModel = mannequin && modelable
-  const madeName = name.trim() || nameFromRequest(request)
+  const renderDesign = kind === 'character' && method === '픽셀' && design?.choice.version.stageId === SCENE_STAGES.render ? design : null
+  const renderCut = renderDesign?.choice.pick?.design
+  const renderPng = renderCut && renderDesign?.set.directions.find(({ id }) => id === renderCut.direction)?.frames[renderCut.frame]?.png
+  const defaultName = nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
+  const madeName = name.trim() || defaultName
   const typed = sizeFrom(size)
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen) : null
   const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
@@ -468,14 +471,14 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
     return reason ? [`${DIRECTION_SET_LABELS[set]}${wordJosa(DIRECTION_SET_LABELS[set], '은', '는')} 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
   const moreWords = [
-    name.trim() ? `이름 ${name.trim()}` : '이름은 요청 글에서',
+    name.trim() || renderCut ? `이름 ${madeName}` : '이름은 요청 글에서',
     chosen ? `${chosen.gameId} 프로필` : '프로필 없음',
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(checkDefaults?.length ? [`검사 ${checkDefaults.length}개 꺼 둠`] : [])
   ].join(' · ')
-  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
 
   const make = async (): Promise<void> => {
@@ -529,9 +532,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
     }
   }
 
-  return (
+  const fields = (
     <section className="card">
       <h2>새 에셋 만들기</h2>
+      {renderDesign && renderCut && renderPng ? (
+        <div className="new-design-preview">
+          <img src={renderPng} alt="고른 렌더 그림" />
+          <span>{renderDesign.choice.name} · v{renderDesign.choice.version.version} · {DIRECTION_WORDS[renderCut.direction]} · 컷 {renderCut.frame + 1}</span>
+        </div>
+      ) : null}
       <div className="field-label">종류</div>
       <div className="pill-row">
         {KIND_CARDS.map((card) => (
@@ -570,28 +579,33 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
           <button type="button" className="btn" onClick={() => void window.aixelScene.chooseGlb().then((path) => { if (path) { setGlb(path); setError(null) } })}>GLB 파일 고르기</button>
         </div>
         <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
-        <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
-        <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
-          {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
-          <option value="">고르지 않음</option>
-        </select>
-        <label className="field-label" htmlFor="new-3d-view">시점</label>
-        <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
-          onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
-          {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
-        </select>
-        <p className="hint">{chosen ? `${chosen.gameId}의 시점(${VIEW_WORDS[openedView]})으로 렌더 카메라를 엽니다.` : '프로필이 없으니 시점을 직접 고릅니다.'}</p>
-        <label className="field-label" htmlFor="new-3d-count">방향 수</label>
-        <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
-          onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
-          {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
-        </select>
-        <p className="hint">{openedView === 'side' ? '옆모습은 오른쪽을 보는 한 방향만 그립니다.' : '게임의 탑다운·쿼터뷰 등록은 4방향을 씁니다. 8방향은 라이브러리 결과로 보관할 수 있습니다.'}</p>
-        <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
-        <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
-          {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
-        </select>
-        <p className="hint">{openedSet.length < 2 ? '한 방향이라 그 방향이 기준입니다.' : '다른 에셋의 시작할 그림으로 고를 정지 그림의 방향입니다.'}</p>
+        <details className="new-more">
+          <summary>더 정하기 <span className="hint">{chosen ? `${chosen.gameId} 프로필` : '프로필 없음'} · {VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
+          <div className="kind-fields">
+            <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
+            <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
+              {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
+              <option value="">고르지 않음</option>
+            </select>
+            <label className="field-label" htmlFor="new-3d-view">시점</label>
+            <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
+              onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
+              {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
+            </select>
+            <p className="hint">{chosen ? `${chosen.gameId}의 시점(${VIEW_WORDS[openedView]})으로 렌더 카메라를 엽니다.` : '프로필이 없으니 시점을 직접 고릅니다.'}</p>
+            <label className="field-label" htmlFor="new-3d-count">방향 수</label>
+            <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
+              onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
+              {openedView === 'side' ? <option value="1">한 방향</option> : <><option value="4">4방향</option><option value="8">8방향</option></>}
+            </select>
+            <p className="hint">{openedView === 'side' ? '옆모습은 오른쪽을 보는 한 방향만 그립니다.' : '게임의 탑다운·쿼터뷰 등록은 4방향을 씁니다. 8방향은 라이브러리 결과로 보관할 수 있습니다.'}</p>
+            <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
+            <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
+              {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
+            </select>
+            <p className="hint">{openedSet.length < 2 ? '한 방향이라 그 방향이 기준입니다.' : '다른 에셋의 시작할 그림으로 고를 정지 그림의 방향입니다.'}</p>
+          </div>
+        </details>
       </div> : importing ? <div className="kind-fields">
         <label>이름 (비우면 파일이나 폴더 이름)
           <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
@@ -607,7 +621,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
       <label className="field-label" htmlFor="new-request">
         요청 글
       </label>
-      <textarea id="new-request" className="input textarea" placeholder="무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병" value={request} onChange={(e) => setRequest(e.target.value)} />
+      <textarea id="new-request" className="input textarea" placeholder={renderCut ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병'} value={request} onChange={(e) => setRequest(e.target.value)} />
       {kind === 'character' ? (
         <>
           <label className="field-label" htmlFor="new-part-rig">몸 틀</label>
@@ -632,16 +646,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
         : kind !== 'character' ? (
         <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} />
       ) : null}
-      {/* 사용성 14: what has a default goes under one line that says the defaults, so 「에셋 만들기」 shows without scrolling. */}
-      <details className="new-more" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+      <details className="new-more">
         <summary>더 정하기 <span className="hint">{moreWords}</span></summary>
       <label className="field-label" htmlFor="new-name">
-        이름 (비우면 요청 글에서 지음)
+        이름 (비우면 {renderCut ? '자동으로 지음' : '요청 글에서 지음'})
       </label>
       <input
         id="new-name"
         className="input"
-        placeholder={request.trim() ? `비우면 「${nameFromRequest(request)}」으로 지음` : '예: 고블린 정찰병'}
+        placeholder={defaultName ? `비우면 「${defaultName}」으로 지음` : '예: 고블린 정찰병'}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -698,12 +711,22 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
       </details>
       {!design ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}
-      <div className="run-actions">
-        <button type="button" className="btn-primary" disabled={why !== null} onClick={() => void make()}>
-          {modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
-        </button>
-      </div>
-      <p className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
     </section>
+  )
+  return (
+    <>
+      <div className="lib-side-scroll">
+        {fields}
+        {children}
+      </div>
+      <div className="new-asset-actions">
+        <div className="card">
+          <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
+            {modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
+          </button>
+          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
+        </div>
+      </div>
+    </>
   )
 }
