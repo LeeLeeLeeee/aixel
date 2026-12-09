@@ -4,7 +4,8 @@ import { initialFit } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, setPixel } from '../../src/core/png'
 import { cutPose, defaultMotions, libraryDocProblem, motionLength } from '../../src/shared/mannequinMotion'
 import {
-  basisOf, clampValue, defaultValues, followsValues, matchedParts, MOTION_TEMPLATES, remadeMotion, templateById, templateMotion, templatesFor
+  basisOf, clampValue, defaultValues, followsValues, matchedParts, MOTION_TEMPLATES, remadeMotion, TEMPLATE_VERSION, templateById, templateMotion,
+  templatesFor
 } from '../../src/shared/motionTemplates'
 
 const DEFAULT_BASIS = { humanoid: { leg: 0.48, scale: 48 }, quadruped: { leg: 0.55, scale: 48 } }
@@ -31,7 +32,7 @@ describe('동작 틀 (M11d-2)', () => {
     for (const template of MOTION_TEMPLATES) {
       const doc = templateMotion(template, defaultValues(template), DEFAULT_BASIS[template.plan as 'humanoid'])
       expect(libraryDocProblem(doc)).toBeNull()
-      expect(doc.from).toEqual({ template: template.id, version: 1, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
+      expect(doc.from).toEqual({ template: template.id, version: TEMPLATE_VERSION, values: defaultValues(template), basis: DEFAULT_BASIS[template.plan as 'humanoid'] })
       // A library document keeps `from` as written.
       expect(parseLibraryDoc(JSON.parse(JSON.stringify(doc)), '시험')).toEqual(doc)
     }
@@ -92,7 +93,7 @@ describe('동작 틀 (M11d-2)', () => {
     expect(basisOf(fit)).toEqual({ leg: 0.4, scale: fit.scale })
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
-    expect(matchedParts(doc, fit)).toEqual({ match: 10, total: 10 })
+    expect(matchedParts(doc, fit)).toEqual({ match: 11, total: 11 })
     expect(matchedParts(doc, { template: 'quadruped', templateVersion: 1 }).match).toBe(0)
   })
 })

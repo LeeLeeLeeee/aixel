@@ -16,7 +16,7 @@ import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKind
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
-import { assetBodyPlan, characterPlanProblem } from '../../shared/bodyPlan'
+import { assetBodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -120,20 +120,56 @@ export async function addDirections(target: StageAssetTarget, set: DirectionSetN
   await saveAssetMeta(asset)
 }
 
-/** Why the asset cannot take the 모형 stage now, or null (M10a: a biped or quadruped pixel character without it). */
+/** Why the asset cannot take the 모형 stage now, or null (M10a: a biped or quadruped pixel character without it; M12c: one without a part rig too). */
 export function mannequinProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 모형 단계를 넣습니다'
   if (meta.mannequin) return '이미 모형 단계가 있습니다'
-  if (!assetBodyPlan(meta)) return meta.partRig === 'custom' ? '몸 틀을 고르지 않은 직접 구성 리그는 모형 틀이 없습니다' : '부위로 움직이는 캐릭터만 모형 단계를 넣습니다'
+  if (meta.partRig && !assetBodyPlan(meta)) return '몸 틀을 고르지 않은 직접 구성 리그는 모형 틀이 없습니다'
   return null
 }
 
-/** 「모형 단계 더하기」: the 모형 stage joins after 04. 05 and 06 stay as they are (M10c fills them from the model). */
-export async function addMannequin(target: StageAssetTarget): Promise<void> {
+/**
+ * 「모형 단계 더하기」: the 모형 stage joins after 04. 05 and 06 stay as they are (M10c fills them from the model).
+ * M12c: a character without a part rig names the body plan here (`body`); it goes to `meta.bodyPlan` and nothing else
+ * changes, so 04, its motions and its export stay as they are.
+ */
+export async function addMannequin(target: StageAssetTarget, body?: { id: string; version: number }): Promise<void> {
   const asset = await stageAsset(target)
   const problem = mannequinProblem(asset.meta)
   if (problem) throw new Error(problem)
+  if (!asset.meta.partRig) {
+    if (!body) throw new Error('모형의 몸 구조를 골라 주세요')
+    const why = modelPlanProblem(body)
+    if (why) throw new Error(why)
+    asset.meta.bodyPlan = { id: body.id, version: body.version }
+  } else if (body) throw new Error('부위 리그가 있는 캐릭터는 리그의 몸 구조로 모형을 만듭니다')
   asset.meta.mannequin = true
+  await saveAssetMeta(asset)
+}
+
+/** M12c: why the asset cannot take a part rig (05, 06) now, or null: a pixel character without one whose 모형 named its body. */
+export function partRigProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
+  if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 부위 리그를 넣습니다'
+  if (meta.partRig) return '이미 부위 리그가 있습니다'
+  if (!meta.mannequin || !meta.bodyPlan) return '모형 단계에서 몸 구조를 먼저 고르면 부위 리그를 더할 수 있습니다'
+  return null
+}
+
+/**
+ * 「부위 리그 더하기」 (M12c): 05 and 06 join after the 모형, on the 모형's body as a new character takes it (사람형 두발,
+ * 네발, else 직접 구성 with the plan). The motions drawn from 04 keep 04 (each motion reads the source of its own plan
+ * kind); new motions are built from 06, and the bundle goes out from 04 until the first 06 is confirmed (`bundleStage`).
+ */
+export async function addPartRig(target: StageAssetTarget): Promise<void> {
+  const asset = await stageAsset(target)
+  const problem = partRigProblem(asset.meta)
+  if (problem) throw new Error(problem)
+  const plan = asset.meta.bodyPlan
+  if (!plan) throw new Error('모형 단계에서 몸 구조를 먼저 골라 주세요')
+  const rig = rigForPlan(plan.id)
+  asset.meta.partRig = rig
+  asset.meta.partRigAdded = true
+  if (rig !== 'custom') delete asset.meta.bodyPlan
   await saveAssetMeta(asset)
 }
 

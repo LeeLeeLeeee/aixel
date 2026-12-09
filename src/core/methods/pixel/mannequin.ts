@@ -11,8 +11,8 @@ import {
   ELEVATION_RANGE, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
-import { opaqueBox } from '../../../shared/mannequinHandles'
-import { fitToBox, guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
+import { fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
+import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
 import { BODY_KINDS, renderFrame } from './render'
@@ -170,8 +170,8 @@ export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: Mannequ
   const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
   if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
   const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: {}, view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
-  const box = opaqueBox(picture)
-  return box ? { ...fit, ...fitToBox(fit, box) } : fit
+  const placed = fitToPicture(fit, picture)
+  return placed ? { ...fit, ...placed } : fit
 }
 
 export interface MannequinCheck {

@@ -2,7 +2,9 @@
  * M11a 같은 결과 시험: moving the two built-in templates into body-plan documents must preserve the model output.
  * All 440 cases matched the pre-move code (main 9d0d8fd) on main a9fe848. The fixture was regenerated from a9fe848
  * with motion and cut notes compared by count so that changes to their display text do not affect the hashes.
- * `AIXEL_WRITE_BASELINE=1` rewrites the fixture (only when the result is meant to change).
+ * `AIXEL_WRITE_BASELINE=1` rewrites the fixture (only when the result is meant to change). M12b rewrote it for the
+ * new default walks (worked out from foot paths), the drawn-leg scale of model motions and the new 손 흔들어 인사: only
+ * the default-motion list and the walk plans changed, and the wave's plans were added.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'

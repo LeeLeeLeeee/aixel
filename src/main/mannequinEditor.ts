@@ -11,6 +11,7 @@ import { guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../
 import { encodePng } from '../core/png'
 import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
+import { directionDefaults } from '../core/stages/character'
 import { notifyStageChanged } from './stages'
 import { copyPlanForCharacter, planView, takeNewerPlan } from '../core/bodyPlanCharacter'
 
@@ -40,6 +41,9 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   const undoId = draft.history.done.at(-1) ?? null
   const last = undoId ? await stage.readEdit(undoId) : null
   const gameId = stage.asset.meta.profile?.gameId
+  // M12c: a quarter or top-down game picks the height angle on the 모형 before the character has its direction set.
+  const { camera } = await directionDefaults(stage.asset)
+  const directionSet = stage.asset.meta.directionSet ?? (camera === 'quarter' || camera === 'top-down' ? camera : null)
   return {
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
@@ -47,8 +51,9 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
-    directionSet: stage.asset.meta.directionSet ?? null,
-    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(stage.asset.meta.directionSet ?? 'quarter', undefined).elevation,
+    directionSet,
+    partRig: !!stage.asset.meta.partRig,
+    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? 'quarter', undefined).elevation,
     plan: await planView(stage.asset, fit)
   }
 }

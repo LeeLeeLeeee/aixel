@@ -24,6 +24,7 @@ import { ScenePlayer } from '../scene/ScenePlayer'
 import { SceneRenderCard } from '../scene/SceneRenderCard'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
@@ -1258,7 +1259,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === exportStage) && p.graph.mannequinAddable ? (
-          <AddMannequin root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+          <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        ) : null}
+        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === MANNEQUIN_STAGE) && p.graph.partRigAddable ? (
+          <AddPartRig root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -1424,7 +1428,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {stage.def.id === MANNEQUIN_STAGE && sameAsLatest ? (
             <section className="card">
-              <ModelNextActions parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
+              <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
                 onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
@@ -1499,20 +1503,79 @@ function AddDirections(p: {
   )
 }
 
-/** 「모형 단계 더하기」: puts the 모형 stage after 04 for a biped or quadruped part rig. */
-function AddMannequin(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+/** A body the 모형 of a character without a part rig may take: the app's plans and the library's confirmed ones. */
+interface ModelBody { value: string; label: string; plan: { id: string; version: number } }
+
+function modelBodies(items: BodyPlanItem[]): ModelBody[] {
+  return items.flatMap((item) => item.version !== null && item.confirmed ? [{
+    value: `${item.id}@${item.version}`, plan: { id: item.id, version: item.version },
+    label: item.builtIn ? item.confirmed.label : `${item.confirmed.label} v${item.version} (라이브러리)`
+  }] : [])
+}
+
+/**
+ * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here (M12c);
+ * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
+ */
+function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
+  const [bodies, setBodies] = useState<ModelBody[] | null>(null)
+  const [chosen, setChosen] = useState('')
+  const [readWhy, setReadWhy] = useState<string | null>(null)
+  useEffect(() => {
+    if (!p.needsBody) return
+    let active = true
+    void window.aixelMannequinLibrary.bodies(p.root).then((r) => {
+      if (!active) return
+      if (!r.ok) return setReadWhy(`몸 틀을 읽지 못했습니다: ${r.error}`)
+      const list = modelBodies(r.value.items)
+      setBodies(list)
+      setChosen((now) => now || (list.find(({ plan }) => plan.id === 'humanoid') ?? list[0])?.value || '')
+    })
+    return () => { active = false }
+  }, [p.root, p.needsBody])
+  const body = bodies?.find(({ value }) => value === chosen) ?? null
   const add = async (): Promise<void> => {
+    if (p.needsBody && !body) return
     setAdding(true)
-    const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId })
+    const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId }, body?.plan)
     setAdding(false)
     if (!r.ok) return p.setMessage(`모형 단계를 더하지 못했습니다: ${r.error}`)
-    p.setMessage('모형 단계를 더했습니다. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.')
+    p.setMessage(`모형 단계를 더했습니다${body ? ` (몸 구조 ${body.label})` : ''}. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.`)
     p.onAdded()
   }
   return (
     <span className="hint">
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>모형 단계 더하기</button>
+      {p.needsBody ? (
+        <label>
+          몸 구조{' '}
+          <select value={chosen} disabled={adding || !bodies} aria-label="모형 몸 구조" onChange={(e) => setChosen(e.target.value)}>
+            {bodies ? null : <option value="">{readWhy ? '읽지 못함' : '읽는 중'}</option>}
+            {(bodies ?? []).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>{' '}
+        </label>
+      ) : null}
+      <button type="button" className="btn btn-sm" disabled={adding || (p.needsBody && !body)} onClick={() => void add()}>모형 단계 더하기</button>
+      {adding ? ' 더하는 중…' : null}
+      {readWhy ? ` ${readWhy}` : null}
+    </span>
+  )
+}
+
+/** 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. */
+function AddPartRig(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+  const [adding, setAdding] = useState(false)
+  const add = async (): Promise<void> => {
+    setAdding(true)
+    const r = await window.aixelStages.addPartRig({ root: p.root, assetId: p.assetId })
+    setAdding(false)
+    if (!r.ok) return p.setMessage(`부위 리그를 더하지 못했습니다: ${r.error}`)
+    p.setMessage('부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
+    p.onAdded()
+  }
+  return (
+    <span className="hint">
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>부위 리그 더하기</button>
       {adding ? ' 더하는 중…' : null}
     </span>
   )
