@@ -16,7 +16,9 @@ import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
-import { openStage, saveStageArtifacts } from '../../src/core/stages/state'
+import { listCharacterTodos } from '../../src/core/stages/characterTodos'
+import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -119,6 +121,56 @@ describe('rig AI tools', () => {
   it('says rig_pose needs the rig build when the app has not given one', async () => {
     const { stage, ctx } = await toolSetup('motion-walk')
     await expect(callTool(ctx, 'rig_pose', { baseHash: await hashOf(stage), reason: '자세', cuts: [{ frameId: 'f1', before: null, after: { rot: { neck: 10 } } }] })).rejects.toThrow()
+  })
+})
+
+describe('rig motion checks', () => {
+  it('reuses required checks with only the outline findings removed, for the motion and its to-do rows', async () => {
+    const { lib, assetId, stage: base } = await rigAsset('06-parts', 'biped')
+    const { document } = await base.commitVersion('human')
+    const assetTarget = { root: lib.root, assetId }
+    const { stageId } = await createMotion(assetTarget, { name: '걷기', description: '한 걸음 걷습니다.', frameCount: 1, loop: false })
+    const target = { ...assetTarget, stageId }
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+    const { source } = await readMotion(stage)
+    const hash = documentHash(document)
+    await stage.createDraft(document, 'tool:test', { inputs: [source], startedFrom: source })
+    await recordMotionReview(stage, hash, source, 'claude', '그림을 검토했습니다.', [{ top: 0, bottom: 5, areaPercent: 100 }])
+    const cell = { frameId: 'f1', x: 1, y: 0, partId: 'torso' }
+    const placement = { rule: 'placement', text: '몸통이 계획과 어긋납니다.', cell }
+    const notice = { rule: 'mass', text: '무게 중심을 봐 주세요.', notice: true }
+    const outline = [{ text: '외곽선 지적', rule: 'outline' }, { text: '외곽선 칸 지적', cell }]
+    const legacyOutline = '1번: 외곽선 기준 위치(붙은 부위 이음매에 선) 1곳 — 칸(x,y): (1,0)'
+    const legacyBlock = '1번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.'
+    const saved = [...outline, placement, notice, legacyOutline, legacyBlock]
+    const requiredFile = join(stage.dir, 'rig-checks', `v${source.version}-${hash}.json`)
+    await recordRigMotionChecks(stage, document, source, [])
+    await writeFile(requiredFile, JSON.stringify(saved))
+    expect((await openMotion(target)).rigFailures).toHaveLength(saved.length)
+
+    await setOutline(assetTarget, false)
+    const optionalStage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+    const optional = await openMotion(target)
+    expect(optional.rigFailures).toEqual([placement, notice, { text: legacyBlock }])
+    expect(optional.canConfirm).toBe(false)
+    expect((await listCharacterTodos(assetTarget)).rows.filter((row) => row.stageId === stageId)
+      .map(({ problem, status }) => ({ problem, status }))).toEqual([
+      { problem: placement.text, status: 'block' },
+      { problem: notice.text, status: 'notice' },
+      { problem: legacyBlock, status: 'block' }
+    ])
+    expect(JSON.parse(await readFile(requiredFile, 'utf8'))).toEqual(saved)
+    expect(await readRigMotionChecks(optionalStage, { ...document, frames: [{ ...document.frames[0], durationMs: 200 }] }, source)).toBeUndefined()
+    expect(await readRigMotionChecks(optionalStage, document, { ...source, version: 2 })).toBeUndefined()
+
+    await recordRigMotionChecks(stage, document, source, outline)
+    expect(await openMotion(target)).toMatchObject({ rigFailures: [], canConfirm: true })
+    await recordRigMotionChecks(optionalStage, document, source, [notice])
+    expect((await openMotion(target)).rigFailures).toEqual([notice])
+    await setOutline(assetTarget, true)
+    expect(await openMotion(target)).toMatchObject({ rigFailures: outline, canConfirm: false })
+    await setOutline(assetTarget, false)
+    expect((await confirmMotion(target, hash)).version).toBe(1)
   })
 })
 

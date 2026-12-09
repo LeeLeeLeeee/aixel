@@ -342,17 +342,26 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
 
 const reviewKey = (hash: string, source: InputRef): string => `v${source.version}-${hash}`
 
-function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): string {
+function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, outline = outlineRule(stage.asset.meta) !== null): string {
   // Earlier takes are kept as hidden reference layers when a result is accepted.
   const body = { ...document, layers: document.layers.filter((layer) => layer.kind !== 'reference') }
-  const mode = outlineRule(stage.asset.meta) === null ? '-no-outline' : ''
+  const mode = outline ? '' : '-no-outline'
   return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}${mode}.json`)
 }
 
 export async function readRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): Promise<RigMotionIssue[] | undefined> {
-  const file = rigCheckPath(stage, document, source)
-  if (!await exists(file)) return undefined
-  return (await readJson(file) as (RigMotionIssue | string)[]).map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+  const outline = outlineRule(stage.asset.meta) !== null
+  let file = rigCheckPath(stage, document, source, outline)
+  if (!await exists(file)) {
+    if (outline) return undefined
+    file = rigCheckPath(stage, document, source, true)
+    if (!await exists(file)) return undefined
+  }
+  const saved = await readJson(file) as (RigMotionIssue | string)[]
+  const issues = saved.map((issue) => typeof issue === 'string' ? { text: issue } : issue)
+  if (outline) return issues
+  // Older outline results had just a cell or the Python report's text, before checks carried a rule.
+  return issues.filter(({ rule, cell, text }) => rule ? rule !== 'outline' : !cell && !/^\d+번: 외곽선 기준 /.test(text))
 }
 
 export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[]): Promise<void> {
