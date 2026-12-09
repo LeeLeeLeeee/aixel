@@ -11,6 +11,7 @@ import type { StageDefaults, StageView } from '../../shared/stages'
 import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { wordJosa } from '../../shared/korean'
+import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { DesignInput, type DesignSelection } from './InputFields'
@@ -467,13 +468,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
     const reason = setWhy(set)
     return reason ? [`${DIRECTION_SET_LABELS[set]}${wordJosa(DIRECTION_SET_LABELS[set], '은', '는')} 고를 수 없습니다: ${reason}.`] : []
   }).join(' ') : ''
+  // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
+  const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
     name.trim() ? `이름 ${name.trim()}` : '이름은 요청 글에서',
     chosen ? `${chosen.gameId} 프로필` : '프로필 없음',
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
-    ...(checkDefaults?.length ? [`검사 ${checkDefaults.length}개 꺼 둠`] : [])
+    ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
   const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
@@ -663,7 +666,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
             ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
             : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 픽셀 단계가 고른 시안에서 제안합니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
-      {checkDefaults?.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {checkDefaults.length}개 꺼 둠</p> : null}
+      {defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
       {kind === 'character' ? (
         <div className="kind-fields">
           <label className="field-label" htmlFor="new-directions">방향 세트</label>

@@ -62,8 +62,8 @@ export interface ChecksOff {
   busy: boolean
 }
 
-function ChecksOffLine({ off }: { off: ChecksOff }): React.JSX.Element | null {
-  if (!off.undo && off.rows.length === 0) return null
+/** M20 9: always there, so 「검사 설정」 can be found before any check is turned off. */
+function ChecksOffLine({ off }: { off: ChecksOff }): React.JSX.Element {
   const list = off.rows.length ? `꺼 둔 검사 ${off.rows.length}개 · ${off.rows.map(({ label }) => label).join(', ')}` : ''
   return (
     <div className="checks-off-line">
