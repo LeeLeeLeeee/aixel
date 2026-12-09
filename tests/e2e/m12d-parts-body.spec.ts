@@ -14,6 +14,7 @@ import { StageStore } from '../../src/core/stage'
 import { JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { isBuiltInBodyPlan } from '../../src/shared/bodyPlan'
 
 // M12d 끝난 흐름을 앱에서: 06을 확정한 네발 생쥐의 06 카드에서 「부위로 몸 틀 초안 만들기」를 누르면 가짜 AI가 몸 틀
 // 도구로 초안을 짓고, 카드에 초안 한 줄과 「몸 틀 열기」가 나온다. 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」는 판을
@@ -106,11 +107,12 @@ test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하�
       await app.close()
     }
     const after = await openAsset(await openLibrary(root), assetId)
-    const id = after.meta.bodyPlan?.id
-    expect(after.meta.bodyPlan).toEqual({ id, version: 1 })
+    // 리뷰 중간 1: only the 모형 draft takes the plan; confirming the 모형 names it on the character (unit test D4).
+    expect(after.meta.bodyPlan).toBeUndefined()
     expect(after.meta.mannequin).toBe(true)
     const model = mannequinLayer((await new StageStore<PixelDocument>(after, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
-    expect([model.template, model.templateVersion]).toEqual([id, 1])
+    expect(isBuiltInBodyPlan(model.template)).toBe(false)
+    expect(model.templateVersion).toBe(1)
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
