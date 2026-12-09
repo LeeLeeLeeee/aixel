@@ -62,7 +62,7 @@ export type BodyPlanStructureEdit =
   | { type: 'control'; id: string; label: string; pair: boolean; pose: MannequinPose }
   | { type: 'removeControl'; id: string }
   /** M12d: a part already in the plan turned to reach `way` (its children with it), set on its parent at `attach`, or made deeper. */
-  | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; depth?: number }
+  | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; across?: number; depth?: number }
 
 export interface Edited {
   document: Raw
@@ -473,7 +473,10 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
   const id = writtenId(parts, edit.part)
   const part = parts.find((p) => p.id === id)
   if (!part) throw new Error(`부위가 없습니다: ${edit.part}`)
-  if (edit.way === undefined && edit.attach === undefined && edit.depth === undefined) throw new Error('뻗는 쪽(way), 붙는 자리(attach), 깊이(depth) 중 하나는 적어 주세요')
+  if (edit.way === undefined && edit.attach === undefined && edit.across === undefined && edit.depth === undefined) {
+    throw new Error('뻗는 쪽(way), 붙는 자리(attach, across), 깊이(depth) 중 하나는 적어 주세요')
+  }
+  const before = JSON.stringify(part)
   // A right part of a pair is written as its left twin, mirrored across x: a {x,y,z} for it is mirrored too (the words are per side).
   const mirror = id !== edit.part && typeof edit.way !== 'string' ? -1 : 1
   const values = Object.fromEntries((out.body as Raw[]).map((b) => [String(b.id), Number(b.value)]))
@@ -513,6 +516,14 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
     part.joint = addVec(addVec(joint, scaleVec(along(d as [number, number, number], dot), -1)), scaleVec(parent.tip as Vec3Expr, edit.attach))
     words.push(`붙는 자리 ${round(edit.attach)}`)
   }
+  if (edit.across !== undefined) {
+    // A 좌우 짝's joint nearer the middle or further out (D5: a shoulder off the body could not come in).
+    if (!(edit.across >= 0 && edit.across <= 2)) throw new Error('가로 붙는 자리(across)는 지금 몸 가운데에서 떨어진 거리의 0–2배입니다')
+    const joint = part.joint as Vec3Expr
+    if (Math.abs(exprValue(joint.x, values)) < 1e-9) throw new Error(`${String(part.label)}은 몸 가운데에 붙어 있어 가로로 옮길 수 없습니다`)
+    part.joint = { ...joint, x: scaleExpr(joint.x, edit.across) }
+    words.push(`가로 붙는 자리 ×${round(edit.across)}`)
+  }
   if (edit.depth !== undefined) {
     if (!(edit.depth >= 0.3 && edit.depth <= 3)) throw new Error('깊이는 지금의 0.3–3배입니다')
     const shapes = (part.shapes as Raw[]).map((s) => deeperShape(s, edit.depth!) ?? s)
@@ -522,6 +533,8 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
     for (const p of parts) if (p.parent === id && p.pair === true && part.pair !== true) p.joint = { ...(p.joint as Vec3Expr), x: scaleExpr((p.joint as Vec3Expr).x, edit.depth) }
     words.push(`깊이 ×${round(edit.depth)}`)
   }
+  // D5: a depth of 1 read as 「back to 1」 changed nothing and said nothing.
+  if (JSON.stringify(part) === before) throw new Error('바뀐 것이 없습니다. across와 depth는 지금의 배수라 1은 그대로이고, way와 attach는 지금과 같습니다')
   return { document: out, reason: `부위 놓기: ${String(part.label)}${part.pair === true ? ' (좌우)' : ''} ${words.join(' · ')}` }
 }
 

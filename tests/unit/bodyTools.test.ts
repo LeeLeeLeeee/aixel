@@ -201,6 +201,8 @@ describe('M12d 이어서: 틀 부위 놓기, 실행 한 단계', () => {
     expect((foot.y as { leg: number }).leg).toBeLessThan(0)
     const moved = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'fl_l_up', attach: 0.5 } })
     expect(moved.text).toMatch(/fl_l_up \([^)]*\) 붙는 자리 0\.5/)
+    const inward = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'hl_r_thigh', across: 0.5 } })
+    expect(inward.text).toContain('가로 붙는 자리 ×0.5')
     const deeper = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'spine', depth: 0.7 } })
     expect(deeper.text).toContain('깊이 ×0.7')
 
@@ -209,11 +211,12 @@ describe('M12d 이어서: 틀 부위 놓기, 실행 한 단계', () => {
     for (const edit of [
       { type: 'place', part: 'spine', depth: 5 }, { type: 'place', part: 'fl_l_up', attach: 2 }, { type: 'place', part: 'wing', way: 'up' },
       { type: 'place', part: 'tail_1', depth: 0.5 }, { type: 'place', part: 'spine', attach: 0.5 }, { type: 'place', part: 'tail_1' },
-      { type: 'place', part: 'tail_1', way: { x: 0, y: 0, z: 0 } }
+      { type: 'place', part: 'tail_1', way: { x: 0, y: 0, z: 0 } }, { type: 'place', part: 'spine', depth: 1 },
+      { type: 'place', part: 'tail_1', across: 0.5 }, { type: 'place', part: 'hl_l_thigh', across: 3 }
     ]) await expect(callTool(ctx, 'body_edit', { baseHash: await hash(), edit })).rejects.toThrow('부위를 놓을 수 없습니다')
     expect(await hash()).toBe(before)
 
-    // The run's five changes are one step back to before the run; another run starts its own step.
+    // The run's six changes are one step back to before the run; another run starts its own step.
     const view = await openBodyPlan(lib, id)
     expect(view.undoReason).toBe('AI 실행 묶음: 부위 놓기: 허리 깊이 ×0.7')
     const back = await actBodyPlan(lib, id, { type: 'undo', hash: view.hash })
