@@ -7,13 +7,13 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { MANNEQUIN_STAGE, numberText, type MannequinFit } from '../../src/shared/mannequin'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library): Promise<string> {
@@ -203,6 +203,25 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+
+      // M18c: when that save is refused (the draft changed elsewhere meanwhile), the editor stays and says what was not saved.
+      await button('바닥 기준점').focus()
+      await page.keyboard.down('ArrowRight')
+      const other = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+      const otherDraft = await other.readDraft()
+      const otherFit = mannequinLayer(otherDraft.document)!.layer.mannequin
+      await other.applyEdit({ author: 'human', reason: '다른 곳에서 크기 변경', baseHash: documentHash(otherDraft.document),
+        changes: mannequinChanges(otherDraft.document, [{ path: ['scale'], before: otherFit.scale, after: otherFit.scale + 1 }]) })
+      await button('단계 화면으로').click()
+      await expect(page.getByText('저장하지 못해 이 화면에 남았습니다', { exact: false })).toBeVisible()
+      await shot(page, 'm18c-leave-refused')
+      await page.keyboard.up('ArrowRight')
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.getByText(`저장 못 한 값: 바닥 기준점 ${numberText(moved + 1)}, `, { exact: false })).toBeVisible()
+      await expect(page.getByText('그사이 작업본이 바뀌었습니다', { exact: false })).toBeVisible()
+      // The editor reads the changed draft: the other size stays, the ground point is the saved one.
+      await expect(page.locator('.mq-read').filter({ hasText: '크기' }).locator('output')).toHaveText(`몸 높이 1 = ${numberText(otherFit.scale + 1)}칸`)
+      expect((await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
 
       // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at.
       await button('손질 그림에 맞추기').click()
