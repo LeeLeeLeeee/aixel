@@ -3,7 +3,7 @@
  * angle, number fields, ranges, undo), on a library document: a 자세 모음 (one pose at a time) or a 모형 동작 (one key
  * cut at a time, with the cut strip, key fields, stepped playback and 「PNG로 저장」).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
@@ -22,7 +22,8 @@ import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
 import { OnOff } from '../scene/SceneFields'
-import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import type { Orbit, RingTurn } from './mannequinView'
+import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { StepChips, stepFor, type Step } from '../common/StepChips'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
 import '../editor/editor.css'
@@ -30,9 +31,7 @@ import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 import './poseMotion.css'
 
-const ROOT = 'root'
 const ZOOM_BOX = 200
-const DIRECTION_WORDS: Record<string, string> = { s: '앞', sw: '왼앞', w: '왼옆', nw: '왼뒤', n: '뒤', ne: '오른뒤', e: '오른옆', se: '오른앞' }
 /** M15a: values picked from named steps instead of number fields. */
 const MS_STEPS: Step<number>[] = [80, 90, 100, 120, 150, 200].map((n) => ({ text: String(n), value: n }))
 // 보통 is each default motion's own value (물고기 헤엄 15°, 물결 0.45; 탈것 0.021 키 a cut).
@@ -51,10 +50,6 @@ function controlSteps(k: { min: number; max: number }): Step<number>[] {
 }
 
 const VIEW_PRESETS = [{ label: '옆모습', direction: 'e', elevation: 0 }, { label: '쿼터뷰', direction: 'se', elevation: 30 }, { label: '탑다운', direction: 's', elevation: 50 }] as const
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /** 「왼 위팔 앞으로 들기 0° → 30°」, or how many values changed. */
 function poseWords(ref: BodyPlanRef, before: MannequinPose, after: MannequinPose): string {
@@ -108,16 +103,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const [listPose, setListPose] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [conflict, setConflict] = useState<string | null>(null)
-  const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
   const [msDrag, setMsDrag] = useState<{ id: string; ms: number } | null>(null)
   const grip = useRef<{ id: string; from: number; x: number; ms: number } | null>(null)
   // 「직접 적기」 is for the cut it was opened on.
-  const live = useRef<HTMLCanvasElement>(null)
-  const liveBox = useRef<HTMLDivElement>(null)
   const small = useRef<HTMLCanvasElement>(null)
   const zoomed = useRef<HTMLCanvasElement>(null)
-  const viewer = useRef<MannequinView | null>(null)
-  const turn = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const dragStart = useRef<DragStart | null>(null)
 
   const doc = view?.document ?? null
@@ -287,40 +277,23 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
   }, [])
 
-  useLayoutEffect(() => {
-    const canvas = live.current
-    const box = liveBox.current
-    if (!canvas || !box) return
-    const created = createMannequinView(canvas, {
-      dragStart: () => {
-        const now = latest.current
-        const pid = selectedRef.current === ROOT ? null : selectedRef.current
-        const posed = posedModel(now)
-        const parent = parentFrame(now, posed, now.rest, pid)
-        const world = pid ? posed.world.get(pid) ?? parent : parent
-        dragStart.current = { pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert() }
-      },
-      drag: (standIn, turned) => onDrag(standIn, turned),
-      dragEnd: () => {
-        const start = dragStart.current
-        dragStart.current = null
-        if (start && !lockRef.current) commitRef.current(latest.current.rest)
-      }
-    })
-    viewer.current = created
-    const resize = (): void => {
-      created.resize(box.clientWidth, box.clientHeight)
-      setViewSize({ width: box.clientWidth, height: box.clientHeight })
+  const viewport = useMannequinViewport({
+    dragStart: () => {
+      const now = latest.current
+      const pid = selectedRef.current === ROOT ? null : selectedRef.current
+      const posed = posedModel(now)
+      const parent = parentFrame(now, posed, now.rest, pid)
+      const world = pid ? posed.world.get(pid) ?? parent : parent
+      dragStart.current = { pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert() }
+    },
+    drag: onDrag,
+    dragEnd: () => {
+      const start = dragStart.current
+      dragStart.current = null
+      if (start && !lockRef.current) commitRef.current(latest.current.rest)
     }
-    resize()
-    const observer = new ResizeObserver(resize)
-    observer.observe(box)
-    return () => {
-      observer.disconnect()
-      created.dispose()
-      viewer.current = null
-    }
-  }, [onDrag])
+  })
+  const { viewer, viewSize } = viewport
 
   useEffect(() => viewer.current?.setModel(model, selected === ROOT ? null : selected), [model, selected])
   useEffect(() => viewer.current?.setOrbit(orbit), [orbit])
@@ -337,20 +310,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const guideZoom = Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(frame.width, frame.height))))
   useEffect(() => {
     const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, sampled, frame.width, frame.height, joints, ground)), frame.width, frame.height)
-    for (const [canvas, k] of [[small.current, 1], [zoomed.current, guideZoom]] as const) {
-      if (!canvas) continue
-      canvas.width = frame.width * k
-      canvas.height = frame.height * k
-      const context = canvas.getContext('2d')
-      if (!context) continue
-      const one = document.createElement('canvas')
-      one.width = frame.width
-      one.height = frame.height
-      one.getContext('2d')?.putImageData(cells, 0, 0)
-      context.imageSmoothingEnabled = false
-      context.clearRect(0, 0, canvas.width, canvas.height)
-      context.drawImage(one, 0, 0, frame.width * k, frame.height * k)
-    }
+    drawScaled(cells, [[small.current, 1], [zoomed.current, guideZoom]])
   }, [frame, sampled, joints, guideZoom, ground])
 
   // ── 재생 ──
@@ -840,38 +800,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           ))}
         </nav>
         <section className="pm-center">
-          <div className="sc-live" ref={liveBox}>
-            <canvas ref={live} className="sc-live-canvas" aria-label="3D 모형 보기"
-              onPointerDown={(e) => {
-                if (viewer.current?.onHandle()) return
-                turn.current = { x: e.clientX, y: e.clientY, moved: false }
-              }}
-              onPointerMove={(e) => {
-                const t = turn.current
-                if (!t) return
-                const dx = e.clientX - t.x
-                const dy = e.clientY - t.y
-                if (!t.moved && Math.abs(dx) + Math.abs(dy) < 3) return
-                if (!t.moved) e.currentTarget.setPointerCapture(e.pointerId)
-                turn.current = { x: e.clientX, y: e.clientY, moved: true }
-                setOrbit((o) => ({ ...o, azimuth: (o.azimuth - dx * 0.5 + 360) % 360, elevation: Math.max(-80, Math.min(89, o.elevation + dy * 0.5)) }))
-              }}
-              onPointerUp={(e) => {
-                const t = turn.current
-                turn.current = null
-                if (t && !t.moved) {
-                  const hit = viewer.current?.pick(e.clientX, e.clientY)
-                  if (hit) { setSelected(hit); setProblem(null) }
-                }
-              }}
-              onPointerCancel={() => { turn.current = null }}
-              onWheel={(e) => setOrbit((o) => ({ ...o, zoom: Math.max(0.3, Math.min(8, o.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }))} />
-            {ringLabel && ringAngle ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ringLabel.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ringLabel.y - 26)) }}>
-              {ringAngle.label} {numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°
-            </span> : null}
-            <span className="sc-view-label">{where || title} · {partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : '옮기기'}</span>
-            <span className="sc-view-note">{editWhy ?? '빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. Shift를 누르고 끌면 5°씩 돕니다.'}</span>
-          </div>
+          <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
+            ring={ringLabel && ringAngle ? { at: ringLabel, text: `${ringAngle.label} ${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
+            label={`${where || title} · ${partLabel} · ${mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : '옮기기'}`}
+            note={editWhy ?? '빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. Shift를 누르고 끌면 5°씩 돕니다.'} />
           <div className="pm-guide">
             <div className="mq-overlay-one">
               <div className="mq-box pm-box-small"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>

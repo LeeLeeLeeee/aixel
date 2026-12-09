@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
 import type { EditorTarget } from '../../shared/editor'
@@ -15,7 +15,8 @@ import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
-import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import type { Orbit, RingTurn } from './mannequinView'
+import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { ModelNextActions } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
@@ -25,7 +26,6 @@ import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 
-const ROOT = 'root'
 /** 돌리기 (one ring), 옮기기 (the body, or a part's joint place), 자세 옮기기 (a part's own small move in the pose). */
 type HandleMode = 'rotate' | 'translate' | 'nudge'
 /** M15a: the 내려다보기 steps when the character has no 방향 그림 choices. */
@@ -44,11 +44,6 @@ function useNarrow(): boolean {
     return () => query.removeEventListener('change', change)
   }, [])
   return narrow
-}
-const DIRECTION_WORDS: Record<string, string> = { s: '앞', sw: '왼앞', w: '왼옆', nw: '왼뒤', n: '뒤', ne: '오른뒤', e: '오른옆', se: '오른앞' }
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** The wheel or arrow-key value that was not saved, in words: the size and the ground point with their numbers. */
@@ -99,19 +94,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [mode, setMode] = useState<HandleMode>('rotate')
   /** The angle the rotate ring turns (one ring per angle); null means the part's first angle. */
   const [ring, setRing] = useState<string | null>(null)
-  const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
   const [overPicture, setOverPicture] = useState(true)
   const [showJoints, setShowJoints] = useState(true)
   const [saved, setSaved] = useState<string | null>(null)
   const [planNote, setPlanNote] = useState<string | null>(null)
   const [picture, setPicture] = useState<ImageData | null>(null)
-  const live = useRef<HTMLCanvasElement>(null)
-  const liveBox = useRef<HTMLDivElement>(null)
   const small = useRef<HTMLCanvasElement>(null)
   const zoomed = useRef<HTMLCanvasElement>(null)
-  const viewer = useRef<MannequinView | null>(null)
-  const turn = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const dragStart = useRef<DragStart | null>(null)
   const latest = useRef<MannequinFit | null>(null)
   /** The wheel's scale not saved yet: saved once the wheel rests, or with the next edit, whichever comes first. */
@@ -316,45 +306,28 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     setProblem(stopped ? `${def.label} 관절 위치 보정은 몸 높이의 ±${JOINT_SHIFT}배 안입니다 · 끝에서 멈췄습니다` : null)
   }, [])
 
-  useLayoutEffect(() => {
-    const canvas = live.current
-    const box = liveBox.current
-    if (!canvas || !box) return
-    const created = createMannequinView(canvas, {
-      dragStart: () => {
-        const now = latest.current
-        if (!now) return
-        window.clearTimeout(wheelTimer.current)
-        const id = selectedRef.current === ROOT ? null : selectedRef.current
-        const posed = posedModel(now)
-        const parent = parentFrame(now, posed, now.rest, id)
-        const def = id ? posed.template.parts.find((p) => p.id === id) : undefined
-        const geometry = id ? posed.parts.find((p) => p.id === id) : undefined
-        const at = def && geometry ? jointPosition(def, geometry, now.rest, now.joints) : new Vector3()
-        const standIn = new Vector3().setFromMatrixPosition(def && geometry ? posed.world.get(def.id) ?? new Matrix4() : parent)
-        dragStart.current = { fit: now, parent, at, standIn }
-      },
-      drag: (standIn, turned) => onDrag(standIn, turned),
-      dragEnd: () => {
-        dragStart.current = null
-        const now = latest.current
-        if (now) commitRef.current(now)
-      }
-    })
-    viewer.current = created
-    const resize = (): void => {
-      created.resize(box.clientWidth, box.clientHeight)
-      setViewSize({ width: box.clientWidth, height: box.clientHeight })
+  const viewport = useMannequinViewport({
+    dragStart: () => {
+      const now = latest.current
+      if (!now) return
+      window.clearTimeout(wheelTimer.current)
+      const id = selectedRef.current === ROOT ? null : selectedRef.current
+      const posed = posedModel(now)
+      const parent = parentFrame(now, posed, now.rest, id)
+      const def = id ? posed.template.parts.find((p) => p.id === id) : undefined
+      const geometry = id ? posed.parts.find((p) => p.id === id) : undefined
+      const at = def && geometry ? jointPosition(def, geometry, now.rest, now.joints) : new Vector3()
+      const standIn = new Vector3().setFromMatrixPosition(def && geometry ? posed.world.get(def.id) ?? new Matrix4() : parent)
+      dragStart.current = { fit: now, parent, at, standIn }
+    },
+    drag: onDrag,
+    dragEnd: () => {
+      dragStart.current = null
+      const now = latest.current
+      if (now) commitRef.current(now)
     }
-    resize()
-    const observer = new ResizeObserver(resize)
-    observer.observe(box)
-    return () => {
-      observer.disconnect()
-      created.dispose()
-      viewer.current = null
-    }
-  }, [onDrag])
+  })
+  const { viewer, viewSize } = viewport
 
   useEffect(() => {
     if (model) viewer.current?.setModel(model, selected === ROOT ? null : selected)
@@ -392,20 +365,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       else if (g[3] > 0 && p) cells.data.set([(g[0] + p[0]) >> 1, (g[1] + p[1]) >> 1, (g[2] + p[2]) >> 1, 255], i * 4)
       else if (p && p[3] > 0) cells.data.set(p, i * 4)
     }
-    for (const [canvas, k] of [[small.current, 1], [zoomed.current, zoom]] as const) {
-      if (!canvas) continue
-      canvas.width = width * k
-      canvas.height = height * k
-      const context = canvas.getContext('2d')
-      if (!context) continue
-      const one = document.createElement('canvas')
-      one.width = width
-      one.height = height
-      one.getContext('2d')?.putImageData(cells, 0, 0)
-      context.imageSmoothingEnabled = false
-      context.clearRect(0, 0, canvas.width, canvas.height)
-      context.drawImage(one, 0, 0, width * k, height * k)
-    }
+    drawScaled(cells, [[small.current, 1], [zoomed.current, zoom]])
   }, [view, fit, model, picture, showJoints, zoom])
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
@@ -692,38 +652,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           ))}
         </nav>
         <section className="mq-center">
-          <div className="sc-live" ref={liveBox}>
-            <canvas ref={live} className="sc-live-canvas" aria-label="3D 모형 보기"
-              onPointerDown={(e) => {
-                if (viewer.current?.onHandle()) return
-                turn.current = { x: e.clientX, y: e.clientY, moved: false }
-              }}
-              onPointerMove={(e) => {
-                const t = turn.current
-                if (!t) return
-                const dx = e.clientX - t.x
-                const dy = e.clientY - t.y
-                if (!t.moved && Math.abs(dx) + Math.abs(dy) < 3) return
-                if (!t.moved) e.currentTarget.setPointerCapture(e.pointerId)
-                turn.current = { x: e.clientX, y: e.clientY, moved: true }
-                setOrbit((o) => ({ ...o, azimuth: (o.azimuth - dx * 0.5 + 360) % 360, elevation: Math.max(-80, Math.min(89, o.elevation + dy * 0.5)) }))
-              }}
-              onPointerUp={(e) => {
-                const t = turn.current
-                turn.current = null
-                if (t && !t.moved) {
-                  const hit = viewer.current?.pick(e.clientX, e.clientY)
-                  if (hit) { setSelected(hit); setProblem(null) }
-                }
-              }}
-              onPointerCancel={() => { turn.current = null }}
-              onWheel={(e) => setOrbit((o) => ({ ...o, zoom: Math.max(0.3, Math.min(8, o.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }))} />
-            {ringLabel && ringAngle && fit ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ringLabel.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ringLabel.y - 26)) }}>
-              {ringAngle.label} {numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°
-            </span> : null}
-            <span className="sc-view-label">{partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : mode === 'nudge' ? '자세 옮기기' : part ? '관절 옮기기' : '몸 옮기기'}</span>
-            <span className="sc-view-note">빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 고리와 화살표는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다.</span>
-          </div>
+          <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
+            ring={ringLabel && ringAngle && fit ? { at: ringLabel, text: `${ringAngle.label} ${numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
+            label={`${partLabel} · ${mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : mode === 'nudge' ? '자세 옮기기' : part ? '관절 옮기기' : '몸 옮기기'}`}
+            note="빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 고리와 화살표는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다." />
           <div className="mq-overlay">
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: view?.canvas.width ?? 64, height: view?.canvas.height ?? 64 }}>
