@@ -1040,6 +1040,43 @@
   font-size: 11px;
   color: #a3a3a3;
 }
+/* M15c: a cut's right end; drag it to make the cut longer or shorter. */
+.ed-tl-end {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 2;
+  width: 8px;
+  height: 58px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.ed-tl-end::after {
+  content: '';
+  position: absolute;
+  top: 19px;
+  left: 3px;
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: #525252;
+}
+.ed-tl-end:hover::after,
+.ed-tl-end:focus-visible::after {
+  background: #ffffff;
+}
+.ed-tl-ms-btn {
+  width: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: right;
+  cursor: text;
+}
 .ed-tl-ms input {
   width: 34px;
   padding: 0;

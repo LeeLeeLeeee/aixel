@@ -1,6 +1,7 @@
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import type { StageDefaults } from '../../shared/stages'
 import { REPEAT_LABELS, tileKindSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
+import { StepChips } from '../common/StepChips'
 
 const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
@@ -60,8 +61,9 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
   const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
   const unavailable = materials.filter((row) => !usable.includes(row))
   return <div className="kind-fields">
-    <label>한 칸 크기 (px)<input className="input" min={8} max={64} type="number" placeholder={String(defaultSize(profile))}
-      value={form.size} onChange={(e) => onChange({ ...form, size: e.target.value })} /></label>
+    <StepChips label="한 칸 크기" value={form.size} onPick={(v) => onChange({ ...form, size: v })}
+      steps={[{ value: '', text: `게임 기본 ${defaultSize(profile)}px` }, ...[16, 24, 32, 48, 64].map((n) => ({ value: String(n), text: `${n}px` }))]}
+      now={`한 칸 ${size}×${size}px`} typed={{ min: 8, max: 64, unit: 'px', onTyped: (n) => onChange({ ...form, size: String(n) }) }} />
     {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰'
       : profile?.gameId ? `게임 프로필의 시점(${profile.view === 'top' ? '탑다운' : '옆모습'})과 다릅니다. 벽 세트는 쿼터뷰로 만듭니다.` : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
       <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>

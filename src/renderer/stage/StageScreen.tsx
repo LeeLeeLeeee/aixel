@@ -45,6 +45,7 @@ import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
 import { useFocusCount } from '../useFocus'
+import { StepChips } from '../common/StepChips'
 
 export interface StageScreenProps {
   root: string
@@ -249,6 +250,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [confirmReason, setConfirmReason] = useState('')
   const [logicalWidth, setLogicalWidth] = useState('')
   const [logicalHeight, setLogicalHeight] = useState('')
+  const [typingSize, setTypingSize] = useState(false)
   const [grid, setGrid] = useState<{ version: number; result: PixelGridResult | null } | null>(null)
   const [tileCut, setTileCut] = useState<string | null>(null)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
@@ -458,27 +460,52 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
     : gridFound ? gridFound.fromScene
       ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
-          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 가로·세로에 적어 주세요. ` : ''}${
+          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${
         gridFound.suggested.width === gridFound.source.width && gridFound.suggested.height === gridFound.source.height
-          ? `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}칸보다 작아, 비워 두면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
-          : `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 비워 두면 ${gridFound.suggested.width}×${gridFound.suggested.height}칸으로 줄여 기준 키 ${gridFound.characterHeight}칸에 맞춥니다.`}`
+          ? `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}칸보다 작아, 「자동」이면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
+          : `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}칸으로 줄여 기준 키 ${gridFound.characterHeight}칸에 맞춥니다.`}`
       : gridFound.coarse
         ? `v${gridVersion}에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
         : gridFound.found
           ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
-          : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 논리 크기를 적을 수 있습니다. ${fitText}`
-    : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 가로·세로를 직접 적어 줄일 수 있습니다.'
+          : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
+    : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {
     if (pixelGrid && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
   }, [pixelGrid, gridVersion])
+  // M15c: common sizes as chips, each kept to the design's shape once its size is known; typing comes after them.
+  const sizeSteps = (() => {
+    const steps: { value: string; text: string }[] = [{ value: '', text: gridFound?.fromScene ? `자동 ${gridFound.suggested.width}×${gridFound.suggested.height}` : '자동' }]
+    const add = (w: number, h: number, text: string): void => {
+      const value = `${w}×${h}`
+      if (w >= 1 && h >= 1 && w <= PIXEL_LOGICAL_SIZE_MAX && h <= PIXEL_LOGICAL_SIZE_MAX && !steps.some((st) => st.value === value)) steps.push({ value, text })
+    }
+    if (!gridFound) return steps
+    if (gridFound.found && !gridFound.coarse) add(gridFound.logical.width, gridFound.logical.height, `찾은 격자 ${gridFound.logical.width}×${gridFound.logical.height}`)
+    if (!gridFound.fromScene) add(gridFound.suggested.width, gridFound.suggested.height, `기준 키 맞춤 ${gridFound.suggested.width}×${gridFound.suggested.height}`)
+    const { width, height } = gridFound.source
+    for (const n of [32, 48, 64, 96, 128]) {
+      if (n > width) break
+      const h = Math.max(1, Math.round(n * height / width))
+      add(n, h, `${n}×${h}`)
+    }
+    return steps
+  })()
   const gridPick = pixelGrid ? <div className="pixel-grid-options">
     <div>
       <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>
-      <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
-        placeholder={gridFound?.fromScene ? String(gridFound.suggested.width) : '자동'} onChange={(event) => setLogicalWidth(event.target.value)} /></label>
-      <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}
-        placeholder={gridFound?.fromScene ? String(gridFound.suggested.height) : '자동'} onChange={(event) => setLogicalHeight(event.target.value)} /></label>
+      {typingSize ? <>
+        <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
+          placeholder={gridFound?.fromScene ? String(gridFound.suggested.width) : '자동'} onChange={(event) => setLogicalWidth(event.target.value)} /></label>
+        <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}
+          placeholder={gridFound?.fromScene ? String(gridFound.suggested.height) : '자동'} onChange={(event) => setLogicalHeight(event.target.value)} /></label>
+        <button type="button" className="step-chips-type" onClick={() => setTypingSize(false)}>크기 칩으로</button>
+      </> : <>
+        <StepChips label="그림 칸 크기" value={logicalWidth || logicalHeight ? `${logicalWidth}×${logicalHeight}` : ''} steps={sizeSteps}
+          onPick={(value) => { const [w = '', h = ''] = value ? value.split('×') : []; setLogicalWidth(w); setLogicalHeight(h) }} />
+        <button type="button" className="step-chips-type" onClick={() => setTypingSize(true)}>직접 적기</button>
+      </>}
     </div>
     <p className="hint" aria-live="polite">{gridText}</p>
   </div> : null

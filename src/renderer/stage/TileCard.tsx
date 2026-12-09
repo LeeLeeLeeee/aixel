@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { KindFinish, KindPanelView } from '../../shared/kinds'
 import type { StageCheck, TilePreviewResult } from '../../shared/stages'
 import { MATERIAL_EDGE_LABELS, TILESET_VARIANT_LIMIT, type MaterialEdge, type TileTransform } from '../../shared/tileKinds'
+import { StepChips } from '../common/StepChips'
 
 interface Props {
   view: KindPanelView
@@ -110,10 +111,15 @@ function VariantWeights({ finish, why, onSave }: Pick<Props, 'why' | 'onSave'> &
   return <div className="kind-form">
     {(['upper', 'lower'] as const).map((side) => <fieldset key={side}>
       <legend>{SIDES[side]} 재질 비율</legend>
-      {weights[side].map((weight, index) => <label key={index}>{index ? `변형 ${index}` : '기본'}
-        <input className="input" type="number" min={0} max={4294967295} value={weight}
-          onChange={(e) => setWeights({ ...weights, [side]: weights[side].map((value, i) => i === index ? e.target.value : value) })} />
-      </label>)}
+      {weights[side].map((weight, index) => {
+        const put = (value: string): void => setWeights({ ...weights, [side]: weights[side].map((old, i) => i === index ? value : old) })
+        const sum = parsed[side].reduce((total, n) => total + n, 0)
+        const share = sum > 0 && /^\d+$/.test(weight) ? Math.round(Number(weight) / sum * 100) : null
+        return <StepChips key={index} label={`${SIDES[side]} ${index ? `변형 ${index}` : '기본'}`} value={weight} onPick={put}
+          steps={[{ value: '0', text: '안 씀' }, { value: '1', text: '조금 1' }, { value: '2', text: '보통 2' }, { value: '4', text: '많이 4' }]}
+          now={`비율 ${weight}${share === null ? '' : ` · 이 재질 칸의 ${share}%`}`}
+          typed={{ min: 0, max: 4294967295, onTyped: (n) => put(String(n)) }} />
+      })}
     </fieldset>)}
     <div className="run-actions">
       <button className="btn btn-sm" type="button" disabled={!!why || invalid} onClick={() => onSave({ ...finish, weights: parsed })}>비율 저장</button>

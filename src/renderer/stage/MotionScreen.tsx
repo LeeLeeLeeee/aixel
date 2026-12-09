@@ -12,7 +12,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
-import { DragField } from '../scene/SceneFields'
+import { StepChips } from '../common/StepChips'
 import '../scene/sceneEditor.css'
 import { Single, Slider } from './Picture'
 import { motionConfirmedText } from './words'
@@ -141,7 +141,9 @@ function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number 
         <label>새 동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
         <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
         <div className="motion-actions">
-          <label>컷 수<input className="input motion-number" type="number" min={1} max={24} required value={Number.isFinite(request.frameCount) ? request.frameCount : ''} onChange={(e) => setRequest({ ...request, frameCount: e.target.valueAsNumber, pictureSetDirection: undefined })} /></label>
+          <StepChips label="컷 수" value={request.frameCount} steps={[4, 6, 8, 12].map((n) => ({ value: n, text: `${n}컷` }))}
+            onPick={(frameCount) => setRequest({ ...request, frameCount, pictureSetDirection: undefined })} now={`${request.frameCount}컷`}
+            typed={{ min: 1, max: 24, unit: '컷', onTyped: (frameCount) => setRequest({ ...request, frameCount, pictureSetDirection: undefined }) }} />
           <label className="check-line"><input type="checkbox" checked={request.loop} onChange={(e) => setRequest({ ...request, loop: e.target.checked, pictureSetDirection: undefined })} /> 반복 재생</label>
         </div>
         {design ? <>
@@ -487,14 +489,14 @@ function MotionDetail({
                     <option value="hold">기준 그림 한 장 움직이기</option>
                   </select>
                 </label>}
-                {currentPlan.kind === 'hold' ? <p className="hint">옮길 행은 0부터 셉니다. 비워 두면 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
+                {currentPlan.kind === 'hold' ? <p className="hint">아래 그림에서 컷마다 옮길 줄을 끌어 옮깁니다. 기본은 그림의 위쪽 절반을 옮기고 발은 고정합니다.</p> : null}
                 {view.model?.blocks.length ? (
                   <div>
                     <p className="hint hint-warn">계획 검사에서 막힌 곳(팔다리가 닿지 않거나 바닥 줄에 서지 않음)입니다. 이 캐릭터의 06이나 내 동작을 고친 뒤 「새 기준 고르기」나 새 판으로 다시 옮겨 주세요.</p>
                     <ul className="motion-rig-issues" aria-label="계획 검사에서 막힌 곳">{view.model.blocks.map((text) => <li key={text}>{text}</li>)}</ul>
                   </div>
                 ) : null}
-                {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} onChange={setPlan} />}
+                {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.reference} onChange={setPlan} />}
                 {view.model ? <details><summary>리그 자세 값 보기</summary><pre className="motion-rig-json">{JSON.stringify(currentPlan.rig, null, 2)}</pre></details>
                   : currentPlan.kind === 'rig' ? <label>리그 자세
                   <textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} />
@@ -646,39 +648,185 @@ function ModelPlanTable({ plan, notes }: { plan: MotionPlan; notes: string[][] }
   )
 }
 
-function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: MotionPlan) => void }) {
+function PlanTable({ plan, reference, onChange }: { plan: MotionPlan; reference: string; onChange: (plan: MotionPlan) => void }) {
   const hold = plan.kind === 'hold'
   const update = (index: number, values: Partial<MotionPose>): void => {
     onChange({ ...plan, rows: plan.rows.map((row, i) => i === index ? { ...row, ...values } : row) })
   }
   return (
-    <table className="motion-plan">
-      <thead><tr><th>컷</th><th>자세와 다음 변화</th><th>시간 (ms)</th>{hold ? <><th>오른쪽 (칸)</th><th>아래 (칸)</th><th>위 행</th><th>아래 행</th></> : null}</tr></thead>
-      <tbody>{plan.rows.map((row, i) => (
-        <tr key={i}>
-          <th scope="row">{i + 1}</th>
-          <td><input className="input" aria-label={`컷 ${i + 1} 자세`} required maxLength={400} value={row.pose} onChange={(e) => update(i, { pose: e.target.value })} /></td>
-          <td><input className="input motion-number" aria-label={`컷 ${i + 1} 시간`} required type="number" min={1} max={60000} value={Number.isNaN(row.durationMs) ? '' : row.durationMs} onChange={(e) => update(i, { durationMs: e.target.valueAsNumber })} /></td>
-          {hold ? (
-            <>
-              <td><MotionDrag label={`컷 ${i + 1} 오른쪽 이동`} value={row.x} min={-4096} max={4096} onChange={(x) => update(i, { x })} /></td>
-              <td><MotionDrag label={`컷 ${i + 1} 아래 이동`} value={row.y} min={-4096} max={4096} onChange={(y) => update(i, { y })} /></td>
-              <td><MotionDrag label={`컷 ${i + 1} 위 행`} value={row.topRow ?? 0} min={0} max={row.bottomRow ?? 4095} onChange={(topRow) => update(i, { topRow })} /><button type="button" className="ed-btn-sm" onClick={() => update(i, { topRow: undefined })}>기본 0</button></td>
-              <td>{row.bottomRow === undefined ? <><span>기본 허리</span><button type="button" className="ed-btn-sm" onClick={() => update(i, { bottomRow: row.topRow ?? 0 })}>{row.topRow ?? 0}행부터 조절</button></> : <><MotionDrag label={`컷 ${i + 1} 아래 행`} value={row.bottomRow} min={row.topRow ?? 0} max={4095} onChange={(bottomRow) => update(i, { bottomRow })} /><button type="button" className="ed-btn-sm" onClick={() => update(i, { bottomRow: undefined })}>기본 허리</button></>}</td>
-            </>
-          ) : null}
-        </tr>
-      ))}</tbody>
-    </table>
+    <>
+      <table className="motion-plan">
+        <thead><tr><th>컷</th><th>자세와 다음 변화 · 시간</th>{hold ? <th>옮김</th> : null}</tr></thead>
+        <tbody>{plan.rows.map((row, i) => (
+          <tr key={i}>
+            <th scope="row">{i + 1}</th>
+            <td className="motion-plan-cut">
+              <input className="input" aria-label={`컷 ${i + 1} 자세`} required maxLength={400} value={row.pose} onChange={(e) => update(i, { pose: e.target.value })} />
+              <StepChips label={`컷 ${i + 1} 시간`} value={row.durationMs} steps={[80, 100, 150, 200].map((ms) => ({ value: ms, text: `${ms}ms` }))}
+                onPick={(durationMs) => update(i, { durationMs })} now={Number.isNaN(row.durationMs) ? '시간을 골라 주세요' : `${row.durationMs}ms`}
+                typed={{ min: 1, max: 60000, unit: 'ms', onTyped: (durationMs) => update(i, { durationMs }) }} />
+            </td>
+            {hold ? <td className="motion-hold-text">{holdText(row)}</td> : null}
+          </tr>
+        ))}</tbody>
+      </table>
+      {hold ? <HoldPad reference={reference} rows={plan.rows} onChange={update} /> : null}
+    </>
   )
 }
 
-/** A short range recentres after each drag, while the actual plan limits stay reachable. */
-function MotionDrag({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }): React.JSX.Element {
-  const [problem, setProblem] = useState<string | null>(null)
-  return <div className="motion-drag"><DragField label={label} value={value} min={Math.max(min, value - 32)} max={Math.min(max, value + 32)} unit="칸" onPreview={() => undefined} onCommit={onChange} onProblem={setProblem} />
-    {problem ? <span className="dim-text">더 끌려면 놓고 다시 끄세요 · 허용 범위 {min}–{max}칸</span> : null}
-  </div>
+function holdText(row: MotionPose): string {
+  const way = (n: number, plus: string, minus: string): string => (n === 0 ? '' : `${n > 0 ? plus : minus} ${Math.abs(n)}칸`)
+  const move = [way(row.x, '오른쪽', '왼쪽'), way(row.y, '아래', '위')].filter(Boolean).join(' · ') || '그대로'
+  const rows = `${row.topRow ?? 0}행부터 ${row.bottomRow === undefined ? '허리까지(기본)' : `${row.bottomRow}행까지`}`
+  return `${move} · ${rows}`
+}
+
+interface Picture { width: number; height: number; alpha: Uint8ClampedArray; image: HTMLImageElement }
+
+/**
+ * M15c (원칙 1): a 「한 장 움직이기」 cut is set on the base picture. The rows that move are drawn moved; drag them to
+ * move the cut, or drag the 위 행 and 아래 행 lines. Moves stop at the picture's edge and above the floor row, as the
+ * build (python/motion.py move) requires, and say so; the arrow keys move by one cell.
+ */
+function HoldPad({ reference, rows, onChange }: { reference: string; rows: MotionPose[]; onChange: (index: number, values: Partial<MotionPose>) => void }): React.JSX.Element {
+  const [cut, setCut] = useState(0)
+  const [picture, setPicture] = useState<Picture | null>(null)
+  const [why, setWhy] = useState('')
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const drag = useRef<{ kind: 'move' | 'top' | 'bottom'; cellX: number; cellY: number; x: number; y: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    const image = new Image()
+    image.onload = () => {
+      if (!live) return
+      const c = document.createElement('canvas')
+      c.width = image.width
+      c.height = image.height
+      const ctx = c.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(image, 0, 0)
+      const data = ctx.getImageData(0, 0, image.width, image.height).data
+      const alpha = new Uint8ClampedArray(image.width * image.height)
+      for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3]
+      setPicture({ width: image.width, height: image.height, alpha, image })
+    }
+    image.src = reference
+    return () => { live = false }
+  }, [reference])
+  const index = Math.min(cut, rows.length - 1)
+  const row = rows[index]
+  const zoom = picture ? Math.max(1, Math.floor(256 / Math.max(picture.width, picture.height))) : 1
+  // The figure's box, the floor row and the default band, as motion.py move() reads them.
+  const shape = (() => {
+    if (!picture) return null
+    let top = -1, bottom = -1
+    for (let y = 0; y < picture.height; y++) {
+      for (let x = 0; x < picture.width; x++) {
+        if (!picture.alpha[y * picture.width + x]) continue
+        if (top < 0) top = y
+        bottom = y + 1
+      }
+    }
+    if (top < 0) return null
+    const floor = bottom - 1
+    return { floor, defaultLast: Math.min(Math.floor((top + floor) / 2), floor - 1) }
+  })()
+  const first = row?.topRow ?? 0
+  const last = row?.bottomRow ?? shape?.defaultLast ?? 0
+  const band = (() => {
+    if (!picture) return null
+    let left = Infinity, right = -Infinity, up = Infinity, down = -Infinity
+    for (let y = first; y <= last && y < picture.height; y++) {
+      for (let x = 0; x < picture.width; x++) {
+        if (!picture.alpha[y * picture.width + x]) continue
+        left = Math.min(left, x); right = Math.max(right, x); up = Math.min(up, y); down = Math.max(down, y)
+      }
+    }
+    return left === Infinity ? null : { left, right, up, down }
+  })()
+  useEffect(() => {
+    const c = canvas.current
+    const ctx = c?.getContext('2d')
+    if (!c || !ctx || !picture || !row) return
+    ctx.clearRect(0, 0, c.width, c.height)
+    ctx.imageSmoothingEnabled = false
+    const w = picture.width * zoom
+    // Still rows (outside the band), then the band moved by the cut's x and y.
+    ctx.drawImage(picture.image, 0, 0, picture.width, first, 0, 0, w, first * zoom)
+    ctx.drawImage(picture.image, 0, last + 1, picture.width, picture.height - last - 1, 0, (last + 1) * zoom, w, (picture.height - last - 1) * zoom)
+    ctx.drawImage(picture.image, 0, first, picture.width, last - first + 1, row.x * zoom, (first + row.y) * zoom, w, (last - first + 1) * zoom)
+    ctx.fillStyle = '#737373'
+    if (shape) ctx.fillRect(0, (shape.floor + 1) * zoom - 1, w, 1)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, first * zoom, w, 1)
+    ctx.fillRect(0, (last + 1) * zoom - 1, w, 1)
+  }, [picture, row, first, last, zoom, shape])
+  if (!row) return <></>
+  const clampMove = (x: number, y: number): { x: number; y: number } => {
+    if (!picture || !band || !shape) return { x, y }
+    const cx = Math.max(-band.left, Math.min(picture.width - 1 - band.right, x))
+    const cy = Math.max(-band.up, Math.min(shape.floor - 1 - band.down, y))
+    setWhy(cx !== x ? '그림 칸 끝에서 멈춥니다' : cy !== y ? (y > cy ? '바닥 줄 위에서 멈춥니다' : '그림 칸 위 끝에서 멈춥니다') : '')
+    return { x: cx, y: cy }
+  }
+  const cellAt = (e: React.PointerEvent): { x: number; y: number } => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: Math.floor((e.clientX - r.left) / zoom), y: Math.floor((e.clientY - r.top) / zoom) }
+  }
+  const down = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    if (!picture || !shape) return
+    const at = cellAt(e)
+    const near = (line: number): boolean => Math.abs((e.clientY - e.currentTarget.getBoundingClientRect().top) - line * zoom) <= Math.max(4, zoom / 2)
+    const kind = near(first) ? 'top' : near(last + 1) ? 'bottom' : 'move'
+    drag.current = { kind, cellX: at.x, cellY: at.y, x: row.x, y: row.y }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    e.currentTarget.focus()
+  }
+  const move = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const d = drag.current
+    if (!d || !shape) return
+    const at = cellAt(e)
+    if (d.kind === 'move') {
+      const to = clampMove(d.x + at.x - d.cellX, d.y + at.y - d.cellY)
+      if (to.x !== row.x || to.y !== row.y) onChange(index, to)
+      return
+    }
+    // Line positions are cell edges: 위 행 is the first row moved, 아래 행 the last.
+    const edge = Math.round((e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom)
+    if (d.kind === 'top') {
+      const topRow = Math.max(0, Math.min(last, edge))
+      setWhy(topRow !== edge ? (edge < 0 ? '그림 맨 위에서 멈춥니다' : '아래 행보다 아래로는 갈 수 없습니다') : '')
+      if (topRow !== first) onChange(index, { topRow })
+      return
+    }
+    const bottomRow = Math.max(first, Math.min(shape.floor - 1, edge - 1))
+    setWhy(bottomRow !== edge - 1 ? (edge - 1 < first ? '위 행보다 위로는 갈 수 없습니다' : '바닥 줄 위에서 멈춥니다') : '')
+    if (bottomRow !== last || row.bottomRow === undefined) onChange(index, { bottomRow })
+  }
+  const key = (e: React.KeyboardEvent): void => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const to = clampMove(row.x + step[0], row.y + step[1])
+    if (to.x !== row.x || to.y !== row.y) onChange(index, to)
+  }
+  return (
+    <div className="motion-hold" role="group" aria-label="컷 옮기기">
+      <StepChips label="맞출 컷" value={index} steps={rows.map((_, i) => ({ value: i, text: `컷 ${i + 1}` }))} onPick={(i) => { setCut(i); setWhy('') }}
+        now={`컷 ${index + 1} · ${holdText(row)}`} />
+      <canvas ref={canvas} className="motion-hold-pad" tabIndex={0} width={(picture?.width ?? 1) * zoom} height={(picture?.height ?? 1) * zoom}
+        data-zoom={zoom} data-first={first} data-last={last} aria-label={`컷 ${index + 1} 옮기기 그림`}
+        title="옮길 줄을 끌어 옮기기 · 흰 선을 끌어 옮길 행 바꾸기 · 화살표 키로 한 칸"
+        onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={key} />
+      <div className="motion-actions">
+        <button type="button" className="ed-btn-sm" disabled={row.x === 0 && row.y === 0} onClick={() => { setWhy(''); onChange(index, { x: 0, y: 0 }) }}>제자리로</button>
+        <button type="button" className="ed-btn-sm" disabled={row.topRow === undefined} onClick={() => onChange(index, { topRow: undefined })}>위 행 기본(0)</button>
+        <button type="button" className="ed-btn-sm" disabled={row.bottomRow === undefined} onClick={() => onChange(index, { bottomRow: undefined })}>아래 행 기본(허리)</button>
+      </div>
+      <p className={why ? 'hint hint-warn why-slot' : 'hint why-slot'} aria-live="polite">{why || (picture ? '흰 선 사이가 옮길 줄, 회색 선이 바닥 줄입니다.' : '기준 그림을 읽는 중입니다…')}</p>
+    </div>
+  )
 }
 
 function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
