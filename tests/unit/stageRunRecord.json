@@ -1,0 +1,851 @@
+{
+  "ids": {
+    "hero": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch"
+    ],
+    "wolf": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch",
+      "05-joints",
+      "06-parts",
+      "07-directions"
+    ],
+    "doll": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch",
+      "mannequin",
+      "05-joints",
+      "06-parts"
+    ],
+    "sword": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch",
+      "05-item",
+      "06-poses"
+    ],
+    "spark": [
+      "01-design",
+      "02-pixel",
+      "04-frames",
+      "05-effect"
+    ],
+    "stone": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch",
+      "05-material"
+    ],
+    "wall": [
+      "01-design",
+      "02-pixel",
+      "03-clean",
+      "04-touch",
+      "05-wall"
+    ]
+  },
+  "record": {
+    "방식 실행": {
+      "refused": "이 방식의 실행은 아직 연결되지 않았습니다."
+    },
+    "방식 실행 + 없는 대상": {
+      "refused": "이 방식의 실행은 아직 연결되지 않았습니다."
+    },
+    "없는 대상": {
+      "refused": "ENOENT: no such file or directory, open '<root>/assets/nobody/meta.json'"
+    },
+    "없는 단계": {
+      "refused": "이 에셋에 해당 단계가 없습니다"
+    },
+    "논리 크기: 정리 단계": {
+      "refused": "픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다."
+    },
+    "논리 크기: 픽셀 이유만": {
+      "refused": "픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다."
+    },
+    "논리 크기: 0칸": {
+      "refused": "논리 크기의 가로·세로를 각각 1~2048칸으로 적어 주세요."
+    },
+    "논리 크기: 너무 큼": {
+      "refused": "논리 크기의 가로·세로를 각각 1~2048칸으로 적어 주세요."
+    },
+    "논리 크기: 픽셀 시작 맞음": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "보류 중": {
+      "refused": "게임 사본 /게임/사본에서 이전 중입니다(계획 plan-1). 이전이 끝나거나 보류될 때까지 고치거나 실행하거나 확정할 수 없습니다."
+    },
+    "보류 중 + 잘못된 논리 크기": {
+      "refused": "픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다."
+    },
+    "보류 중 + 몸 틀": {
+      "refused": "게임 사본 /게임/사본에서 이전 중입니다(계획 plan-1). 이전이 끝나거나 보류될 때까지 고치거나 실행하거나 확정할 수 없습니다."
+    },
+    "몸 틀: 손질 단계": {
+      "refused": "부위로 몸 틀 초안 만들기는 06 부위에서 AI로 실행합니다"
+    },
+    "모형: 단계 실행": {
+      "refused": "모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다"
+    },
+    "모형: 이유만 앱": {
+      "refused": "모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다"
+    },
+    "모형: 검사": {
+      "refused": "모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다"
+    },
+    "모형: 이유만 AI": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "부위 작업: 손질 단계": {
+      "refused": "부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다"
+    },
+    "부위 작업: 부위 단계 앱": {
+      "refused": "부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다"
+    },
+    "부위 작업: 부위 단계 작업본 없음": {
+      "refused": "06 부위 작업본을 먼저 열어 주세요"
+    },
+    "부위 검토 꺼 둠: AI 검사": {
+      "refused": "다른 모델의 검토 꺼 둠"
+    },
+    "부위 검토 꺼 둠: 지적 고치기": {
+      "refused": "다른 모델의 검토 꺼 둠"
+    },
+    "부위 검토 꺼 둠: 앱 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "부위 검토 꺼 둠: 가려진 곳": {
+      "refused": "06 부위 작업본을 먼저 열어 주세요"
+    },
+    "방향 검토 꺼 둠: AI 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "방향 검토 꺼 둠: AI 새로": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "06 자세: 칠한 곳만": {
+      "refused": "06 자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요."
+    },
+    "05 아이템: 칠한 곳만": {
+      "refused": "05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요."
+    },
+    "재질 수: 시안": {
+      "refused": "재질 마무리에서만 변형 수를 고를 수 있습니다."
+    },
+    "재질 수: 재질 마무리": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "정한 컷만: 손질": {
+      "refused": "정한 컷만 다시 요청하기는 동작 단계, 06 자세, 04 프레임에서 할 수 있습니다"
+    },
+    "정한 컷만: 아이템 자세": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "정한 컷만: 이펙트 프레임": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "앱 그리기 작업": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "앱 스크립트: 시안": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "앱 스크립트: 손질 단계 실행": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "앱 스크립트: 손질 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "앱 스크립트: 관절": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "앱 스크립트: 방향 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "앱 스크립트: 방향 단계": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "앱 스크립트: 한 장 이펙트": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "앱 스크립트: 두 장 이펙트": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "AI: 벽 세트": {
+      "refused": "벽 세트는 앱의 Python 작업으로 실행합니다."
+    },
+    "AI: 벽 세트 검사": {
+      "refused": "벽 세트는 앱의 Python 작업으로 실행합니다."
+    },
+    "AI: 픽셀 단계": {
+      "refused": "이 단계는 앱의 Python 작업으로 실행합니다"
+    },
+    "AI: 정리 단계 다시": {
+      "refused": "이 단계는 앱의 Python 작업으로 실행합니다"
+    },
+    "AI: 픽셀 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "agy: 설정 꺼짐": {
+      "refused": "설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요"
+    },
+    "agy: 설정 켜짐": {
+      "worker": "cli:agy",
+      "workerOverride": null,
+      "inputs": [],
+      "latestAtStart": [],
+      "draft": null,
+      "baseDocument": null,
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": null,
+      "editableCuts": null,
+      "design": {
+        "count": 3,
+        "fromCandidate": null
+      },
+      "prompt": "7878eeaa2310"
+    },
+    "한 장 이펙트: AI 새로": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "한 장 이펙트: AI 처음부터": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "한 장 이펙트: AI 이유만": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "시안: 새로": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [],
+      "latestAtStart": [],
+      "draft": null,
+      "baseDocument": null,
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": null,
+      "editableCuts": null,
+      "design": {
+        "count": 3,
+        "fromCandidate": null
+      },
+      "prompt": "7878eeaa2310"
+    },
+    "시안: 10장": {
+      "refused": "새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다"
+    },
+    "시안: 없는 시안에서": {
+      "refused": "다시 그릴 시안을 찾을 수 없습니다"
+    },
+    "시안: 칠한 곳 시안 없음": {
+      "refused": "고칠 곳을 칠할 시안을 골라 주세요"
+    },
+    "시안: 이유 없음": {
+      "refused": "다시 요청할 이유를 적어 주세요"
+    },
+    "시안: 처음부터": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [],
+      "latestAtStart": [],
+      "draft": null,
+      "baseDocument": null,
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": null,
+      "editableCuts": null,
+      "design": {
+        "count": 3,
+        "fromCandidate": null
+      },
+      "prompt": "402ced857356"
+    },
+    "시안: 검사 작업본 없음": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "시안: 빈 질문": {
+      "refused": "확인할 내용을 적어 주세요"
+    },
+    "시안: 앞 판 번호": {
+      "refused": "새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요"
+    },
+    "픽셀: 앞 판 없음": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "픽셀: 앞 판 번호 0": {
+      "refused": "새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요"
+    },
+    "픽셀: 없는 앞 판 번호": {
+      "refused": "고른 앞 단계의 확정 판을 찾을 수 없습니다"
+    },
+    "손질: 이어 가기 앞 판 번호": {
+      "refused": "새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요"
+    },
+    "05 아이템: 작업본 없음 AI": {
+      "refused": "다시 요청할 작업본을 먼저 열어 주세요"
+    },
+    "05 아이템: 작업본 안 열어 봄": {
+      "refused": "다시 요청할 작업본을 먼저 열어 주세요"
+    },
+    "05 아이템: 본 작업본 다름": {
+      "refused": "실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요"
+    },
+    "05 아이템: 잡는 점": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "bc3f068a0a43",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": false,
+        "finish": {
+          "kind": "grip"
+        }
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "6d1865a84d0e"
+    },
+    "05 아이템: 이유 없이 다시": {
+      "refused": "다시 요청할 이유를 적어 주세요"
+    },
+    "05 아이템: 검사": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "bc3f068a0a43",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": {
+        "cells": false,
+        "finish": {
+          "kind": "grip"
+        }
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "0ed45c8e9674"
+    },
+    "05 아이템: 앱 검사": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "bc3f068a0a43",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": {
+        "cells": false,
+        "finish": {
+          "kind": "grip"
+        }
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "0ed45c8e9674"
+    },
+    "06 자세: 새로 그리기": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@1"
+      ],
+      "draft": null,
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "78d749d6cc1e",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "511f2010608a"
+    },
+    "06 자세: 점 찍기": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@1"
+      ],
+      "draft": "78d749d6cc1e",
+      "baseDocument": "78d749d6cc1e",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": false,
+        "finish": {
+          "kind": "poses",
+          "poses": [
+            "held",
+            "raised",
+            "swing_a",
+            "swing_b"
+          ]
+        }
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "511f2010608a"
+    },
+    "06 자세: 이유만": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@1"
+      ],
+      "draft": "78d749d6cc1e",
+      "baseDocument": "78d749d6cc1e",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": false,
+        "finish": {
+          "kind": "poses",
+          "poses": [
+            "held",
+            "raised",
+            "swing_a",
+            "swing_b"
+          ]
+        }
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "4a955e18a8a1"
+    },
+    "06 자세: 정한 컷": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@1"
+      ],
+      "draft": "78d749d6cc1e",
+      "baseDocument": "78d749d6cc1e",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": true,
+        "finish": {
+          "kind": "poses",
+          "poses": [
+            "held"
+          ]
+        }
+      },
+      "editableCuts": [
+        "컷 1"
+      ],
+      "design": null,
+      "prompt": "94e1d52e511d"
+    },
+    "06 자세: 처음부터": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@1"
+      ],
+      "draft": "78d749d6cc1e",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "78d749d6cc1e",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "f5301b681579"
+    },
+    "06 자세: 바뀐 앞 판": {
+      "refused": "바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요"
+    },
+    "06 자세: 바뀐 앞 판 검사": {
+      "refused": "바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요"
+    },
+    "06 자세: 바뀐 앞 판 처음부터 앞 판 1": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "05-item@1"
+      ],
+      "latestAtStart": [
+        "05-item@2"
+      ],
+      "draft": "78d749d6cc1e",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "78d749d6cc1e",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "f5301b681579"
+    },
+    "04 프레임: 앞 판 없음": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "재질: 앱 마무리": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "재질: AI 이유만": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "재질: AI 한 변형만": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "벽: 앱 마무리": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "관절: AI 새로": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "부위: AI 새로": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "방향: AI 새로": {
+      "refused": "앞 단계를 먼저 확정해 주세요"
+    },
+    "방향: AI 검사": {
+      "refused": "확인할 작업본이나 시안을 골라 주세요"
+    },
+    "방향별 부위: 앱": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "모형: 작업본 없음": {
+      "refused": "다시 요청할 작업본이 없습니다"
+    },
+    "한 장 이펙트: 앱 확정 그림": {
+      "worker": "app:script:확정 그림 가져오기",
+      "workerOverride": "확정 그림 가져오기",
+      "inputs": [
+        "02-pixel@1"
+      ],
+      "latestAtStart": [
+        "02-pixel@1"
+      ],
+      "draft": "2204a2153a24",
+      "baseDocument": "2204a2153a24",
+      "aiDraft": "document",
+      "aiDocument": "2204a2153a24",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "1924d86b2ff4"
+    },
+    "한 장 이펙트: AI 새로 앞 판 있음": {
+      "worker": "app:script:확정 그림 가져오기",
+      "workerOverride": "확정 그림 가져오기",
+      "inputs": [
+        "02-pixel@1"
+      ],
+      "latestAtStart": [
+        "02-pixel@1"
+      ],
+      "draft": "2204a2153a24",
+      "baseDocument": "2204a2153a24",
+      "aiDraft": "document",
+      "aiDocument": "2204a2153a24",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "1924d86b2ff4"
+    },
+    "한 장 이펙트: AI 처음부터 앞 판 있음": {
+      "worker": "app:script:확정 그림 가져오기",
+      "workerOverride": "확정 그림 가져오기",
+      "inputs": [
+        "02-pixel@1"
+      ],
+      "latestAtStart": [
+        "02-pixel@1"
+      ],
+      "draft": "2204a2153a24",
+      "baseDocument": "2204a2153a24",
+      "aiDraft": "document",
+      "aiDocument": "2204a2153a24",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "9a7289fd8f6e"
+    },
+    "한 장 이펙트: AI 검사": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "02-pixel@1"
+      ],
+      "latestAtStart": [
+        "02-pixel@1"
+      ],
+      "draft": "2204a2153a24",
+      "baseDocument": "2204a2153a24",
+      "aiDraft": null,
+      "aiDocument": null,
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "6435da5aad46"
+    },
+    "한 장 이펙트: 앱 검사": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "두 장 이펙트: AI 새로": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "02-pixel@1"
+      ],
+      "latestAtStart": [
+        "02-pixel@1"
+      ],
+      "draft": "2204a2153a24",
+      "baseDocument": "2204a2153a24",
+      "aiDraft": "document",
+      "aiDocument": "6196431971be",
+      "scope": {
+        "cells": true,
+        "finish": null
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "da4aa889f3b1"
+    },
+    "두 장 이펙트: 첫 컷만 이유만": {
+      "refused": "첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요."
+    },
+    "두 장 이펙트: 정한 컷": {
+      "refused": "첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 골라 주세요."
+    },
+    "재질: 앱 마무리 앞 판 있음": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "bc3f068a0a43",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "10058ad8244f"
+    },
+    "재질: AI 새로": {
+      "refused": "이 단계는 앱의 Python 작업으로 실행합니다"
+    },
+    "재질: AI 이유만 마무리 전": {
+      "refused": "다시 요청할 작업본을 먼저 열어 주세요"
+    },
+    "재질: AI 이유만 마무리 없는 작업본": {
+      "refused": "05 마무리를 먼저 실행하고 받아들여 주세요."
+    },
+    "재질: AI 이유만 마무리 뒤": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "a449b3fafdce",
+      "baseDocument": "a449b3fafdce",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": true,
+        "finish": null,
+        "durations": false
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "f05959d0ffaa"
+    },
+    "재질: AI 칠한 곳 마무리 뒤": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "a449b3fafdce",
+      "baseDocument": "a449b3fafdce",
+      "aiDraft": "draft",
+      "aiDocument": null,
+      "scope": {
+        "cells": true,
+        "finish": null,
+        "durations": false,
+        "painted": [
+          {
+            "x": 1,
+            "y": 1
+          }
+        ]
+      },
+      "editableCuts": null,
+      "design": null,
+      "prompt": "0de41d755029"
+    },
+    "재질: AI 한 변형만 마무리 뒤": {
+      "refused": "재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다."
+    },
+    "재질: 앱 이유만 마무리 뒤": {
+      "refused": "이 단계에는 해당 앱 작업이 없습니다"
+    },
+    "재질: 앱 처음부터": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "a449b3fafdce",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "aedefd73ccb4"
+    },
+    "벽: 앱 마무리 앞 판 있음": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": "bc3f068a0a43",
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "2bd38be7a2a1"
+    },
+    "관절: 앱 앞 판 있음": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": null,
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "a7abea811567"
+    },
+    "관절: AI 앞 판 있음": {
+      "worker": "cli:codex",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": null,
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "a7abea811567"
+    },
+    "관절: 앞 판 번호 1": {
+      "worker": "app:script:스크립트",
+      "workerOverride": null,
+      "inputs": [
+        "04-touch@1"
+      ],
+      "latestAtStart": [
+        "04-touch@1"
+      ],
+      "draft": null,
+      "baseDocument": "bc3f068a0a43",
+      "aiDraft": "document",
+      "aiDocument": "bc3f068a0a43",
+      "scope": null,
+      "editableCuts": null,
+      "design": null,
+      "prompt": "a7abea811567"
+    }
+  }
+}

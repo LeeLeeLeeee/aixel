@@ -40,6 +40,7 @@ import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
+import { confirmWhy, stageState, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -561,8 +562,11 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const duplicateScript = matchesLatest && (ctx.id === PIXEL || ctx.id === CLEAN) &&
     !!origin?.runId && origin.runId !== latest?.runId
   const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
-  const state = upstream.length ? 'upstream-changed' : sameDocument && !newCandidate && !restart ? 'confirmed' :
-    ready || candidates?.length ? 'review' : latest && !draft ? 'confirmed' : 'empty'
+  const facts: DraftFacts = {
+    upstreamChanged: upstream.length > 0, restart: !!restart, ready: !!ready, draft: !!draft, confirmed: !!latest,
+    candidates: candidates?.length ?? 0, newCandidate, sameDocument
+  }
+  const state = stageState(facts)
   const migratedFinish = state === 'confirmed' && sameDocument && latest?.version === 1 && ready?.createdBy === 'tool:migrate' &&
     artifacts.checks.some(({ id, ok }) => !ok && (id === 'finish-run' || id === 'tileFinish'))
   if (migratedFinish) {
@@ -629,11 +633,10 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
-    confirmWhy: upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
-      restart ? '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.' :
-      !ready ? (ctx.id === DESIGN ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.') :
-        duplicateScript ? '같은 결과라 새 판을 만들지 않았습니다.' :
-          sameDocument ? '이미 확정한 판입니다.' : artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? (blocked && !confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null),
+    confirmWhy: confirmWhy({
+      ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
+      rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
+    }),
     redoWhy: inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
