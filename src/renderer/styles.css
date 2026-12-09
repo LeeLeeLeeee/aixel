@@ -610,3 +610,24 @@ input.step-chips-type {
   .bp-app .ed-state { width: 200px; white-space: normal; line-height: 1.2; }
   .bp-app .top { padding: 0 12px; }
 }
+.top-runs > .btn { font-weight: 600; }
+.runs-menu {
+  position: absolute;
+  top: 44px;
+  right: 80px;
+  z-index: 20;
+  display: grid;
+  gap: 10px;
+  min-width: 360px;
+  margin: 0;
+  padding: 12px 14px;
+  list-style: none;
+  text-align: start;
+  background: #171717;
+  border: 1px solid #333;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #000a;
+}
+.runs-menu li { display: flex; align-items: center; gap: 12px; }
+.runs-menu li > div { flex: 1; min-width: 0; }
+.runs-menu p { margin: 0; }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
+import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
@@ -72,6 +73,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const [revision, setRevision] = useState(0)
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
+  const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   useEffect(() => {
     let live = true
     void window.aixelMotions.list({ root, assetId }).then((value) => {
@@ -115,7 +117,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
             </>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
-        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision} />
+        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision}
+          next={next?.node} nextPrimary={!!next?.primary} />
       </div>
     </div>
   )

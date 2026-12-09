@@ -681,7 +681,7 @@
 .one-btn {
   display: grid;
 }
-.two-btn .btn {
+.two-btn .btn, .one-btn .btn {
   height: 40px;
 }
 .choice {
@@ -873,3 +873,7 @@
 .paint-fit-point:disabled { pointer-events: none; }
 .paint-fit-point:focus-visible, .paint-fit-image:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .paint-fit-readout { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.checks-fold-line { display: flex; align-items: center; gap: 8px; }
+.checks-fold-line > span { flex: 1; font-size: 13px; }
+.checks-fold-line > .btn { flex: none; }
+h3.checks-fold-line > .hint { flex: 1; }

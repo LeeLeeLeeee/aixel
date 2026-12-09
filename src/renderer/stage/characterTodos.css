@@ -28,4 +28,30 @@
 .character-todo:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .character-todo-context { font-weight: 700; }
 .character-todo-remedy { color: var(--muted, #b8bcc4); }
-.stage-side > .character-todos { flex: none; block-size: clamp(8rem, 24vh, 13rem); }
+.stage-side > .character-todos { flex: none; block-size: auto; }
+.todo-next { display: grid; gap: 8px; padding-block-end: 12px; }
+.todo-next p { margin: 0; }
+.todo-next-head { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.todo-next-head .todo-time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.todo-next-buttons { display: flex; gap: 8px; }
+.todo-next-buttons > .btn-primary { flex: 1; }
+.todo-next-buttons > .btn { flex: none; }
+.todo-next-worker { display: flex; align-items: center; gap: 8px; }
+.todo-next-worker > .hint { flex: 1; }
+.todo-heading { margin: 0 0 6px; }
+.todo-group { display: grid; gap: 6px; padding: 10px 12px; border-radius: 8px; background: #ffffff0d; }
+.todo-group p { margin: 0; }
+.todo-group-title { font-weight: 700; overflow-wrap: anywhere; }
+.todo-group-detail { color: var(--muted, #b8bcc4); overflow-wrap: anywhere; }
+.todo-group details { display: grid; gap: 6px; }
+.todo-group summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.todo-group summary::-webkit-details-marker { display: none; }
+.todo-group summary .todo-group-title { flex: 1; font-weight: 400; }
+.todo-fold::after { content: '펼치기'; }
+.todo-group details[open] .todo-fold::after { content: '접기'; }
+.todo-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.todo-go { background: #fb794d; border-color: #fb794d; color: #14121a; }
+.btn.todo-go:hover:not(:disabled) { background: #ff8b63; }
+.todo-result { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 8px; background: #ffffff0d; }
+.todo-result img { inline-size: 72px; block-size: 72px; object-fit: contain; image-rendering: pixelated; background: #0a0a0a; border-radius: 6px; }
+.todo-result > div { display: grid; gap: 4px; justify-items: start; }

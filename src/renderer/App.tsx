@@ -20,6 +20,7 @@ import { assetStatus } from './stage/words'
 import { useFocusCount } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { useBodyPlans } from './library/bodyPlans'
+import { RunNavContext, type RunNav } from './common/RunsMenu'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -42,6 +43,21 @@ export function App(): React.JSX.Element {
 function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
+  // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
+  const runNav: RunNav = {
+    open: ({ target: { assetId, stageId } }) => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null }),
+    nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
+    current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
+  }
+  return <RunNavContext.Provider value={runNav}><ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} /></RunNavContext.Provider>
+}
+
+function ScreenOf({ result, setResult, screen, setScreen }: {
+  result: LibraryResult | null
+  setResult: (result: LibraryResult | null) => void
+  screen: Screen
+  setScreen: (screen: Screen) => void
+}): React.JSX.Element {
 
   // Read on start and whenever the window comes back to the front: the game may have written a newer profile.
   const focus = useFocusCount()

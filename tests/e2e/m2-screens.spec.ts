@@ -161,6 +161,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(page.locator('.stage-title')).toContainText('03 정리 v1에서 시작')
     await shot(page, '2-1-stage-review')
     // A check row marks its cells on the picture and shows the first one enlarged.
+    // U2 (27): a character's checks card is folded to a line; 펼치기 shows the rows.
+    await page.locator('.checks-folded').getByRole('button', { name: '펼치기' }).first().click()
     await page.locator('.check-row', { hasText: '둘레와 색이 다른 칸' }).click()
     await expect(page.locator('.zoom-card')).toContainText('둘레와 색이 다른 칸')
     await shot(page, '2-1f-check-marks')
@@ -231,7 +233,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByLabel('모델', { exact: true }).fill('test-redo-model')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '실행 취소' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.card', { has: page.getByRole('button', { name: '실행 취소' }) })).toContainText('기본 계정 · 모델 test-redo-model')
+    // U2 (12): a character's running run shows in 「할 일」 with its time and 실행 취소.
+    await expect(page.getByRole('region', { name: '할 일' })).toContainText('기본 계정 · 모델 test-redo-model')
     expect((await workers('04-touch'))[0]).toEqual(chosenWorker(null, 'test-redo-model'))
     const now = await touch.readDraft()
     const mine: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ ...cell, before, after: others[1] }] }
@@ -322,17 +325,20 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 30_000 })
-    await expect(page.locator('.card', { has: page.getByRole('button', { name: '받아들이기' }) })).toContainText(`계정 ${account} · 모델 test-editor-model`)
+    // U2 (4): 받아들이기 moved up into 「할 일」; the result card still says who ran it.
+    await expect(page.locator('.card', { has: page.getByRole('heading', { name: /^실행 \d+ 결과/ }) })).toContainText(`계정 ${account} · 모델 test-editor-model`)
     expect((await workers('04-touch'))[0]).toEqual(chosenWorker(account, 'test-editor-model'))
     await page.getByRole('button', { name: '버리기' }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
     // 다시 검사: the notices judged on 03 get values for the edited draft; no version is made.
-    const checksCard = page.locator('.card', { hasText: '알리기만 하는 검사' })
-    await expect(checksCard).toContainText('다시 검사 필요')
+    // U2 (27): the checks card is folded; its recheck row shows only while there is something to recheck.
+    const checksCard = page.locator('.checks-folded')
+    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeEnabled()
     await shot(page, '2-1i-recheck-needed')
     await checksCard.getByRole('button', { name: '다시 검사', exact: true }).click()
-    await expect(checksCard).not.toContainText('다시 검사 필요', { timeout: 60_000 })
-    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled()
+    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toHaveCount(0, { timeout: 60_000 })
+    await checksCard.getByRole('button', { name: '펼치기' }).click()
+    await expect(page.locator('.card', { hasText: '알리기만 하는 검사' })).not.toContainText('다시 검사 필요')
     await expect(box(page, '04 손질')).not.toContainText('v1 확정')
     await shot(page, '2-1j-rechecked')
     await page.getByRole('button', { name: 'v1로 확정' }).click()

@@ -394,6 +394,8 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // The head leaves the margin: pressing that check opens its direction and cut with the mark.
       await button('서').click()
+      // U2 (27): a character's checks card is folded to a line; 펼치기 shows the rows.
+      await page.locator('.checks-folded').getByRole('button', { name: '펼치기' }).first().click()
       await page.locator('.check-row').first().click()
       const text = (await page.locator('.zoom-text').textContent()) ?? ''
       expect(text).toContain('투명 여백')
@@ -419,8 +421,10 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
       await button('받아들이기').click()
       await expect(page.locator('.check-row .num-block')).toHaveCount(0)
-      await expect(page.locator('.confirm-card .btn-primary')).toBeEnabled()
-      await page.locator('.confirm-card .btn-primary').click()
+      // U2 (30): the confirm button moves up into 「할 일」 when confirming is the next step.
+      const confirmNow = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
+      await expect(confirmNow).toBeEnabled()
+      await confirmNow.click()
       await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
 
       // 05 plays the motion plan's cuts.
@@ -436,7 +440,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       if (shots) await page.screenshot({ path: join(shots, 'scene-05-play-1280.png') })
 
       // Compare two motion sets at 1280px. Both players keep their full controls within their own width.
-      await page.locator('.confirm-card .btn-primary').click()
+      await confirmNow.click()
       await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
       await render('03 조명과 카메라 v2', /walk-slow · 동작/, 'walk-slow')
       await page.locator('button.ver-card').filter({ hasText: /^v1\b/ }).click()
