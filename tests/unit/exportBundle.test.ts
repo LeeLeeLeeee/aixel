@@ -2,13 +2,15 @@ import { access, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
+import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
-import { decodePng, pixelAt } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { assetGameState, exportedAs, sendToGame } from '../../src/core/sendToGame'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -54,6 +56,21 @@ describe('export bundle', () => {
     const out = decodePng(await readFile(join(dir, '기준그림.png')))
     expect(out.width).toBe(6)
     for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) expect(pixelAt(out, x, y)).toBe(pixelAt(source, x, y))
+  })
+
+  it('does not include a visible underlay in the confirmed image or the game bundle', async () => {
+    const { lib, assetId, png } = await confirmedAsset()
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const draft = await stage.readDraft()
+    const reference = blankImage(6, 4)
+    setPixel(reference, 0, 0, '#ffffff')
+    await takeUnderlay({ stage, ctx: { blobs: stage.asset.blobs }, png: encodePng(reference), draftHash: documentHash(draft.document), source: '시험', runId: 'r1' })
+    await stage.commitVersion('human')
+    const { dir, exportJson } = await writeExportBundle(lib, assetId)
+    const original = decodePng(await readFile(png))
+    const exported = decodePng(await readFile(join(dir, '기준그림.png')))
+    expect(exported).toEqual(original)
+    expect(Object.keys(exportJson.files).sort()).toEqual(['asset.json', '기준그림.png'])
   })
 
   it('raises the export version and keeps the motionId; a stop before publishing leaves the old bundle', async () => {

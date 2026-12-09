@@ -230,6 +230,8 @@ export interface RunAcceptRequest {
   draftHash: string
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
+  /** Keep the AI picture as an editable-document reference instead of merging its cells. */
+  destination?: 'cells' | 'underlay'
   /** M5. Take only the cells and drop the AI's rig edit (the person changed the rig while the run went). */
   cellsOnly?: boolean
   /** Acceptance data validated by the drawing method. */

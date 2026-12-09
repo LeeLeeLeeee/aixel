@@ -120,9 +120,18 @@ export function addLayer(doc: PixelDocument, kind: 'pixel' | 'fx', name: string)
   return { changes: [layersChange(doc, [...doc.layers, layer])], layerId }
 }
 
-/** A reference picture laid at the very bottom. It is drawn under everything and never edited. */
+/** A reference picture above older references; drawn artwork is unchanged. */
 export function addReferenceLayer(doc: PixelDocument, image: BlobRef, name: string): { changes: EditChange[]; layerId: string } {
   const layerId = randomUUID()
   const layer: Layer = { id: layerId, name: name.trim() || '밑그림', visible: true, kind: 'reference', image, x: 0, y: 0 }
-  return { changes: [layersChange(doc, [layer, ...doc.layers])], layerId }
+  const after = [...doc.layers]
+  const lastReference = after.findLastIndex((l) => l.kind === 'reference')
+  after.splice(lastReference + 1, 0, layer)
+  return { changes: [layersChange(doc, after)], layerId }
+}
+
+export function deleteReferenceLayer(doc: PixelDocument, layerId: string): EditChange[] {
+  const index = layerIndex(doc, layerId)
+  if (doc.layers[index].kind !== 'reference') throw new Error('밑그림만 지울 수 있습니다')
+  return [layersChange(doc, doc.layers.filter((layer) => layer.id !== layerId))]
 }

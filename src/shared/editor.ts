@@ -190,6 +190,7 @@ export type EditorAction =
   | { type: 'addColor'; color: string }
   | { type: 'editColor'; from: string; to: string }
   | { type: 'renameLayer'; layerId: string; name: string }
+  | { type: 'deleteReference'; layerId: string }
   | { type: 'setLayerVisible'; layerId: string; visible: boolean }
   | { type: 'moveLayer'; layerId: string; delta: 1 | -1 }
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }

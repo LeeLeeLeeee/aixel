@@ -9,16 +9,20 @@ import {
   fillRect,
   flipRect,
   floodFill,
+  linePoints,
   moveRect,
   nearestColor,
   pasteEdits,
   rectFromCorners,
   replaceColor,
   strokeEdits,
+  underlayColors,
   withEdits,
   type CellEdit,
   type Clip,
   type Grid,
+  type ColorSource,
+  type PaintColor,
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
@@ -125,6 +129,8 @@ export function Editor({
   const [dither, setDither] = useState<{ grid: Grid; rect: Rect; editable?: (x: number, y: number) => boolean; apply: (edits: CellEdit[]) => boolean } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
+  const [underlayHeld, setUnderlayHeld] = useState(false)
+  const [underlayToggle, setUnderlayToggle] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
@@ -159,10 +165,10 @@ export function Editor({
   const [live, setLive] = useState<{ layerId: string; cells: CellEdit[] } | null>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   /**
-   * The drag in progress. A pencil or eraser stroke keeps the layer, colour and cells it started on: its `before`
+   * The drag in progress. A pencil or eraser stroke keeps the layer and cells it started on: its `before`
    * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
    */
-  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: string | null; frameId?: string } | null>(null)
+  const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: PaintColor; colors?: Map<string, string | null | undefined>; draw?: 'pencil' | 'eraser'; frameId?: string } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const touch = useTouchStage(target, view?.docHash ?? null)
   const runs = useAssetRuns(target.root, target.assetId)
@@ -258,6 +264,24 @@ export function Editor({
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
+  const references = view ? view.drawOrder.flatMap((id) => {
+    const layer = layers.get(id)
+    return layer?.kind === 'reference' && layer.visible ? [gridOf(view, layer)] : []
+  }) : []
+  const useUnderlay = underlayHeld || underlayToggle
+  const underlaySource = view && references.length ? underlayColors(references, view.palette) : null
+  const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
+  const requirePaint = (): boolean => {
+    if (useUnderlay && !underlaySource) {
+      setNote({ text: '밑바탕이 없습니다', refused: true })
+      return false
+    }
+    if (!useUnderlay && !paintColor) {
+      setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+      return false
+    }
+    return true
+  }
 
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
@@ -317,7 +341,7 @@ export function Editor({
   }
 
   /** Pencil or eraser on the rig layer: the cells go to the chosen part's shape in this cut, in shape coordinates. */
-  const paintPart = (samples: Point[], paint: string | null): void => {
+  const paintPart = (samples: Point[], paint: PaintColor): void => {
     if (!view || !part) return setNote({ text: '고칠 부위를 먼저 고르세요', refused: true })
     const placed = part.placed
     if (!placed) return setNote({ text: `이 컷에 ${part.name}가 없습니다`, refused: true })
@@ -415,8 +439,8 @@ export function Editor({
     onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 칸이 없습니다`, (n) => `영역을 ${way}로 뒤집었습니다 · ${n}칸 바뀜`)
   }
   const fillArea = (): void => {
-    if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다', (n) => `영역의 ${n}칸을 ${paintColor} 색으로 채웠습니다`)
+    if (!requirePaint()) return
+    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`)
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
@@ -505,13 +529,25 @@ export function Editor({
       return
     }
     if (tool === 'pencil' || tool === 'eraser') {
-      if (kind === 'down') stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, paint: tool === 'pencil' ? paintColor : null, frameId: view.frameId }
-      else stroke.current?.samples.push(cell)
+      if (kind === 'down') {
+        if (tool === 'pencil' && !requirePaint()) return
+        const colors = new Map<string, string | null | undefined>()
+        if (tool === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
+        stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, colors, paint: tool === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: tool, frameId: view.frameId }
+      } else if (stroke.current) {
+        const previous = stroke.current.samples.at(-1)
+        if (previous && (previous.x !== cell.x || previous.y !== cell.y)) {
+          for (const point of linePoints(previous, cell).slice(1)) {
+            stroke.current.colors?.set(cellKey(point), colorSource(point.x, point.y))
+          }
+          stroke.current.samples.push(cell)
+        }
+      }
       const current = stroke.current
       if (!current) return
       // The stroke stays on the cut it started on, even if , or . shows another cut before the pointer lifts.
-      const { samples, layer: from, paint = null, frameId } = current
-      const usable = from && !from.lockedWhy && (paint || tool === 'eraser') && frameId === view.frameId
+      const { samples, layer: from, paint = null, draw, frameId } = current
+      const usable = from && !from.lockedWhy && (paint || draw === 'eraser') && frameId === view.frameId
       if (kind !== 'up') {
         setLive(usable ? { layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) } : null)
         return
@@ -520,20 +556,20 @@ export function Editor({
       setLive(null)
       if (!from) return void drawable()
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
-      if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+      if (draw === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
       if (from.kind === 'rig-part') return paintPart(samples, paint)
       return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
     }
     if (kind !== 'down') return
     const layer = drawable()
     if (!layer) return
-    if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+    if (!requirePaint()) return
     const g = gridOf(view, layer)
-    if (tool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, paintColor, selection ?? undefined))
+    if (tool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
     const from = cellAt(g, cell.x, cell.y)
     if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
-    const edits = replaceColor(g, from, paintColor, selection ?? undefined)
-    if (edits.length > 0) setNote({ text: `${from} → ${paintColor} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
+    const edits = replaceColor(g, from, colorSource, selection ?? undefined)
+    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
     applyCells(layer, edits)
   }
 
@@ -635,6 +671,11 @@ export function Editor({
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
+      if (key === 'u' && !mod && !e.altKey && !e.shiftKey) {
+        if (!e.repeat && !underlaySource) setNote({ text: '밑바탕이 없습니다', refused: true })
+        setUnderlayHeld(true)
+        return
+      }
       const popKey = !mod && !e.shiftKey && !e.altKey ? POP_KEYS[key] : undefined
       if (popKey) {
         if (e.repeat) return
@@ -707,7 +748,15 @@ export function Editor({
       if (t) selectTool(t.id)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const onKeyUp = (e: KeyboardEvent): void => { if (e.code === 'KeyU') setUnderlayHeld(false) }
+    const onBlur = (): void => setUnderlayHeld(false)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
   })
   useEffect(() => {
     const move = (e: PointerEvent): void => {
@@ -766,7 +815,7 @@ export function Editor({
     { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
-    { id: 'fill', label: '색 채우기', keys: '⇧F', why: paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
+    { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : '밑바탕이 없습니다') : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
     { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
@@ -841,6 +890,10 @@ export function Editor({
               <span>{t.label}</span>
             </button>
           ))}
+          <button type="button" className="ed-tool" aria-pressed={underlayToggle} onClick={() => {
+            if (!underlayToggle && !underlaySource) return setNote({ text: '밑바탕이 없습니다', refused: true })
+            setUnderlayToggle(!underlayToggle)
+          }}>밑바탕 색 (U)</button>
           {rigTools.length > 0 ? (
             <>
               <div aria-hidden="true" className="ed-tools-sep" />
@@ -928,6 +981,7 @@ export function Editor({
                 selection={shownSel}
                 marks={compare ? [] : marks}
                 ground={ground}
+                paintSource={useUnderlay ? underlaySource : null}
                 onion={onion ? onionCells : null}
                 overlay={<>
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
@@ -1049,6 +1103,7 @@ export function Editor({
             onRename={(layer, name) => act({ type: 'renameLayer', layerId: layer.id, name })}
             onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
             onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
+            onDeleteReference={(layer) => act({ type: 'deleteReference', layerId: layer.id })}
           />
           {rig ? (
             <RigPanel

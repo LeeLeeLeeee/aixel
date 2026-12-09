@@ -559,12 +559,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
   const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
-  const accept = async (cellsOnly: boolean, detail?: SceneRunAccept): Promise<void> => {
-    if (!run || !result || !picks) return
+  const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<void> => {
+    if (!run || !result || (destination === 'cells' && !picks)) return
     p.setBusy(true)
     try {
       const r = await window.aixelRuns.acceptRun({
-        runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks, ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
+        runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination, ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
       })
       if (!r.ok) return p.setMessage(r.error)
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
@@ -1186,6 +1186,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           picksMissing={picksMissing}
           busy={p.busy}
           onAccept={(cellsOnly) => void accept(cellsOnly)}
+          onUnderlay={() => void accept(false, undefined, 'underlay')}
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
           directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}

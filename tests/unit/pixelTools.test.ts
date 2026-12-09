@@ -14,6 +14,7 @@ import {
   pixelPerfect,
   replaceColor,
   strokeEdits,
+  underlayColors,
   withEdits,
   type Grid
 } from '../../src/core/methods/pixel/tools'
@@ -99,6 +100,18 @@ describe('pixel tools', () => {
     expect(normalizeHex('FA0')).toBe('#ffaa00')
     expect(normalizeHex('#12345g')).toBeNull()
     expect(blankGrid(2, 1).cells).toEqual([null, null])
+  })
+
+  it('paints from the frontmost opaque underlay, matching the palette and skipping transparent cells', () => {
+    const back: Grid = { width: 4, height: 1, cells: ['#96a662', B, null, A] }
+    const front: Grid = { width: 4, height: 1, cells: [null, '#bd5f2e', null, null] }
+    const source = underlayColors([back, front], [A, B, '#8ea26a'])
+    const empty = blankGrid(4, 1)
+    const expected = ['#8ea26a', B, null, A]
+    expect(withEdits(empty, strokeEdits(empty, [{ x: 0, y: 0 }, { x: 3, y: 0 }], source)).cells).toEqual(expected)
+    expect(withEdits(empty, floodFill(empty, 0, 0, source)).cells).toEqual(expected)
+    expect(withEdits(empty, fillRect(empty, { x: 0, y: 0, width: 4, height: 1 }, source)).cells).toEqual(expected)
+    expect(underlayColors([], [A])(0, 0)).toBeUndefined()
   })
 
   it('region edits: clear outside, flip each way and fill stay inside their area', () => {

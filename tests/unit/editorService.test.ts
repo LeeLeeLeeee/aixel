@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
+import { takeUnderlay } from '../../src/core/underlay'
 import { importPicture } from '../../src/core/importPicture'
 import { checkPixelDocument } from '../../src/core/methods/pixel/checks'
+import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { strokeEdits } from '../../src/core/methods/pixel/tools/line'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, blankImage, setPixel } from '../../src/core/png'
@@ -123,6 +125,48 @@ describe('editor session', () => {
     expect(view.layers[2].visible).toBe(false)
     expect(view.layers[0].lockedWhy).toContain('밑그림')
     expect(view.layers[0].cells[0]).toBe('#96a662')
+  })
+
+  it('receives multiple underlays without changing the picture or checks, and can hide, delete and undo them', async () => {
+    const { session, ai } = await setup()
+    const original = await ai.readDraft()
+    const ctx = { blobs: ai.asset.blobs }
+    const picture = await renderFrame(original.document, ctx, 'f1', BODY_KINDS)
+    const checks = await checkPixelDocument(original.document, ai.asset)
+    const image = blankImage(original.document.width, original.document.height)
+    setPixel(image, 0, 0, '#96a662')
+    const png = encodePng(image)
+    await takeUnderlay({ stage: ai, ctx, png, draftHash: documentHash(original.document), source: '칠한 곳만 다시 · 1번', runId: 'r1' })
+    await expect(takeUnderlay({ stage: ai, ctx, png, draftHash: documentHash(original.document), source: '시험', runId: 'r2' })).rejects.toThrow('작업본이 바뀌었습니다')
+    let draft = await ai.readDraft()
+    await takeUnderlay({ stage: ai, ctx, png, draftHash: documentHash(draft.document), source: 'AI에게 다시 요청 · 2번', runId: 'r2' })
+    draft = await ai.readDraft()
+    expect(draft.document.layers.map((l) => l.name)).toEqual(['밑바탕 · 칠한 곳만 다시 · 1번 · 실행 r1', '밑바탕 · AI에게 다시 요청 · 2번 · 실행 r2', '몸'])
+    expect(await renderFrame(draft.document, ctx, 'f1', BODY_KINDS)).toEqual(picture)
+    expect(await checkPixelDocument(draft.document, ai.asset)).toEqual(checks)
+    let view = await session.view()
+    const top = view.layers[1]
+    expect(view.history[0]).toMatchObject({ who: '실행 r2', reason: '밑바탕 · AI에게 다시 요청 · 2번 · 실행 r2 받기' })
+    await session.act({ type: 'setLayerVisible', layerId: top.id, visible: false })
+    expect((await session.view()).layers[1].visible).toBe(false)
+    await session.act({ type: 'deleteReference', layerId: top.id })
+    expect((await session.view()).layers.map((l) => l.id)).not.toContain(top.id)
+    await session.undo()
+    view = await session.view()
+    expect(view.layers[1]).toMatchObject({ id: top.id, visible: false })
+    await expect(session.act({ type: 'deleteReference', layerId: 'body' })).rejects.toThrow('밑그림만')
+  })
+
+  it('receives an ordinary PNG without inventing an AI run', async () => {
+    const { session, ai } = await setup()
+    const draft = await ai.readDraft()
+    const image = blankImage(draft.document.width, draft.document.height)
+    setPixel(image, 0, 0, '#96a662')
+    await takeUnderlay({ stage: ai, ctx: { blobs: ai.asset.blobs }, png: encodePng(image), draftHash: documentHash(draft.document), source: '그림 가져오기' })
+    const view = await session.view()
+    expect(view.layers[0]).toMatchObject({ kind: 'reference', name: '밑바탕 · 그림 가져오기' })
+    expect(view.layers[0].cells[0]).toBe('#96a662')
+    expect(view.history[0]).toMatchObject({ who: '사람', reason: '밑바탕 · 그림 가져오기 받기' })
   })
 
   it('widens a cut cel to hold its old picture and the new cell, keeping pixels outside the canvas', async () => {

@@ -1,5 +1,6 @@
 import type { CellEdit, Grid, Point, Rect } from './grid'
 import { cellAt, editsFor, inBounds } from './grid'
+import { colorAt, type PaintColor } from './colorSource'
 
 /** Copied cells. `origin` is where they came from, so a plain paste puts them back in the same place. */
 export interface Clip {
@@ -94,10 +95,13 @@ export function flipRect(grid: Grid, rect: Rect, axis: 'x' | 'y'): CellEdit[] {
 }
 
 /** Paints every cell of the rectangle with one colour (고른 색으로 채우기). */
-export function fillRect(grid: Grid, rect: Rect, color: string): CellEdit[] {
-  const wanted: { x: number; y: number; color: string }[] = []
+export function fillRect(grid: Grid, rect: Rect, color: PaintColor): CellEdit[] {
+  const wanted: { x: number; y: number; color: string | null }[] = []
   for (let y = rect.y; y < rect.y + rect.height; y++) {
-    for (let x = rect.x; x < rect.x + rect.width; x++) wanted.push({ x, y, color })
+    for (let x = rect.x; x < rect.x + rect.width; x++) {
+      const value = colorAt(color, x, y)
+      if (value !== undefined) wanted.push({ x, y, color: value })
+    }
   }
   return editsFor(grid, wanted)
 }

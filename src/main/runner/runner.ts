@@ -36,6 +36,9 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
+import { takeUnderlay } from '../../core/underlay'
+import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
+import { encodePng } from '../../core/png'
 import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
@@ -1189,6 +1192,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
     l.busy = true
     try {
+      if (request.destination === 'underlay' && (l.record.method || view.worker.type !== 'cli' || l.record.fresh || view.task.kind !== 'redo' || !['reason', 'painted'].includes(view.task.redo.kind) || view.target.stageId === DIRECTIONS_STAGE || isMotionStage(view.target.stageId))) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
       if (l.record.method) {
         const { method, aiDraft } = l.record
         if (!aiDraft) return refuse('받아들일 AI 작업본이 없습니다.', view)
@@ -1213,6 +1217,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const aiStore = openAiDraft(asset, view.target.stageId, view.runId)
       const aiDraft = await aiStore.readDraft()
       if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+      if (request.destination === 'underlay') {
+        const source = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
+        const ctx = { blobs: asset.blobs }
+        const png = encodePng(await renderFrame(aiDraft.document, ctx, aiDraft.document.frames[0].id, PREVIEW_KINDS, true))
+        await opts.bridge.withStageAcceptance(prepared, view.runId, () => takeUnderlay({
+          stage: new StageStore<PixelDocument>(asset, view.target.stageId), ctx, png, draftHash: request.draftHash,
+          source: `${source} · ${view.number}번`, runId: view.runId, guard
+        }), guard)
+        return await decide(l, 'accepted', `실행 ${view.number}의 그림을 밑바탕으로 받았습니다`)
+      }
       if (l.record.fresh) {
         if (!opts.bridge.acceptFreshDocument) return refuse('새로 시작한 결과를 작업본에 넣을 단계 정보가 없습니다', view)
         if (((await stageDraftHash(asset, view.target.stageId)) ?? '') !== request.draftHash) return refuse('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요', view)

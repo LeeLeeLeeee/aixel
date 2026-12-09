@@ -1,0 +1,131 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { takeUnderlay } from '../../src/core/underlay'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { layerGrid } from '../../src/core/methods/pixel/grid'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+const GREEN = '#8ea26a'
+
+test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 칠한다', async () => {
+  test.setTimeout(150_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-underlay-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const image = blankImage(24, 16)
+    for (let x = 4; x < 12; x++) setPixel(image, x, 8, DARK)
+    setPixel(image, 12, 8, RED)
+    setPixel(image, 13, 8, GREEN)
+    const input = join(temp, 'source.png')
+    await writeFile(input, encodePng(image))
+    const { assetId } = await importPicture(lib, input, { name: '밑바탕 시험' })
+    const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const bin = join(temp, 'bin')
+    const plan = join(temp, 'plan.json')
+    await mkdir(bin)
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
+    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
+    await chmod(join(bin, 'codex'), 0o755)
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
+    const area = await page.locator('.pic-paint').boundingBox()
+    if (!area) throw new Error('no stage paint area')
+    await page.mouse.click(area.x + (5.5 / 24) * area.width, area.y + (8.5 / 16) * area.height)
+    await page.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칠한 칸 다시')
+    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    const accept = page.getByRole('button', { name: '밑바탕으로 받기' })
+    await expect(accept).toBeVisible({ timeout: 40_000 })
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    let draft = await touch.readDraft()
+    const body = draft.document.layers.find((layer) => layer.id === 'body')
+    if (!body) throw new Error('no body layer')
+    expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(DARK)
+    expect(draft.document.layers.filter((layer) => layer.kind === 'reference').map((layer) => layer.name)).toEqual([expect.stringContaining('칠한 곳만 다시')])
+
+    // A second image exercises nearest-palette mapping, transparent cells, and an image above the AI result.
+    const reference = blankImage(24, 16)
+    setPixel(reference, 0, 1, '#96a662')
+    setPixel(reference, 2, 1, GREEN)
+    await takeUnderlay({ stage: touch, ctx: { blobs: touch.asset.blobs }, png: encodePng(reference), draftHash: documentHash(draft.document), source: '시험', runId: 'r-test' })
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    const eyes = page.locator('button.ed-eye[aria-label^="밑바탕"]')
+    await expect(eyes).toHaveCount(2)
+    for (let i = 0; i < 2; i++) {
+      await eyes.nth(i).click()
+      await expect(eyes.nth(i)).toHaveAttribute('aria-pressed', 'false')
+    }
+    await page.keyboard.press('u')
+    await expect(page.locator('.ed-msg')).toContainText('밑바탕이 없습니다')
+    for (let i = 0; i < 2; i++) {
+      await eyes.nth(i).click()
+      await expect(eyes.nth(i)).toHaveAttribute('aria-pressed', 'true')
+    }
+    await page.getByRole('button', { name: RED, exact: true }).click()
+    const box = await page.locator('.ed-hit').boundingBox()
+    if (!box) throw new Error('no editor canvas')
+    const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+    const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+    const history = await page.locator('.ed-history-row').count()
+    await page.mouse.move(...at(0, 1))
+    const toggle = page.getByRole('button', { name: '밑바탕 색 (U)' })
+    await toggle.click()
+    await page.mouse.move(...at(0, 1))
+    await expect(page.getByLabel(`밑바탕 색 ${GREEN}`)).toBeVisible()
+    await toggle.click()
+    await expect(page.getByLabel(`밑바탕 색 ${GREEN}`)).toHaveCount(0)
+    await page.mouse.move(...at(0, 1))
+    await page.keyboard.down('u')
+    await expect(page.getByLabel(`밑바탕 색 ${GREEN}`)).toBeVisible()
+    await page.mouse.down()
+    await page.mouse.move(...at(2, 1))
+    await page.keyboard.up('u')
+    await page.mouse.move(...at(4, 1))
+    await page.mouse.up()
+    await expect(page.locator('.ed-history-row')).toHaveCount(history + 1)
+    draft = await touch.readDraft()
+    const edited = draft.document.layers.find((layer) => layer.id === 'body')
+    if (!edited) throw new Error('no body layer after painting')
+    expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, edited, 'f1')).cells.slice(24, 29)).toEqual([GREEN, null, GREEN, RED, RED])
+    await page.getByRole('button', { name: '되돌리기' }).click()
+    await expect(page.locator('.ed-history-row')).toHaveCount(history)
+    draft = await touch.readDraft()
+    const undone = draft.document.layers.find((layer) => layer.id === 'body')
+    if (!undone) throw new Error('no body layer after undo')
+    expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, undone, 'f1')).cells.slice(24, 29)).toEqual([null, null, null, null, null])
+
+    // The editor's reason request also returns through the shared underlay acceptance path.
+    await page.getByRole('button', { name: 'AI에게 다시 요청' }).click()
+    const dialog = page.getByRole('dialog', { name: 'AI에게 다시 요청' })
+    await dialog.getByLabel('고칠 이유').fill('편집기에서 요청')
+    await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await dialog.getByRole('button', { name: '다시 요청' }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await expect(accept).toBeVisible({ timeout: 40_000 })
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    draft = await touch.readDraft()
+    expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(3)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

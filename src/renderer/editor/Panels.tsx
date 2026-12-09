@@ -145,6 +145,7 @@ interface LayerProps {
   onRename: (layer: EditorLayer, name: string) => void
   onAdd: (kind: 'pixel' | 'fx') => void
   onAddReference: () => void
+  onDeleteReference: (layer: EditorLayer) => void
   /** M5 rig screen: the part tree takes the rest of the side, so the list stays short (four rows, then it scrolls). */
   compact?: boolean
 }
@@ -245,6 +246,9 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
         </button>
         <button type="button" className="ed-btn-sm" onClick={props.onAddReference}>
           밑그림 깔기
+        </button>
+        <button type="button" className="ed-btn-sm" disabled={active?.kind !== 'reference'} onClick={() => active && props.onDeleteReference(active)}>
+          밑바탕 지우기
         </button>
       </div>
       <p className="dim-text ed-layer-why">{active?.lockedWhy ?? ' '}</p>

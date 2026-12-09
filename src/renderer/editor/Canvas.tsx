@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
+import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
 import { cellsCanvas, colorSeenAt, compositeCells, drawComposite } from './paint'
 
@@ -34,6 +35,7 @@ interface Props {
   onWheelZoom: (delta: 1 | -1) => void
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
   onHover?: (cell: Point | null) => void
+  paintSource?: ColorSource | null
 }
 
 /**
@@ -259,6 +261,10 @@ export function Canvas(props: Props): React.JSX.Element {
               }} />
           )}
           {!props.compare ? props.overlay : null}
+          {inside && props.paintSource && !props.compare ? (() => {
+            const color = props.paintSource(inside.x, inside.y)
+            return <span aria-label={`밑바탕 색 ${color ?? '투명'}`} style={{ position: 'absolute', pointerEvents: 'none', left: (flip ? view.width - 1 - inside.x : inside.x) * zoom + zoom + 3, top: inside.y * zoom, width: 14, height: 14, background: color ?? 'transparent', border: '1px solid white', boxShadow: '0 0 0 1px black', zIndex: 20 }} />
+          })() : null}
         </div>
       </div>
       {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}

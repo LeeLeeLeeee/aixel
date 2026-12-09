@@ -6,7 +6,7 @@ import type { EditChange, Author } from '../core/edits'
 import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
-import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
+import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
@@ -434,6 +434,8 @@ export class EditorSession {
         return { changes: await editPaletteColor(doc, this.ctx, action.from, action.to), reason: `팔레트 색 고침 ${action.from} → ${action.to}` }
       case 'renameLayer':
         return { changes: renameLayer(doc, action.layerId, action.name), reason: `레이어 이름 바꿈: ${action.name.trim()}` }
+      case 'deleteReference':
+        return { changes: deleteReferenceLayer(doc, action.layerId), reason: '밑바탕 지움' }
       case 'setLayerVisible':
         return { changes: setLayerVisible(doc, action.layerId, action.visible), reason: action.visible ? '레이어 보이기' : '레이어 숨기기' }
       case 'moveLayer':

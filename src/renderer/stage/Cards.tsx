@@ -1,5 +1,7 @@
 import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { isMotionStage } from '../../shared/motions'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -156,7 +158,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onDiscard, painted, directionCount = null, model = false }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onUnderlay, onDiscard, painted, directionCount = null, model = false }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -170,6 +172,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   busy: boolean
   /** `cellsOnly`: the person changed the rig or the finishing values meanwhile, so only the AI's cells go in. */
   onAccept: (cellsOnly: boolean) => void
+  onUnderlay: () => void
   onDiscard: () => void
   painted: boolean
   /** 07 방향: the directions the result has besides the base; cells say nothing there (each direction is a new cut). */
@@ -266,6 +269,9 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           {blocked ? '칸만 받기' : '받아들이기'}
         </button>
       </div>
+      {!script && !model && directionCount === null && run.target.stageId !== DIRECTIONS_STAGE && !isMotionStage(run.target.stageId) && run.task.kind === 'redo' && (run.task.redo.kind === 'reason' || run.task.redo.kind === 'painted') ? (
+        <button type="button" className="btn" disabled={busy || !!error || !result} onClick={onUnderlay}>밑바탕으로 받기</button>
+      ) : null}
       <p className="hint">{acceptWhy ?? acceptText}</p>
     </section>
   )
