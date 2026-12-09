@@ -145,7 +145,8 @@ export function Editor({
   /** The picture cell under the pointer (⌘V pastes there), or null when the pointer is off the picture. */
   const hover = useRef<Point | null>(null)
   /** M13a: dragging the selected area: where the drag started and the area it started from. */
-  const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Rect; dx: number; dy: number } | null>(null)
+  /** `frameId`, `layerId`, `partId`: what the drag started on; a drag let go on another cut, layer or part moves nothing. */
+  const [areaDrag, setAreaDrag] = useState<{ start: Point; from: Rect; dx: number; dy: number; frameId: string; layerId: string | null; partId: string | null } | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [palNote, setPalNote] = useState<PaletteNote>({ kind: 'none' })
   /** The stroke being drawn, shown before it is saved. */
@@ -346,11 +347,11 @@ export function Editor({
    * M13a. What an area action changes: the chosen layer, or on the rig layer the chosen part's shape in this cut,
    * so only that part's cells change. Null (with the reason shown) when nothing may be changed.
    */
-  const region = (): { grid: Grid; apply: (edits: CellEdit[]) => void } | null => {
+  const region = (): { grid: Grid; apply: (edits: CellEdit[]) => boolean } | null => {
     if (!view) return null
     if (active?.kind !== 'rig-part') {
       const layer = drawable()
-      return layer ? { grid: gridOf(view, layer), apply: (edits) => applyCells(layer, edits) } : null
+      return layer ? { grid: gridOf(view, layer), apply: (edits) => (applyCells(layer, edits), true) } : null
     }
     const refuse = (text: string): null => {
       setNote({ text, refused: true })
@@ -360,27 +361,22 @@ export function Editor({
     if (!part) return refuse('고칠 부위를 먼저 고르세요')
     const placed = part.placed
     if (!placed) return refuse(`이 컷에 ${part.name}가 없습니다`)
-    // The shape's own picture holds at least the box around its painted cells; cells past it are left as they are.
-    let x0 = view.width
-    let y0 = view.height
-    let x1 = -1
-    let y1 = -1
-    part.cells.forEach((c, i) => {
-      if (!c) return
-      const x = i % view.width
-      const y = Math.floor(i / view.width)
-      x0 = Math.min(x0, x)
-      y0 = Math.min(y0, y)
-      x1 = Math.max(x1, x)
-      y1 = Math.max(y1, y)
-    })
+    // 리뷰 중간 1: the shape's own picture (not its painted cells, which a cut empties) is what the part may hold. An
+    // action reaching past it is refused whole: dropping those cells would erase what moved out.
+    const x0 = Math.max(0, placed.x)
+    const y0 = Math.max(0, placed.y)
+    const x1 = Math.min(view.width, placed.x + placed.width) - 1
+    const y1 = Math.min(view.height, placed.y + placed.height) - 1
     return {
       grid: { width: view.width, height: view.height, cells: part.cells },
       apply: (edits) => {
-        const kept = edits.filter((c) => c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1)
-        if (kept.length === 0) return setNote({ text: `${part.name} 모양 밖이라 바꿀 칸이 없습니다`, refused: false })
-        if (kept.length < edits.length) setNote({ text: `${part.name} 모양 밖 ${edits.length - kept.length}칸은 바꾸지 않았습니다`, refused: false })
-        act({ type: 'rigPaint', shapeId: placed.shapeId, cells: kept.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+        const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
+        if (off > 0) {
+          setNote({ text: `${part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
+          return false
+        }
+        act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+        return true
       }
     }
   }
@@ -392,8 +388,7 @@ export function Editor({
     if (!r) return
     const edits = make(r.grid, selection)
     if (edits.length === 0) return setNote({ text: empty, refused: false })
-    setNote({ text: done(edits.length), refused: false })
-    r.apply(edits)
+    if (r.apply(edits)) setNote({ text: done(edits.length), refused: false })
   }
 
   const clearArea = (): void => onArea(clearRect, '영역에 지울 칸이 없습니다', (n) => `영역의 ${n}칸을 지웠습니다`)
@@ -477,7 +472,7 @@ export function Editor({
     }
     if (tool === 'select') {
       if (kind === 'down' && selection && cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) {
-        return setAreaDrag({ start: cell, from: selection, dx: 0, dy: 0 })
+        return setAreaDrag({ start: cell, from: selection, dx: 0, dy: 0, frameId: view.frameId, layerId: active?.id ?? null, partId: part?.id ?? null })
       }
       if (areaDrag) return dragArea(kind, cell)
       if (kind === 'down') {
@@ -541,14 +536,18 @@ export function Editor({
     setAreaDrag(null)
     setLive(null)
     if (dx === 0 && dy === 0) return
+    // 리뷰 중간 2: , or . (or a click) showing another cut, layer or part while dragging must not move that one.
+    if (view.frameId !== areaDrag.frameId || (active?.id ?? null) !== areaDrag.layerId || (active?.kind === 'rig-part' && (part?.id ?? null) !== areaDrag.partId)) {
+      return setNote({ text: '끄는 사이 컷이나 레이어가 바뀌어 영역을 옮기지 않았습니다', refused: true })
+    }
     const r = region()
     if (!r) return
     const result = moveRect(r.grid, areaDrag.from, dx, dy)
     if (!result.ok) return setNote({ text: result.reason, refused: true })
+    if (result.edits.length === 0) return setSelection(moved)
+    if (!r.apply(result.edits)) return
     setSelection(moved)
-    if (result.edits.length === 0) return
     setNote({ text: `영역을 (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})칸 옮겼습니다`, refused: false })
-    r.apply(result.edits)
   }
 
   const moveBy = (dx: number, dy: number): void => {
@@ -558,8 +557,7 @@ export function Editor({
       if (!r) return
       const result = moveRect(r.grid, selection, dx, dy)
       if (!result.ok) return setNote({ text: result.reason, refused: true })
-      setSelection(result.rect)
-      if (result.edits.length > 0) r.apply(result.edits)
+      if (result.edits.length === 0 || r.apply(result.edits)) setSelection(result.rect)
       return
     }
     const layer = drawable()
@@ -586,8 +584,7 @@ export function Editor({
     if (!r || !copy()) return
     const edits = clearRect(r.grid, selection)
     if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}칸을 복사했습니다 · 지울 칸이 없습니다`, refused: false })
-    setNote({ text: `${edits.length}칸을 잘라냈습니다`, refused: false })
-    r.apply(edits)
+    if (r.apply(edits)) setNote({ text: `${edits.length}칸을 잘라냈습니다`, refused: false })
   }
 
   /**
@@ -603,10 +600,10 @@ export function Editor({
     if (!r) return
     const at = inPlace ? clip.origin : (hover.current ?? (selection ? { x: selection.x, y: selection.y } : clip.origin))
     const edits = pasteEdits(r.grid, clip, at)
+    if (edits.length > 0 && !r.apply(edits)) return
     setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
     setTool('select')
     setNote({ text: edits.length ? `${edits.length}칸을 붙였습니다` : '붙여넣을 칸에 바뀔 내용이 없습니다', refused: false })
-    if (edits.length > 0) r.apply(edits)
   }
 
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
@@ -663,11 +660,21 @@ export function Editor({
         e.preventDefault()
         return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
       }
+      if (key === 'escape' && areaDrag) {
+        // 리뷰 중간 2: Esc while dragging the area drops the drag; the selection stays where it was.
+        setAreaDrag(null)
+        setLive(null)
+        return setNote({ text: '영역 끌기를 취소했습니다', refused: false })
+      }
       if (key === 'escape') return setSelection(null)
       if ((key === ',' || key === '.') && view && view.frames.length > 1) {
         const at = cutIndexOf(view)
         const next = view.frames[(at + (key === ',' ? -1 : 1) + view.frames.length) % view.frames.length]
         setLive(null)
+        if (areaDrag) {
+          setAreaDrag(null)
+          setNote({ text: '컷을 바꿔 영역 끌기를 취소했습니다', refused: false })
+        }
         return act({ type: 'selectFrame', frameId: next.id })
       }
       if ((key === 'delete' || key === 'backspace') && selection && view) {
