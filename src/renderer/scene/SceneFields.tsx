@@ -102,3 +102,32 @@ export function OnOff(o: { label: string; on: boolean; set: (on: boolean) => voi
     </button>
   )
 }
+
+export function ChoiceChips({ label, value, choices, onChange, disabledWhy, format = String }: {
+  label: string; value: number; choices: readonly (readonly [number, string])[]
+  onChange: (value: number) => void; disabledWhy?: string | null; format?: (value: number) => string
+}): React.JSX.Element {
+  const current = choices.find(([n]) => n === value)?.[1]
+  return <div className="sc-choices" role="group" aria-label={label}>
+    <span>{label} <span className="dim-text">· {current ?? format(value)}</span></span>
+    <div>{choices.map(([n, name]) => <button key={n} type="button" className="ed-btn-sm" aria-pressed={n === value}
+      disabled={!!disabledWhy} title={disabledWhy ?? undefined} onClick={() => { if (n !== value) onChange(n) }}>{name}</button>)}</div>
+  </div>
+}
+
+export function SizeChoices({ presets, ...field }: Parameters<typeof NumberField>[0] & {
+  presets: readonly number[]
+}): React.JSX.Element {
+  return <div className="sc-size-choices">
+    <ChoiceChips label={field.label} value={field.value} disabledWhy={field.disabledWhy} onChange={(value) => {
+      field.onProblem(null)
+      field.onPreview(null)
+      field.onCommit(value)
+    }} choices={presets.filter((value) => value >= field.min && value <= field.max).map((value) => [value, String(value)])}
+      format={(value) => `${value}${field.unit ?? ''}`} />
+    <details>
+      <summary>직접 적기</summary>
+      <NumberField {...field} />
+    </details>
+  </div>
+}

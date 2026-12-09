@@ -6,7 +6,8 @@ import { useAssetRuns } from '../common/TopBar'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
 import { Single, Slider } from '../stage/Picture'
 import { useFocusCount } from '../useFocus'
-import { DragField } from '../scene/SceneFields'
+import { ChoiceChips } from '../scene/SceneFields'
+import { clamp, DragHandle } from '../scene/DragHandle'
 import { EditorHeader, ToggleButton } from './Editor'
 import type { MethodEditorProps } from './methodEditors'
 import {
@@ -36,7 +37,8 @@ const TOOL_ICONS: Record<Tool, string> = {
 const INITIAL: TransformValues = { dx: 0, dy: 0, degrees: 0, scale: 1 }
 
 type Gesture =
-  | { kind: 'pan' | 'transform'; origin: PaintPoint; initial: PaintPoint }
+  | { kind: 'pan'; origin: PaintPoint; initial: PaintPoint }
+  | { kind: 'transform'; origin: PaintPoint; initial: TransformValues }
   | { kind: 'rectangle' | 'lasso'; points: PaintPoint[]; area: HTMLCanvasElement }
   | { kind: 'brush' | 'eraser' | 'mask' | 'unmask'; last: PaintPoint; coverage: HTMLCanvasElement; base: HTMLCanvasElement; result: HTMLCanvasElement; selection: HTMLCanvasElement | null }
 
@@ -111,6 +113,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [size, setSize] = useState(16)
   const [opacity, setOpacity] = useState(100)
   const [zoom, setZoom] = useState(1)
+  const [zoomWhy, setZoomWhy] = useState<string | null>(null)
   const [pan, setPan] = useState<PaintPoint>({ x: 0, y: 0 })
   const [workspace, setWorkspace] = useState({ width: 1, height: 1 })
   const [position, setPosition] = useState<PaintPoint | null>(null)
@@ -126,6 +129,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [stage, setStage] = useState<StageView | null>(null)
   const [revision, redraw] = useState(0)
   const drawing = useRef<Gesture | null>(null)
+  const transformStart = useRef(INITIAL)
   const display = useRef<HTMLCanvasElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const view = loaded?.view
@@ -226,7 +230,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const transforming = values.dx !== 0 || values.dy !== 0 || values.degrees !== 0 || values.scale !== 1
   const transformWhy = !Object.values(values).every(Number.isFinite) || values.scale < 0.01 || values.scale > 4 ||
     doc && (Math.abs(values.dx) > doc.canvas.width || Math.abs(values.dy) > doc.canvas.height) ?
-    '이동은 캔버스 크기 이내, 배율은 1–400%로 입력해 주세요.' : null
+    '이동은 캔버스 크기 이내, 배율은 1–400%에서 멈춥니다.' : null
   const preview = useMemo(() => transforming && transformBase && !transformWhy ? transformed(transformBase, values) : null,
     [transformBase, transforming, transformWhy, values])
 
@@ -370,7 +374,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     const at = point(event)
     const origin = { x: event.clientX, y: event.clientY }
     if (tool === 'pan' || event.button === 1) drawing.current = { kind: 'pan', origin, initial: pan }
-    else if (tool === 'transform') drawing.current = { kind: 'transform', origin, initial: { x: values.dx, y: values.dy } }
+    else if (tool === 'transform') drawing.current = { kind: 'transform', origin, initial: values }
     else if (tool === 'rectangle' || tool === 'lasso') {
       const area = surface(doc.canvas)
       selectionShape(context(area), [at], tool === 'lasso')
@@ -401,8 +405,8 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       const y = event.clientY - gesture.origin.y
       if (gesture.kind === 'pan') setPan({ x: gesture.initial.x + x, y: gesture.initial.y + y })
       else if (doc) {
-        const dx = gesture.initial.x + Math.round(x / scale)
-        const dy = gesture.initial.y + Math.round(y / scale)
+        const dx = gesture.initial.dx + Math.round(x / scale)
+        const dy = gesture.initial.dy + Math.round(y / scale)
         setTransformLimit(Math.abs(dx) > doc.canvas.width || Math.abs(dy) > doc.canvas.height ? '이동은 캔버스 크기에서 멈춥니다.' : null)
         setValues((now) => ({ ...now, dx: Math.max(-doc.canvas.width, Math.min(doc.canvas.width, dx)), dy: Math.max(-doc.canvas.height, Math.min(doc.canvas.height, dy)) }))
       }
@@ -421,6 +425,13 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     if (!cancelled && !('origin' in gesture)) move(event)
     drawing.current = null
     redraw((n) => n + 1)
+    if (gesture.kind === 'transform') {
+      if (cancelled) { setValues(gesture.initial); setTransformLimit(null); return }
+      const dx = clamp(gesture.initial.dx + Math.round((event.clientX - gesture.origin.x) / scale), -doc.canvas.width, doc.canvas.width)
+      const dy = clamp(gesture.initial.dy + Math.round((event.clientY - gesture.origin.y) / scale), -doc.canvas.height, doc.canvas.height)
+      if (dx !== gesture.initial.dx || dy !== gesture.initial.dy) finishTransform({ ...gesture.initial, dx, dy })
+      return
+    }
     if (cancelled || 'origin' in gesture) return
     if ('points' in gesture) {
       binary(gesture.area)
@@ -454,8 +465,15 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     })
   }
 
-  async function saveTransform() {
-    if (!loaded || !doc || !layer || !preview || preview.clipped.length) return
+  function finishTransform(next: TransformValues) {
+    setValues(next)
+    if (next.dx || next.dy || next.degrees || next.scale !== 1) void saveTransform(next)
+  }
+
+  async function saveTransform(next: TransformValues) {
+    if (!loaded || !doc || !layer || !transformBase) return
+    const preview = transformed(transformBase, next)
+    if (!preview || preview.clipped.length) return
     await perform(async () => {
       const tiles = await tilesFor(preview.result, layer.tiles, loaded, layer.id)
       const changes: PaintChange[] = []
@@ -490,7 +508,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     layerIndex === (doc?.layers.length ?? 0) - 1 ? '맨 앞 레이어입니다.' : layerIndex === 0 ? '맨 뒤 레이어입니다.' : null
   const applyWhy = busy ? '작업본 저장 중입니다.' : toolWhy ?? transformWhy ?? (
     preview?.clipped.length ? '그림이 캔버스 밖에서 잘립니다. 표시한 가장자리 안으로 옮겨 주세요.' :
-      !preview ? '레이어를 끌거나 이동·각도·배율을 조절해 주세요.' : null)
+      !preview ? '그림이나 변형 손잡이를 끌어 주세요.' : null)
   const undoWhy = busy ? '작업본 저장 중' : !view?.undoId ? '되돌릴 편집 없음' : null
   const redoWhy = busy ? '작업본 저장 중' : !view?.redoId ? '다시 할 편집 없음' : null
   const selectWhy = busy ? '작업본 저장 중입니다.' : selectionPreview ? '「선택 적용」을 누르면 그린 영역을 선택합니다.' : '캔버스에서 영역을 그려 주세요.'
@@ -513,6 +531,41 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     })
   }
   const paintFields = tool === 'brush' || tool === 'eraser' || tool === 'mask' || tool === 'unmask'
+
+  function zoomBy(delta: number) {
+    if (drawing.current) return
+    const next = clamp(zoom + delta, 0.25, 4)
+    setZoom(next)
+    setZoomWhy(next === 0.25 || next === 4 ? '보기 크기는 ' + Math.round(next * 100) + '%에서 멈춥니다.' : null)
+  }
+  const box = preview?.destination ?? transformBase?.source
+  const paintPosition = (x: number, y: number) => ({
+    left: `calc(50% + ${pan.x + (x - (doc?.canvas.width ?? 0) / 2) * scale}px)`,
+    top: `calc(50% + ${pan.y + (y - (doc?.canvas.height ?? 0) / 2) * scale}px)`
+  })
+  const transformHandles = box && workspace.width > 1 && <>
+    <div className="pe-transform-box" aria-hidden="true" style={{ ...paintPosition(box.x, box.y), width: box.width * scale, height: box.height * scale }} />
+    {(['rotation', 'scale'] as const).map((kind) => <DragHandle key={kind} className="sc-handle"
+      aria-label={kind === 'rotation' ? '그림 회전' : '그림 크기 바꾸기'} disabled={busy || !!toolWhy}
+      style={paintPosition(box.x + box.width * (kind === 'rotation' ? 0.5 : 1), kind === 'rotation' ? box.y - 24 / scale : box.y + box.height)}
+      start={() => {
+        transformStart.current = values
+        const arm = Math.max(16, box.height * scale / 2 + 24)
+        const span = Math.max(16, Math.hypot(box.width, box.height) * scale / 2)
+        return (dx, dy, commit, keyboard) => {
+          const ratio = (dx + dy) / Math.SQRT2 / span
+          const degrees = keyboard ? dx - dy : Math.atan2(dx, arm - dy) * 180 / Math.PI
+          const requested = kind === 'scale' ? Math.round(100 * values.scale * (1 + ratio)) / 100 : Math.round(values.degrees + degrees)
+          const n = kind === 'scale' ? clamp(requested, 0.01, 4) : clamp(requested, -180, 180)
+          const next = { ...values, [kind === 'scale' ? 'scale' : 'degrees']: n }
+          setTransformLimit(n === requested ? null : kind === 'scale' ? '그림 크기는 원래 크기의 1–400%에서 멈춥니다.' : '회전은 반 바퀴에서 멈춥니다.')
+          if (!commit) setValues(next)
+          else if (dx || dy) finishTransform(next)
+          else setValues(values)
+        }
+      }}
+      cancel={() => { setValues(transformStart.current); setTransformLimit(null) }}>{kind === 'rotation' ? '↻' : '↘'}</DragHandle>)}
+  </>
 
   return (
     <div className="app ed-app pe-app" onKeyDown={key}>
@@ -543,11 +596,13 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
                   afterLabel="AI 그림" marks={[]} backdrop="dark" /> : <p>다시 그린 그림을 읽는 중입니다…</p> :
               compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
               after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" /> : <p>{comparison ? '비교할 판이 없습니다.' : '비교할 그림을 읽는 중입니다…'}</p> :
-                doc ? <canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
+                doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
                   style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
                     cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
                   onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
-                  onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)} /> : <p>작업본을 읽는 중입니다…</p>}
+                  onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
+                  onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
+                  {transformHandles}</> : <p>작업본을 읽는 중입니다…</p>}
           </div>
           <footer className="pe-footer">
             <span>{doc && `${doc.canvas.width}×${doc.canvas.height}px`}{position && doc &&
@@ -562,12 +617,15 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <button className="btn" type="button" onClick={() => setShowResult(null)}>편집으로 돌아가기</button>
             </> : compare ? <label>앞 그림 <select value={baseline} onChange={(e) => setBaseline(Number(e.target.value))}>
               {comparison?.before.length ? comparison.before.map(({ label }, i) => <option value={i} key={label}>{label}</option>) : <option value={0}>없음</option>}
-            </select></label> : <label>확대 <input aria-label="확대" type="range" min=".25" max="4" step=".25" value={zoom}
-              onChange={(e) => setZoom(Number(e.target.value))} /> {Math.round(zoom * 100)}%</label>}
-            <button type="button" className="btn" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1) }}>화면 맞춤</button>
+            </select></label> : <div className="pe-zoom" role="group" aria-label="보기 크기">
+              <button type="button" className="ed-btn-sm" aria-label="축소" onClick={() => zoomBy(-0.25)}>−</button>
+              <output>{Math.round(zoom * 100)}%</output>
+              <button type="button" className="ed-btn-sm" aria-label="확대" onClick={() => zoomBy(0.25)}>+</button>
+            </div>}
+            <button type="button" className="btn" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1); setZoomWhy(null) }}>화면 맞춤</button>
           </footer>
           <div className="pe-status" aria-live="polite">
-            <span>{error || (busy ? '작업본 저장 중…' : view?.checks.map(({ text }) => text).join(' · ') || '작업본')}</span>
+            <span>{error || (busy ? '작업본 저장 중…' : zoomWhy || view?.checks.map(({ text }) => text).join(' · ') || '작업본')}</span>
           </div>
         </section>
         <aside className="ed-side">
@@ -575,8 +633,14 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
             <h2>도구 · {TOOLS[tool]}</h2>
             {paintFields && <div className="pe-fields">
               {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
-              <label>크기 <input type="number" min="1" max="256" value={size} onChange={(e) => setSize(Math.max(1, Math.min(256, Number(e.target.value))))} /> px</label>
-              {(tool === 'brush' || tool === 'eraser') && <label>불투명도 <input type="number" min="1" max="100" value={opacity} onChange={(e) => setOpacity(Math.max(1, Math.min(100, Number(e.target.value))))} /> %</label>}
+              <ChoiceChips label="붓 크기" value={size} choices={[[2, '아주 가늘게'], [8, '가늘게'], [16, '보통'], [32, '굵게'], [64, '아주 굵게']]}
+                format={(n) => `${n}px`} onChange={setSize} />
+              {(tool === 'brush' || tool === 'eraser') && <ChoiceChips label="붓 불투명도" value={opacity}
+                choices={[[25, '연하게'], [65, '중간'], [100, '진하게']]} format={(n) => `${n}%`} onChange={setOpacity} />}
+              <div className="pe-brush-sample" aria-hidden="true"><span style={{
+                width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
+                opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
+              }} /></div>
             </div>}
             {(tool === 'rectangle' || tool === 'lasso') && <div className="pe-fields">
               <button className="ed-btn-sm" type="button" disabled={busy || !selectionPreview} onClick={() => void saveSelection()}>선택 적용</button>
@@ -587,16 +651,10 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <p className="dim-text pe-line">{clearWhy}</p>
             </div>}
             {tool === 'transform' && <div className="pe-fields">
-              {([['dx', '가로 이동', doc?.canvas.width ?? 1], ['dy', '세로 이동', doc?.canvas.height ?? 1], ['degrees', '회전', 180]] as const).map(([id, label, limit]) =>
-                <DragField key={id} label={label} value={values[id]} min={-limit} max={limit} unit={id === 'degrees' ? '°' : 'px'}
-                  disabledWhy={busy ? '작업본 저장 중입니다.' : toolWhy} onProblem={setTransformLimit}
-                  onPreview={(n) => { if (n !== null) setValues((old) => ({ ...old, [id]: n })) }}
-                  onCommit={(n) => setValues((old) => ({ ...old, [id]: n }))} />)}
-              <label>배율 (%)<input type="number" value={Math.round(values.scale * 100)}
-                onChange={(e) => setValues((old) => ({ ...old, scale: Number(e.target.value) / 100 }))} /></label>
+              <p className="dim-text">그림을 끌어 옮깁니다. ↻는 회전, ↘는 크기를 바꿉니다.</p>
               <div className="pe-actions">
                 <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
-                <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform()}>변형 적용</button>
+                <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>
               </div>
               <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
             </div>}
@@ -619,10 +677,10 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <label>레이어 이름 <input key={layer.id + layer.name} defaultValue={layer.name} maxLength={120} disabled={busy}
                 onBlur={(e) => { const name = e.target.value.trim(); if (name) void layerSettings({ name }); else e.target.value = layer.name }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
-              <label>레이어 불투명도 (%) <input type="number" min="0" max="100" key={layer.id + layer.opacity} disabled={busy}
-                defaultValue={Math.round(layer.opacity * 100 / 255)}
-                onBlur={(e) => { if (e.target.value !== '') void layerSettings({ opacity: Math.round(Math.min(100, Math.max(0, Number(e.target.value))) * 255 / 100) }) }}
-                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
+              <ChoiceChips label="레이어 불투명도" value={layer.opacity}
+                choices={[[0, '투명'], [64, '연하게'], [166, '중간'], [255, '불투명']]}
+                disabledWhy={busy ? '작업본 저장 중입니다.' : null}
+                format={(n) => `${Math.round(n * 100 / 255)}%`} onChange={(opacity) => void layerSettings({ opacity })} />
               <label><input type="checkbox" checked={layer.visible} disabled={busy} onChange={(e) => void layerSettings({ visible: e.target.checked })} /> 레이어 보이기</label>
               <div className="pe-actions">
                 <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === doc!.layers.length - 1} onClick={() => void layerSettings({}, 1)}>앞으로</button>

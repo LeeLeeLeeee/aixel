@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,19 @@ async function y(page: Page, name: string): Promise<number> {
   const box = await page.getByRole('button', { name, exact: true }).boundingBox()
   if (!box) throw new Error(`${name} 단추가 보이지 않습니다`)
   return box.y
+}
+
+async function dragGrip(page: Page, grip: Locator, dx: number, dy: number, during?: () => Promise<void>, across = 0.5) {
+  await grip.scrollIntoViewIfNeeded()
+  const box = await grip.boundingBox()
+  if (!box) throw new Error('끌 손잡이를 찾을 수 없습니다.')
+  const x = box.x + box.width * across
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx, y + dy, { steps: 4 })
+  await during?.()
+  await page.mouse.up()
 }
 
 test('3D editor edits 01–03 in the pixel editor frame without moving its buttons', async () => {
@@ -89,35 +102,36 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(button('재생 끔')).toBeDisabled()
       await expect(page.locator('.sc-footer-why')).toHaveText('정지 계획은 컷이 하나입니다.')
 
-      // One typed value is one edit; undo and redo keep their place.
-      await expect(page.locator('.sc-history-why')).toHaveText('되돌릴 편집이 없습니다. · 다시 할 편집이 없습니다.')
-      const scale = page.getByLabel('배율', { exact: true })
-      // The import fits the model to the default camera, so the starting scale is whatever that gave.
-      const imported = await scale.inputValue()
-      expect(imported).toMatch(/^\d+(\.\d{1,4})?$/)
-      await scale.fill('1.5')
-      await expect(page.locator('.sc-status')).toContainText('모델 값을 미리 보는 중')
-      await expect(page.locator('.ed-state')).toHaveText('고치던 값을 저장하거나 Esc로 되돌려 주세요.')
-      await scale.press('Enter')
-      await expect(page.locator('.sc-history-why')).toHaveText('다시 할 편집이 없습니다.')
+      // One drag is one edit, with a live preview and an Escape path.
+      const modelDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
+      const model = (await modelDraft.readDraft()).document.model
+      const scale = button('모델 배율 모서리')
+      await dragGrip(page, scale, 16, 12, async () => {
+        await expect(page.locator('.sc-status')).toContainText('모델 미리 보는 중')
+        await expect(page.locator('.ed-state')).toHaveText('고치던 값을 저장하거나 Esc로 되돌려 주세요.')
+        expect((await modelDraft.readDraft()).document.model.scale).toBe(model.scale)
+      })
+      await expect.poll(async () => (await modelDraft.readDraft()).history.done.length).toBe(1)
+      const enlarged = (await modelDraft.readDraft()).document.model.scale
+      expect(enlarged).toBeGreaterThan(model.scale)
       await still()
       await button('되돌리기').click()
-      await expect(scale).toHaveValue(imported)
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.scale).toBe(model.scale)
       await button('다시 하기').click()
-      await expect(scale).toHaveValue('1.5')
-      await scale.fill('0')
-      await expect(page.locator('.sc-problem')).toHaveText('배율은 0.0001–10000로 적어 주세요.')
-      await scale.press('Escape')
-      await expect(page.locator('.sc-problem')).toHaveText('')
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.scale).toBe(enlarged)
+      await dragGrip(page, scale, -10, -10, () => scale.press('Escape'))
+      await expect(page.locator('.sc-status')).toHaveText('작업본')
+      expect((await modelDraft.readDraft()).history.done.length).toBe(1)
       await button('되돌리기').click()
-      await expect(scale).toHaveValue(imported)
-      const modelDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
-      const rotation = page.locator('.sc-drag-vec').filter({ hasText: '회전' }).getByLabel('X 끌어 조절')
-      const beforeRotation = Number(await rotation.inputValue())
-      await rotation.press('ArrowRight')
-      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(beforeRotation + 1)
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.scale).toBe(model.scale)
+      await button('모델 X축 회전').press('ArrowRight')
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(model.rotation.x + 1)
       await button('되돌리기').click()
-      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(beforeRotation)
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(model.rotation.x)
+      await button('바닥 기준점 X').press('ArrowRight')
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.ground.x).toBeCloseTo(model.ground.x + 0.01)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.ground.x).toBe(model.ground.x)
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-01-1280.png') })
 
@@ -136,7 +150,8 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.getByText('덮어쓴 값이 없습니다.')).toBeVisible()
       // Kenney's material is unlit: roughness and metalness say why they are off; colour still works.
       await expect(page.getByText('무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.')).toBeVisible()
-      await expect(page.getByLabel('거칠기', { exact: true })).toBeDisabled()
+      await expect(page.getByRole('group', { name: '거칠기', exact: true }).getByRole('button', { name: '매끈하게' })).toBeDisabled()
+      if (shots) await page.screenshot({ path: join(shots, 'scene-editor-02-1280.png') })
       await page.getByLabel('기본색', { exact: true }).fill('#c86432')
       await page.getByLabel('기본색', { exact: true }).blur()
       await expect(page.getByText(/고른 재질: .* · 덮어쓴 값/)).toBeVisible()
@@ -160,26 +175,56 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         expect(await y(page, '되돌리기')).toBe(undo03)
         expect(await y(page, '판 확정')).toBe(commit03)
         expect((await page.getByRole('heading', { name: '검사' }).boundingBox())!.y).toBe(checks03)
-        expect(await page.locator('.sc-props').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
+        expect(await page.locator('.sc-props').evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true)
         if (shots) await page.screenshot({ path: join(shots, `scene-editor-03-${name}-1280.png`) })
       }
       const cameraDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
       await button('조명').click()
-      const lighting = page.getByLabel('주 조명 방위각 끌어 조절')
-      const beforeLight = Number(await lighting.inputValue())
-      await lighting.press('ArrowRight')
-      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting.key.azimuthDeg).toBe(beforeLight + 1)
+      const cameraStart = (await cameraDraft.readDraft()).document
+      await dragGrip(page, button('주 조명 방향'), 8, 5)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting.key).toMatchObject({
+        azimuthDeg: cameraStart.lighting.key.azimuthDeg + 16, elevationDeg: cameraStart.lighting.key.elevationDeg - 10
+      })
       await button('되돌리기').click()
-      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting.key.azimuthDeg).toBe(beforeLight)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting).toEqual(cameraStart.lighting)
       await button('카메라').click()
-      const targetX = page.locator('.sc-drag-vec').filter({ hasText: '바라보는 점' }).getByLabel('X 끌어 조절')
-      const beforeTarget = Number(await targetX.inputValue())
-      const savedTarget = (await cameraDraft.readDraft()).document.camera.target.x
-      await targetX.press('ArrowRight')
-      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.target.x).toBeCloseTo(beforeTarget + 0.01)
+      await expect(page.locator('.sc-view-label')).toContainText('렌더 카메라')
+      await button('바라보는 점 X').press('ArrowRight')
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.target.x).toBeCloseTo(cameraStart.camera.target.x + 0.01)
       await button('되돌리기').click()
-      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.target.x).toBe(savedTarget)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera).toEqual(cameraStart.camera)
+      await dragGrip(page, button('렌더 카메라 구도'), 20, 8, undefined, 0.25)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.directions).not.toEqual(cameraStart.camera.directions)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera).toEqual(cameraStart.camera)
+      await page.locator('.sc-live').hover({ position: { x: 50, y: 50 } })
+      await page.mouse.wheel(0, -100)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.projection).not.toEqual(cameraStart.camera.projection)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera).toEqual(cameraStart.camera)
+
       await button('캔버스').click()
+      await button('PNG 바닥 기준점').press('ArrowLeft')
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings.anchor.x).toBe(cameraStart.renderSettings.anchor.x - 1)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings).toEqual(cameraStart.renderSettings)
+      await dragGrip(page, button('위 여백'), 0, 6)
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings.margin.top).toBeGreaterThan(cameraStart.renderSettings.margin.top)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings).toEqual(cameraStart.renderSettings)
+      await page.getByRole('group', { name: '가로', exact: true }).getByRole('button', { name: '96' }).click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings.canvas.width).toBe(96)
+      const direct = page.locator('.sc-size-choices').first().locator('input[type="number"]')
+      await expect(direct).toBeHidden()
+      await page.getByText('직접 적기', { exact: true }).first().click()
+      await direct.fill('97')
+      await direct.press('Enter')
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings.canvas.width).toBe(97)
+      await page.getByText('직접 적기', { exact: true }).first().click()
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings.canvas.width).toBe(96)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings).toEqual(cameraStart.renderSettings)
       await button('외곽선 끔').click()
       await expect(button('외곽선 켬')).toBeVisible()
       await expect(page.locator('.sc-history-why')).toHaveText('다시 할 편집이 없습니다.')
@@ -188,6 +233,20 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       expect(await page.locator('.ed-side').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-1280.png') })
+      await button('동작 계획 더하기').click()
+      const cutPicker = page.getByRole('group', { name: '컷 고르기' })
+      await cutPicker.getByRole('button', { name: '2', exact: true }).click()
+      const added = await cameraDraft.readDraft()
+      const take = added.document.takes.find(({ kind }) => kind === 'motion')!
+      expect(take.frames).toHaveLength(4)
+      await dragGrip(page, button('컷 시간 끝'), 25, 0)
+      await expect.poll(async () => (await cameraDraft.readDraft()).history.done.length).toBe(added.history.done.length + 1)
+      const changed = (await cameraDraft.readDraft()).document.takes.find(({ id }) => id === take.id)!
+      expect(changed.frames[1].durationMs).toBeGreaterThan(take.frames[1].durationMs)
+      expect(changed.frames.filter((_, i) => i !== 1)).toEqual(take.frames.filter((_, i) => i !== 1))
+      await page.getByRole('group', { name: '컷 수' }).getByRole('button', { name: '6' }).click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.takes.find(({ id }) => id === take.id)?.frames.length).toBe(6)
+      if (shots) await page.screenshot({ path: join(shots, 'scene-editor-motion-1280.png') })
 
       if (shots) {
         await page.getByRole('button', { name: '라이브러리' }).first().click()
