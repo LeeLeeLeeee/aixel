@@ -1,0 +1,577 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`AI 작업본 결과 > AI 작업본이 바뀜 > 결정 1`] = `
+{
+  "decision": "waiting",
+  "error": "AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요",
+  "ok": false,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > AI 작업본이 바뀜 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:a70c257a02c2ee9e8cca7550bbea702518f99cc4273787239ed9a0b4ea8ae065",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+  ],
+  "aiHash": "243d44b37a4f951d777f139f40f511e58fef0c842bf3e839b915198167644503",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": true,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 기준 자세 그림 변경 거절 > 결정 1`] = `
+{
+  "decision": "waiting",
+  "error": "부위 작업에서 기준 자세의 합친 그림이 바뀌었습니다",
+  "ok": false,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 기준 자세 그림 변경 거절 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:6157373c2b15a9081eae04ed1fd88898197d38b6b65fb420f562c0f53d76deb2",
+  "aiCells": [],
+  "aiHash": "534a8263837a3756fea5736a257c0cac7f5ae57f361c26a354be5be564ba3383",
+  "beforePreview": "png:5c44880bc562594011f3b6181fc34d9b6339d5e630fb147c31dc134291e22740",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ef874267b65fd80bec240bf23b7e46a8740cda41d62959654a9b8961411d68fc",
+  "edits": [],
+  "jointComparison": {
+    "after": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+    "before": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+  },
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": {
+    "blocked": null,
+    "summary": "부위 1개, 컷 1이 바뀜",
+  },
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 다른 레이어 변경 거절 > 결정 1`] = `
+{
+  "decision": "waiting",
+  "error": "부위 작업에서 다른 레이어나 문서 설정이 바뀌었습니다",
+  "ok": false,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 다른 레이어 변경 거절 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:5c44880bc562594011f3b6181fc34d9b6339d5e630fb147c31dc134291e22740",
+  "aiCells": [],
+  "aiHash": "f8b3a1630e1696283fb6469fed32950a78c3139922c81f6466628db1a8d42039",
+  "beforePreview": "png:5c44880bc562594011f3b6181fc34d9b6339d5e630fb147c31dc134291e22740",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ef874267b65fd80bec240bf23b7e46a8740cda41d62959654a9b8961411d68fc",
+  "edits": [],
+  "jointComparison": {
+    "after": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+    "before": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+  },
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 밑바탕 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 그림을 밑바탕으로 받았습니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 밑바탕 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:a70c257a02c2ee9e8cca7550bbea702518f99cc4273787239ed9a0b4ea8ae065",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+  ],
+  "aiHash": "243d44b37a4f951d777f139f40f511e58fef0c842bf3e839b915198167644503",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": true,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 범위 밖 부위 변경 거절 > 결정 1`] = `
+{
+  "decision": "waiting",
+  "error": "범위 밖 부위가 바뀝니다: torso",
+  "ok": false,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 범위 밖 부위 변경 거절 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:5c44880bc562594011f3b6181fc34d9b6339d5e630fb147c31dc134291e22740",
+  "aiCells": [],
+  "aiHash": "bb73d6fc133e5f5bd3562fe9cc572eb7242e888a3eee0c552b627312fd69057b",
+  "beforePreview": "png:5c44880bc562594011f3b6181fc34d9b6339d5e630fb147c31dc134291e22740",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ef874267b65fd80bec240bf23b7e46a8740cda41d62959654a9b8961411d68fc",
+  "edits": [],
+  "jointComparison": {
+    "after": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+    "before": {
+      "bones": [],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 2,
+      "tips": {},
+      "width": 6,
+    },
+  },
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": {
+    "blocked": null,
+    "summary": "부위 1개가 바뀜",
+  },
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 보통 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 결과를 받아들였습니다(1칸)",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 보통 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:a70c257a02c2ee9e8cca7550bbea702518f99cc4273787239ed9a0b4ea8ae065",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+  ],
+  "aiHash": "243d44b37a4f951d777f139f40f511e58fef0c842bf3e839b915198167644503",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": true,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 새로 시작 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 새 작업본을 받아들였습니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 새로 시작 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:a70c257a02c2ee9e8cca7550bbea702518f99cc4273787239ed9a0b4ea8ae065",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+  ],
+  "aiHash": "243d44b37a4f951d777f139f40f511e58fef0c842bf3e839b915198167644503",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 작업본이 바뀜 > 결정 1`] = `
+{
+  "decision": "waiting",
+  "error": "결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요",
+  "ok": false,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 작업본이 바뀜 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:a70c257a02c2ee9e8cca7550bbea702518f99cc4273787239ed9a0b4ea8ae065",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+  ],
+  "aiHash": "243d44b37a4f951d777f139f40f511e58fef0c842bf3e839b915198167644503",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": true,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`AI 작업본 결과 > 칠한 곳 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 결과를 받아들였습니다(2칸)",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`AI 작업본 결과 > 칠한 곳 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:72f9386720c6444db7bcc5d19ff1f1d0ba676f858128f4bff0afa2556f01f159",
+  "aiCells": [
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 0,
+      "y": 0,
+    },
+    {
+      "ai": "#c0602e",
+      "base": null,
+      "frameId": "f1",
+      "layerId": "body",
+      "x": 3,
+      "y": 0,
+    },
+  ],
+  "aiHash": "d50a9586e02d32cce1c233bca831f518225979010c8c07629d8d698356dec883",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": true,
+  "candidateIds": [],
+  "directionPictures": null,
+  "draftHash": "ed053d99424b1edf04a3b684257504371f902a7934aac379c7a87819aa7c17b1",
+  "edits": [
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+    {
+      "cells": 1,
+      "id": "<id>",
+      "reason": "빛 한 칸",
+    },
+  ],
+  "mineCount": 0,
+  "outsidePainted": [
+    {
+      "x": 3,
+      "y": 0,
+    },
+  ],
+  "overlaps": [],
+  "rig": null,
+  "runId": "<id>",
+}
+`;
+
+exports[`방식 실행 결과 > 받기 및 두 번째 실행기의 결정 거절 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 결과를 작업본에 넣었습니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`방식 실행 결과 > 받기 및 두 번째 실행기의 결정 거절 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:6f9862ce15a3479d5536a7e2a0c318638059403a5ff24f6737af79463e471561",
+  "aiCells": [],
+  "aiHash": "fc0d320be380f81d3323d2623e186e94b0222c44563b2e0669a91c9dab915ca2",
+  "beforePreview": "png:6211a6b57a0bfb5ea498e06f6616e0593f6de78df538d827c881e3d7b51be151",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "detail": {
+    "aiPixels": 1,
+    "alignmentWarning": "생성 그림이 원본과 어긋납니다",
+    "blockedWhy": null,
+    "minePixels": 0,
+    "overlapPreview": null,
+    "overlaps": [],
+  },
+  "draftHash": "470a99209d8dfa509115bf161385a6ec44aa4e653ba331ef32b02e6f8d00e4df",
+  "edits": [],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "runId": "<id>",
+}
+`;
+
+exports[`방식 실행 결과 > 버리기 및 두 번째 실행기의 결정 거절 > 결정 1`] = `
+{
+  "decision": "discarded",
+  "message": "실행 1의 결과를 버렸습니다 · 작업본은 그대로입니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`방식 실행 결과 > 버리기 및 두 번째 실행기의 결정 거절 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:6f9862ce15a3479d5536a7e2a0c318638059403a5ff24f6737af79463e471561",
+  "aiCells": [],
+  "aiHash": "fc0d320be380f81d3323d2623e186e94b0222c44563b2e0669a91c9dab915ca2",
+  "beforePreview": "png:6211a6b57a0bfb5ea498e06f6616e0593f6de78df538d827c881e3d7b51be151",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "detail": {
+    "aiPixels": 1,
+    "alignmentWarning": "생성 그림이 원본과 어긋납니다",
+    "blockedWhy": null,
+    "minePixels": 0,
+    "overlapPreview": null,
+    "overlaps": [],
+  },
+  "draftHash": "470a99209d8dfa509115bf161385a6ec44aa4e653ba331ef32b02e6f8d00e4df",
+  "edits": [],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "runId": "<id>",
+}
+`;
+
+exports[`앱 스크립트 결과 > 04-touch 실행을 다시 열고 받기 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 결과를 작업본에 넣었습니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`앱 스크립트 결과 > 04-touch 실행을 다시 열고 받기 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "aiCells": [],
+  "aiHash": "5f2e332e80afb782a7c734259ebea571c36bf6d41dad40b88121d2487d2e3ca4",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "draftHash": "41686a144615bee3434eccbea862ee7373f9d99e64d3e409fee9dd671e84706d",
+  "edits": [],
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "runId": "<id>",
+}
+`;
+
+exports[`앱 스크립트 결과 > 05-joints 실행을 다시 열고 받기 > 결정 1`] = `
+{
+  "decision": "accepted",
+  "message": "실행 1의 결과를 작업본에 넣었습니다",
+  "ok": true,
+  "state": "done",
+}
+`;
+
+exports[`앱 스크립트 결과 > 05-joints 실행을 다시 열고 받기 > 읽은 결과 1`] = `
+{
+  "afterPreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "aiCells": [],
+  "aiHash": "043229544aa92c9d0c14277f9c3c2e0c557eca4919820ff87d4cb362007f3957",
+  "beforePreview": "png:bee91fa64b2f756c0002896ae1a5d6537f6914df2d394222d150ea24a15fce40",
+  "canTakeUnderlay": false,
+  "candidateIds": [],
+  "draftHash": "26cb92d722103f52a49bb9fa3d929b53dcd8b165ee075557d1ed53e7f07ce2ea",
+  "edits": [],
+  "jointComparison": {
+    "after": {
+      "bones": [
+        {
+          "id": "root",
+          "parent": null,
+          "pivot": {
+            "x": 2,
+            "y": 1,
+          },
+        },
+      ],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 0,
+      "tips": {},
+      "width": 6,
+    },
+    "before": {
+      "bones": [
+        {
+          "id": "root",
+          "parent": null,
+          "pivot": {
+            "x": 1,
+            "y": 1,
+          },
+        },
+      ],
+      "height": 4,
+      "ikEnds": [],
+      "partCount": 0,
+      "tips": {},
+      "width": 6,
+    },
+  },
+  "mineCount": 0,
+  "outsidePainted": [],
+  "overlaps": [],
+  "runId": "<id>",
+}
+`;
