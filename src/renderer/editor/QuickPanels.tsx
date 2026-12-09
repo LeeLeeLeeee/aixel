@@ -110,6 +110,9 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   const [rowH, setRowH] = useState(ROW_H)
   // The pane's visible span in picture pixels (the picture may be scrolled, or centred in a wider pane).
   const [seen, setSeen] = useState<{ left: number; right: number } | null>(null)
+  // The widest scroll bar the pane has shown, always kept out of the span: a row that brings the bar and then fits
+  // without it must not measure two widths in turn (M14e review: the pane flipped 649↔664 and React gave up).
+  const scrollBar = useRef(0)
   const colH = actions.length * 26 + 8
   const artW = width * zoom
   const selLeft = (flip ? width - sel.x - sel.width : sel.x) * zoom
@@ -148,8 +151,9 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
     const art = el?.offsetParent
     const pane = art?.parentElement
     if (el && art instanceof HTMLElement && pane) {
+      scrollBar.current = Math.max(scrollBar.current, pane.offsetWidth - pane.clientWidth)
       const left = pane.scrollLeft - art.offsetLeft
-      const right = left + pane.clientWidth
+      const right = left + pane.offsetWidth - scrollBar.current
       if (seen?.left !== left || seen?.right !== right) setSeen({ left, right })
     }
     if (best.col || !el) return

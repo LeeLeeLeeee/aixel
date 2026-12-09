@@ -240,3 +240,61 @@ test('palette and tools open by the mouse; area actions each make one edit that 
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+// M14e review: in a pane about as tall as the picture, the folded row must not make the pane's scroll bar come and go
+// (the measured width fed the row's width back, and React stopped with 「Maximum update depth exceeded」).
+test('the area action row settles in a narrow pane as tall as the picture', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-quick-narrow-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const image = blankImage(44, 49)
+    // Painted all over but rows 21–27, so the row under a selection on rows 19–20 covers nothing and is picked.
+    for (let y = 0; y < 49; y++) for (let x = 0; x < 44; x++) if (y < 21 || y > 27) setPixel(image, x, y, (x + y) % 3 ? DARK : RED)
+    const png = join(temp, '기준그림.png')
+    await writeFile(png, encodePng(image))
+    await importPicture(lib, png, { name: '큰 블록' })
+    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+    // The review's case: a 664px pane about as tall as the 44×49 picture at 11× (539px), so the row's first, too wide
+    // layout brings both scroll bars. The window cannot shrink below 1280px here, so a wider side column narrows the pane.
+    await page.setViewportSize({ width: 1440, height: 985 })
+    await page.addStyleTag({ content: '.ed-body { grid-template-columns: 76px minmax(0, 1fr) 700px; }' })
+    await page.getByRole('button', { name: '큰 블록' }).click()
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await expect(page.locator('.ed-hit')).toBeVisible()
+    while (Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10) < 11) await page.getByRole('button', { name: '크게 보기' }).click()
+    const box = await page.locator('.ed-hit').boundingBox()
+    const pane = await page.locator('.ed-scroll').boundingBox()
+    if (!box || !pane) throw new Error('no canvas')
+    expect([pane.width, box.height]).toEqual([664, 539])
+    const zoom = 11
+    const at = (x: number, y: number): [number, number] => [box.x + x * zoom + zoom / 2, box.y + y * zoom + zoom / 2]
+    await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
+    const bar = page.getByRole('toolbar', { name: '고른 영역' })
+    for (const [x0, y0, x1, y1] of [[28, 19, 30, 20], [2, 19, 4, 20], [36, 19, 40, 20]]) {
+      await page.keyboard.press('Escape')
+      await page.mouse.move(...at(x0, y0))
+      await page.mouse.down()
+      await page.mouse.move(...at(x1, y1))
+      await page.mouse.up()
+      await expect(bar).toBeVisible()
+      await expect(bar).toHaveAttribute('aria-orientation', 'horizontal')
+      // A settled row: the same place a moment later, inside the pane.
+      const first = await bar.boundingBox()
+      await page.waitForTimeout(150)
+      expect(await bar.boundingBox()).toEqual(first)
+      if (!first) throw new Error('no bar')
+      expect(first.x).toBeGreaterThanOrEqual(pane.x)
+      expect(first.x + first.width).toBeLessThanOrEqual(pane.x + pane.width)
+    }
+    expect(errors).toEqual([])
+    await expect(page.locator('.ed-hit')).toBeVisible()
+    await app.close()
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
