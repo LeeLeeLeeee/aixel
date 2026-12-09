@@ -13,6 +13,7 @@ import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
 import { StepChips } from '../common/StepChips'
+import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
 import { Single, Slider } from './Picture'
 import { motionConfirmedText } from './words'
@@ -696,7 +697,7 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   const canvas = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ kind: 'move' | 'top' | 'bottom'; cellX: number; cellY: number; x: number; y: number; before: Partial<MotionPose> } | null>(null)
   /** The cut's values before the last drag, for 「방금 끌기 되돌리기」 (one press takes the whole drag back). */
-  const [lastDrag, setLastDrag] = useState<{ index: number; before: Partial<MotionPose> } | null>(null)
+  const [lastDrag, setLastDrag] = useState<{ index: number; before: Partial<MotionPose>; after: Partial<MotionPose> } | null>(null)
   useEffect(() => {
     let live = true
     const image = new Image()
@@ -720,34 +721,10 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   const row = rows[index]
   const zoom = picture ? Math.max(1, Math.floor(256 / Math.max(picture.width, picture.height))) : 1
   // The figure's box, the floor row and the default band, as motion.py move() reads them.
-  const shape = (() => {
-    if (!picture) return null
-    let top = -1, bottom = -1
-    for (let y = 0; y < picture.height; y++) {
-      for (let x = 0; x < picture.width; x++) {
-        if (!picture.alpha[y * picture.width + x]) continue
-        if (top < 0) top = y
-        bottom = y + 1
-      }
-    }
-    if (top < 0) return null
-    const floor = bottom - 1
-    return { floor, defaultLast: Math.min(Math.floor((top + floor) / 2), floor - 1) }
-  })()
+  const shape = picture ? figureFloor(picture) : null
   const first = row?.topRow ?? 0
   const last = row?.bottomRow ?? shape?.defaultLast ?? 0
-  const bandOf = (from: number, to: number): { left: number; right: number; up: number; down: number } | null => {
-    if (!picture) return null
-    let left = Infinity, right = -Infinity, up = Infinity, down = -Infinity
-    for (let y = from; y <= to && y < picture.height; y++) {
-      for (let x = 0; x < picture.width; x++) {
-        if (!picture.alpha[y * picture.width + x]) continue
-        left = Math.min(left, x); right = Math.max(right, x); up = Math.min(up, y); down = Math.max(down, y)
-      }
-    }
-    return left === Infinity ? null : { left, right, up, down }
-  }
-  const band = bandOf(first, last)
+  const band = picture ? bandOf(picture, first, last) : null
   useEffect(() => {
     const c = canvas.current
     const ctx = c?.getContext('2d')
@@ -773,20 +750,11 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
     setWhy(cx !== x ? '그림 칸 끝에서 멈춥니다' : cy !== y ? (y > cy ? '바닥 줄 위에서 멈춥니다' : '그림 칸 위 끝에서 멈춥니다') : '')
     return { x: cx, y: cy }
   }
-  // Rows taken in or out keep the cut's move: the moved rows must still land inside the picture and above the floor.
-  const misfit = (from: number, to: number): string => {
-    const b = bandOf(from, to)
-    if (!b || !picture || !shape) return ''
-    if (b.left + row.x < 0 || b.right + row.x > picture.width - 1 || b.up + row.y < 0) return '이 행까지 옮기면 그림 칸 밖으로 나가 여기서 멈춥니다'
-    if (b.down + row.y > shape.floor - 1) return '이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다'
-    return ''
-  }
-  /** From `from` toward `want` one row at a time, stopping at the last row whose band still fits. */
-  const walk = (from: number, want: number, fits: (n: number) => boolean): number => {
-    let n = from
-    while (n !== want && fits(n + Math.sign(want - n))) n += Math.sign(want - n)
-    return n
-  }
+  // Rows taken in or out keep the cut's move; a drag goes on while the break does not grow (holdPlan.ts).
+  const score = (from: number, to: number): number => (picture && shape ? excess(picture, shape.floor, from, to, row.x, row.y) : 0)
+  const misfit = (from: number, to: number): string => (picture && shape ? misfitText(picture, shape.floor, from, to, row.x, row.y) : '')
+  // 「방금 끌기 되돌리기」 only while the cut is as the drag left it: a later arrow move or reset is not taken back with it.
+  const dragUndoable = !!lastDrag && lastDrag.index === index && (Object.keys(lastDrag.after) as (keyof MotionPose)[]).every((k) => lastDrag.after[k] === row[k])
   const cellAt = (e: React.PointerEvent): { x: number; y: number } => {
     const r = e.currentTarget.getBoundingClientRect()
     return { x: Math.floor((e.clientX - r.left) / zoom), y: Math.floor((e.clientY - r.top) / zoom) }
@@ -813,14 +781,14 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
     const edge = Math.round((e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom)
     if (d.kind === 'top') {
       const want = Math.max(0, Math.min(last, edge))
-      const topRow = walk(first, want, (n) => !misfit(n, last))
-      setWhy(topRow !== want ? misfit(want, last) : want !== edge ? (edge < 0 ? '그림 맨 위에서 멈춥니다' : '아래 행보다 아래로는 갈 수 없습니다') : '')
+      const topRow = walkRows(first, want, (n) => score(n, last))
+      setWhy(topRow !== want ? misfit(want, last) : want !== edge ? (edge < 0 ? '그림 맨 위에서 멈춥니다' : '아래 행보다 아래로는 갈 수 없습니다') : misfit(topRow, last))
       if (topRow !== first) onChange(index, { topRow })
       return
     }
     const want = Math.max(first, Math.min(shape.floor - 1, edge - 1))
-    const bottomRow = walk(last, want, (n) => !misfit(first, n))
-    setWhy(bottomRow !== want ? misfit(first, want) : want !== edge - 1 ? (edge - 1 < first ? '위 행보다 위로는 갈 수 없습니다' : '바닥 줄 위에서 멈춥니다') : '')
+    const bottomRow = walkRows(last, want, (n) => score(first, n))
+    setWhy(bottomRow !== want ? misfit(first, want) : want !== edge - 1 ? (edge - 1 < first ? '위 행보다 위로는 갈 수 없습니다' : '바닥 줄 위에서 멈춥니다') : misfit(first, bottomRow))
     if (bottomRow !== last || row.bottomRow === undefined) onChange(index, { bottomRow })
   }
   const key = (e: React.KeyboardEvent): void => {
@@ -840,21 +808,23 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
         onPointerDown={down} onPointerMove={move} onPointerUp={() => {
           const d = drag.current
           drag.current = null
-          if (d && (Object.keys(d.before) as (keyof MotionPose)[]).some((k) => d.before[k] !== row[k])) setLastDrag({ index, before: d.before })
+          const after = { x: row.x, y: row.y, topRow: row.topRow, bottomRow: row.bottomRow }
+          if (d && (Object.keys(d.before) as (keyof MotionPose)[]).some((k) => d.before[k] !== row[k])) setLastDrag({ index, before: d.before, after })
         }} onPointerCancel={() => { drag.current = null }} onKeyDown={key} />
       <div className="motion-actions">
         <button type="button" className="ed-btn-sm" disabled={row.x === 0 && row.y === 0} onClick={() => { setWhy(''); onChange(index, { x: 0, y: 0 }) }}>제자리로</button>
         <button type="button" className="ed-btn-sm" disabled={row.topRow === undefined} onClick={() => {
-          const no = misfit(0, last)
+          const no = score(0, last) > score(first, last) ? misfit(0, last) : ''
           setWhy(no)
           if (!no) onChange(index, { topRow: undefined })
         }}>위 행 기본(0)</button>
         <button type="button" className="ed-btn-sm" disabled={row.bottomRow === undefined} onClick={() => {
-          const no = !shape ? '' : first > shape.defaultLast ? '위 행이 허리보다 아래라 기본으로 돌릴 수 없습니다' : misfit(first, shape.defaultLast)
+          const no = !shape ? '' : first > shape.defaultLast ? '위 행이 허리보다 아래라 기본으로 돌릴 수 없습니다'
+            : score(first, shape.defaultLast) > score(first, last) ? misfit(first, shape.defaultLast) : ''
           setWhy(no)
           if (!no) onChange(index, { bottomRow: undefined })
         }}>아래 행 기본(허리)</button>
-        <button type="button" className="ed-btn-sm" disabled={lastDrag?.index !== index} onClick={() => {
+        <button type="button" className="ed-btn-sm" disabled={!dragUndoable} title={lastDrag && !dragUndoable ? '끌기 뒤에 다른 조작이 있어 그 끌기만 따로 되돌릴 수 없습니다' : undefined} onClick={() => {
           if (!lastDrag) return
           setWhy('')
           onChange(index, lastDrag.before)
