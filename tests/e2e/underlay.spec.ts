@@ -344,3 +344,74 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑바탕 안내가 없다', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-underlay-refused-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const image = blankImage(24, 16)
+    for (let x = 4; x < 12; x++) setPixel(image, x, 8, DARK)
+    setPixel(image, 12, 8, RED)
+    const input = join(temp, 'source.png')
+    await writeFile(input, encodePng(image))
+    const { assetId } = await importPicture(lib, input, { name: '밑바탕 거절 시험' })
+    const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const bin = join(temp, 'bin')
+    const plan = join(temp, 'plan.json')
+    await mkdir(bin)
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
+    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
+    await chmod(join(bin, 'codex'), 0o755)
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // The first take as an underlay is refused, as when the draft changed after the result was shown.
+    const patched = await app.evaluate(({ ipcMain }) => {
+      const map = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+      const original = map.get('runs:accept')
+      if (!original) return false
+      let refused = false
+      ipcMain.removeHandler('runs:accept')
+      ipcMain.handle('runs:accept', (...args) => {
+        const request = args[1] as { destination?: string }
+        if (request.destination === 'underlay' && !refused) {
+          refused = true
+          return { ok: false, error: '결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요' }
+        }
+        return original(...args)
+      })
+      return true
+    })
+    expect(patched).toBe(true)
+    await page.getByRole('button', { name: '밑바탕 거절 시험', exact: true }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
+    const area = await page.locator('.pic-paint').boundingBox()
+    if (!area) throw new Error('no stage paint area')
+    await page.mouse.click(area.x + (5.5 / 24) * area.width, area.y + (8.5 / 16) * area.height)
+    await page.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칠한 칸 다시')
+    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    const next = page.locator('.todo-next')
+    const take = next.getByRole('button', { name: '밑바탕으로 받기' })
+    await expect(take).toBeVisible({ timeout: 40_000 })
+    await take.click()
+    await expect(page.getByText('결과를 본 뒤 작업본이 바뀌었습니다', { exact: false }).first()).toBeVisible()
+    await expect(take).toBeVisible()
+    await next.getByRole('button', { name: '받아들이기' }).click()
+    await expect(take).toHaveCount(0)
+    await expect(next).not.toContainText('밑바탕으로 받았습니다')
+    await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기' })).toHaveCount(0)
+    const draft = await touch.readDraft()
+    const body = draft.document.layers.find((layer) => layer.id === 'body')
+    if (!body) throw new Error('no body layer')
+    expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(RED)
+    expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(0)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

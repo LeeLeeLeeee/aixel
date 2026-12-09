@@ -626,17 +626,21 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const picks = result ? overlapPicks(result.overlaps, keep) : null
   const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
-  const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<void> => {
-    if (!run || !result || (destination === 'cells' && !picks)) return
+  const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<boolean> => {
+    if (!run || !result || (destination === 'cells' && !picks)) return false
     p.setBusy(true)
     try {
       const r = await window.aixelRuns.acceptRun({
         runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination, ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
       })
-      if (!r.ok) return p.setMessage(r.error)
+      if (!r.ok) {
+        p.setMessage(r.error)
+        return false
+      }
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
       if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
       else p.setMessage(message)
+      return true
     } finally {
       p.setBusy(false)
     }
@@ -645,8 +649,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const takeUnderlay = async (): Promise<void> => {
     if (!run) return
     const runId = run.runId
-    await accept(false, undefined, 'underlay')
-    setUnderlayRun(runId)
+    // Only a take that went through leads to tracing; a refused one leaves the run for an ordinary accept.
+    if (await accept(false, undefined, 'underlay')) setUnderlayRun(runId)
   }
   const discard = async (): Promise<void> => {
     if (!run) return
