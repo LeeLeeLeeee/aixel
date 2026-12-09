@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { takeUnderlay } from '../../src/core/underlay'
@@ -37,7 +37,8 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
-    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    const launch = () => electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    app = await launch()
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
@@ -63,9 +64,20 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     const reference = blankImage(24, 16)
     setPixel(reference, 0, 1, '#96a662')
     setPixel(reference, 2, 1, GREEN)
+    setPixel(reference, 5, 8, GREEN)
+    const swatch = { id: 'swatch', name: 'swatch', kind: 'reference' as const, visible: false, image: await touch.asset.blobs.put(encodePng(reference), 'png'), x: 0, y: 0 }
+    await touch.applyEdit({ author: 'tool:test', reason: '단계 밑그림', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers'], before: draft.document.layers as never, after: [...draft.document.layers, swatch] as never }] })
+    draft = await touch.readDraft()
     await takeUnderlay({ stage: touch, ctx: { blobs: touch.asset.blobs }, png: encodePng(reference), draftHash: documentHash(draft.document), source: '시험', runId: 'r-test' })
     await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    const removeReference = page.getByRole('button', { name: '밑바탕 지우기' })
+    await page.getByRole('button', { name: 'swatch', exact: true }).click()
+    await expect(removeReference).toBeDisabled()
+    await expect(page.locator('.ed-layer-why')).toHaveText('단계에서 쓰는 밑그림은 지울 수 없습니다')
+    await page.getByRole('button', { name: '밑바탕 · 시험 · 실행 r-test', exact: true }).click()
+    await expect(removeReference).toBeEnabled()
+    await page.getByRole('button', { name: '몸', exact: true }).click()
     const eyes = page.locator('button.ed-eye[aria-label^="밑바탕"]')
     await expect(eyes).toHaveCount(2)
     for (let i = 0; i < 2; i++) {
@@ -83,6 +95,11 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     if (!box) throw new Error('no editor canvas')
     const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
     const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+    await page.getByRole('button', { name: '스포이트' }).click()
+    await page.mouse.click(...at(5, 8))
+    await expect(page.getByRole('button', { name: DARK, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '연필', exact: true }).click()
+    await page.getByRole('button', { name: RED, exact: true }).click()
     const history = await page.locator('.ed-history-row').count()
     await page.mouse.move(...at(0, 1))
     const toggle = page.getByRole('button', { name: '밑바탕 색 (U)' })
@@ -123,7 +140,30 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await accept.click()
     await expect(accept).toHaveCount(0)
     draft = await touch.readDraft()
-    expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(3)
+    expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(4)
+
+    // Reopen a fresh run record: the server refuses it as an underlay, so the button must stay hidden.
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('다시 열 결과')
+    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await expect(accept).toBeVisible({ timeout: 40_000 })
+    await app.close()
+    app = undefined
+    const runsDir = join(touch.asset.dir, 'runs')
+    const records = await Promise.all((await readdir(runsDir)).map(async (id) => {
+      const file = join(runsDir, id, 'run.json')
+      const record = JSON.parse(await readFile(file, 'utf8')) as { view: { decision: string }; fresh: boolean }
+      return { file, record }
+    }))
+    const waiting = records.find(({ record }) => record.view.decision === 'waiting')
+    if (!waiting) throw new Error('기다리는 실행이 없습니다')
+    waiting.record.fresh = true
+    await writeFile(waiting.file, JSON.stringify(waiting.record))
+    app = await launch()
+    const reopened = await app.firstWindow()
+    await reopened.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
+    await expect(reopened.getByRole('button', { name: '받아들이기', exact: true })).toBeEnabled()
+    await expect(reopened.getByRole('button', { name: '밑바탕으로 받기' })).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

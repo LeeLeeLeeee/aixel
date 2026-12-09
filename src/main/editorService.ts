@@ -6,7 +6,7 @@ import type { EditChange, Author } from '../core/edits'
 import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
-import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
+import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, referenceDeleteWhy, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
@@ -179,7 +179,7 @@ export class EditorSession {
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
-      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), cells: grid.cells, dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined })
+      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells, dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined })
     }
     const history: EditorHistoryRow[] = []
     for (const id of draft.history.done.slice(-HISTORY_ROWS).reverse()) {

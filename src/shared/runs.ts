@@ -182,6 +182,8 @@ export interface OverlapCell extends RunCell {
 
 export interface RunResult {
   runId: string
+  /** Whether this result can be accepted as a user underlay. */
+  canTakeUnderlay: boolean
   /** Hash of the AI draft as the run left it. */
   aiHash: string
   /** Hash of the stage draft now; accepting checks it is still this. */

@@ -139,6 +139,100 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 }
 
 describe('runner: one run, one AI draft', () => {
+  it.each([
+    { kind: 'redo', redo: { kind: 'reason', reason: '눈을 밝게' } },
+    { kind: 'redo', redo: { kind: 'painted', reason: '눈을 밝게', cells: [{ x: 0, y: 0 }] } }
+  ] satisfies RunStartRequest['task'][])('offers and accepts an ordinary $redo.kind result as an underlay', async (task) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
+    const started = await runner.start(request(s, 'codex', await hashOf(s.stage), task))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    expect(result?.canTakeUnderlay).toBe(true)
+    if (!result) throw new Error('결과가 없습니다')
+    const accepted = await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], destination: 'underlay' })
+    expect(accepted.ok).toBe(true)
+    expect((await s.stage.readDraft()).document.layers.find((layer) => layer.kind === 'reference')).toMatchObject({ source: 'user' })
+  })
+
+  it('does not offer a fresh result as an underlay, including after reopening the run', async () => {
+    const s = await setup()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (req) => {
+        const prepared = await defaultBridge.prepare(req)
+        if (!prepared.draft) throw new Error('작업본이 없습니다')
+        return { ...prepared, aiDraft: { from: 'document', document: prepared.draft.document, inputs: [] } }
+      }
+    }
+    const { runner } = await makeRunner({ bridge })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
+    const started = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    expect(result?.canTakeUnderlay).toBe(false)
+    if (!result) throw new Error('결과가 없습니다')
+    expect(await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], destination: 'underlay' })).toMatchObject({ ok: false })
+    const later = (await makeRunner({ bridge })).runner
+    await later.assetRuns(s.lib.root, s.assetId)
+    expect((await later.result(started.run.runId))?.canTakeUnderlay).toBe(false)
+  })
+
+  it('does not offer an app worker result as an underlay', async () => {
+    const s = await setup()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      runPixelStage: async (prepared) => {
+        if (!prepared.draft) throw new Error('작업본이 없습니다')
+        return { document: prepared.draft.document }
+      }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start({ ...request(s, 'codex', await hashOf(s.stage)), worker: { type: 'app', job: 'script', name: '시험' } })
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    expect(result?.canTakeUnderlay).toBe(false)
+    if (!result) throw new Error('결과가 없습니다')
+    expect(await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], destination: 'underlay' })).toMatchObject({ ok: false })
+  })
+
+  it('does not offer an underlay when a CLI run has no AI draft', async () => {
+    const s = await setup()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (req) => ({ ...(await defaultBridge.prepare(req)), aiDraft: null })
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const result = await runner.result(started.run.runId)
+    if (!result) throw new Error('결과가 없습니다')
+    expect(result.canTakeUnderlay).toBe(false)
+    expect(await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], destination: 'underlay' })).toMatchObject({ ok: false })
+  })
+
+  it('does not offer an underlay if the current draft has no drawing layer', async () => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    const started = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const draft = await s.stage.readDraft()
+    const body = draft.document.layers[0]
+    if (body.kind !== 'pixel') throw new Error('그림 레이어가 없습니다')
+    const design = { id: 'design', name: '시안', kind: 'reference', visible: true, image: body.cels.f1.image, x: 0, y: 0 }
+    await s.stage.applyEdit({ author: 'tool:test', reason: '그림 레이어 제거', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers'], before: draft.document.layers as never, after: [design] as never }] })
+    const result = await runner.result(started.run.runId)
+    if (!result) throw new Error('결과가 없습니다')
+    expect(result.canTakeUnderlay).toBe(false)
+    expect(await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], destination: 'underlay' })).toMatchObject({ ok: false })
+  })
+
   for (const tool of ['claude', 'codex'] as const) {
     it(`${tool}: a person editing the same cell meanwhile shows as an overlap to pick`, async () => {
       const s = await setup()

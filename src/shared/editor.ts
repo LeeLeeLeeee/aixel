@@ -18,6 +18,8 @@ export interface EditorLayer {
   visible: boolean
   /** Why the drawing tools cannot change this layer, or null when they can. */
   lockedWhy: string | null
+  /** Why this reference cannot be deleted, or null when it can. */
+  referenceDeleteWhy: string | null
   /** Canvas-sized `#rrggbb` or null cells, row-major, for the frame shown. */
   cells: (string | null)[]
   dither?: number[]

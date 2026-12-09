@@ -247,11 +247,11 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
         <button type="button" className="ed-btn-sm" onClick={props.onAddReference}>
           밑그림 깔기
         </button>
-        <button type="button" className="ed-btn-sm" disabled={active?.kind !== 'reference'} onClick={() => active && props.onDeleteReference(active)}>
+        <button type="button" className="ed-btn-sm" disabled={!active || active.referenceDeleteWhy !== null} onClick={() => active && props.onDeleteReference(active)}>
           밑바탕 지우기
         </button>
       </div>
-      <p className="dim-text ed-layer-why">{active?.lockedWhy ?? ' '}</p>
+      <p className="dim-text ed-layer-why">{active?.kind === 'reference' && active.referenceDeleteWhy ? active.referenceDeleteWhy : active?.lockedWhy ?? ' '}</p>
     </section>
   )
 }

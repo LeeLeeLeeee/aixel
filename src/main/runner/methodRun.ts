@@ -140,7 +140,7 @@ export async function methodResult(asset: AssetHandle, view: RunView, record: Me
   const stage = new StageStore(asset, view.target.stageId)
   const mine = await stage.hasDraft() ? await stage.readDraft() : null
   const result: RunResult = {
-    runId: view.runId, aiHash: '', draftHash: mine ? documentHash(mine.document) : '',
+    runId: view.runId, canTakeUnderlay: false, aiHash: '', draftHash: mine ? documentHash(mine.document) : '',
     aiCells: [], mineCount: 0, overlaps: [], outsidePainted: [], edits: [], candidateIds: [...candidateIds], beforePreview: null, afterPreview: null
   }
   if (view.decision !== 'waiting' || !aiDraft) return result

@@ -59,6 +59,8 @@ export interface FxLayer extends LayerBase {
 /** A picture laid underneath for reference. Never edited. */
 export interface ReferenceLayer extends LayerBase {
   kind: 'reference'
+  /** A reference explicitly added by the person; stage-provided references have no source. */
+  source?: 'user'
   image: BlobRef
   x: number
   y: number
@@ -238,6 +240,11 @@ export interface RigPartLayer extends LayerBase {
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
 export type LayerKind = Layer['kind']
+
+/** Older user-added references used a bare UUID before `source` was recorded. */
+export function isUserReference(layer: Layer): boolean {
+  return layer.kind === 'reference' && (layer.source === 'user' || (layer.source === undefined && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(layer.id)))
+}
 export const LAYER_KINDS: readonly LayerKind[] = ['pixel', 'rig-part', 'fx', 'reference']
 
 export interface Frame {
@@ -408,7 +415,8 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
       if (!base.name.startsWith('fx.')) throw new Error(`${what}: 이펙트 레이어 이름은 fx.<이름> 꼴입니다`)
       return { ...base, kind: 'fx', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }
     case 'reference':
-      return { ...base, kind: 'reference', image: blob(raw.image, `${what}.image`), x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`) }
+      if (raw.source !== undefined && raw.source !== 'user') throw new Error(`${what}: 모르는 밑그림 출처 ${String(raw.source)}`)
+      return { ...base, kind: 'reference', image: blob(raw.image, `${what}.image`), x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`), ...(raw.source === 'user' ? { source: 'user' as const } : {}) }
     case 'rig-part':
       return parseRigLayer(raw, base, what, frameIds)
     default:

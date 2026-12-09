@@ -22,6 +22,7 @@ import type {
 } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { josa } from '../../shared/korean'
 import { modelProblem, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
@@ -240,6 +241,13 @@ function parseRecord(value: unknown): RunRecord | null {
     owner: parseOwner(r.owner),
     ...(r.method ? { method: r.method } : {})
   }
+}
+
+function canTakeUnderlay(record: RunRecord): boolean {
+  const { view } = record
+  if (record.method || !record.aiDraft || record.fresh || view.worker.type !== 'cli') return false
+  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE || isMotionStage(view.target.stageId)) return false
+  return view.task.kind === 'redo' && (view.task.redo.kind === 'reason' || view.task.redo.kind === 'painted')
 }
 
 export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts: RunnerOptions<P, S>): Runner {
@@ -1093,6 +1101,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
       runId,
+      canTakeUnderlay: view.decision === 'waiting' && !!mineDraft?.document.layers.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') && canTakeUnderlay(l.record),
       aiHash: '',
       draftHash: mineDraft ? documentHash(mineDraft.document) : '',
       aiCells: [],
@@ -1192,7 +1201,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
     l.busy = true
     try {
-      if (request.destination === 'underlay' && (l.record.method || view.worker.type !== 'cli' || l.record.fresh || view.task.kind !== 'redo' || !['reason', 'painted'].includes(view.task.redo.kind) || view.target.stageId === DIRECTIONS_STAGE || isMotionStage(view.target.stageId))) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
+      if (request.destination === 'underlay' && !canTakeUnderlay(l.record)) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
       if (l.record.method) {
         const { method, aiDraft } = l.record
         if (!aiDraft) return refuse('받아들일 AI 작업본이 없습니다.', view)

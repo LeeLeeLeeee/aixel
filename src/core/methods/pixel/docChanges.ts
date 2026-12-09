@@ -4,7 +4,7 @@ import type { EditChange, ValueChange } from '../../edits'
 import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import type { CellsChange } from './cells'
-import type { Layer, PixelDocument } from './document'
+import { isUserReference, type Layer, type PixelDocument } from './document'
 import { layerGrid } from './grid'
 import { replaceColor } from './tools/fill'
 import { isPaletteHex } from './tools/color'
@@ -120,18 +120,26 @@ export function addLayer(doc: PixelDocument, kind: 'pixel' | 'fx', name: string)
   return { changes: [layersChange(doc, [...doc.layers, layer])], layerId }
 }
 
-/** A reference picture above older references; drawn artwork is unchanged. */
+/** A user reference above older user references and below drawn artwork. */
 export function addReferenceLayer(doc: PixelDocument, image: BlobRef, name: string): { changes: EditChange[]; layerId: string } {
   const layerId = randomUUID()
-  const layer: Layer = { id: layerId, name: name.trim() || '밑그림', visible: true, kind: 'reference', image, x: 0, y: 0 }
-  const after = [...doc.layers]
-  const lastReference = after.findLastIndex((l) => l.kind === 'reference')
-  after.splice(lastReference + 1, 0, layer)
+  const layer: Layer = { id: layerId, name: name.trim() || '밑그림', visible: true, kind: 'reference', source: 'user', image, x: 0, y: 0 }
+  const underlays = doc.layers.filter(isUserReference)
+  const after = doc.layers.filter((existing) => !isUserReference(existing))
+  const firstDrawing = after.findIndex((l) => l.kind !== 'reference')
+  after.splice(firstDrawing === -1 ? after.length : firstDrawing, 0, ...underlays, layer)
   return { changes: [layersChange(doc, after)], layerId }
+}
+
+export function referenceDeleteWhy(layer: Layer): string | null {
+  if (layer.kind !== 'reference') return '밑그림만 지울 수 있습니다'
+  if (!isUserReference(layer)) return '단계에서 쓰는 밑그림은 지울 수 없습니다'
+  return null
 }
 
 export function deleteReferenceLayer(doc: PixelDocument, layerId: string): EditChange[] {
   const index = layerIndex(doc, layerId)
-  if (doc.layers[index].kind !== 'reference') throw new Error('밑그림만 지울 수 있습니다')
+  const why = referenceDeleteWhy(doc.layers[index])
+  if (why) throw new Error(why)
   return [layersChange(doc, doc.layers.filter((layer) => layer.id !== layerId))]
 }

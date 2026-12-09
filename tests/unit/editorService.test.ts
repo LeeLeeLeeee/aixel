@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
 import { openAsset } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
 import { importPicture } from '../../src/core/importPicture'
@@ -167,6 +169,61 @@ describe('editor session', () => {
     expect(view.layers[0]).toMatchObject({ kind: 'reference', name: '밑바탕 · 그림 가져오기' })
     expect(view.layers[0].cells[0]).toBe('#96a662')
     expect(view.history[0]).toMatchObject({ who: '사람', reason: '밑바탕 · 그림 가져오기 받기' })
+  })
+
+  it('protects stage references while letting people delete new and legacy user references', async () => {
+    const { session, ai } = await setup()
+    const original = await ai.readDraft()
+    const image = await ai.asset.blobs.put(encodePng(blankImage(6, 4)), 'png')
+    const protectedIds = ['swatch', 'island', 'base-reference', 'design', 'previous-motion-1', `old-${randomUUID()}`]
+    const stageRefs = protectedIds.map((id) => ({ id, name: id, kind: 'reference' as const, visible: false, image, x: 0, y: 0 }))
+    const legacyId = randomUUID()
+    const legacy = { id: legacyId, name: '이전에 깐 밑그림', kind: 'reference' as const, visible: true, image, x: 0, y: 0 }
+    await ai.applyEdit({ author: 'tool:test', reason: '단계 밑그림', baseHash: documentHash(original.document), changes: [{ type: 'value', path: ['layers'], before: original.document.layers as never, after: [...stageRefs, legacy, ...original.document.layers] as never }] })
+    const path = `${await tempDir()}/새 밑그림.png`
+    await writeFile(path, encodePng(blankImage(6, 4)))
+    await session.addReference(path)
+    let view = await session.view()
+    const added = view.layers.find((layer) => layer.name === '새 밑그림')
+    if (!added) throw new Error('밑그림이 없습니다')
+    const stored = (await ai.readDraft()).document.layers.find((layer) => layer.id === added.id)
+    expect(stored).toMatchObject({ source: 'user' })
+    expect(added.referenceDeleteWhy).toBeNull()
+    expect(view.layers.find((layer) => layer.id === legacyId)?.referenceDeleteWhy).toBeNull()
+    for (const id of protectedIds) {
+      expect(view.layers.find((layer) => layer.id === id)?.referenceDeleteWhy).toContain('단계')
+      await expect(session.act({ type: 'deleteReference', layerId: id })).rejects.toThrow('단계')
+    }
+    await session.act({ type: 'deleteReference', layerId: added.id })
+    await session.act({ type: 'deleteReference', layerId: legacyId })
+    view = await session.view()
+    expect(view.layers.map(({ id }) => id)).toEqual([...protectedIds, 'body'])
+  })
+
+  it('puts user underlays below artwork even when stage references are above it or a cel has negative z', async () => {
+    const { session, ai } = await setup()
+    const original = await ai.readDraft()
+    const image = blankImage(6, 4)
+    setPixel(image, 4, 2, GREEN)
+    const png = encodePng(image)
+    const blob = await ai.asset.blobs.put(png, 'png')
+    const reference = (id: string) => ({ id, name: id, kind: 'reference' as const, visible: false, image: blob, x: 0, y: 0 })
+    const body = original.document.layers[0]
+    if (body.kind !== 'pixel') throw new Error('그림 레이어가 없습니다')
+    const lowered = { ...body, cels: { ...body.cels, f1: { ...body.cels.f1, z: -10 } } }
+    const legacy = { ...reference(randomUUID()), name: '기존 밑바탕' }
+    await ai.applyEdit({ author: 'tool:test', reason: '타일 레이어', baseHash: documentHash(original.document), changes: [{ type: 'value', path: ['layers'], before: original.document.layers as never, after: [reference('base-reference'), lowered, reference('swatch'), reference('island'), legacy] as never }] })
+    let draft = await ai.readDraft()
+    await takeUnderlay({ stage: ai, ctx: { blobs: ai.asset.blobs }, png, draftHash: documentHash(draft.document), source: '첫째' })
+    draft = await ai.readDraft()
+    await takeUnderlay({ stage: ai, ctx: { blobs: ai.asset.blobs }, png, draftHash: documentHash(draft.document), source: '둘째' })
+    const view = await session.view()
+    expect(view.layers.map(({ name }) => name)).toEqual(['base-reference', '기존 밑바탕', '밑바탕 · 첫째', '밑바탕 · 둘째', '몸', 'swatch', 'island'])
+    const first = view.layers.find(({ name }) => name === '밑바탕 · 첫째')!
+    const second = view.layers.find(({ name }) => name === '밑바탕 · 둘째')!
+    expect(view.drawOrder.indexOf(legacy.id)).toBeLessThan(view.drawOrder.indexOf(first.id))
+    expect(view.drawOrder.indexOf(first.id)).toBeLessThan(view.drawOrder.indexOf(second.id))
+    expect(view.drawOrder.indexOf(second.id)).toBeLessThan(view.drawOrder.indexOf('body'))
   })
 
   it('widens a cut cel to hold its old picture and the new cell, keeping pixels outside the canvas', async () => {

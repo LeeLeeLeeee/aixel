@@ -1,7 +1,5 @@
 import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { isMotionStage } from '../../shared/motions'
-import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -269,8 +267,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           {blocked ? '칸만 받기' : '받아들이기'}
         </button>
       </div>
-      {!script && !model && directionCount === null && run.target.stageId !== DIRECTIONS_STAGE && !isMotionStage(run.target.stageId) && run.task.kind === 'redo' && (run.task.redo.kind === 'reason' || run.task.redo.kind === 'painted') ? (
-        <button type="button" className="btn" disabled={busy || !!error || !result} onClick={onUnderlay}>밑바탕으로 받기</button>
+      {result?.canTakeUnderlay ? (
+        <button type="button" className="btn" disabled={busy || !!error} onClick={onUnderlay}>밑바탕으로 받기</button>
       ) : null}
       <p className="hint">{acceptWhy ?? acceptText}</p>
     </section>

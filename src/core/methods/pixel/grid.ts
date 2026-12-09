@@ -1,6 +1,6 @@
 import type { MethodContext } from '../../method'
 import { pixelAt, type Rgba } from '../../png'
-import type { Layer, PixelDocument } from './document'
+import { isUserReference, type Layer, type PixelDocument } from './document'
 import { celDrawOrder, compareDrawOrder, renderFrame } from './render'
 import type { Grid } from './tools/grid'
 
@@ -18,13 +18,17 @@ export async function layerGrid(doc: PixelDocument, ctx: MethodContext, layer: L
   return gridFromRgba(await renderFrame(alone, ctx, frameId, [layer.kind]))
 }
 
-/** Layer ids in the order they are drawn for one frame, bottom first, by the same key as `renderFrame`. */
+/** Editor draw order, bottom first. User underlays stay below artwork even when a cel has a negative z. */
 export function drawOrder(doc: PixelDocument, frameId: string): string[] {
-  return doc.layers
+  const ordered = doc.layers
     .map((layer, index) => {
       const cel = layer.kind === 'pixel' || layer.kind === 'fx' ? layer.cels[frameId] : undefined
-      return { id: layer.id, order: celDrawOrder(index, cel?.z ?? 0) }
+      return { layer, order: celDrawOrder(index, cel?.z ?? 0) }
     })
     .sort((a, b) => compareDrawOrder(a.order, b.order))
-    .map((d) => d.id)
+  const underlays = ordered.filter(({ layer }) => isUserReference(layer))
+  const rest = ordered.filter(({ layer }) => !isUserReference(layer))
+  const firstDrawing = rest.findIndex(({ layer }) => layer.kind !== 'reference')
+  rest.splice(firstDrawing === -1 ? rest.length : firstDrawing, 0, ...underlays)
+  return rest.map(({ layer }) => layer.id)
 }
