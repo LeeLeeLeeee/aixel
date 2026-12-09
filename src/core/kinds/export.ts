@@ -25,9 +25,12 @@ const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSO
 
 /**
  * The bundle spec's production palette has 2–256 colours. Props, items not held and one-cut effects may go without
- * one (「자유 색」, `mayOmitPalette`), so a picture of one colour still imports; the other kinds always send it.
+ * one (「자유 색」, `mayOmitPalette`), so a picture of one colour still imports. Held items and multi-cut effects require one.
  */
 function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: KindExportFields = {}, mayOmitPalette = false) {
+  if (!mayOmitPalette && doc.palette.length < 2) {
+    throw new Error('그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.')
+  }
   const omit = mayOmitPalette && (doc.palette.length < 2 || doc.palette.length > 256)
   const assetJson: KindAssetJson = { version: 1, kind, ...(!omit && { palette: { file: null, colors: doc.palette } }) }
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }

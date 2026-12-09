@@ -161,12 +161,11 @@ describe('게임에 보내기 (M3)', () => {
   })
 })
 
-// M19e: the bundle spec's production palette has 2–256 colours, and game-workbench refuses one with fewer
-// (「asset.json의 제작 팔레트를 확인하세요.」). The spec lets props, items not held and one-cut effects go without one,
-// so those send a one-colour picture without it. Other kinds keep sending it (left for later, rare).
 const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
+const TOO_FEW_COLORS = '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
+const pythonPath = process.env.AIXEL_TEST_PYTHON
 
-describe('한 색 그림 보내기 (M19e)', () => {
+describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
   it('leaves the production palette out of asset.json, and game-workbench installs the bundle', async () => {
     const lib = await tempLibrary()
     const settings = { kind: 'prop', prop: {
@@ -201,21 +200,72 @@ describe('한 색 그림 보내기 (M19e)', () => {
     }
   })
 
-  it('keeps the palette of a held item, which the spec does not let go without one', async () => {
+  it('sends a held item with two colours and refuses a one-colour revision without replacing the bundle', async () => {
     const lib = await tempLibrary()
     const settings = { kind: 'item', item: { size: 16, held: true, madeFor: null } } as const
     const { asset } = await createKindAsset({ root: lib.root, name: '빨간 막대', request: '막대', gameId: null, settings })
     const image = blankImage(16, 16)
     for (let y = 2; y < 14; y++) setPixel(image, 8, y, RED)
+    setPixel(image, 8, 2, DARK)
     const doc: PixelDocument = {
-      ...pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png')),
+      ...pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(image), 'png')),
       finish: { kind: 'item', grip: { x: 8, y: 12 } }
     }
     const stage = new StageStore<PixelDocument>(asset, '05-item')
     await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
     await stage.commitVersion('human')
-    await sendToGame(lib, asset.meta.assetId, 1)
-    const json = JSON.parse(await readFile(join(lib.root, 'exports', asset.meta.assetId, 'asset.json'), 'utf8'))
-    expect(json.palette).toEqual({ file: null, colors: [RED] })
+    const { assetId } = asset.meta
+    expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+    const dir = libraryPaths.export(lib.root, assetId)
+    const original = await readFile(join(dir, 'export.json'), 'utf8')
+    const json = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))
+    expect(json.palette).toEqual({ file: null, colors: [DARK, RED] })
+
+    setPixel(image, 8, 2, RED)
+    const monochrome = { ...pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png')), finish: doc.finish }
+    await stage.replaceDraft(monochrome, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+    await stage.commitVersion('human')
+    await expect(sendToGame(lib, assetId, 2)).rejects.toThrow(TOO_FEW_COLORS)
+    expect(await readFile(join(dir, 'export.json'), 'utf8')).toBe(original)
+    expect(await exportedAs(stage, 2)).toBeNull()
+  })
+
+  it('refuses to send a one-colour effect with two cuts', async () => {
+    const gameId = 'test-game'
+    const lib = await tempLibrary(gameId)
+    const { asset } = await createKindAsset({ root: lib.root, name: '섬광', request: '빛이 번쩍인다', gameId,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 100, loop: true } } })
+    const image = blankImage(16, 16)
+    setPixel(image, 8, 8, RED)
+    const doc = pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png'))
+    const [layer] = doc.layers
+    if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다.')
+    layer.cels.f2 = { ...layer.cels.f1, x: 1 }
+    doc.frames.push({ id: 'f2', durationMs: 100 })
+    doc.finish = { kind: 'effect', anchor: { x: 8, y: 8 }, loop: true }
+    const stage = new StageStore<PixelDocument>(asset, '05-effect')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    const { assetId } = asset.meta
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow(TOO_FEW_COLORS)
+    await expect(access(libraryPaths.export(lib.root, assetId))).rejects.toThrow()
+    expect(await exportedAs(stage, 1)).toBeNull()
+  })
+
+  it.skipIf(!pythonPath)('sends a one-colour material without a palette', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({ root: lib.root, name: '한 색 바닥', request: '붉은 바닥', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+    const image = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, RED)
+    const doc = pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png'))
+    doc.finish = { kind: 'material', route: 'drafts', swatch: null }
+    const stage = new StageStore<PixelDocument>(asset, '05-material')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    const { assetId } = asset.meta
+    expect(await sendToGame(lib, assetId, 1, { pythonPath })).toEqual({ version: 1, exportVersion: 1 })
+    const dir = libraryPaths.export(lib.root, assetId)
+    expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).toEqual({ version: 1, kind: 'material' })
   })
 })
