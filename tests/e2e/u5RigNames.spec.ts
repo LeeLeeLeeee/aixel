@@ -73,7 +73,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
   const shots = process.env.AIXEL_E2E_SHOTS
   if (shots) await mkdir(shots, { recursive: true })
   const shot = async (page: Page, name: string): Promise<void> => {
-    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' })
   }
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
@@ -124,6 +124,10 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       if (!box) throw new Error('no canvas')
       const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
       const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+      const savedPivot = async (id: string) => {
+        const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
+        return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
+      }
       expect.soft(await page.locator('.ed-joint-bones line').count()).toBe(12)
       await page.mouse.move(...at(19, 17))
       await expect.soft(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
@@ -136,11 +140,24 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await page.mouse.down()
       await page.mouse.move(...at(20, 17), { steps: 4 })
       await page.mouse.up()
-      await expect.poll(async () => {
-        const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
-        return rig?.kind === 'rig-part' ? rig.skeleton?.bones.find((b) => b.id === 'fl_l_lo')?.pivot : null
-      }).toEqual({ x: 20, y: 17 })
-      await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(() => savedPivot('fl_l_lo')).toEqual({ x: 20, y: 17 })
+      const undo = page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })
+      await undo.click()
+      await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
+
+      // 목과 목 밑의 가운데에서는 이름표가 가리킨 관절이 움직인다.
+      await page.mouse.move(...at(23, 7))
+      await expect(page.locator('.ed-joint-name')).toHaveText('목')
+      await shot(page, 'hover-neck')
+      await page.mouse.down()
+      await page.mouse.move(...at(23, 8), { steps: 4 })
+      await expect(page.locator('.ed-point-strong + .ed-mark-label')).toHaveText('목 (23, 8)')
+      await shot(page, 'drag-neck')
+      await page.mouse.up()
+      await expect.poll(() => savedPivot('head')).toEqual({ x: 23, y: 8 })
+      expect(await savedPivot('neck')).toEqual({ x: 22, y: 8 })
+      await expect(page.locator('.ed-joint-name')).toHaveText('목')
+      await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
       await button('단계 화면에서 확인').click()
 

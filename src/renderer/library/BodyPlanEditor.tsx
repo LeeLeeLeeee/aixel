@@ -11,7 +11,7 @@ import {
 } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
 import { cameraFor, fitWithin, guideRgba, partMask, posedModel, projectJoints, toScreen } from '../../shared/mannequinModel'
-import { chainLabel, partLabel } from '../../shared/partNames'
+import { chainLabel, distinguishChainLabels, partLabel } from '../../shared/partNames'
 import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
 
@@ -284,9 +284,16 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
     for (let n = 1; ; n++) if (!used.some((u) => u === `${stem}_${n}` || u.startsWith(`${stem}_${n}_`))) return `${stem}_${n}`
   }
   const chainNames = chains.map((c) => String(c.name))
-  // U5 (사용성 20): parts, chains and angles are shown by name, never by id.
+  // U5 (사용성 20): use the part and angle names written for the screen.
   const labelOf = (id: string): string => String(written.find((p) => p.id === id)?.label ?? plan?.parts.find((p) => p.id === id)?.label ?? partLabel(id))
   const chainParts = (c: Raw): string[] => [...((c.parts as string[] | undefined) ?? []), ...(typeof c.part === 'string' ? [c.part] : [])]
+  const chainRows = distinguishChainLabels(chains.map((c) => {
+    const kind = CHAIN_WORDS[c.kind as keyof typeof CHAIN_WORDS]
+    const pair = c.pair === true ? ' (좌우)' : ''
+    const parts = chainParts(c).map(labelOf).join(', ')
+    const web = Array.isArray(c.web) ? ` · 막 ${(c.web as string[]).map(labelOf).join(', ')}` : ''
+    return { chain: String(c.name), label: `${kind}${pair} · ${parts}${web}` }
+  }))
   const chainName = (name: string): string => {
     const c = chains.find((x) => x.name === name)
     return chainLabel(name, c ? chainParts(c).map(labelOf) : [])
@@ -383,10 +390,10 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
 
           <h3>사슬</h3>
           <div className="bp-group" role="group" aria-label="사슬">
-            {chains.length ? chains.map((c) => (
-              <div key={String(c.name)} className="bp-line">
-                <span>{CHAIN_WORDS[c.kind as keyof typeof CHAIN_WORDS]}{c.pair === true ? ' (좌우)' : ''} · {chainParts(c).map(labelOf).join(', ')}{Array.isArray(c.web) ? ` · 막 ${(c.web as string[]).map(labelOf).join(', ')}` : ''}</span>
-                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${chainName(String(c.name))} 빼기`} onClick={() => edit({ type: 'removeChain', name: String(c.name) })}>빼기</button>
+            {chainRows.length ? chainRows.map(({ chain: name, label }) => (
+              <div key={name} className="bp-line">
+                <span>{label}</span>
+                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${label} 빼기`} onClick={() => edit({ type: 'removeChain', name })}>빼기</button>
               </div>
             )) : <p className="hint">사슬이 없습니다.</p>}
             <div className="bp-grid">

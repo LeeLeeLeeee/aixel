@@ -172,6 +172,24 @@ describe('M11f 몸 틀 편집', () => {
     expect(readBodyPlan(gone.document, '꼬리').controls).toBeUndefined()
   })
 
+  it('같은 부위를 쓰는 휨은 사슬 이름으로 구별하고 같은 자세 키를 쓴다', () => {
+    const doc = builtInBodyPlanSource('quadruped', 1)!
+    const add = (document: Raw, name: string, spread: NewChain['spread']) => editStructure(document, {
+      type: 'chain', chain: { kind: 'segments', name, parts: ['tail_1', 'tail_2', 'tail_3'], web: [], spread, pair: false }
+    }).document
+    const one = add(doc, 'curve_a', 'even')
+    const both = add(one, 'curve_b', 'tip')
+    const bends = (document: Raw) => poseKeys(readBodyPlan(document, '꼬리'))
+      .filter(({ key }) => key.startsWith('@')).map(({ key, label }) => [key, label])
+    expect(bends(one)).toEqual([['@curve_a_bend', '꼬리 1–꼬리 3 휨']])
+    expect(bends(both)).toEqual([
+      ['@curve_a_bend', '꼬리 1–꼬리 3 휨 (curve_a)'],
+      ['@curve_b_bend', '꼬리 1–꼬리 3 휨 (curve_b)']
+    ])
+    expect(bends(editStructure(both, { type: 'removeChain', name: 'curve_a' }).document))
+      .toEqual([['@curve_b_bend', '꼬리 1–꼬리 3 휨']])
+  })
+
   it('리뷰 3: 치수를 바꾼 부위를 자식만 남기고 빼도 자식은 제자리에 있다', () => {
     let doc = toParts(builtInBodyPlanSource('quadruped', 1)!)
     const size = (part: string, length: number, thick: number) => { doc = { ...doc, parts: (doc.parts as Raw[]).map((p) => (p.id === part ? { ...p, size: { length, thick } } : p)) } }

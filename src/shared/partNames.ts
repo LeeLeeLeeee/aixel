@@ -118,3 +118,10 @@ export function chainLabel(name: string, parts: readonly string[]): string {
   if (parts.length === 0) return name.replaceAll('_', ' ')
   return parts.length === 1 ? parts[0] : `${parts[0]}–${parts[parts.length - 1]}`
 }
+
+/** Add the stored chain name when two labels in the same list collide. */
+export function distinguishChainLabels<T extends { label: string; chain?: string }>(rows: readonly T[]): T[] {
+  const counts = new Map<string, number>()
+  for (const { label } of rows) counts.set(label, (counts.get(label) ?? 0) + 1)
+  return rows.map((row) => row.chain && (counts.get(row.label) ?? 0) > 1 ? { ...row, label: `${row.label} (${row.chain})` } : row)
+}

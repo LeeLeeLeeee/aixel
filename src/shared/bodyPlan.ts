@@ -21,7 +21,7 @@ import {
   type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type ControlSpec, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
-import { chainLabel, partLabel } from './partNames'
+import { chainLabel, distinguishChainLabels, partLabel } from './partNames'
 
 /** What a document names its body plan by. */
 export interface BodyPlanRef {
@@ -198,7 +198,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
   if (new Set(chainKinds.map((c) => c.name)).size !== chainKinds.length) fail('사슬 이름이 겹칩니다')
   const chains = Object.fromEntries(chainKinds.flatMap((c) => (c.kind === 'limb' ? [[c.name, c.parts]] : []))) as Record<string, [string, string]>
   const controls = plan.controls === undefined ? [] : readControls(list(plan.controls, 'controls'), parts, record, text, num, fail)
-  const bends = chainBends(chainKinds, parts, controls)
+  const namedControls = distinguishChainLabels([...controls, ...chainBends(chainKinds, parts, controls)])
   const from = plan.from === undefined || plan.from === null ? null : (() => {
     const f = record(plan.from, 'from')
     return { id: text(f.id, 'from.id'), version: num(f.version, 'from.version') }
@@ -210,7 +210,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     ...(contactWays ? { contactWays } : {}),
     ...(ground ? { ground } : {}),
     ...(plan.from !== undefined ? { from } : {}),
-    ...(controls.length || bends.length ? { controls: [...controls, ...bends] } : {})
+    ...(namedControls.length ? { controls: namedControls } : {})
   }
 }
 

@@ -31,7 +31,7 @@ import { jointLabel } from '../../core/methods/pixel/rigNames'
 import { DitherDialog } from './DitherDialog'
 import { FinishDialog } from './FinishDialog'
 import { RigPanel } from './RigPanel'
-import { JointBones, RigHandles } from './RigHandles'
+import { JointBones, jointIndexAt, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
@@ -443,7 +443,7 @@ export function Editor({
     onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`)
   }
 
-  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
+  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, t: RigTool, r: EditorRig): void => {
     if (!view) return
     const owner = r.owners[cell.y * view.width + cell.x] ?? null
     if (t === 'part') {
@@ -470,12 +470,9 @@ export function Editor({
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
-      const near = r.joints
-        .map((j) => ({ j, d: Math.max(Math.abs(j.x - cell.x), Math.abs(j.y - cell.y)) }))
-        .filter((o) => o.d <= 2)
-        .sort((a, b) => a.d - b.d)[0]
-      if (!near) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
-      return setJointDrag({ ...near.j })
+      const index = jointIndexAt(r.joints, pointer, { width: view.width, zoom, flip })
+      if (index === null) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
+      return setJointDrag({ ...r.joints[index] })
     }
     if (!jointDrag) return
     if (kind === 'move') return setJointDrag({ ...jointDrag, x: cell.x, y: cell.y })
@@ -501,11 +498,11 @@ export function Editor({
     setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
   }
 
-  const onCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
+  const onCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point): void => {
     if (!view) return
     if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) {
       setActiveId(rig.layerId)
-      return onRigCell(kind, cell, tool, rig)
+      return onRigCell(kind, cell, pointer, tool, rig)
     }
     if (tool === 'picker') {
       if (kind !== 'move') pick(cell)
