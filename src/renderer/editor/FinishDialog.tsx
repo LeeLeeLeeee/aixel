@@ -33,7 +33,7 @@ export function FinishDialog({ grid, options, paint, target, onApply, onClose }:
   const edits = finishEdits(grid, palette, settings, { ...scope, includeBoundaries })
   return (
     <dialog ref={dialog} className="ed-outline" role="dialog" aria-labelledby="ed-finish-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
-      <h2 id="ed-finish-title">외곽선 효과</h2>
+      <h2 id="ed-finish-title">외곽선 그리기</h2>
       <p>외곽선 그리기, 그늘색, 안티에일리어싱을 차례로 적용합니다.</p>
       <p>{target}</p>
       <label className="ed-finish-toggle"><input type="checkbox" checked={outline} onChange={(e) => setOutline(e.target.checked)} />외곽선</label>

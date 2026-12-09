@@ -54,8 +54,8 @@ const seenUnderlays = new Set<string>()
 const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
   { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
-  { id: 'anchor', label: '앵커', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '앵커 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨', stages: ['parts'] },
-  { id: 'pivot', label: '기준점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '기준점 · 누른 칸이 고른 부위가 도는 점이 됨', stages: ['parts'] },
+  { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨', stages: ['parts'] },
+  { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨', stages: ['parts'] },
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
@@ -78,12 +78,14 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
   },
-  { id: 'finish', label: '외곽선 효과', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 효과 · 외곽선, 그늘색, 안티에일리어싱' }
+  { id: 'finish', label: '외곽선 그리기', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 외곽선, 그늘색, 안티에일리어싱' }
 ]
 
 /** M13a: keys that open the small windows by the mouse. They stay clear of the tool keys above, , . and Space. */
 const POP_KEYS: Record<string, 'palette' | 'tools'> = { p: 'palette', t: 'tools' }
 const POP_HINT = 'P 팔레트, T 도구'
+/** 24번: the first editor opened on this computer says once what P and T do. */
+const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
 
 const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
 
@@ -197,6 +199,10 @@ export function Editor({
       if (closed) return
       if (!result.ok && !result.view) setOpenError(result.error)
       accept(result)
+      if (result.view && !localStorage.getItem(POP_INTRO_KEY)) {
+        localStorage.setItem(POP_INTRO_KEY, '1')
+        setNote({ text: 'P를 누르면 마우스 옆에 팔레트가, T를 누르면 도구가 뜹니다', refused: false })
+      }
       const underlay = result.view?.layers.slice().reverse().find((layer) =>
         layer.kind === 'reference' && layer.visible && layer.name.startsWith('밑바탕 · ') && layer.name.includes(' · 실행 '))
       if (!result.view || !underlay || seenUnderlays.has(underlay.id)) return
@@ -359,7 +365,7 @@ export function Editor({
       return null
     }
     if (active.kind === 'rig-part') {
-      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 효과로 고칩니다', refused: true })
+      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다', refused: true })
       return null
     }
     return active
@@ -375,10 +381,10 @@ export function Editor({
     act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
   }
 
-  const finishBlocker = compare ? '전후 비교를 끄고 외곽선 효과를 적용해 주세요'
+  const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
     : !active ? '그릴 레이어를 먼저 골라 주세요'
     : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
-      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선 효과는 04 손질에서 적용해 주세요'
+      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
       : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
 
   const selectTool = (id: Tool | 'finish'): void => {
@@ -395,7 +401,7 @@ export function Editor({
       act({ type: 'rigPaint', finish: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
       return
     }
-    applyCells(active, edits, view.frameId, `외곽선 효과 · ${edits.length}칸`)
+    applyCells(active, edits, view.frameId, `외곽선 그리기 · ${edits.length}칸`)
   }
 
   /**
@@ -907,9 +913,12 @@ export function Editor({
               type="button"
               aria-pressed={tool === t.id}
               className="ed-tool"
+              aria-label={t.label}
+              aria-keyshortcuts={t.key ? t.key.toUpperCase() : undefined}
               style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
               onClick={() => selectTool(t.id)}
             >
+              {t.key ? <span aria-hidden="true" className="ed-tool-key">{t.key.toUpperCase()}</span> : null}
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
                 <path d={t.d} />
               </svg>
@@ -975,7 +984,7 @@ export function Editor({
             <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
             <ToggleButton label="밑바탕 보기" on={showUnderlay} w={106} set={() => setUnderlayView(!underlayView)}
               disabledWhy={!underlaySource ? '보이는 밑바탕이 없습니다' : compare ? '전후 비교를 끈 뒤 볼 수 있습니다' : undefined} offWord="끔" />
-            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '앵커 보기'} on={pointView && !rigHiddenWhy} w={96} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
+            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} on={pointView && !rigHiddenWhy} w={96} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
                 label="앞 컷 겹쳐 보기"

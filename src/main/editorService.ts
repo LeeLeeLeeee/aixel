@@ -478,10 +478,10 @@ export class EditorSession {
       case 'rigPaint': {
         if (action.dither && !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
-        if (action.finish && kind !== 'motion') throw new Error('기준 그림의 외곽선 효과는 04 손질에서 적용해 주세요')
+        if (action.finish && kind !== 'motion') throw new Error('기준 그림의 외곽선은 손질 단계에서 그려 주세요')
         const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish, dither: action.dither })
         const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
-        return { changes, reason: action.dither ? `섞기 · ${name(shape?.partId ?? '')} 모양` : action.finish ? `외곽선 효과 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
+        return { changes, reason: action.dither ? `섞기 · ${name(shape?.partId ?? '')} 모양` : action.finish ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }

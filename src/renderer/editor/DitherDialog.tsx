@@ -46,7 +46,7 @@ export function DitherDialog({ grid, rect, palette, editable, onApply, onClose }
             <span>무늬</span>
             <select value={pattern} onChange={(e) => setPattern(e.target.value === 'check' ? 'check' : 'steps')}>
               <option value="check">체크 50%</option>
-              <option value="steps">단계 75% · 50% · 25%</option>
+              <option value="steps">점점 옅게</option>
             </select>
           </label>
           <p aria-live="polite">바뀔 칸 {changed}개</p>
