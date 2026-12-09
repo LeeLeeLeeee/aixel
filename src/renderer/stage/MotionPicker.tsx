@@ -13,6 +13,7 @@ import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
+import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -80,6 +81,13 @@ function valueWords(v: TemplateValue, n: number): string {
   if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${n}배`
   if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(n)}`
   return `${n}${v.unit}`
+}
+
+/** A value's whole range in the same words: 「다리 길이의 0.3–1.3배」, 「한 바퀴 0.3–2초」, 「0–60°」. */
+function rangeWords(v: TemplateValue): string {
+  if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${v.min}–${v.max}배`
+  if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(v.min).replace('초', '')}–${seconds(v.max)}`
+  return `${v.min}–${v.max}${v.unit}`
 }
 
 /** Which value a part of the preview pulls: a foot the 보폭, a hand the 팔 흔들기, the body's root part its 오르내림. */
@@ -215,12 +223,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     }
     const spread = (axis: 'x' | 'y'): number => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
     if (!points.length || Math.max(spread('x'), spread('y')) < 1) {
-      setGrabNote(`이 컷에서는 ${h.label}이 ${def.label}에 따라 움직이지 않습니다. 한 컷 앞이나 뒤에서 끌어 보세요.`)
+      setGrabNote(`이 컷에서는 ${h.label}${wordJosa(h.label, '이', '가')} ${def.label}에 따라 움직이지 않습니다. 한 컷 앞이나 뒤에서 끌어 보세요.`)
       return
     }
     event.currentTarget.setPointerCapture(event.pointerId)
     grabbing.current = { handle: h, points }
-    setGrabNote(`${h.label}을 끄는 중 · ${def.label}`)
+    setGrabNote(`${h.label}${wordJosa(h.label, '을', '를')} 끄는 중 · ${def.label}`)
   }
   const drag = (event: React.PointerEvent<HTMLElement>): void => {
     const g = grabbing.current
@@ -234,7 +242,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     const best = g.points.reduce((a, b) => (far(b) < far(a) ? b : a))
     setValue(template, def.id, best.value)
     const end = best.value === def.min || best.value === def.max
-    setGrabNote(end ? `${def.label}은 ${valueWords(def, def.min)}–${valueWords(def, def.max)} 안에서 멈춥니다 · 끝에서 멈췄습니다` : `${g.handle.label}을 끄는 중 · ${def.label} ${valueWords(def, best.value)}`)
+    setGrabNote(end ? `${def.label}${wordJosa(def.label, '은', '는')} ${rangeWords(def)} 안에서 멈춥니다 · 끝에서 멈췄습니다` : `${g.handle.label}${wordJosa(g.handle.label, '을', '를')} 끄는 중 · ${def.label} ${valueWords(def, best.value)}`)
   }
   const letGo = (): void => {
     grabbing.current = null
@@ -325,7 +333,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 const label = card?.template?.values.find((v) => v.id === h.value)?.label ?? ''
                 return (
                   <button key={h.part} type="button" className={`pick-handle${h.tip ? '' : ' pick-handle-root'}`} aria-label={`${h.label} 끌어 ${label} 바꾸기`}
-                    title={`${h.label}을 끌면 ${label}이 바뀝니다`} disabled={busy !== null}
+                    title={`${h.label}${wordJosa(h.label, '을', '를')} 끌면 ${label}${wordJosa(label, '이', '가')} 바뀝니다`} disabled={busy !== null}
                     style={{ left: fitBox.left + h.x * fitBox.k, top: fitBox.top + h.y * fitBox.k }}
                     onPointerDown={(e) => grab(h, e)} onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo} />
                 )
