@@ -1,10 +1,13 @@
-// The argument lists a run spawns (never through a shell). The run reaches the app's AI tool server (MCP over
+// How each CLI runs (never through a shell). The run reaches the app's AI tool server (MCP over
 // HTTP on 127.0.0.1) with its one-time key. A design run can also save PNGs inside its run folder.
-import type { RunChoice } from '../../shared/runs'
+import { basename, join } from 'node:path'
+import type { RunChoice, RunFailure, RunTool } from '../../shared/runs'
+import { oneLine } from './activity'
+import { agyArgs, agyBrain, collectAgyPictures } from './agy'
 
 export const MCP_NAME = 'aixel'
 /** Codex reads the key from this variable (bearer_token_env_var), so the key is not on the command line. */
-export const KEY_ENV = 'AIXEL_RUN_KEY'
+const KEY_ENV = 'AIXEL_RUN_KEY'
 
 export interface LaunchSpec {
   prompt: string
@@ -13,6 +16,7 @@ export interface LaunchSpec {
   mcpUrl: string
   token: string
   design: boolean
+  draws?: number
   methodRun?: boolean
   /** Folders the CLI may write files in (01 design pictures). Empty: no file writes at all. */
   write: string[]
@@ -22,6 +26,28 @@ export interface LaunchSpec {
   imagesOnly?: boolean
   images?: string[]
   choice: RunChoice
+}
+
+export interface Looking {
+  images: string[]
+  opened: Set<string>
+  /** Read errors by path, cleared when a later Read opens the file. */
+  failed: Map<string, string>
+}
+
+export interface ToolState {
+  looking: Looking | null
+  /** agy keeps pictures in its own conversation folders until the runner copies them. */
+  agy?: { sessions: Set<string>; since: number; count: number; exact: boolean; brain: string }
+}
+
+interface ToolSpec {
+  args(spec: LaunchSpec): string[]
+  prepare(spec: LaunchSpec, env: NodeJS.ProcessEnv, state: ToolState): string | null | void
+  stopOnStderr?: { pattern: RegExp; detail: string; activity: string }
+  unopened?(looking: Looking): string | null
+  collectOutput?(state: ToolState, cwd: string, answer: string | null): Promise<RunFailure | string | null>
+  emptyDesignReason?: string
 }
 
 const HEADLESS_HEAD = 'aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. '
@@ -54,7 +80,7 @@ const DRAW_PROMPT = `${HEADLESS_HEAD}첨부한 참조로 그림을 생성해 실
 const COMMAND_PROMPT = `${HEADLESS_HEAD}셸 명령은 지시에 적힌 명령 하나만 그대로 실행됩니다. 다른 명령은 거절되며 우회하지 않습니다.${HEADLESS_TAIL}`
 
 /** Claude's Bash tool stops a command after 2 minutes by default; the picture script draws for several minutes. */
-export const COMMAND_TIMEOUT_MS = 20 * 60 * 1000
+const COMMAND_TIMEOUT_MS = 20 * 60 * 1000
 
 const RULE_UNSAFE = /[?\\\u0000-\u001f]/
 const COMMAND_UNSAFE = /["()\\\u0000-\u001f]/
@@ -136,4 +162,48 @@ export function codexArgs(spec: LaunchSpec): string[] {
     '--',
     `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
+}
+
+export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
+  claude: {
+    args: claudeArgs,
+    prepare(spec, env) {
+      if (spec.commands.length > 0) {
+        env.BASH_DEFAULT_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
+        env.BASH_MAX_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
+      }
+      return claudeRuleProblem(spec)
+    },
+    unopened({ images, opened }) {
+      const missed = images.filter((file) => !opened.has(file))
+      return missed.length > 0 ? `열지 않은 그림 ${missed.length}장: ${missed.map((file) => basename(file)).join(', ')}` : null
+    }
+  },
+  codex: {
+    args: codexArgs,
+    prepare(spec, env) {
+      if (spec.token) env[KEY_ENV] = spec.token
+    },
+    emptyDesignReason: 'Codex가 그림을 만들지 않고 끝났습니다.'
+  },
+  agy: {
+    args: agyArgs,
+    prepare({ draws, design }, env, state) {
+      if (!draws) return 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다. 이 요청은 도구로 칸을 고치거나 그림을 검토하니 Codex나 Claude를 골라 주세요.'
+      state.agy = { sessions: new Set(), since: Date.now(), count: draws, exact: !design, brain: agyBrain(env) }
+    },
+    // Without a login agy waits for a browser login no one can do here.
+    stopOnStderr: {
+      pattern: /^Authentication required/i,
+      detail: 'agy 로그인이 필요합니다 (Authentication required).',
+      activity: 'agy 로그인이 필요해 멈춥니다.'
+    },
+    async collectOutput({ agy }, cwd, answer) {
+      if (!agy) return null
+      const copied = await collectAgyPictures(agy.brain, agy.sessions, agy.since, join(cwd, 'out'), agy.count, agy.exact)
+      return copied === 0
+        ? { reason: 'agy가 그림을 만들지 않고 끝났습니다.', detail: oneLine(answer || '받은 그림이 없습니다.', 350) }
+        : `agy 그림 ${copied}장을 가져왔습니다.`
+    }
+  }
 }
