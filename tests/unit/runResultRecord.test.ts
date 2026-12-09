@@ -269,3 +269,45 @@ describe('AI 작업본 결과', () => {
     expect(documentHash((await stage.readDraft()).document)).toBe(result.draftHash)
   })
 })
+
+describe('결정 기록 저장 순서', () => {
+  it.each([
+    { at: '첫 결정 저장', writes: 1 },
+    { at: 'AI 작업본을 지운 뒤 저장', writes: 2 }
+  ])('$at 직전 중단에서 다시 열기', async ({ writes }) => {
+    const { stage, base, target } = await pixelStage()
+    const runner = runnerFor(defaultBridge, await cliProgram())
+    const runId = await run(runner, { target, worker: CLI, task: REASON, seenDraftHash: documentHash(base) })
+    const runFile = join(stage.asset.dir, 'runs', runId, 'run.json')
+    const aiDraft = openAiDraft(stage.asset, target.stageId, runId)
+    const beforeRenames: { record: unknown; aiDraftExists: boolean }[] = []
+    const write = fsx.writeJsonAtomic
+    const stopped = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation((path, value, hooks) => {
+      if (path !== runFile) return write(path, value, hooks)
+      return write(path, value, {
+        async beforeRename(finalPath) {
+          await hooks?.beforeRename?.(finalPath)
+          beforeRenames.push({ record: await fsx.readJson(runFile), aiDraftExists: await aiDraft.hasDraft() })
+          if (beforeRenames.length === writes) throw new Error('결정 기록 저장 중단')
+        }
+      })
+    })
+    expect(await runner.discard(runId)).toMatchObject({ ok: false, error: '결정 기록 저장 중단' })
+    stopped.mockRestore()
+
+    const checkpoints = [
+      { record: { view: { decision: 'waiting' }, aiDraft: aiDraft.stageId }, aiDraftExists: true },
+      { record: { view: { decision: 'discarded' }, aiDraft: aiDraft.stageId }, aiDraftExists: false }
+    ]
+    expect(beforeRenames).toMatchObject(checkpoints.slice(0, writes))
+    const last = checkpoints[writes - 1]
+    expect(await fsx.readJson(runFile)).toMatchObject(last.record)
+    expect(await aiDraft.hasDraft()).toBe(last.aiDraftExists)
+
+    const reopened = runnerFor(defaultBridge)
+    await reopened.assetRuns(target.root, target.assetId)
+    expect(reopened.get(runId)?.decision).toBe(last.record.view.decision)
+    expect(await aiDraft.hasDraft()).toBe(last.aiDraftExists)
+    expect(await fsx.readJson(runFile)).toMatchObject({ aiDraft: last.aiDraftExists ? aiDraft.stageId : null })
+  })
+})
