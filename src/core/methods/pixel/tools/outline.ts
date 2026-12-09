@@ -19,9 +19,15 @@ function channels(color: string): number[] {
   return [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
 }
 
-function lightness(color: string): number {
+export function outlineLightness(color: string): number {
   const [r, g, b] = channels(color)
   return 2126 * r + 7152 * g + 722 * b
+}
+
+/** The same darker palette choice for a new or an existing outline. */
+export function outlineDarker(fill: string, palette: readonly string[]): string | null {
+  const dim = channels(fill).map((value) => Math.round(value * 0.62).toString(16).padStart(2, '0')).join('')
+  return nearestColor(`#${dim}`, palette.filter((hex) => outlineLightness(hex) < outlineLightness(fill)))
 }
 
 /** One palette-colored ring on the exterior, and optional shading on the selected side of part seams. */
@@ -38,19 +44,18 @@ export function outlineEdits(grid: Grid, options: OutlineOptions): CellEdit[] {
   const shade = new Map<string, string | null>()
   const darker = (fill: string): string | null => {
     if (shade.has(fill)) return shade.get(fill) ?? null
-    const dim = channels(fill).map((value) => Math.round(value * 0.62).toString(16).padStart(2, '0')).join('')
-    const next = nearestColor(`#${dim}`, palette.filter((hex) => lightness(hex) < lightness(fill)))
+    const next = outlineDarker(fill, palette)
     shade.set(fill, next)
     return next
   }
-  const darkest = palette.reduce((a, b) => lightness(a) <= lightness(b) ? a : b)
+  const darkest = palette.reduce((a, b) => outlineLightness(a) <= outlineLightness(b) ? a : b)
   const partCell = (at: number) => !otherParts?.[at] && cells[at] !== null
   const rim = cells.map((hex, at) => {
     if (hex === null || !partCell(at)) return false
     if (color === hex) return true
     return neighbors(at).some((n) => {
       const fill = cells[n]
-      return fill !== null && partCell(n) && (darker(fill) === hex || (hex === darkest && lightness(fill) > lightness(hex)))
+      return fill !== null && partCell(n) && (darker(fill) === hex || (hex === darkest && outlineLightness(fill) > outlineLightness(hex)))
     })
   })
 

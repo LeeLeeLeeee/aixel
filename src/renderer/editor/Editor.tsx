@@ -24,7 +24,7 @@ import {
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
-import { OutlineDialog } from './OutlineDialog'
+import { FinishDialog } from './FinishDialog'
 import { RigPanel } from './RigPanel'
 import { RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
@@ -53,7 +53,7 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
-const TOOLS: { id: Tool | 'outline'; label: string; key: string; d: string; hint: string }[] = [
+const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint: string }[] = [
   { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
   { id: 'eraser', label: '지우개', key: 'e', d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
   { id: 'picker', label: '스포이트', key: 'i', d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
@@ -72,7 +72,7 @@ const TOOLS: { id: Tool | 'outline'; label: string; key: string; d: string; hint
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
   },
-  { id: 'outline', label: '외곽선 그리기', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 바깥 둘레 한 칸' }
+  { id: 'finish', label: '외곽선 효과', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 효과 · 외곽선, 그늘색, 안티에일리어싱' }
 ]
 
 /** M13a: keys that open the small windows by the mouse. They stay clear of the tool keys above, , . and Space. */
@@ -121,7 +121,7 @@ export function Editor({
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [tool, setTool] = useState<Tool>('pencil')
-  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [finishOpen, setFinishOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
@@ -308,7 +308,7 @@ export function Editor({
       return null
     }
     if (active.kind === 'rig-part') {
-      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다', refused: true })
+      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 효과로 고칩니다', refused: true })
       return null
     }
     return active
@@ -324,27 +324,27 @@ export function Editor({
     act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
   }
 
-  const outlineBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
+  const finishBlocker = compare ? '전후 비교를 끄고 외곽선 효과를 적용해 주세요'
     : !active ? '그릴 레이어를 먼저 골라 주세요'
     : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
-      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 04 손질에서 그려 주세요'
+      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선 효과는 04 손질에서 적용해 주세요'
       : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
 
-  const selectTool = (id: Tool | 'outline'): void => {
-    if (id !== 'outline') return setTool(id)
-    if (outlineBlocker) return setNote({ text: outlineBlocker, refused: true })
-    setOutlineOpen(true)
+  const selectTool = (id: Tool | 'finish'): void => {
+    if (id !== 'finish') return setTool(id)
+    if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
+    setFinishOpen(true)
   }
 
-  const applyOutline = (edits: CellEdit[]): void => {
-    setOutlineOpen(false)
-    if (!view || !active || outlineBlocker) return
+  const applyFinish = (edits: CellEdit[]): void => {
+    setFinishOpen(false)
+    if (!view || !active || finishBlocker) return
     const placed = rigActive ? part?.placed : null
     if (placed) {
-      act({ type: 'rigPaint', outline: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
+      act({ type: 'rigPaint', finish: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
       return
     }
-    applyCells(active, edits, view.frameId, `외곽선 그리기 · ${edits.length}칸`)
+    applyCells(active, edits, view.frameId, `외곽선 효과 · ${edits.length}칸`)
   }
 
   /**
@@ -617,7 +617,7 @@ export function Editor({
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (outlineOpen || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (finishOpen || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const mod = e.metaKey || e.ctrlKey
@@ -759,14 +759,14 @@ export function Editor({
 
   return (
     <div className="app ed-app">
-      {outlineOpen && active && !outlineBlocker ? (
-        <OutlineDialog
+      {finishOpen && active && !finishBlocker ? (
+        <FinishDialog
           grid={rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)}
           options={{ palette: view.palette, rect: selection ?? undefined, otherParts: rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined }}
           paint={paintColor}
           target={`${rigActive && part ? part.name : active.name}${selection ? ' · 사각형 선택 안' : ''}`}
-          onApply={applyOutline}
-          onClose={() => setOutlineOpen(false)}
+          onApply={applyFinish}
+          onClose={() => setFinishOpen(false)}
         />
       ) : null}
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
@@ -908,7 +908,7 @@ export function Editor({
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !areaDrag && !selecting ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
-                    blocked={!!areaDrag || selecting || !!pop || outlineOpen}
+                    blocked={!!areaDrag || selecting || !!pop || finishOpen}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}

@@ -105,7 +105,7 @@ test('palette and tools open by the mouse; area actions each make one edit that 
     const tools = page.getByRole('group', { name: '마우스 옆 도구' })
     await expect(tools).toBeVisible()
     await expect(tools.getByRole('button')).toHaveCount(7)
-    await expect(tools.getByRole('button', { name: '외곽선 그리기', exact: true })).toBeVisible()
+    await expect(tools.getByRole('button', { name: '외곽선 효과', exact: true })).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'quick-tools.png') })
     await tools.getByRole('button', { name: /지우개/ }).click()
     await expect(tools).toHaveCount(0)

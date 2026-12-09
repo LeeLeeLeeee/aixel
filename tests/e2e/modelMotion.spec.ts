@@ -531,12 +531,12 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const beforeOutline = documentHash((await directionalStage.readDraft()).document)
       const history = page.locator('.ed-history-row')
       const count = await history.count()
-      const outline = page.getByRole('dialog', { name: '외곽선 그리기' })
+      const outline = page.getByRole('dialog', { name: '외곽선 효과' })
       const drawOutline = outline.getByRole('button', { name: '그리기', exact: true })
       // Some placed parts are already outlined or entirely covered on this cut.
       for (const row of await page.locator('.ed-rig-row').filter({ hasText: /보임/ }).all()) {
         await row.click()
-        await button('외곽선 그리기').click()
+        await button('외곽선 효과').click()
         await outline.getByLabel('모서리').selectOption('8')
         await outline.getByLabel('범위').selectOption('all')
         if (await drawOutline.isEnabled()) break
@@ -545,7 +545,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(drawOutline).toBeEnabled()
       await drawOutline.click()
       await expect(history).toHaveCount(count + 1)
-      await expect(history.first()).toContainText('외곽선 그리기')
+      await expect(history.first()).toContainText('외곽선 효과')
       expect(documentHash((await directionalStage.readDraft()).document)).not.toBe(beforeOutline)
       await button('되돌리기').click()
       await expect(history).toHaveCount(count)

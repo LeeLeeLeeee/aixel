@@ -32,7 +32,7 @@ const HEX = /^#[0-9a-f]{6}$/
 
 /** Reads `finish` from meta.json or an IPC call; throws on anything else. */
 export function parseFinishSettings(value: unknown, where = 'finish'): FinishSettings {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${where}: 마무리 설정이 아닙니다`)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${where}: 외곽선 효과 설정이 아닙니다`)
   const raw = value as Record<string, unknown>
   const step = (key: keyof FinishSettings): Record<string, unknown> | false => {
     const v = raw[key]

@@ -542,7 +542,7 @@ function MotionDetail({
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
-              {view.outlineRequired !== undefined && <p className="hint">외곽선 {view.finish?.settings.outline ? '마무리' : view.outlineRequired ? '필수' : '선택'}</p>}
+              {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선 효과로 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)

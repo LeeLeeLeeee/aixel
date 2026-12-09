@@ -791,7 +791,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     try {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
       setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
-      if (r.ok) p.setMessage(r.message)
+      if (r.ok) {
+        p.setMessage(r.message)
+        p.onGraphChanged()
+      }
     } finally {
       sending.current = false
       p.setBusy(false)
@@ -1312,7 +1315,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         {graph.finish?.settings ? <FinishToggle /> : null}
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
-          {graph.finish?.sent ? <span title={graph.finish.sent}> · 마무리 설정이 보낸 판과 다름</span> : null}
+          {graph.finish?.sent ? <span title={graph.finish.sent}> · 외곽선 효과 설정이 보낸 판과 다름</span> : null}
           {gameError ? (
             <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
               다시 읽기
@@ -1902,7 +1905,7 @@ function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage
     }
     setPending(null)
   }
-  if (byFinish) return <span className="asset-outline hint" title="마무리가 외곽선을 그어서, 그린 그림의 외곽선 검사는 하지 않습니다">외곽선 마무리</span>
+  if (byFinish) return <span className="asset-outline hint" title="외곽선 효과가 외곽선을 그어, 그린 그림의 외곽선 검사는 하지 않습니다">외곽선 효과로 그림</span>
   return <label className="asset-outline">
     <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
@@ -1939,9 +1942,9 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
   const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
   return (
     <details className="asset-finish">
-      <summary>마무리: {finishWords(now)}</summary>
+      <summary>외곽선 효과: {finishWords(now)}</summary>
       <div className="asset-finish-pop">
-        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 마무리 전 그림으로 합니다.</p>
+        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선 효과를 적용하기 전 그림으로 합니다.</p>
         <label>
           <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선
         </label>

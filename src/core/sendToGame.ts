@@ -1,8 +1,10 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { sameFinish } from '../shared/finish'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
 import { bundleDirections, pendingExport, writeExportBundle, type ExportOptions } from './exportBundle'
+import { sentFinish } from './exportFinish'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { libraryPaths, assetProfileState, profileText, type Library } from './library'
@@ -23,10 +25,12 @@ export async function exportedAs(stage: StageStore, version: number): Promise<nu
   return null
 }
 
-/** New motion versions make the newest 04 version sendable again. Earlier versions keep their original marks. */
+/** New motions or changed effect settings make the newest version sendable again. Earlier versions keep their marks. */
 export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
   const sent = await exportedAs(stage, version)
   if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
+  const finish = await sentFinish(stage.asset)
+  if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
   for (const { stage: motion, latest } of await findMotions(stage.asset)) {
     if (!latest) continue
@@ -46,8 +50,9 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
 export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
-  const asset = await openAsset(lib, assetId)
-  return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
+  const first = await openAsset(lib, assetId)
+  return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
+    const asset = await openAsset(lib, assetId)
     const stage = new StageStore(asset, await exportStageOf(asset))
     const latest = await stage.latestVersion()
     if (!latest) throw new Error('확정한 판이 없어 게임에 보낼 수 없습니다. 먼저 확정해 주세요.')

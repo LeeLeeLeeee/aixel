@@ -195,7 +195,7 @@ export type EditorAction =
   | { type: 'rigOrder'; partId: string; before: number; after: number }
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
   | { type: 'rigResetOrder'; frameId: string }
-  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; outline?: true }
+  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; finish?: true }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }

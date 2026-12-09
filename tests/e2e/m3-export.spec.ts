@@ -123,6 +123,22 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await expect(page.locator('.lib-side')).toContainText('게임 프로필 game-1이 화면에 보인 v3에서 v4로 바뀌어 만들지 않았습니다')
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v4 · 팔레트 2색 · 캐릭터 키 44칸')
     await expect(page.locator('tr.asset-row')).toHaveCount(3)
+
+    // Changing only the effect lets the same confirmed picture be sent as a new bundle.
+    await row(page, '기사').getByRole('button', { name: '기사' }).click()
+    const effect = page.locator('.asset-finish')
+    await effect.locator('summary').click()
+    await effect.getByRole('checkbox', { name: '외곽선', exact: true }).check()
+    await expect(effect).toContainText('외곽선 효과 설정이 게임에 보낸 판과 다릅니다')
+    const resend = page.getByRole('button', { name: '게임에 보내기' })
+    await expect(resend).toBeEnabled()
+    await resend.click()
+    await expect(page.getByRole('button', { name: '보냄' })).toBeDisabled({ timeout: 15_000 })
+    await expect(page.locator('.stage-message')).toContainText('v1을 게임에 보낸 판 v2')
+    await expect(page.locator('.asset-export')).toContainText('게임에 보낸 판 v2')
+    await expect(effect).not.toContainText('외곽선 효과 설정이 게임에 보낸 판과 다릅니다')
+    const resent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, knight.assetId), 'export.json'), 'utf8')) as { exportVersion: number; finish: unknown }
+    expect(resent).toMatchObject({ exportVersion: 2, finish: { outline: { neighbors: 4, color: 'auto' } } })
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })

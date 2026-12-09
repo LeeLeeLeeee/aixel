@@ -23,9 +23,9 @@ export function useFinishShown(): [boolean, (next: boolean) => void] {
 export function FinishToggle(): React.JSX.Element {
   const [after, setAfter] = useFinishShown()
   return (
-    <div className="seg finish-toggle" role="group" aria-label="마무리 전후 보기">
-      <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>마무리 전</button>
-      <button type="button" aria-pressed={after} onClick={() => setAfter(true)}>마무리 후</button>
+    <div className="seg finish-toggle" role="group" aria-label="외곽선 효과 전후 보기">
+      <button type="button" aria-pressed={!after} onClick={() => setAfter(false)}>외곽선 효과 전</button>
+      <button type="button" aria-pressed={after} onClick={() => setAfter(true)}>외곽선 효과 후</button>
     </div>
   )
 }

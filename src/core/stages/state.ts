@@ -702,7 +702,7 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
   await graphLock(first, async () => {
     const asset = await stageAsset(target)
     await refuseHeld(asset.dir, 'edit')
-    if (!supportsOutline(asset.meta)) throw new Error('이 에셋은 마무리를 쓸 수 없습니다')
+    if (!supportsOutline(asset.meta)) throw new Error('이 에셋은 외곽선 효과를 쓸 수 없습니다')
     if (parsed.outline || parsed.shade || parsed.antialias) asset.meta.finish = parsed
     else delete asset.meta.finish
     await saveAssetMeta(asset)
