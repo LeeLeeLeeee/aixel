@@ -789,11 +789,13 @@
   background: repeating-conic-gradient(#21262f 0% 25%, #282f3a 0% 50%) 50% / 16px 16px;
 }
 .paint-fit-image, .paint-fit-image img, .paint-fit-collision, .paint-fit-point { position: absolute; }
-.paint-fit-image { overflow: hidden; }
+.paint-fit-image { overflow: hidden; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none; }
 .paint-fit-image img { display: block; max-width: none; }
-.paint-fit-collision { outline: 1px dashed #8dd9ff; }
-.paint-fit-point { width: 8px; height: 8px; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); }
+.paint-fit-collision { outline: 1px dashed #8dd9ff; pointer-events: none; }
+.paint-fit-point { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); cursor: grab; touch-action: none; }
 .paint-fit-point[data-kind="light"] { background: white; }
+.paint-fields .sc-drag-field { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-bottom: 6px; }
+.paint-fields .sc-drag-field output { text-align: left; }
 
 .pixel-grid-options > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .pixel-grid-options label { display: inline-flex; align-items: center; gap: 5px; }

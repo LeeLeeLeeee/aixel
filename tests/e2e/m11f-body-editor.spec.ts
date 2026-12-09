@@ -86,7 +86,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await form.getByLabel('새 부위 길이', { exact: true }).fill(p.length)
         await form.getByLabel('새 부위 굵기', { exact: true }).fill(p.thick)
         await form.getByLabel('새 부위 뻗는 방향', { exact: true }).selectOption({ label: p.way })
-        await form.getByLabel('새 부위 붙는 자리', { exact: true }).fill(p.attach)
+        await form.getByLabel('새 부위 붙는 자리 끌어 조절', { exact: true }).fill(p.attach)
         await form.getByLabel('새 부위 길이 묶기', { exact: true }).selectOption({ label: p.bind ?? '묶지 않음' })
         await form.getByLabel('새 부위 좌우 짝', { exact: true }).setChecked(p.pair === true)
         await form.getByRole('button', { name: '부위 더하기' }).click()

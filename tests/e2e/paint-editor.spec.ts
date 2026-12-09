@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
@@ -69,8 +69,11 @@ test('paint editor saves and undoes each gesture, compares versions and previews
     await writeFile(join(temp, '생쥐.png'), encodePng(sample))
     await importPicture(lib, join(temp, '생쥐.png'), { name: '픽셀 생쥐' })
 
+    const userData = join(temp, 'electron')
+    await mkdir(userData, { recursive: true })
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
     const app = await electron.launch({
-      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+      args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
     try {
       const page = await app.firstWindow()
@@ -161,11 +164,13 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await edit(() => button('선택 적용').click())
 
       await button('이동·변형').click()
-      await label('가로 이동').fill('-300')
+      await drag([[160, 130], [-140, 130]])
       await expect(button('변형 적용')).toBeDisabled()
       await expect(page.getByText(/그림이 캔버스 밖에서 잘립니다/)).toBeVisible()
-      await label('가로 이동').fill('12')
-      await label('회전').fill('8')
+      await button('변형 취소').click()
+      await drag([[160, 130], [172, 130]])
+      await expect(label('가로 이동 끌어 조절')).toHaveValue('12')
+      await label('회전 끌어 조절').fill('8')
       await label('배율 (%)').fill('110')
       await edit(() => button('변형 적용').click())
       await button('마스크 붓').click()
@@ -207,14 +212,34 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await page.setViewportSize({ width: 1280, height: 800 })
       await button('단계 보기').click()
       await page.getByRole('button', { name: /04 크기 맞춤/ }).click()
-      await expect(page.getByRole('img', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
+      await expect(page.getByRole('group', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
       const marker = page.locator('.paint-fit-point[data-kind="anchor"]')
       const position = await marker.getAttribute('style')
-      await label('기준점 X').fill('2')
+      const anchorX = label('기준점 X 끌어 조절')
+      const beforeAnchor = Number(await anchorX.inputValue())
+      const anchorY = Number(await label('기준점 Y 끌어 조절').inputValue())
+      const bounds = await marker.boundingBox()
+      const previewBounds = await page.locator('.paint-fit-preview').boundingBox()
+      if (!bounds || !previewBounds) throw new Error('기준점 미리보기가 없습니다.')
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(bounds.x + bounds.width / 2 - previewBounds.width / 16, bounds.y + bounds.height / 2)
+      await page.mouse.up()
+      await expect(anchorX).toHaveValue(String(beforeAnchor - 1))
       await expect(marker).not.toHaveAttribute('style', position!)
+      const imageX = label('왼쪽 끌어 조절')
+      const beforeImage = Number(await imageX.inputValue())
+      await button('그림 배치 끌기').focus()
+      await button('그림 배치 끌기').press('ArrowRight')
+      await expect(imageX).toHaveValue(String(beforeImage + 1))
       await expect(label('충돌 영역 너비')).toBeVisible()
-      await expect(label('광원 Y')).toBeVisible()
+      await expect(label('광원 Y 끌어 조절')).toBeVisible()
       if (shots) await page.screenshot({ path: join(shots, 'paint-layout-1280.png') })
+      await page.locator('.card').filter({ has: page.getByRole('heading', { name: '스크립트 실행' }) }).getByRole('button', { name: '실행', exact: true }).click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+      await button('받아들이기').click()
+      await expect(page.locator('.strip-box', { hasText: '04 크기 맞춤' })).toContainText('작업본')
+      expect((await store('04-fit').readDraft()).document.layout).toMatchObject({ kind: 'prop', anchor: [beforeAnchor - 1, anchorY] })
       if (shots) {
         await page.getByRole('button', { name: '라이브러리' }).first().click()
         await button('픽셀 생쥐').click()

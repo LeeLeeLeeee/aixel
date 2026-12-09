@@ -27,6 +27,7 @@
 .pe-fields, .pe-layers { display: grid; gap: 6px; }
 .pe-fields label, .pe-check { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
 .pe-fields input { min-width: 0; max-width: 120px; flex: 1; }
+.pe-fields .sc-drag-field { display: grid; grid-template-columns: 66px minmax(0, 1fr) 42px; }
 .pe-fields input[type="color"], .pe-fields input[type="checkbox"] { flex: none; }
 .pe-fields > .ed-btn-sm { justify-self: start; }
 .pe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

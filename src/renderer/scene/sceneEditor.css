@@ -31,7 +31,7 @@
 .sc-status { display: flex; align-items: center; padding-inline: 12px; border-top: 1px solid #262626; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .sc-status > span { overflow: hidden; text-overflow: ellipsis; }
 /* Every item's fields fit in one fixed height, so switching items never moves the sections below. */
-.sc-props { height: 400px; overflow: hidden; }
+.sc-props { height: 400px; gap: 4px; overflow: hidden; }
 .sc-field { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 12px; }
 .sc-field input[type='number'], .sc-field select { min-width: 0; width: 100%; }
 .sc-field input[type='color'] { width: 44px; height: 24px; padding: 0; }
@@ -86,3 +86,7 @@
 
 .sc-drag-field input[type='range'] { min-width: 0; width: 100%; }
 .sc-drag-field output { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+.sc-drag-vec { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sc-drag-vec .sc-drag-field { grid-template-columns: auto minmax(0, 1fr); gap: 2px; }
+.sc-drag-vec .sc-drag-field input[type='range'] { grid-row: 2; grid-column: 1 / -1; margin: 0; }
+.sc-drag-vec .sc-drag-field output { grid-row: 1; grid-column: 2; min-width: 0; font-size: 11px; }

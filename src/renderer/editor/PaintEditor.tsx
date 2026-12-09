@@ -6,6 +6,7 @@ import { useAssetRuns } from '../common/TopBar'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
 import { Single, Slider } from '../stage/Picture'
 import { useFocusCount } from '../useFocus'
+import { DragField } from '../scene/SceneFields'
 import { EditorHeader, ToggleButton } from './Editor'
 import type { MethodEditorProps } from './methodEditors'
 import {
@@ -14,6 +15,7 @@ import {
 } from './paintRaster'
 import './editor.css'
 import './paintEditor.css'
+import '../scene/sceneEditor.css'
 
 const TOOLS = {
   brush: '붓', eraser: '지우개', rectangle: '사각형 선택', lasso: '자유 선택', transform: '이동·변형',
@@ -113,6 +115,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [workspace, setWorkspace] = useState({ width: 1, height: 1 })
   const [position, setPosition] = useState<PaintPoint | null>(null)
   const [values, setValues] = useState(INITIAL)
+  const [transformLimit, setTransformLimit] = useState<string | null>(null)
   const [selectionPreview, setSelectionPreview] = useState<HTMLCanvasElement | null>(null)
   const [compare, setCompare] = useState(false)
   const [comparison, setComparison] = useState<PaintComparison | null>(null)
@@ -303,6 +306,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     if (drawing.current) return
     setTool(next)
     setValues(INITIAL)
+    setTransformLimit(null)
     setSelectionPreview(null)
     if (next === 'mask' || next === 'unmask') setShowMask(true)
   }
@@ -396,7 +400,12 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       const x = event.clientX - gesture.origin.x
       const y = event.clientY - gesture.origin.y
       if (gesture.kind === 'pan') setPan({ x: gesture.initial.x + x, y: gesture.initial.y + y })
-      else setValues((now) => ({ ...now, dx: gesture.initial.x + Math.round(x / scale), dy: gesture.initial.y + Math.round(y / scale) }))
+      else if (doc) {
+        const dx = gesture.initial.x + Math.round(x / scale)
+        const dy = gesture.initial.y + Math.round(y / scale)
+        setTransformLimit(Math.abs(dx) > doc.canvas.width || Math.abs(dy) > doc.canvas.height ? '이동은 캔버스 크기에서 멈춥니다.' : null)
+        setValues((now) => ({ ...now, dx: Math.max(-doc.canvas.width, Math.min(doc.canvas.width, dx)), dy: Math.max(-doc.canvas.height, Math.min(doc.canvas.height, dy)) }))
+      }
       return
     }
     if ('points' in gesture) {
@@ -481,7 +490,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     layerIndex === (doc?.layers.length ?? 0) - 1 ? '맨 앞 레이어입니다.' : layerIndex === 0 ? '맨 뒤 레이어입니다.' : null
   const applyWhy = busy ? '작업본 저장 중입니다.' : toolWhy ?? transformWhy ?? (
     preview?.clipped.length ? '그림이 캔버스 밖에서 잘립니다. 표시한 가장자리 안으로 옮겨 주세요.' :
-      !preview ? '레이어를 끌거나 이동·각도·배율을 입력해 주세요.' : null)
+      !preview ? '레이어를 끌거나 이동·각도·배율을 조절해 주세요.' : null)
   const undoWhy = busy ? '작업본 저장 중' : !view?.undoId ? '되돌릴 편집 없음' : null
   const redoWhy = busy ? '작업본 저장 중' : !view?.redoId ? '다시 할 편집 없음' : null
   const selectWhy = busy ? '작업본 저장 중입니다.' : selectionPreview ? '「선택 적용」을 누르면 그린 영역을 선택합니다.' : '캔버스에서 영역을 그려 주세요.'
@@ -578,14 +587,18 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <p className="dim-text pe-line">{clearWhy}</p>
             </div>}
             {tool === 'transform' && <div className="pe-fields">
-              {([['dx', '가로 이동'], ['dy', '세로 이동'], ['degrees', '회전'], ['scale', '배율 (%)']] as const).map(([id, label]) =>
-                <label key={id}>{label}<input type="number" value={id === 'scale' ? Math.round(values.scale * 100) : values[id]}
-                  onChange={(e) => setValues({ ...values, [id]: Number(e.target.value) / (id === 'scale' ? 100 : 1) })} /></label>)}
+              {([['dx', '가로 이동', doc?.canvas.width ?? 1], ['dy', '세로 이동', doc?.canvas.height ?? 1], ['degrees', '회전', 180]] as const).map(([id, label, limit]) =>
+                <DragField key={id} label={label} value={values[id]} min={-limit} max={limit} unit={id === 'degrees' ? '°' : 'px'}
+                  disabledWhy={busy ? '작업본 저장 중입니다.' : toolWhy} onProblem={setTransformLimit}
+                  onPreview={(n) => { if (n !== null) setValues((old) => ({ ...old, [id]: n })) }}
+                  onCommit={(n) => setValues((old) => ({ ...old, [id]: n }))} />)}
+              <label>배율 (%)<input type="number" value={Math.round(values.scale * 100)}
+                onChange={(e) => setValues((old) => ({ ...old, scale: Number(e.target.value) / 100 }))} /></label>
               <div className="pe-actions">
-                <button className="ed-btn-sm" type="button" onClick={() => setValues(INITIAL)}>변형 취소</button>
+                <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
                 <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform()}>변형 적용</button>
               </div>
-              <p className="dim-text pe-line">{applyWhy}</p>
+              <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
             </div>}
             {tool === 'pan' && <p className="dim-text">캔버스를 끌어 화면만 옮깁니다. 그림은 바뀌지 않습니다.</p>}
             {tool !== 'transform' && <p className="dim-text pe-line">{toolWhy ?? ''}</p>}

@@ -9,7 +9,7 @@ import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
-import { NumberField, OnOff } from './SceneFields'
+import { DragField, NumberField, OnOff } from './SceneFields'
 import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
 import './sceneEditor.css'
@@ -372,8 +372,8 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       // Fields show the saved value; the live view shows what is being typed (`shown`).
       const m = doc.model
       const vec = (label: string, key: 'rotation' | 'ground', min: number, max: number, unit?: string) => (
-        <div className="sc-vec"><span className="sc-vec-label">{label}</span>{(['x', 'y', 'z'] as const).map((axis) => (
-          <NumberField key={axis} label={axis.toUpperCase()} value={m[key][axis]} min={min} max={max} unit={unit} disabledWhy={lock} {...fieldProps}
+        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">{label}</span>{(['x', 'y', 'z'] as const).map((axis) => (
+          <DragField key={axis} label={axis.toUpperCase()} value={m[key][axis]} min={min} max={max} step={key === 'ground' ? 0.01 : 1} radius={key === 'ground' ? 10 : undefined} unit={unit} disabledWhy={lock} {...fieldProps}
             onPreview={(n) => previewValue('model', n === null ? null : { ...doc.model, [key]: { ...doc.model[key], [axis]: n } as SceneVec3 })}
             onCommit={(n) => save('model', { ...doc.model, [key]: { ...doc.model[key], [axis]: n } as SceneVec3 }, `${label} ${axis.toUpperCase()} ${n}`)} />
         ))}</div>
@@ -447,9 +447,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const l = doc.lighting
       const key = (patch: Partial<SceneDocument['lighting']['key']>) => ({ ...doc.lighting, key: { ...doc.lighting.key, ...patch } })
       return <>
-        <NumberField label="주 조명 방위각" value={l.key.azimuthDeg} min={-360} max={360} unit="°" disabledWhy={lock} {...fieldProps}
+        <DragField label="주 조명 방위각" value={l.key.azimuthDeg} min={-360} max={360} unit="°" disabledWhy={lock} {...fieldProps}
           onPreview={(n) => previewValue('lighting', n === null ? null : key({ azimuthDeg: n }))} onCommit={(n) => save('lighting', key({ azimuthDeg: n }), `조명 방위각 ${n}°`)} />
-        <NumberField label="주 조명 높이각" value={l.key.elevationDeg} min={-90} max={90} unit="°" disabledWhy={lock} {...fieldProps}
+        <DragField label="주 조명 높이각" value={l.key.elevationDeg} min={-90} max={90} unit="°" disabledWhy={lock} {...fieldProps}
           onPreview={(n) => previewValue('lighting', n === null ? null : key({ elevationDeg: n }))} onCommit={(n) => save('lighting', key({ elevationDeg: n }), `조명 높이각 ${n}°`)} />
         <label className="sc-field"><span>주 조명 색</span>
           <input type="color" disabled={!!lock} key={l.key.color} defaultValue={l.key.color} onChange={(e) => previewValue('lighting', key({ color: e.target.value }))}
@@ -480,21 +480,21 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             {c.directions.map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
           </select></label>
         <p className="dim-text">고친 방향: {dirId ? `${DIRECTION_WORDS[dirId]} (${dirId})` : '없음'} · 캔버스 아래 방향 단추로 고릅니다.</p>
-        <NumberField label="방위각" value={c.directions[at]?.azimuthDeg ?? 0} min={-360} max={360} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
+        <DragField label="방위각" value={c.directions[at]?.azimuthDeg ?? 0} min={-360} max={360} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
           onPreview={(n) => previewValue('camera', n === null ? null : withDirection({ azimuthDeg: n }))} onCommit={(n) => save('camera', withDirection({ azimuthDeg: n }), `${dirId} 방위각 ${n}°`)} />
-        <NumberField label="높이각" value={c.directions[at]?.elevationDeg ?? 0} min={-90} max={90} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
+        <DragField label="높이각" value={c.directions[at]?.elevationDeg ?? 0} min={-90} max={90} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
           onPreview={(n) => previewValue('camera', n === null ? null : withDirection({ elevationDeg: n }))} onCommit={(n) => save('camera', withDirection({ elevationDeg: n }), `${dirId} 높이각 ${n}°`)} />
         {p.kind === 'orthographic' ? <NumberField label="세로 범위" value={p.span} min={0.01} max={1000} disabledWhy={lock} {...fieldProps}
           onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { kind: 'orthographic', span: n } })}
           onCommit={(n) => save('camera', { ...doc.camera, projection: { kind: 'orthographic', span: n } }, `세로 범위 ${n}`)} /> : <>
-          <NumberField label="세로 시야각" value={p.fovDeg} min={1} max={170} unit="°" disabledWhy={lock} {...fieldProps}
+          <DragField label="세로 시야각" value={p.fovDeg} min={1} max={170} unit="°" disabledWhy={lock} {...fieldProps}
             onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { ...p, fovDeg: n } })}
             onCommit={(n) => save('camera', { ...doc.camera, projection: { ...p, fovDeg: n } }, `시야각 ${n}°`)} />
           <NumberField label="거리" value={p.distance} min={0.01} max={10000} disabledWhy={lock} {...fieldProps}
             onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { ...p, distance: n } })}
             onCommit={(n) => save('camera', { ...doc.camera, projection: { ...p, distance: n } }, `거리 ${n}`)} /></>}
-        <div className="sc-vec"><span className="sc-vec-label">바라보는 점</span>{(['x', 'y', 'z'] as const).map((axis) => (
-          <NumberField key={axis} label={axis.toUpperCase()} value={c.target[axis]} min={-1000} max={1000} disabledWhy={lock} {...fieldProps}
+        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">바라보는 점</span>{(['x', 'y', 'z'] as const).map((axis) => (
+          <DragField key={axis} label={axis.toUpperCase()} value={c.target[axis]} min={-1000} max={1000} step={0.01} radius={10} disabledWhy={lock} {...fieldProps}
             onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, target: { ...doc.camera.target, [axis]: n } })}
             onCommit={(n) => save('camera', { ...doc.camera, target: { ...doc.camera.target, [axis]: n } }, `바라보는 점 ${axis.toUpperCase()} ${n}`)} />
         ))}</div>
@@ -514,8 +514,8 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ margin: { ...doc.renderSettings.margin, [side]: n } }))}
             onCommit={(n) => save('renderSettings', set({ margin: { ...doc.renderSettings.margin, [side]: n } }), `여백 ${side} ${n}px`)} />)}
         </div>
-        <div className="sc-vec"><span className="sc-vec-label">바닥 기준점</span>
-          {(['x', 'y'] as const).map((axis) => <NumberField key={axis} label={axis.toUpperCase()} value={r.anchor[axis]} min={0} max={1024} disabledWhy={lock} {...fieldProps}
+        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">바닥 기준점</span>
+          {(['x', 'y'] as const).map((axis) => <DragField key={axis} label={axis.toUpperCase()} value={r.anchor[axis]} min={0} max={1024} radius={64} disabledWhy={lock} {...fieldProps}
             onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ anchor: { ...doc.renderSettings.anchor, [axis]: n } }))}
             onCommit={(n) => save('renderSettings', set({ anchor: { ...doc.renderSettings.anchor, [axis]: n } }), `기준점 ${axis.toUpperCase()} ${n}px`)} />)}
         </div>

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
@@ -24,7 +24,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
   const shots = process.env.AIXEL_E2E_SHOTS
   try {
     const lib = await createLibrary(join(temp, 'lib'), '3D 시험')
-    await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
+    const asset = await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
     // A pixel asset in the same library, opened at the end for a side-by-side screenshot of the two editors.
     const sample = blankImage(24, 16)
     for (let i = 4; i < 12; i++) setPixel(sample, i, 8, '#14121a')
@@ -111,6 +111,13 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.sc-problem')).toHaveText('')
       await button('되돌리기').click()
       await expect(scale).toHaveValue(imported)
+      const modelDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
+      const rotation = page.locator('.sc-drag-vec').filter({ hasText: '회전' }).getByLabel('X 끌어 조절')
+      const beforeRotation = Number(await rotation.inputValue())
+      await rotation.press('ArrowRight')
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(beforeRotation + 1)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await modelDraft.readDraft()).document.model.rotation.x).toBe(beforeRotation)
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-01-1280.png') })
 
@@ -156,6 +163,22 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         expect(await page.locator('.sc-props').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
         if (shots) await page.screenshot({ path: join(shots, `scene-editor-03-${name}-1280.png`) })
       }
+      const cameraDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+      await button('조명').click()
+      const lighting = page.getByLabel('주 조명 방위각 끌어 조절')
+      const beforeLight = Number(await lighting.inputValue())
+      await lighting.press('ArrowRight')
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting.key.azimuthDeg).toBe(beforeLight + 1)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.lighting.key.azimuthDeg).toBe(beforeLight)
+      await button('카메라').click()
+      const targetX = page.locator('.sc-drag-vec').filter({ hasText: '바라보는 점' }).getByLabel('X 끌어 조절')
+      const beforeTarget = Number(await targetX.inputValue())
+      const savedTarget = (await cameraDraft.readDraft()).document.camera.target.x
+      await targetX.press('ArrowRight')
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.target.x).toBeCloseTo(beforeTarget + 0.01)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await cameraDraft.readDraft()).document.camera.target.x).toBe(savedTarget)
       await button('캔버스').click()
       await button('외곽선 끔').click()
       await expect(button('외곽선 켬')).toBeVisible()
@@ -199,8 +222,11 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
     await camera.replaceDraft({ ...model, takes: [...model.takes, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
     await camera.commitVersion('human')
 
+    const userData = join(temp, 'electron')
+    await mkdir(userData, { recursive: true })
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
     const app = await electron.launch({
-      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+      args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
     try {
       const page = await app.firstWindow()

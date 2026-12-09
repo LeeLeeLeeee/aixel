@@ -278,7 +278,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
               <label>길이<input className="input" type="number" step="0.05" aria-label="새 부위 길이" value={newPart.length} onChange={(e) => setNewPart({ ...newPart, length: Number(e.target.value) })} /></label>
               <label>굵기<input className="input" type="number" step="0.01" aria-label="새 부위 굵기" value={newPart.thick} onChange={(e) => setNewPart({ ...newPart, thick: Number(e.target.value) })} /></label>
               <label>뻗는 방향<select aria-label="새 부위 뻗는 방향" value={newPart.way} onChange={(e) => setNewPart({ ...newPart, way: e.target.value as Reach })}>{(Object.keys(REACH_WORDS) as Reach[]).map((w) => <option key={w} value={w}>{REACH_WORDS[w]}</option>)}</select></label>
-              <label>붙는 자리(0–1)<input className="input" type="number" step="0.1" min="0" max="1" aria-label="새 부위 붙는 자리" value={newPart.attach} onChange={(e) => setNewPart({ ...newPart, attach: Number(e.target.value) })} /></label>
+              <DragField label="새 부위 붙는 자리" value={newPart.attach} min={0} max={1} step={0.01} onProblem={(t) => setError(t ?? '')}
+                onPreview={(n) => { if (n !== null) setNewPart((old) => ({ ...old, attach: n })) }} onCommit={(n) => setNewPart((old) => ({ ...old, attach: n }))} />
               <label>길이를 묶을 체형 값<select aria-label="새 부위 길이 묶기" value={newPart.bind ?? ''} onChange={(e) => setNewPart({ ...newPart, bind: e.target.value || null })}>
                 <option value="">묶지 않음</option>
                 {draft.body.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
