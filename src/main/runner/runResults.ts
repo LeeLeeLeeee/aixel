@@ -1,0 +1,336 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { RunAcceptRequest, RunActResult, RunResult, RunRigSnapshot, RunStartRequest, RunTarget, RunView } from '../../shared/runs'
+import { isMotionStage } from '../../shared/motions'
+import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { compareRun, openAiDraft, outsidePainted, previewDataUrl, readAiBase, takeRun } from '../../core/aiDraft'
+import { withMethodRunLock } from '../../core/ai/methodAccess'
+import type { AssetHandle } from '../../core/asset'
+import type { EditChange } from '../../core/edits'
+import type { PixelDocument } from '../../core/methods/pixel/document'
+import { findRigLayer } from '../../core/methods/pixel/rigChanges'
+import { rigOnlyProblem } from '../../core/methods/pixel/rigScope'
+import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
+import { encodePng } from '../../core/png'
+import { documentHash, StageStore, type DraftFile } from '../../core/stage'
+import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
+import { takeUnderlay } from '../../core/underlay'
+import { oneLine } from './activity'
+import { acceptMethod, assertWaiting, methodResult, type MethodRecord } from './methodRun'
+import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
+
+export interface RunResultRecord {
+  view: RunView
+  request: RunStartRequest
+  /** The AI draft's stage store id, while it exists. */
+  aiDraft: string | null
+  /** The AI draft started from a given document (처음부터 다시): the result replaces the draft, no cell merge. */
+  fresh: boolean
+  method?: MethodRecord
+  candidateIds: string[]
+}
+
+export interface RunResultSource<S> {
+  record: RunResultRecord
+  folder: string
+  workDir: string
+  scriptResult: S | null
+}
+
+interface ResultRead {
+  runId: string
+  view: RunView
+  asset: AssetHandle
+}
+
+interface StageAcceptance<P> {
+  view: RunView
+  request: RunAcceptRequest
+  prepared: P
+  asset: AssetHandle
+  guard(): void
+}
+
+interface ResultHandlers<L> {
+  read(run: L, input: ResultRead): Promise<RunResult>
+  accept(run: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult>
+}
+
+interface ResultDependencies<P, L> {
+  openTarget(target: RunTarget): Promise<AssetHandle>
+  savedPreparation(run: L): Promise<P | null>
+  preparedOf(run: L): Promise<P>
+  decide(run: L, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult>
+  refuse(message: string, view: RunView): RunActResult
+}
+
+function comparesJoints(stageId: string): boolean {
+  return RIG_STAGES.some((id) => id === stageId) || partsStageDirection(stageId) !== null
+}
+
+function rigSnapshot(doc: PixelDocument): RunRigSnapshot {
+  const layer = findRigLayer(doc)
+  const skeleton = layer?.skeleton
+  return {
+    width: doc.width,
+    height: doc.height,
+    bones: skeleton?.bones.map(({ id, parent, pivot }) => ({ id, parent, pivot })) ?? [],
+    ikEnds: Object.entries(skeleton?.ik ?? {}).map(([id, { bones, end }]) => ({ id, boneId: bones[1], point: end })),
+    tips: skeleton?.tips ?? {},
+    partCount: layer?.parts.length ?? 0
+  }
+}
+
+/** Cells in one recorded change (pixel `cells` changes; other kinds count none). */
+function changedCells(change: EditChange): number {
+  if (change.type !== 'cells' || !('cells' in change) || !Array.isArray(change.cells)) return 0
+  return change.cells.length
+}
+
+function canTakeUnderlay(record: RunResultRecord): boolean {
+  const { view } = record
+  if (record.method || !record.aiDraft || record.fresh || view.worker.type !== 'cli') return false
+  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE) return false
+  if (isMotionStage(view.target.stageId) && !record.request.editorSelection) return false
+  return view.task.kind === 'redo' && (view.task.redo.kind === 'reason' || view.task.redo.kind === 'painted')
+}
+
+/** The 06 (or 04) version a 07 run drew its directions from, or null for records from before pinned inputs. */
+async function runSetup(asset: AssetHandle, view: RunView): Promise<PixelDocument | null> {
+  const pinned = view.inputs?.[0]
+  if (!pinned) return null
+  return (await new StageStore<PixelDocument>(asset, pinned.stageId).readVersion(pinned.version)).document
+}
+
+export function createRunResults<P extends PreparedRun, S extends ScriptResult, L extends RunResultSource<S>>(
+  bridge: StageBridge<P, S>,
+  { openTarget, savedPreparation, preparedOf, decide, refuse }: ResultDependencies<P, L>
+) {
+  async function readPixelComparison(l: L, { runId, view, asset }: ResultRead) {
+    const ctx = { blobs: asset.blobs }
+    const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
+    const frameId = l.record.request.editorSelection?.frameId
+    const preview: typeof previewDataUrl = frameId
+      ? (doc, ctx) => previewDataUrl(doc, ctx, frameId)
+      : (isMotionStage(view.target.stageId) && bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
+    const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
+    const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
+    const empty: RunResult = {
+      runId,
+      canTakeUnderlay: view.decision === 'waiting' && canTakeUnderlay(l.record) &&
+        (mineDraft?.document.layers?.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') ?? false),
+      aiHash: '',
+      draftHash: mineDraft ? documentHash(mineDraft.document) : '',
+      aiCells: [],
+      mineCount: 0,
+      overlaps: [],
+      outsidePainted: [],
+      candidateIds: [...l.record.candidateIds],
+      edits: [],
+      beforePreview: null,
+      afterPreview: null
+    }
+    return { empty, ctx, preview, mineDraft, sheet, frameId }
+  }
+
+  async function prepareAcceptance(l: L, view: RunView, request: RunAcceptRequest): Promise<StageAcceptance<P>> {
+    const prepared = await preparedOf(l)
+    const guard = (): void => {
+      if (l.record.view.decision !== 'waiting') throw new Error('이미 받아들였거나 버린 실행입니다')
+    }
+    const asset = await openTarget(view.target)
+    return { view, request, prepared, asset, guard }
+  }
+
+  // ---------- app scripts ----------
+
+  async function readScriptResult(l: L): Promise<S> {
+    if (l.scriptResult) return l.scriptResult
+    if (!bridge.parseScriptResult) throw new Error('앱을 다시 켜서 이 스크립트 결과를 읽을 수 없습니다. 다시 돌려 주세요')
+    l.scriptResult = bridge.parseScriptResult(JSON.parse(await readFile(join(l.workDir, 'result.json'), 'utf8')) as unknown)
+    return l.scriptResult
+  }
+
+  async function readScript(l: L, input: ResultRead): Promise<RunResult> {
+    const { empty, ctx, preview, mineDraft } = await readPixelComparison(l, input)
+    if (input.view.decision !== 'waiting') return empty
+    const script = await readScriptResult(l)
+    if (script.methodScript) {
+      if (!bridge.scriptPreview) throw new Error('그림 결과를 표시할 수 없습니다.')
+      return { ...empty, aiHash: documentHash(script.document), ...await bridge.scriptPreview(await preparedOf(l), script) }
+    }
+    const out = script.document
+    const joints = comparesJoints(l.record.view.target.stageId)
+    const prepared = joints ? await savedPreparation(l) : null
+    const before = joints ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
+    const cmp = before ? await compareRun(before, out, before, ctx) : null
+    return {
+      ...empty,
+      aiHash: documentHash(out),
+      aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
+      ...(cmp?.finish ? { finish: cmp.finish } : {}),
+      beforePreview: before ? await preview(before, ctx) : null,
+      afterPreview: await preview(out, ctx),
+      ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
+      ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
+    }
+  }
+
+  async function acceptScript(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
+    const { prepared, guard } = await prepareAcceptance(l, view, request)
+    const res = await readScriptResult(l)
+    if (documentHash(res.document) !== request.aiHash) return refuse('결과가 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+    if (!bridge.acceptPixelStage) return refuse('단계 스크립트 결과를 넣을 단계 정보가 없습니다', view)
+    await bridge.acceptPixelStage(prepared, res, view.runId, guard)
+    return decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
+  }
+
+  // ---------- AI drafts ----------
+
+  async function readAi(l: L, input: ResultRead): Promise<RunResult> {
+    const { runId, view, asset } = input
+    const { empty, ctx, preview, mineDraft, sheet, frameId } = await readPixelComparison(l, input)
+    if (view.decision !== 'waiting' || !l.record.aiDraft) return empty
+    const aiStore = openAiDraft(asset, view.target.stageId, runId)
+    const aiDraft = await aiStore.readDraft()
+    const base = await readAiBase(asset, view.target.stageId, runId)
+    // A fresh start replaces the draft: only the AI's cells against its start are shown, nothing to pick.
+    const mine = l.record.fresh ? base : (mineDraft?.document ?? base)
+    const cmp = await compareRun(base, aiDraft.document, mine, ctx)
+    const edits = await Promise.all(
+      aiDraft.history.done.map(async (id) => {
+        const bundle = await aiStore.readEdit(id)
+        return { id, reason: bundle.reason, cells: bundle.changes.reduce((n, c) => n + changedCells(c), 0) }
+      })
+    )
+    const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
+    return {
+      ...empty,
+      aiHash: documentHash(aiDraft.document),
+      aiCells: cmp.aiCells,
+      mineCount: cmp.mineCount,
+      overlaps: cmp.overlaps,
+      // Every cell the AI changed counts, also those the person changed too (overlaps).
+      outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
+      edits,
+      rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
+      ...(cmp.finish ? { finish: cmp.finish } : {}),
+      beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
+      afterPreview: await preview(aiDraft.document, ctx),
+      ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
+      directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
+      ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
+    }
+  }
+
+  async function acceptUnderlay(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, ai: PixelDocument): Promise<RunActResult> {
+    const selection = l.record.request.editorSelection
+    const source = selection ? '고른 곳만 다시'
+      : view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
+    const ctx = { blobs: asset.blobs }
+    const frameId = selection?.frameId ?? ai.frames[0].id
+    const png = encodePng(await renderFrame(ai, ctx, frameId, PREVIEW_KINDS, true))
+    await bridge.withStageAcceptance(prepared, view.runId, () => takeUnderlay({
+      stage: new StageStore<PixelDocument>(asset, view.target.stageId), ctx, png, frameId, draftHash: request.draftHash,
+      source: `${source} · ${view.number}번`, runId: view.runId, guard
+    }), guard)
+    return decide(l, 'accepted', `실행 ${view.number}의 그림을 밑바탕으로 받았습니다`)
+  }
+
+  async function acceptFresh(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, ai: PixelDocument): Promise<RunActResult> {
+    if (!bridge.acceptFreshDocument) return refuse('새로 시작한 결과를 작업본에 넣을 단계 정보가 없습니다', view)
+    const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
+    const hash = (await stage.hasDraft()) ? documentHash((await stage.readDraft()).document) : ''
+    if (hash !== request.draftHash) return refuse('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요', view)
+    await bridge.acceptFreshDocument(prepared, ai, view.runId, guard)
+    return decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
+  }
+
+  async function mergeAi(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, aiStore: StageStore<PixelDocument>, aiDraft: DraftFile<PixelDocument>): Promise<RunActResult> {
+    const ctx = { blobs: asset.blobs }
+    const base = await readAiBase(asset, view.target.stageId, view.runId)
+    if (view.task.kind === 'stage' && view.task.rig) {
+      const problem = await rigOnlyProblem(base, aiDraft.document, view.task.rig.parts, ctx)
+      if (problem) throw new Error(problem)
+    }
+    const reasons = await Promise.all(aiDraft.history.done.map(async (id) => (await aiStore.readEdit(id)).reason))
+    const reason = oneLine(`실행 ${view.number} 받아들임: ${[...new Set(reasons)].join(' / ') || '고친 칸'}`, 400)
+    const taken = await bridge.withStageAcceptance(
+      prepared,
+      view.runId,
+      () => takeRun({
+        stage: new StageStore<PixelDocument>(asset, view.target.stageId),
+        base,
+        ai: aiDraft.document,
+        ctx,
+        runId: view.runId,
+        draftHash: request.draftHash,
+        picks: request.picks,
+        reason,
+        guard,
+        cellsOnly: request.cellsOnly === true
+      }),
+      guard
+    )
+    const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
+    const values = [taken.rig ? '리그 편집' : '', taken.finish ? '마무리 값' : ''].filter(Boolean).join('과 ')
+    const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
+      : taken.taken > 0 && values ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 ${values})`
+        : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`
+          : `실행 ${view.number}의 ${values}을 받아들였습니다` // 「편집」, 「값」 both take 을.
+    return decide(l, 'accepted', accepted)
+  }
+
+  async function acceptAi(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
+    const acceptance = await prepareAcceptance(l, view, request)
+    const aiStore = openAiDraft(acceptance.asset, view.target.stageId, view.runId)
+    const aiDraft = await aiStore.readDraft()
+    if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+    if (request.destination === 'underlay') return acceptUnderlay(l, acceptance, aiDraft.document)
+    if (l.record.fresh) return acceptFresh(l, acceptance, aiDraft.document)
+    return mergeAi(l, acceptance, aiStore, aiDraft)
+  }
+
+  // ---------- dispatch and method runs ----------
+
+  const script = { read: readScript, accept: acceptScript }
+  const ai = { read: readAi, accept: acceptAi }
+
+  function handlersFor(method: MethodRecord | undefined, worker: RunView['worker']): ResultHandlers<L> {
+    if (!method) return worker.type === 'app' ? script : ai
+    return {
+      read: (l, { asset, view }) => methodResult(asset, view, method, l.workDir, l.record.aiDraft, l.record.candidateIds),
+      async accept(l, view, request) {
+        const { aiDraft } = l.record
+        if (!aiDraft) return refuse('받아들일 AI 작업본이 없습니다.', view)
+        const asset = await openTarget(view.target)
+        return withMethodRunLock(asset, view.target.stageId, async () => {
+          const taken = await acceptMethod(asset, view, method, l.workDir, aiDraft, request, join(l.folder, 'run.json'))
+          return decide(l, 'accepted', taken?.bundle ? `실행 ${view.number}의 결과를 작업본에 넣었습니다` : `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다`)
+        })
+      }
+    }
+  }
+
+  return {
+    async read(l: L, runId: string): Promise<RunResult> {
+      const { view } = l.record
+      const asset = await openTarget(view.target)
+      return handlersFor(l.record.method, view.worker).read(l, { runId, view, asset })
+    },
+    async accept(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
+      if (request.destination === 'underlay' && !canTakeUnderlay(l.record)) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
+      return handlersFor(l.record.method, view.worker).accept(l, view, request)
+    },
+    async discard(l: L, view: RunView): Promise<RunActResult> {
+      const message = `실행 ${view.number}의 결과를 버렸습니다 · 작업본은 그대로입니다`
+      if (!l.record.method) return decide(l, 'discarded', message)
+      const asset = await openTarget(view.target)
+      return withMethodRunLock(asset, view.target.stageId, async () => {
+        await assertWaiting(join(l.folder, 'run.json'))
+        return decide(l, 'discarded', message)
+      })
+    }
+  }
+}
