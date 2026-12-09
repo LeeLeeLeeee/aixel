@@ -527,19 +527,19 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const list = view?.model?.materials ?? []
       const index = Math.min(materialIndex, Math.max(0, list.length - 1))
       const info = list[index]
+      if (!info) return <p className="dim-text">{view?.modelProblem ?? '이 모델에는 재질이 없습니다.'}</p>
       const saved = materialOf(doc, index)
-      const unlitWhy = info?.unlit ? '무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.' : null
+      const unlitWhy = info.unlit ? '무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.' : null
       const change = (next: { color?: [number, number, number, number]; roughness?: number; metalness?: number }, reason: string, commit: boolean) => {
         const merged = { ...(saved ?? {}), ...next }
         const after = withMaterial(doc, index, { ...(merged.color ? { color: merged.color } : {}), ...(merged.roughness !== undefined ? { roughness: merged.roughness } : {}), ...(merged.metalness !== undefined ? { metalness: merged.metalness } : {}) })
         if (commit) save('materials', after, reason)
         else previewValue('materials', after)
       }
-      if (!list.length) return <p className="dim-text">{view?.modelProblem ?? '이 모델에는 재질이 없습니다.'}</p>
       const color = saved?.color ?? null
       // What the colour field shows before any override: the GLB's own colour and alpha. Leaving the field without
       // picking another colour saves nothing.
-      const shownColor = color ?? info?.baseColor ?? [1, 1, 1, 1]
+      const shownColor = color ?? info.baseColor
       const shownHex = hexFromLinear(shownColor)
       return <>
         <div className="sc-list">
@@ -548,7 +548,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             {row.name || `재질 ${i + 1}`}{materialOf(doc, i) ? ' · 덮어씀' : ''}{row.unlit ? ' · 무조명' : ''}
           </button>)}
         </div>
-        <p className="dim-text">고른 재질: {info?.name || `재질 ${index + 1}`} · {saved ? '덮어쓴 값' : '가져온 값 그대로'}</p>
+        <p className="dim-text">고른 재질: {info.name || `재질 ${index + 1}`} · {saved ? '덮어쓴 값' : '가져온 값 그대로'}</p>
         <label className="sc-field"><span>기본색</span>
           <input type="color" aria-label="기본색" disabled={!!lock} key={`${index}/${shownHex}`} defaultValue={shownHex}
             onChange={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, '기본색', false)}
@@ -557,9 +557,11 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         </label>
         <ChoiceChips label="불투명도" value={shownColor[3]} choices={ALPHA} format={percent} disabledWhy={lock}
           onChange={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${percent(n)}`, true)} />
-        <ChoiceChips label="거칠기" value={saved?.roughness ?? 1} choices={[[0, '매끈하게'], [0.5, '보통'], [1, '거칠게']]} format={percent} disabledWhy={lock ?? unlitWhy}
+        <ChoiceChips label="거칠기" value={saved?.roughness ?? info.roughness} choices={[[0, '매끈하게'], [0.5, '보통'], [1, '거칠게']]}
+          format={(n) => saved?.roughness === undefined ? `원래 값 ${percent(n)}` : percent(n)} disabledWhy={lock ?? unlitWhy}
           onChange={(n) => change({ roughness: n }, `거칠기 ${percent(n)}`, true)} />
-        <ChoiceChips label="금속성" value={saved?.metalness ?? 0} choices={[[0, '없음'], [0.5, '중간'], [1, '금속']]} format={percent} disabledWhy={lock ?? unlitWhy}
+        <ChoiceChips label="금속성" value={saved?.metalness ?? info.metalness} choices={[[0, '없음'], [0.5, '중간'], [1, '금속']]}
+          format={(n) => saved?.metalness === undefined ? `원래 값 ${percent(n)}` : percent(n)} disabledWhy={lock ?? unlitWhy}
           onChange={(n) => change({ metalness: n }, `금속성 ${percent(n)}`, true)} />
         <div className="sc-actions">
           <button type="button" className="ed-btn-sm" disabled={!!lock || !saved} onClick={() => save('materials', withMaterial(doc, index, null), '가져온 재질 값으로')}>가져온 값으로</button>

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
@@ -255,6 +255,69 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         await expect(page.locator('h1')).toContainText('손질 화면')
         await page.screenshot({ path: join(shots, 'pixel-editor-1280.png') })
       }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('3D material chips show off-preset GLB values and save the chosen overrides', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-scene-material-'))
+  try {
+    // Keep Fox's original roughness (0.58) and give the test copy off-preset metalness too.
+    const fox = await readFile(join(FIXTURES, 'Fox.glb'))
+    const jsonEnd = 20 + fox.readUInt32LE(12)
+    const gltf = JSON.parse(fox.toString('utf8', 20, jsonEnd)) as { materials: { pbrMetallicRoughness: { metallicFactor: number } }[] }
+    gltf.materials[0].pbrMetallicRoughness.metallicFactor = 0.25
+    const json = Buffer.from(JSON.stringify(gltf))
+    const paddedLength = Math.ceil(json.length / 4) * 4
+    const header = Buffer.from(fox.subarray(0, 20))
+    header.writeUInt32LE(20 + paddedLength + fox.length - jsonEnd, 8)
+    header.writeUInt32LE(paddedLength, 12)
+    const file = join(temp, 'Fox.glb')
+    await writeFile(file, Buffer.concat([header, json, Buffer.alloc(paddedLength - json.length, 0x20), fox.subarray(jsonEnd)]))
+
+    const lib = await createLibrary(join(temp, 'lib'), '재질 시험')
+    const asset = await importScene(lib, { file, name: '여우' })
+    await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).commitVersion('human')
+    const stage = new StageStore<SceneDocument>(asset, SCENE_STAGES.materials)
+    const overrides = async () => (await stage.readDraft()).document.materials
+
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '여우', exact: true }).click()
+      await page.getByRole('button', { name: /02 재질/ }).click()
+      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+
+      const roughness = page.getByRole('group', { name: '거칠기', exact: true })
+      const metalness = page.getByRole('group', { name: '금속성', exact: true })
+      await expect(roughness).toContainText('원래 값 58%')
+      await expect(metalness).toContainText('원래 값 25%')
+      await expect(roughness.getByRole('button', { pressed: true })).toHaveCount(0)
+      await expect(metalness.getByRole('button', { pressed: true })).toHaveCount(0)
+      expect(await overrides()).toEqual([])
+
+      const roughChip = roughness.getByRole('button', { name: '거칠게' })
+      await roughChip.click()
+      await expect(roughChip).toHaveAttribute('aria-pressed', 'true')
+      await expect(metalness).toContainText('원래 값 25%')
+      await expect.poll(overrides).toMatchObject([{ materialIndex: 0, roughness: 1 }])
+
+      const metalChip = metalness.getByRole('button', { name: '없음' })
+      await metalChip.click()
+      await expect(metalChip).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(overrides).toMatchObject([{ materialIndex: 0, roughness: 1, metalness: 0 }])
+
+      await page.getByRole('button', { name: '가져온 값으로', exact: true }).click()
+      await expect(roughness).toContainText('원래 값 58%')
+      await expect(metalness).toContainText('원래 값 25%')
+      await expect.poll(overrides).toEqual([])
     } finally {
       await app.close()
     }
