@@ -294,3 +294,35 @@ it.skipIf(!pythonPath)('carries the material swatch through 04 and sends the fin
   const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))
   expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'material.json', 'tiles.png'])
 })
+
+// M19e: with 2 variants the swatch route cuts one tile from the swatch (the first is the 04 picture), so the finish
+// value holds one swatch position. Taking that run into the draft used to fail with 「견본에서 가져온 컷을 확인해 주세요.」.
+it.skipIf(!pythonPath)('takes a 2-variant material cut from the swatch into the 05 draft and sends it', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({
+    root: lib.root, name: '돌바닥 둘', request: '돌바닥', gameId: null,
+    settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 2 } }
+  })
+  const image = blankImage(96, 96)
+  const colors = ['#253040', '#49586a', '#9aa5b8']
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    const gx = Math.floor(x / 3)
+    const gy = Math.floor(y / 3)
+    setPixel(image, x, y, colors[(gx * 3 + gy * 5 + (gx * gy) % 3) % 3])
+  }
+  const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), tool: 'codex' }])
+  await chooseCandidate(asset, candidate.id)
+  for (const stageId of ['02-pixel', '03-clean', '04-touch', '05-material']) {
+    if (stageId === '04-touch') await openStage(target(asset, stageId))
+    else {
+      const prepared = await prepare(target(asset, stageId))
+      await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), stageId)
+    }
+    if (stageId !== '05-material') await confirm(asset, stageId)
+  }
+  const draft = await new StageStore<PixelDocument>(asset, '05-material').readDraft()
+  expect(draft.document.frames).toHaveLength(2)
+  expect(draft.document.finish).toMatchObject({ kind: 'material', route: 'swatch', swatch: [{ cut: draft.document.frames[1].id }] })
+  await confirm(asset, '05-material')
+  expect(await sendToGame(lib, asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
+})
