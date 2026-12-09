@@ -19,7 +19,7 @@ import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
-import { mannequinProblem, PARTS, stageAsset, TOUCH } from './character'
+import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts } from './modelMotion'
 import { modelOptions, modelUpdate } from './modelOffer'
@@ -161,7 +161,11 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
     : !assetBodyPlan(asset.meta) ? { ...offered, addBody: true }
     : !mannequinProblem(asset.meta) ? { ...offered, addModel: true } : offered
   const pick = await pickInfo(asset)
-  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }) }
+  // M20 (6): no part rig, so no 기본 동작. 「모형 단계 더하기」 comes first when there is no 모형 (the plain 「부위 리그 더하기」
+  // follows it), else 「부위 리그 더하기」 alone.
+  const addRig = asset.meta.partRig ? undefined : mannequinProblem(asset.meta) === null ? 'model' as const
+    : partRigProblem(asset.meta) === null ? 'rig' as const : undefined
+  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
 }
 
 export async function openMotion(target: StageTarget, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<MotionView> {
