@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  checkSettingsPath, copyLibraryCheckDefaults, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings, writeLibraryCheckDefaults
+  checkSettingsPath, checkSettingsView, copyLibraryCheckDefaults, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings, writeLibraryCheckDefaults
 } from '../../src/core/checkSettings'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
@@ -9,7 +9,8 @@ import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
   prepareStageRun, runPixelStage, setAssetCheckSettings, setAssetFinish
 } from '../../src/core/stages'
-import { checkIsOff, checkKeyOf, rowOffKey, settingByKey, skipPatterns } from '../../src/shared/checkSettings'
+import { CHECK_SETTINGS, checkIsOff, checkKeyOf, offForNewAsset, offSummary, rowOffKey, settingByKey, shownOff, skipPatterns } from '../../src/shared/checkSettings'
+import { SCENE_STAGES } from '../../src/shared/scene'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -102,6 +103,31 @@ describe('검사 설정 파일', () => {
     setPixel(image, 1, 1, RED)
     await touch.createDraft(pixelDocument(8, 8, [RED, DARK], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
     expect((await openStage({ ...assetTarget, stageId: TOUCH })).checksOff?.map(({ key }) => key)).toEqual(['stray'])
+  })
+
+  it('M20 10·11: 캐릭터에 타일 검사가 없고, 다른 종류의 꺼 둔 검사는 세지 않고 저장에 남긴다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '불 정령', request: '붉은 정령', gameId: null })
+    const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
+    const view = await assetCheckSettings(assetTarget)
+    const locked = view.locked.map(({ key }) => key)
+    expect(locked).not.toContain('seams')
+    expect(locked).not.toContain('tile-variants')
+    expect(checkSettingsView([], [PIXEL], null, false, 'tileset').locked.map(({ key }) => key)).toContain('seams')
+    expect(CHECK_SETTINGS.filter(({ why }) => why?.includes('시험을 마친 뒤'))).toEqual([])
+    expect(view.locked.find(({ key }) => key === 'drawn')?.why).toBe('끄면 컷마다 키나 자리가 흔들리는 동작이 게임에 그대로 갑니다.')
+
+    // A 3D asset that started from a pixel default: 색 덩어리 is not its check, so it is not counted, but stays saved.
+    const sceneIds = [...Object.values(SCENE_STAGES), 'motion:*']
+    const scene = checkSettingsView(['clusters', 'stray'], sceneIds, ['clusters'], false, 'character')
+    expect(scene.off).toEqual(['clusters', 'stray'])
+    expect(shownOff(scene)).toEqual(['stray'])
+    expect(shownOff(scene, ['clusters'])).toEqual([])
+    expect(offSummary(['clusters'])).toBe('색 덩어리 꺼 둠')
+    expect(offSummary(['clusters', 'stray'])).toBe('색 덩어리, 떨어진 점 꺼 둠')
+    expect(offSummary(['clusters', 'stray', 'density'])).toBe('색 덩어리 외 2개 꺼 둠')
+    expect(offForNewAsset(['clusters', 'stray', 'material-unlit'], 'character', true)).toEqual(['stray', 'material-unlit'])
+    expect(offForNewAsset(['clusters', 'stray', 'material-unlit', 'wallWidth'], 'character', false)).toEqual(['clusters', 'stray'])
   })
 
   it('라이브러리 기본을 새 에셋에 복사하고, 지우면 새 에셋은 모두 켜진 채 시작한다', async () => {

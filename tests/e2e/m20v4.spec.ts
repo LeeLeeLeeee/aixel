@@ -1,0 +1,100 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { importScene } from '../../src/core/methods/scene/import'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+
+// M20 V4 (사용성 3차 11): a check off by the library default is named, and counted only where the asset has it.
+// 색 덩어리 off as the new-asset default: the pixel form says 「색 덩어리 꺼 둠」, a 3D asset says 「검사: 모두 켬」. Turning a
+// check off on that 3D asset and saving it as the default keeps 색 덩어리 in both files (review 4).
+// AIXEL_E2E_SHOTS: save screenshots there.
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.AIXEL_E2E_SHOTS
+  if (dir) await page.screenshot({ path: join(dir, `${name}.png`) })
+}
+
+const DARK = '#14121a'
+const LIGHT = '#f0c09a'
+
+const offIn = async (path: string): Promise<string[]> => (JSON.parse(await readFile(path, 'utf8')) as { off: string[] }).off
+
+test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m20v4-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, '그림.png')
+    const image = blankImage(40, 40)
+    for (let y = 4; y < 38; y++) for (let x = 10; x < 30; x++) setPixel(image, x, y, x === 10 || x === 29 ? DARK : LIGHT)
+    await writeFile(png, encodePng(image))
+    const { assetId } = await importPicture(lib, png, { name: '픽셀 그림', palette: [DARK, LIGHT] })
+    await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const summary = page.locator('.asset-checks > summary')
+      const pop = page.locator('.asset-checks-pop')
+      const more = page.locator('.new-more')
+      const defaultsLine = more.getByText('검사: 라이브러리 기본으로 시작', { exact: false })
+
+      // A pixel asset: 색 덩어리 off, then that becomes the new-asset default.
+      await page.getByRole('button', { name: '픽셀 그림', exact: true }).click()
+      await expect(summary).toHaveText('검사: 모두 켬')
+      await summary.click()
+      await pop.locator('label', { hasText: '색 덩어리' }).getByRole('checkbox').click()
+      await expect(summary).toHaveText('검사: 색 덩어리 꺼 둠')
+      await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
+      await expect(pop).toContainText('새 에셋 기본을 저장했습니다 · 색 덩어리 꺼 둠')
+      await summary.click()
+
+      // A 3D asset made after it starts from that default; 색 덩어리 is not one of its checks.
+      const fox = await importScene(lib, { file: resolve('tests/fixtures/m9-3d', 'Fox.glb'), name: '여우' })
+      const foxDir = fox.dir
+      expect(await offIn(join(foxDir, 'check-settings.json'))).toEqual(['clusters'])
+
+      // The new-asset form counts the default for the method picked.
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await more.locator('summary').click()
+      await expect(more).toContainText('검사: 라이브러리 기본으로 시작 · 색 덩어리 꺼 둠')
+      await defaultsLine.scrollIntoViewIfNeeded()
+      await shot(page, 'm20-11-form-pixel')
+      await page.locator('.pill-row').getByRole('button', { name: '3D', exact: true }).click()
+      await expect(defaultsLine).toHaveCount(0)
+      await page.locator('.pill-row').getByRole('button', { name: '픽셀', exact: true }).click()
+
+      await page.getByRole('button', { name: '여우', exact: true }).click()
+      await expect(summary).toHaveText('검사: 모두 켬')
+      await summary.click()
+      await expect(pop).toContainText('라이브러리 기본: 이 에셋의 검사는 모두 켬')
+      await shot(page, 'm20-11-scene-all-on')
+      // Off on the 3D asset and saved as the default: 색 덩어리 stays in the asset and in the default.
+      await pop.locator('label', { hasText: '떨어진 점' }).getByRole('checkbox').click()
+      await expect(summary).toHaveText('검사: 떨어진 점 꺼 둠')
+      expect((await offIn(join(foxDir, 'check-settings.json'))).sort()).toEqual(['clusters', 'stray'])
+      await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
+      await expect(pop).toContainText('새 에셋 기본을 저장했습니다')
+      expect((await offIn(join(lib.root, 'check-defaults.json'))).sort()).toEqual(['clusters', 'stray'])
+      await summary.click()
+
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await more.locator('summary').click()
+      await expect(more).toContainText('검사: 라이브러리 기본으로 시작 · 색 덩어리, 떨어진 점 꺼 둠')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

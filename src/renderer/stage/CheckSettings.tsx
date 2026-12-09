@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CheckOffRow, CheckSettingsView } from '../../shared/checkSettings'
+import { offSummary, shownOff, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 
 /**
  * M19 검사 켜고 끄기, the screens' side: the asset line's 「검사」 popover, and the one helper every 「이 검사 끄기」 and
@@ -21,6 +21,13 @@ export function confirmOffWords(rows: readonly CheckOffRow[] | undefined): strin
   if (!rows?.length) return ''
   const names = rows.slice(0, 3).map(({ label }) => label).join(', ')
   return ` 꺼 둔 검사 ${rows.length}개(${names}${rows.length > 3 ? ` 외 ${rows.length - 3}개` : ''})도 이 판에 함께 기록합니다.`
+}
+
+/** The library default in this asset's words: the keys its list shows, so a pixel-only default reads as 모두 켬 on 3D. */
+function defaultsWords(view: CheckSettingsView, defaultsOff: readonly string[]): string {
+  const shown = shownOff(view, defaultsOff)
+  if (shown.length) return offSummary(shown)
+  return defaultsOff.length ? '이 에셋의 검사는 모두 켬' : '모두 켬'
 }
 
 /** Reads the asset's settings again whenever `revision` changes (a row turned off from the check list). */
@@ -82,14 +89,16 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
     setBusy(false)
     if (!r.ok) return setMessage(`새 에셋 기본을 저장하지 못했습니다: ${r.error}`)
     settings.set({ ...view, defaultsOff: [...view.off] })
-    setDefaultsNote(view.off.length ? `새 에셋은 검사 ${view.off.length}개를 꺼 둔 채 시작합니다.` : '새 에셋은 모든 검사를 켠 채 시작합니다.')
+    setDefaultsNote(view.off.length ? `새 에셋 기본을 저장했습니다 · ${offSummary(view.off)}` : '새 에셋은 모든 검사를 켠 채 시작합니다.')
   }
   const off = view?.off ?? []
-  const summary = !view ? (error ? '읽지 못함' : '읽는 중') : off.length ? `${off.length}개 꺼 둠` : '모두 켬'
+  // M20 11: only the keys this asset's list shows are named; another kind's default stays saved in `off`.
+  const shown = view ? shownOff(view) : []
+  const summary = !view ? (error ? '읽지 못함' : '읽는 중') : shown.length ? offSummary(shown) : '모두 켬'
   const sameAsDefaults = !!view?.defaultsOff && view.defaultsOff.length === off.length && view.defaultsOff.every((key) => off.includes(key))
   return (
     <details className="asset-checks" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
-      <summary>검사: {summary}</summary>
+      <summary className="btn btn-sm">검사: {summary}</summary>
       <div className="asset-checks-pop" aria-label="검사 설정 · 이 에셋만">
         <p className="strong">검사 설정 · 이 에셋만</p>
         <p className="hint">끈 검사는 실행하지 않고 할 일에도 넣지 않습니다. 그림 정리 단계가 그림을 고치는 일은 그대로 합니다.</p>
@@ -120,7 +129,7 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
             </section>
           )
         })}
-        {outline ? <p className="hint">외곽선 · 「외곽선 필수/선택」에서 정합니다</p> : null}
+        {outline ? <p className="hint">외곽선 검사(외곽선 끊김, 외곽선 뭉침, 외곽선 섞임, 두 칸 외곽선) · 이 줄의 「외곽선 필수」 체크 상자에서 정합니다</p> : null}
         {view?.locked.length ? (
           <details className="asset-checks-locked">
             <summary>끌 수 없는 검사 {view.locked.length}개</summary>
@@ -136,7 +145,7 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
         </div>
         <p className="hint">
           {defaultsNote ?? (!view?.defaultsOff ? '라이브러리 기본이 없습니다. 새 에셋은 모든 검사를 켠 채 시작합니다.'
-            : `라이브러리 기본: ${view.defaultsOff.length ? `검사 ${view.defaultsOff.length}개 꺼 둠` : '모두 켬'}${sameAsDefaults ? ' · 이 에셋과 같음' : ''}`)}
+            : `라이브러리 기본: ${defaultsWords(view, view.defaultsOff)}${sameAsDefaults ? ' · 이 에셋과 같음' : ''}`)}
         </p>
       </div>
     </details>

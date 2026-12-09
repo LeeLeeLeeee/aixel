@@ -863,6 +863,10 @@
 .asset-finish-opt { display: flex; align-items: baseline; gap: 8px; padding-left: 20px; }
 .finish-toggle { flex: none; }
 /* M19 「검사」: same popover as 「보낼 때 외곽선」, wider, scrolling inside when an asset has many checks. */
+/* M20 9: 「검사: 모두 켬 ▾」 is a button, without the disclosure triangle. */
+.asset-checks > summary { list-style: none; display: inline-flex; }
+.asset-checks > summary::-webkit-details-marker { display: none; }
+.asset-checks > summary::after { content: ' ▾'; white-space: pre; }
 .asset-checks-pop { width: 560px; max-height: calc(100vh - 140px); overflow: auto; }
 .asset-checks-group { display: flex; flex-direction: column; gap: 4px; }
 .asset-checks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #e5e5e5; }
