@@ -81,7 +81,8 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       const label = (name: string) => page.getByLabel(name, { exact: true })
       await page.setViewportSize({ width: 1280, height: 800 })
       await expect(button('2D 그림')).toBeDisabled()
-      await expect(page.getByText('2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')).toBeVisible()
+      // U7: the reason is the disabled button's description (hover title), not a line under it.
+      await expect(button('2D 그림')).toHaveAccessibleDescription('2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
       await button('소품').click()
       await expect(button('2D 그림')).toBeEnabled()
       await button('2D 그림').click()

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
@@ -539,12 +539,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
         {METHODS.map((m) => {
           const blocked = (m === '3D' && sceneWhy !== null) || (m === '2D 그림' && paintWhy !== null)
           const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
-          return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={blocked}
-            title={off ?? undefined} aria-describedby={off ? `new-method-off-${METHODS.indexOf(m)}` : undefined}
-            onClick={() => { if (!blocked) { setMethod(m); setError(null) } }}>
-            {m}
+          // The reason sits beside the button, not in it, so the button's name stays the method's name.
+          return <Fragment key={m}>
+            <button type="button" className="pill" aria-pressed={m === method} disabled={blocked}
+              title={off ?? undefined} aria-describedby={off ? `new-method-off-${METHODS.indexOf(m)}` : undefined}
+              onClick={() => { if (!blocked) { setMethod(m); setError(null) } }}>
+              {m}
+            </button>
             {off ? <span id={`new-method-off-${METHODS.indexOf(m)}`} className="sr-only">{off}</span> : null}
-          </button>
+          </Fragment>
         })}
       </div>
       {/* 사용성 14: only the picked method's words; 2D and 3D say what they do once picked. */}
