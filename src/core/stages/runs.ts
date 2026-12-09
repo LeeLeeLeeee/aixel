@@ -38,6 +38,7 @@ import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newe
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
+import { drawsCuts, PAINTED_REFUSED, stageRunFamily } from './stageRunRules'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -144,8 +145,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   }
   await refuseHeld(ctx.asset.dir, 'edit')
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
+  const family = stageRunFamily(ctx.id)
   // M10c: the 모형 stage takes an AI request on its draft only, as 「이유만 적고 다시」; the AI uses the mannequin tools.
-  if (ctx.id === MANNEQUIN_STAGE && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
+  if (family === 'mannequin' && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
     throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
   }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
@@ -155,42 +157,35 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       checkIsOff(ctx.id, { id: 'look', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())) {
     throw new Error('다른 모델의 검토 꺼 둠')
   }
-  if (task.kind === 'redo') {
-    // 「이유만 적고 다시」 on drawn poses marks their points again with the reason (m6a-kinds.md 2-1, 4절).
-    if (ctx.id === '06-poses' && task.redo.kind === 'painted') {
-      throw new Error('06 자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요.')
-    }
-    if (ctx.id === '05-item' && task.redo.kind === 'painted') {
-      throw new Error('05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요.')
-    }
-  }
+  const paintedRefused = PAINTED_REFUSED[family]
+  if (paintedRefused && task.kind === 'redo' && task.redo.kind === 'painted') throw new Error(paintedRefused)
   const tile = await readTileRequest(ctx.asset)
   const tileFinish = !!tile && ctx.def.kindPanel === tile.settings.kind
   const aiTileRedo = !!ctx.def.redoRunner && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   if (task.kind === 'stage' && task.material && (!tileFinish || tile?.settings.kind !== 'material')) throw new Error('재질 마무리에서만 변형 수를 고를 수 있습니다.')
   const kindRequest = await readKindRequest(ctx.asset)
-  const kindDraw = ctx.id === '06-poses' || ctx.id === '04-frames'
-  if (task.kind === 'redo' && task.redo.kind === 'cuts' && !kindDraw) {
+  if (task.kind === 'redo' && task.redo.kind === 'cuts' && !drawsCuts(family)) {
     throw new Error('정한 컷만 다시 요청하기는 동작 단계, 06 자세, 04 프레임에서 할 수 있습니다')
   }
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
-  const singleEffect = ctx.id === '04-frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
+  const singleEffect = family === 'frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
   const makeEffect = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
-  const directions = ctx.id === DIRECTIONS_STAGE
-  const nativeDirectionCheck = directions && aiCheck &&
+  const nativeDirectionCheck = family === 'directions' && aiCheck &&
     checkIsOff(ctx.id, { id: 'directions', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
     ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
     : nativeDirectionCheck ? { type: 'app', job: 'script', name: '방향 그림 검사' } : undefined
   worker = workerOverride ?? worker
-  // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
-  const rigScript = ctx.id === JOINTS || ctx.id === PARTS || isDirectionParts(ctx.id)
-  const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH || judged || directions : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo) || !!workerOverride)
+  // The app's Python makes 02, 03 and a judged kind stage that has no AI redo; the AI only checks them.
+  const pythonMakes = family === 'convert' || (judged && ctx.def.runner === 'script' && !aiTileRedo)
+  // The app's script also runs the rig stages, and on 04 only the checks again (다시 검사: no new picture, no version).
+  const scriptStage = family === 'rig' ||
+    (task.kind === 'check' ? family === 'touch' || judged || family === 'directions' : pythonMakes || !!workerOverride)
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
   if (worker.type === 'cli' && ctx.id === '05-wall') throw new Error('벽 세트는 앱의 Python 작업으로 실행합니다.')
-  if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo))) {
+  if (worker.type === 'cli' && task.kind !== 'check' && pythonMakes) {
     throw new Error('이 단계는 앱의 Python 작업으로 실행합니다')
   }
   if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) {
@@ -210,7 +205,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const latestAtStart = await newestInputs(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const upstreamStage = ctx.def.inputs[0]
-    const freshInput = ((ctx.id === PIXEL || ctx.id === CLEAN || (tileFinish && !draft?.origin) || ((rigScript || directions) && !draft)) && task.kind === 'stage') || redo?.kind === 'restart'
+    const startsFromNewest = family === 'convert' || (tileFinish && !draft?.origin) || ((family === 'rig' || family === 'directions') && !draft)
+    const freshInput = (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
     const inputVersion = request.inputVersion ?? options.inputVersion
     let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
     if (inputVersion !== undefined) {
@@ -263,7 +259,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     let design: PreparedStageRun['design'] = null
     let baseDocument: PixelDocument | null = null
     let aiDraft: AiDraftSource = null
-    if (ctx.id === DESIGN && task.kind !== 'check') {
+    if (family === 'design' && task.kind !== 'check') {
       // The legacy stage bridge receives only stage, redo and check tasks.
       const count = (task as Extract<RunTask, { kind: 'stage' | 'redo' }>).design?.count ?? 3
       const fromDraft = redo?.kind === 'reason' || redo?.kind === 'painted'
@@ -282,8 +278,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
       baseDocument = draft.document
     } else {
-      const continuesDraft = ctx.id === TOUCH || ctx.id === MANNEQUIN_STAGE || (!!draft &&
-        (ctx.id === '05-item' || ctx.id === '06-poses' || ((rigScript || directions) && !draft.origin?.pending)))
+      const continuesDraft = family === 'touch' || family === 'mannequin' || (!!draft &&
+        (family === 'grip' || family === 'poses' || ((family === 'rig' || family === 'directions') && !draft.origin?.pending)))
       const usesDraft = !(tileFinish && worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
         (redo?.kind !== 'restart' && continuesDraft))
       if (usesDraft) {
@@ -291,22 +287,23 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
         if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
         baseDocument = draft.document
-        aiDraft = directions ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
+        aiDraft = family === 'directions' ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
       } else {
         baseDocument = await inputDraft(ctx, inputs)
         aiDraft = { from: 'document', document: baseDocument, inputs }
       }
     }
     await assertPinned(ctx.asset, inputs)
-    if (kindDraw && task.kind !== 'check' && baseDocument && kindRequest) {
-      const drawingBase = ctx.id === '04-frames' ? await inputDraft(ctx, inputs) : baseDocument
+    // 06 자세 and 04 프레임 hand the AI a document laid out for drawing the cuts.
+    if (drawsCuts(family) && task.kind !== 'check' && baseDocument && kindRequest) {
+      const drawingBase = family === 'frames' ? await inputDraft(ctx, inputs) : baseDocument
       const drawing = prepareKindDraft(ctx.id, kindRequest.settings, drawingBase, draft?.document ?? null, task)
       if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
     }
     let runScope: RunScope | undefined
     let editableCuts: string[] | undefined
-    if (ctx.id === '05-item') runScope = { cells: false, finish: { kind: 'grip' } }
-    if (ctx.id === '06-poses' && baseDocument) {
+    if (family === 'grip') runScope = { cells: false, finish: { kind: 'grip' } }
+    if (family === 'poses' && baseDocument) {
       const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
       runScope = {
         cells: aiDraft?.from === 'document' || !!cuts,
@@ -314,7 +311,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       }
       if (cuts) editableCuts = cuts
     }
-    if (ctx.id === '04-frames') {
+    if (family === 'frames') {
       runScope = { cells: true, finish: null }
       if (aiDraft?.from === 'draft' && baseDocument) {
         editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
