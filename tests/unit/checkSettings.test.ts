@@ -7,7 +7,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
-  prepareStageRun, runPixelStage, setAssetCheckSettings
+  prepareStageRun, runPixelStage, setAssetCheckSettings, setAssetFinish
 } from '../../src/core/stages'
 import { checkIsOff, checkKeyOf, rowOffKey, settingByKey, skipPatterns } from '../../src/shared/checkSettings'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -49,21 +49,23 @@ describe('검사 목록표', () => {
     expect(skipPatterns('motion-walk', ['plan.weight'])).toEqual(['plan.weight'])
     expect(checkIsOff(CLEAN, { id: 'palette', level: 'block' }, ['locked.palette'], true)).toBe(false)
     expect(rowOffKey(CLEAN, { id: 'clusters', level: 'notice' })).toBe('clusters')
-    expect(rowOffKey(CLEAN, { id: 'padding', level: 'block' })).toBeNull()
-    expect(skipPatterns(CLEAN, ['clusters', 'strayPixels', 'padding', 'locked.palette'])).toEqual(['clusters', '*.clusters', 'strayPixels'])
-    expect(skipPatterns(CLEAN, ['padding'], true)).toEqual(['padding', '*.padding'])
+    expect(rowOffKey(CLEAN, { id: 'padding', level: 'block' })).toBe('padding')
+    expect(rowOffKey(CLEAN, { id: 'floor', level: 'block' })).toBeNull()
+    expect(rowOffKey('04-fit', { id: 'paint-edge', level: 'block' })).toBeNull()
+    expect(skipPatterns(CLEAN, ['clusters', 'strayPixels', 'floor', 'locked.palette'])).toEqual(['clusters', '*.clusters', 'strayPixels'])
+    expect(skipPatterns('04-fit', ['paint-edge-fit'], true)).toEqual(['paint-edge'])
   })
 })
 
 describe('검사 설정 파일', () => {
   it('끌 수 없는 키는 무시하고, 이 앱이 모르는 키는 저장해도 남긴다', async () => {
     const dir = await tempDir()
-    await writeFile(checkSettingsPath(dir), JSON.stringify({ schemaVersion: 1, off: ['palette', 'locked.palette', 'future-x', 'clusters', 'floor'] }))
+    await writeFile(checkSettingsPath(dir), JSON.stringify({ schemaVersion: 1, off: ['palette', 'locked.palette', 'future-x', 'clusters', 'paint-edge-fit'] }))
     expect(await readCheckSettings({ dir })).toEqual(['clusters'])
     process.env.AIXEL_CHECK_TRIAL = '1'
-    expect(await readCheckSettings({ dir })).toEqual(['clusters', 'floor'])
+    expect(await readCheckSettings({ dir })).toEqual(['clusters', 'paint-edge-fit'])
     delete process.env.AIXEL_CHECK_TRIAL
-    expect(await writeCheckSettings({ dir }, ['density', 'locked.palette', 'floor'])).toEqual(['density'])
+    expect(await writeCheckSettings({ dir }, ['density', 'locked.palette', 'paint-edge-fit'])).toEqual(['density'])
     expect(JSON.parse(await readFile(checkSettingsPath(dir), 'utf8'))).toEqual({ schemaVersion: 1, off: ['palette', 'future-x', 'density'] })
   })
 
@@ -78,6 +80,14 @@ describe('검사 설정 파일', () => {
     expect(shown).not.toContain('paint-edge')
     expect(shown).not.toContain('material-unlit')
     expect(settingByKey('look')?.note).toBe('끄면 「부위 검토 요청」을 막습니다')
+
+    // M19d: 투명 여백을 끈 채 「보낼 때 외곽선」을 켜면, 그 줄에 외곽선이 빠지는 쪽을 알린다.
+    const paddingRow = (v: typeof view) => v.groups.flatMap(({ rows }) => rows).find(({ key }) => key === 'padding')
+    expect(paddingRow(view)?.note).toBeUndefined()
+    await setAssetFinish(assetTarget, { outline: { neighbors: 4, color: 'auto' }, shade: false, antialias: false })
+    expect(paddingRow(await assetCheckSettings(assetTarget))?.note).toBe('캔버스 끝에 붙은 쪽은 보낼 때 외곽선이 빠집니다')
+    expect(paddingRow(await setAssetCheckSettings(assetTarget, ['stray']))?.note).toBeUndefined()
+    await setAssetCheckSettings(assetTarget, ['stray', 'paint-edge', 'padding'])
 
     // M19a 리뷰 중간 1: 시안에는 검사가 없으니 아무것도 적지 않는다. 손질 작업본은 외톨이 점만 건너뛰었다.
     const design: StageTarget = { ...assetTarget, stageId: DESIGN }
