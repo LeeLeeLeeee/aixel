@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorRigPart } from '../../shared/editor'
 import { typesText } from './Canvas'
 import { cellsCanvas } from './paint'
+import { fitLayerDrag, fitLayerSpacing, layerBounds, LAYER_WIDTH } from './rigLayersLayout'
 
 interface Props {
   parts: EditorRigPart[]
@@ -16,21 +17,23 @@ interface Props {
 }
 
 type Phase = 'closed' | 'ready' | 'opening' | 'open' | 'closing'
-type Drag = { kind: 'opening'; x: number; y: number } | { kind: 'part'; id: string; y: number; from: number }
+type Drag = { kind: 'opening'; x: number; y: number } | { kind: 'part'; id: string; x: number; from: number }
 
 /** The layers are only a view; a completed layer drag sends one reorder action. */
 export function RigLayers(props: Props): React.JSX.Element | null {
   const [phase, setPhase] = useState<Phase>('closed')
   const [gap, setGap] = useState(0)
-  const [angle, setAngle] = useState(0)
   const [hover, setHover] = useState<string | null>(null)
+  const [moving, setMoving] = useState<{ id: string; dx: number } | null>(null)
   const drag = useRef<Drag | null>(null)
   const blocked = useRef(props.blocked)
   blocked.current = props.blocked
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const parts = props.parts.filter((p) => p.frameOrder !== null).sort((a, b) => a.frameOrder! - b.frameOrder!)
+  const parts = useMemo(() => props.parts.filter((p) => p.frameOrder !== null).sort((a, b) => a.frameOrder! - b.frameOrder!), [props.parts])
   const width = props.width * props.zoom
   const height = props.height * props.zoom
+  const boxes = useMemo(() => parts.map((part) => layerBounds(part.cells, props.width, props.zoom, props.flip)), [parts, props.width, props.zoom, props.flip])
+  const layout = fitLayerSpacing(boxes, width, height, gap)
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
@@ -41,9 +44,10 @@ export function RigLayers(props: Props): React.JSX.Element | null {
     }
     const close = (): void => {
       drag.current = null
+      setMoving(null)
       setHover(null)
       setPhase((p) => p === 'closed' ? p : 'closing')
-      timer.current = setTimeout(() => { setPhase('closed'); setGap(0); setAngle(0) }, 200)
+      timer.current = setTimeout(() => { setPhase('closed'); setGap(0) }, 200)
     }
     const up = (e: KeyboardEvent): void => { if (e.key === 'Alt') close() }
     window.addEventListener('keydown', down)
@@ -62,8 +66,12 @@ export function RigLayers(props: Props): React.JSX.Element | null {
   const matrixOf = (index: number): DOMMatrix => {
     let matrix = new DOMMatrix()
     if (expanded) {
-      matrix = matrix.translate(width / 2, height / 2 + ((parts.length - 1) / 2 - index) * gap)
-        .rotate(angle).skewX(-22).scale(0.72, 0.55).translate(-width / 2, -height / 2)
+      const dx = (index - (parts.length - 1) / 2) * layout.gap + layout.x
+      const dy = -(index - (parts.length - 1) / 2) * layout.gap * layout.rise + layout.y
+      const box = boxes[index]
+      const move = moving?.id === parts[index].id && box ? fitLayerDrag({ left: box.left + dx, right: box.right + dx, top: box.top + dy, bottom: box.bottom + dy }, width, height, moving.dx, layout.rise) : 0
+      matrix = matrix.translate(width / 2 + dx + move, height / 2 + dy - move * layout.rise)
+        .scale(LAYER_WIDTH, 1).translate(-width / 2, -height / 2)
     }
     return props.flip ? matrix.translate(width, 0).scale(-1, 1) : matrix
   }
@@ -92,40 +100,43 @@ export function RigLayers(props: Props): React.JSX.Element | null {
     if (!picked || picked.frameOrder === null) return
     props.onSelect(picked.id)
     setHover(picked.id)
-    drag.current = { kind: 'part', id: picked.id, y: e.clientY, from: picked.frameOrder }
+    drag.current = { kind: 'part', id: picked.id, x: e.clientX, from: picked.frameOrder }
+    setMoving({ id: picked.id, dx: 0 })
   }
   const move = (e: React.PointerEvent<HTMLDivElement>): void => {
     const current = drag.current
     if (current?.kind === 'opening') {
       const dx = e.clientX - current.x, dy = e.clientY - current.y
-      const limit = Math.max(4, Math.min(28, height * 0.65 / Math.max(1, parts.length - 1)))
-      setGap(Math.max(4, Math.min(limit, Math.hypot(dx, dy) / 5)))
-      setAngle(Math.max(-25, Math.min(25, dx / 5)))
+      setGap(Math.max(4, Math.hypot(dx, dy) / 5))
       return
     }
-    if (current?.kind === 'part') return
+    if (current?.kind === 'part') {
+      setMoving({ id: current.id, dx: e.clientX - current.x })
+      return
+    }
     if (phase === 'open') setHover(pick(e)?.id ?? null)
   }
   const up = (e: React.PointerEvent<HTMLDivElement>): void => {
     const current = drag.current
     drag.current = null
+    setMoving(null)
     if (current?.kind === 'opening') return setPhase('open')
     if (current?.kind !== 'part') return
-    const to = Math.max(0, Math.min(parts.length - 1, current.from + Math.round((current.y - e.clientY) / Math.max(4, gap))))
+    const to = Math.max(0, Math.min(parts.length - 1, current.from + Math.round((e.clientX - current.x) / Math.max(4, layout.gap))))
     if (to !== current.from) props.onMove(current.id, to)
   }
   const name = parts.find((p) => p.id === hover)?.name
   return (
-    <div className={`ed-rig-layers ${expanded ? 'is-expanded' : ''}`} data-phase={phase} aria-label="부위 층 펼쳐 보기"
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null }} onPointerLeave={() => !drag.current && setHover(null)}>
+    <div className={`ed-rig-layers ${expanded ? 'is-expanded' : ''} ${moving ? 'is-dragging' : ''}`} data-phase={phase} aria-label="부위 층 펼쳐 보기"
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setMoving(null) }} onPointerLeave={() => !drag.current && setHover(null)}>
       {parts.map((part, i) => <Layer key={part.id} part={part} width={props.width} height={props.height} zoom={props.zoom}
-        matrix={matrixOf(i)} highlighted={part.id === hover || part.id === props.selected} />)}
-      {expanded ? <span className="ed-rig-layers-label">{name ? `${name} · 끌어 순서 바꾸기` : '부위를 가리키거나 끌어 순서 바꾸기'} · Option을 떼면 정면</span> : null}
+        matrix={matrixOf(i)} highlighted={part.id === hover || part.id === props.selected} dragging={part.id === moving?.id} />)}
+      {expanded ? <span className="ed-rig-layers-label">↙ 뒤 · 앞 ↗ · {name ? `${name} · 좌우로 끌어 순서 바꾸기` : '부위를 가리키거나 좌우로 끌어 순서 바꾸기'} · Option을 떼면 정면</span> : null}
     </div>
   )
 }
 
-function Layer({ part, width, height, zoom, matrix, highlighted }: { part: EditorRigPart; width: number; height: number; zoom: number; matrix: DOMMatrix; highlighted: boolean }): React.JSX.Element {
+function Layer({ part, width, height, zoom, matrix, highlighted, dragging }: { part: EditorRigPart; width: number; height: number; zoom: number; matrix: DOMMatrix; highlighted: boolean; dragging: boolean }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
@@ -133,5 +144,5 @@ function Layer({ part, width, height, zoom, matrix, highlighted }: { part: Edito
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(cellsCanvas(width, height, part.cells), 0, 0)
   }, [part.cells, width, height])
-  return <canvas ref={ref} width={width} height={height} data-part={part.id} aria-hidden="true" className="ed-rig-layer" style={{ width: width * zoom, height: height * zoom, transform: matrix.toString(), filter: highlighted ? 'brightness(1.35) drop-shadow(0 0 3px #fff)' : undefined }} />
+  return <canvas ref={ref} width={width} height={height} data-part={part.id} data-dragging={dragging} aria-hidden="true" className="ed-rig-layer" style={{ width: width * zoom, height: height * zoom, transform: matrix.toString(), filter: highlighted ? 'brightness(1.35) drop-shadow(0 0 3px #fff)' : undefined }} />
 }

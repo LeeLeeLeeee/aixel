@@ -405,7 +405,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
       await shot(page, 'm11e-editor')
 
-      // M13c: Alt-drag opens the part stack. Each layer drag is a single undoable edit;
+      // M13d: Alt-drag opens the part stack sideways. Each layer drag is a single undoable edit;
       // the scope decides whether another cut and the default order change too.
       const cutOrder = (doc: PixelDocument, id: string) => {
         const layer = rigIn(doc).layer
@@ -425,6 +425,22 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await page.mouse.up()
         await expect(stack).toHaveAttribute('data-phase', 'open')
         await page.waitForTimeout(220) // Wait for the visual transform before picking a painted cell.
+        const transforms = await stack.locator('canvas[data-part]').evaluateAll((canvases) => canvases.map((canvas) => {
+          const browser = globalThis as unknown as { DOMMatrix: new (value: string) => { a: number; b: number; c: number; d: number; e: number; f: number }; getComputedStyle: (item: unknown) => { transform: string } }
+          const matrix = new browser.DOMMatrix(browser.getComputedStyle(canvas).transform)
+          return { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, x: matrix.e, y: matrix.f }
+        }))
+        expect(transforms.length).toBeGreaterThan(1)
+        for (const matrix of transforms) {
+          expect(Math.abs(matrix.a)).toBeCloseTo(0.65)
+          expect(matrix.b).toBe(0)
+          expect(matrix.c).toBe(0)
+          expect(matrix.d).toBe(1)
+        }
+        const back = transforms[0], front = transforms[transforms.length - 1]
+        expect(front.x).toBeGreaterThan(back.x)
+        expect(front.y - back.y).toBeCloseTo(-(front.x - back.x) / 4, 4)
+        await expect(stack.locator('.ed-rig-layers-label')).toContainText('↙ 뒤 · 앞 ↗')
         const cell = await stack.evaluate((root) => {
           type Canvas = { width: number; height: number; dataset: { part?: string }; style: { width: string; height: string }; getContext: (type: string) => { getImageData: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray } } | null }
           const browser = globalThis as unknown as {
@@ -456,7 +472,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await page.mouse.move(cell.x, cell.y)
         await expect(stack.locator('.ed-rig-layers-label')).toContainText('끌어 순서')
         await page.mouse.down()
-        await page.mouse.move(cell.x, Math.min(880, cell.y + 160), { steps: 5 })
+        await page.mouse.move(cell.x - 160, cell.y, { steps: 5 })
         await page.mouse.up()
         await expect.poll(async () => (await directionalStage.readDraft()).history.done.length).toBe(originalHistory + 1)
         await page.keyboard.up('Alt')
