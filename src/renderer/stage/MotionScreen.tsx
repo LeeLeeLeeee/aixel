@@ -3,7 +3,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -588,10 +588,10 @@ function MotionDetail({
                   <p className="hint hint-warn">그림 검사 지적은 남긴 채 확정할 수 있습니다. 계획 검사에서 막힌 곳은 고쳐 주세요.
                     {view.rigFailures.some(({ cell }) => cell) ? ' 칸을 누르면 해당 컷과 부위가 열립니다.' : null}</p>
                   <ul className="motion-rig-issues">
-                    {view.rigFailures.filter(({ notice }) => !notice).map(({ text, cell }, i) => (
-                      <li key={i}>{cell
-                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, cell)}>{text}</button>
-                        : text}</li>
+                    {view.rigFailures.filter(({ notice }) => !notice).map((issue, i) => (
+                      <li key={i}>{isPictureRigIssue(issue) ? '그림 검사' : '계획 검사'} · {issue.cell
+                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, issue.cell)}>{issue.text}</button>
+                        : issue.text}</li>
                     ))}
                   </ul>
                 </div>

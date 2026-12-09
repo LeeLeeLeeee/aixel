@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { findMotions } from '../../src/core/stages/motions'
+import { findMotions, readRigMotionChecks, recordRigMotionChecks } from '../../src/core/stages/motions'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -71,8 +71,30 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       await picker.getByRole('button', { name: '이 캐릭터에 짓기', exact: true }).click()
       let job = picker.locator('.pick-job', { hasText: '걷기' })
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
+      const tested = (await findMotions(await openAsset(lib, made.assetId))).find(({ settings }) => settings.request.name === '걷기')!
+      const testedDraft = (await tested.stage.readDraft()).document
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
-      await reviewAndConfirm(page)
+      const checkCard = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
+      await checkCard.getByRole('button', { name: /에게 검토 요청/ }).click()
+      await expect(checkCard.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+      const savedChecks = await readRigMotionChecks(tested.stage, testedDraft, tested.settings.source) ?? []
+      const drawnGround = { text: '3번: 가장 낮은 칸이 58행 (바닥 59행)', rule: 'ground', check: 'drawn' } as const
+      await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [
+        ...savedChecks, drawnGround, { text: '3번 계획 바닥 지적', rule: 'ground', check: 'plan' }
+      ])
+      await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
+      await expect(checkCard.locator('.motion-rig-issues li').filter({ hasText: '그림 검사 · 3번: 가장 낮은 칸이 58행 (바닥 59행)' })).toBeVisible()
+      await expect(checkCard.locator('.motion-rig-issues li').filter({ hasText: '계획 검사 · 3번 계획 바닥 지적' })).toBeVisible()
+      await expect(checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })).toBeDisabled()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+      await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [...savedChecks, drawnGround])
+      await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
+      const baseOverride = checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })
+      await expect(baseOverride).toBeEnabled()
+      await baseOverride.click()
+      await expect(baseOverride).toBeDisabled()
+      await expect.poll(async () => (await tested.stage.latestVersion())?.version ?? null).toBe(1)
       const beforeAsset = await openAsset(lib, made.assetId)
       const before = (await findMotions(beforeAsset)).find(({ settings }) => settings.request.name === '걷기')!
       const baseHash = (await before.stage.latestVersion())!.documentHash

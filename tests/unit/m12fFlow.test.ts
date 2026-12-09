@@ -81,6 +81,19 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     expect(view).toMatchObject({ canConfirm: false, canConfirmWithIssues: true, pictureIssueCount: 2 })
     await expect(confirmMotion(stageTarget, hash)).rejects.toThrow()
     await expect(confirmMotion(stageTarget, 'stale', true)).rejects.toThrow()
+    await recordRigMotionChecks(unconfirmed.stage, draft, unconfirmed.settings.source, [...issues, { text: '그림 바닥', rule: 'ground', check: 'drawn' }])
+    view = await openMotion(stageTarget)
+    expect(view).toMatchObject({ canConfirm: false, canConfirmWithIssues: true, pictureIssueCount: 3 })
+    await recordRigMotionChecks(unconfirmed.stage, draft, unconfirmed.settings.source, [...issues, { text: '3번: 가장 낮은 칸이 58행 (바닥 59행)', rule: 'ground' }])
+    expect((await openMotion(stageTarget))).toMatchObject({ canConfirmWithIssues: true, pictureIssueCount: 3 })
+    await recordRigMotionChecks(unconfirmed.stage, draft, unconfirmed.settings.source, [...issues, { text: '3번: 가장 낮은 칸이 58행 (바닥 59행). 떠 있으면 air: true', rule: 'ground' }])
+    expect((await openMotion(stageTarget))).toMatchObject({ canConfirmWithIssues: false, pictureIssueCount: 2 })
+    for (const issue of [{ text: '계획 바닥', rule: 'ground', check: 'plan' }, { text: '계획 모양', rule: 'shape', check: 'plan' }] as const) {
+      await recordRigMotionChecks(unconfirmed.stage, draft, unconfirmed.settings.source, [...issues, issue])
+      view = await openMotion(stageTarget)
+      expect(view).toMatchObject({ canConfirmWithIssues: false, pictureIssueCount: 2 })
+      await expect(confirmMotion(stageTarget, hash, true)).rejects.toThrow()
+    }
     for (const rule of ['reach', 'ground', 'contact', 'weight', 'arc', 'empty', 'unknown']) {
       await recordRigMotionChecks(unconfirmed.stage, draft, unconfirmed.settings.source, [...issues, { text: '계획 막힘', rule }])
       view = await openMotion(stageTarget)

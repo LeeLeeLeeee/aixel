@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
@@ -155,13 +155,6 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }) }
 }
 
-// The Python report combines plan and picture checks. Unknown and plan rules must stay blocking; older outline
-// cell findings have no rule, but do carry their cell. Rules here all come from the drawn-picture check.
-const PICTURE_ISSUE_RULES = new Set(['outline', 'placement', 'height', 'shape', 'joints', 'rigid', 'turned', 'keep', 'clean', 'palette', 'jitter', 'mass', 'same'])
-function pictureIssue(issue: RigMotionIssue): boolean {
-  return issue.rule ? PICTURE_ISSUE_RULES.has(issue.rule) : !!issue.cell
-}
-
 export async function openMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   const settings = await readMotion(stage)
@@ -197,7 +190,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : []
   }
   const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
-  const pictureIssueCount = blockingIssues.filter(pictureIssue).length
+  const pictureIssueCount = blockingIssues.filter(isPictureRigIssue).length
   const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) &&
     !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
     sameSource(used, settings.source) &&
