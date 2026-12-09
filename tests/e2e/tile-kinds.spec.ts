@@ -56,7 +56,7 @@ test('tile settings and the pinned material version', async () => {
     await shot('3-tileset')
     await publish('#827b73')
     // The 01 run goes to Codex alone: the default 「Codex와 agy 둘 다」 would also start the installed agy.
-    await form.getByLabel('실행할 AI').selectOption('codex')
+    await page.locator('#new-tool').selectOption('codex')
     await form.getByRole('button', { name: '에셋 만들기', exact: true }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
     const card = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
