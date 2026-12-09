@@ -67,6 +67,21 @@ describe('stage words', () => {
     expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '04 손질 v1', openStageId: '04-touch' })
   })
 
+  it('M21 W4: a 3D asset with its render confirmed and no motion is done, not my turn at 05 동작', () => {
+    const scene = [
+      def('01-model', '01 모델', { runner: 'human' }), def('02-materials', '02 재질', { runner: 'human' }), def('03-camera', '03 조명과 카메라', { runner: 'human' }),
+      def('04-render', '04 렌더', { runner: 'script' }), def('05-motion', '05 동작', { runner: 'script' })
+    ]
+    const confirmed = scene.slice(0, 4).map((d) => view(d, { state: 'confirmed', versions: [version(1)] }))
+    const stages = [...confirmed, view(scene[4])]
+    const status = assetStatus(stages, [])
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '04 렌더 v1', chip: null, openStageId: '04-render' })
+    expect(filterCounts([{ status }]).mine).toBe(0)
+    // A motion run on its way: the row shows 05 동작 at work, as before.
+    const moving = run({ target: { root: '/lib', assetId: 'a1', stageId: '05-motion' } })
+    expect(assetStatus(stages, [moving])).toMatchObject({ stageLabel: '05 동작', chip: { tone: 'work' }, openStageId: '05-motion' })
+  })
+
   it('every stage confirmed: nothing to do', () => {
     const status = assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(2)] })], [])
     expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '01 디자인 v2', chip: null, text: '할 일 없음' })
