@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
 import type { StageView } from '../../shared/stages'
+import { StepChips } from '../common/StepChips'
 import { useAssetRuns } from '../common/TopBar'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
 import { Single, Slider } from '../stage/Picture'
 import { useFocusCount } from '../useFocus'
-import { ChoiceChips } from '../scene/SceneFields'
 import { clamp, DragHandle } from '../scene/DragHandle'
 import { EditorHeader, ToggleButton } from './Editor'
 import type { MethodEditorProps } from './methodEditors'
@@ -633,10 +633,13 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
             <h2>도구 · {TOOLS[tool]}</h2>
             {paintFields && <div className="pe-fields">
               {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
-              <ChoiceChips label="붓 크기" value={size} choices={[[2, '아주 가늘게'], [8, '가늘게'], [16, '보통'], [32, '굵게'], [64, '아주 굵게']]}
-                format={(n) => `${n}px`} onChange={setSize} />
-              {(tool === 'brush' || tool === 'eraser') && <ChoiceChips label="붓 불투명도" value={opacity}
-                choices={[[25, '연하게'], [65, '중간'], [100, '진하게']]} format={(n) => `${n}%`} onChange={setOpacity} />}
+              <StepChips stacked label="붓 크기" value={size} steps={[
+                { value: 2, text: '아주 가늘게' }, { value: 8, text: '가늘게' }, { value: 16, text: '보통' },
+                { value: 32, text: '굵게' }, { value: 64, text: '아주 굵게' }
+              ]} format={(n) => `${n}px`} onPick={setSize} />
+              {(tool === 'brush' || tool === 'eraser') && <StepChips stacked label="붓 불투명도" value={opacity}
+                steps={[{ value: 25, text: '연하게' }, { value: 65, text: '중간' }, { value: 100, text: '진하게' }]}
+                format={(n) => `${n}%`} onPick={setOpacity} />}
               <div className="pe-brush-sample" aria-hidden="true"><span style={{
                 width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
                 opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
@@ -677,10 +680,10 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <label>레이어 이름 <input key={layer.id + layer.name} defaultValue={layer.name} maxLength={120} disabled={busy}
                 onBlur={(e) => { const name = e.target.value.trim(); if (name) void layerSettings({ name }); else e.target.value = layer.name }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
-              <ChoiceChips label="레이어 불투명도" value={layer.opacity}
-                choices={[[0, '투명'], [64, '연하게'], [166, '중간'], [255, '불투명']]}
+              <StepChips stacked label="레이어 불투명도" value={layer.opacity}
+                steps={[{ value: 0, text: '투명' }, { value: 64, text: '연하게' }, { value: 166, text: '중간' }, { value: 255, text: '불투명' }]}
                 disabledWhy={busy ? '작업본 저장 중입니다.' : null}
-                format={(n) => `${Math.round(n * 100 / 255)}%`} onChange={(opacity) => void layerSettings({ opacity })} />
+                format={(n) => `${Math.round(n * 100 / 255)}%`} onPick={(opacity) => void layerSettings({ opacity })} />
               <label><input type="checkbox" checked={layer.visible} disabled={busy} onChange={(e) => void layerSettings({ visible: e.target.checked })} /> 레이어 보이기</label>
               <div className="pe-actions">
                 <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === doc!.layers.length - 1} onClick={() => void layerSettings({}, 1)}>앞으로</button>

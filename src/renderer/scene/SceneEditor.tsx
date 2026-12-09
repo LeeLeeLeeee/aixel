@@ -7,9 +7,10 @@ import { createSceneViewer } from '../sceneRender/viewer'
 import { pixelPoint, radial, sceneCamera, vec } from '../sceneRender/camera'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
+import { StepChips } from '../common/StepChips'
 import { useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
-import { ChoiceChips, OnOff, SizeChoices } from './SceneFields'
+import { OnOff, SizeChoices } from './SceneFields'
 import { clamp, DragHandle } from './DragHandle'
 import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
@@ -35,8 +36,14 @@ const AXES = ['x', 'y', 'z'] as const
 const EDGES = ['top', 'right', 'bottom', 'left'] as const
 const EDGE_WORDS = { top: '위', right: '오른쪽', bottom: '아래', left: '왼쪽' }
 const SIZES = [32, 48, 64, 96, 128, 192, 256]
-const ALPHA = [[0, '투명'], [0.25, '옅게'], [0.5, '반투명'], [0.75, '진하게'], [1, '불투명']] as const
-const LIGHT = [[0, '끄기'], [0.5, '은은하게'], [1, '보통'], [2, '밝게'], [4, '아주 밝게']] as const
+const ALPHA = [
+  { value: 0, text: '투명' }, { value: 0.25, text: '옅게' }, { value: 0.5, text: '반투명' },
+  { value: 0.75, text: '진하게' }, { value: 1, text: '불투명' }
+]
+const LIGHT = [
+  { value: 0, text: '끄기' }, { value: 0.5, text: '은은하게' }, { value: 1, text: '보통' },
+  { value: 2, text: '밝게' }, { value: 4, text: '아주 밝게' }
+]
 const percent = (n: number) => `${Math.round(n * 100)}%`
 const rounded = (n: number) => Number(n.toPrecision(6))
 const xyz = (p: SceneVec3) => AXES.map((axis) => `${axis.toUpperCase()} ${rounded(p[axis])}`).join(' · ')
@@ -555,14 +562,16 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             onBlur={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, `기본색 ${e.target.value}`, true)} />
           <span className="dim-text">{color ? hexFromLinear(color) : '원본 색'}</span>
         </label>
-        <ChoiceChips label="불투명도" value={shownColor[3]} choices={ALPHA} format={percent} disabledWhy={lock}
-          onChange={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${percent(n)}`, true)} />
-        <ChoiceChips label="거칠기" value={saved?.roughness ?? info.roughness} choices={[[0, '매끈하게'], [0.5, '보통'], [1, '거칠게']]}
-          format={(n) => saved?.roughness === undefined ? `원래 값 ${percent(n)}` : percent(n)} disabledWhy={lock ?? unlitWhy}
-          onChange={(n) => change({ roughness: n }, `거칠기 ${percent(n)}`, true)} />
-        <ChoiceChips label="금속성" value={saved?.metalness ?? info.metalness} choices={[[0, '없음'], [0.5, '중간'], [1, '금속']]}
-          format={(n) => saved?.metalness === undefined ? `원래 값 ${percent(n)}` : percent(n)} disabledWhy={lock ?? unlitWhy}
-          onChange={(n) => change({ metalness: n }, `금속성 ${percent(n)}`, true)} />
+        <StepChips stacked label="불투명도" value={shownColor[3]} steps={ALPHA} format={percent} disabledWhy={lock}
+          onPick={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${percent(n)}`, true)} />
+        <StepChips stacked label="거칠기" value={saved?.roughness ?? info.roughness}
+          steps={[{ value: 0, text: '매끈하게' }, { value: 0.5, text: '보통' }, { value: 1, text: '거칠게' }]}
+          original={saved?.roughness === undefined} format={percent} disabledWhy={lock ?? unlitWhy}
+          onPick={(n) => change({ roughness: n }, `거칠기 ${percent(n)}`, true)} />
+        <StepChips stacked label="금속성" value={saved?.metalness ?? info.metalness}
+          steps={[{ value: 0, text: '없음' }, { value: 0.5, text: '중간' }, { value: 1, text: '금속' }]}
+          original={saved?.metalness === undefined} format={percent} disabledWhy={lock ?? unlitWhy}
+          onPick={(n) => change({ metalness: n }, `금속성 ${percent(n)}`, true)} />
         <div className="sc-actions">
           <button type="button" className="ed-btn-sm" disabled={!!lock || !saved} onClick={() => save('materials', withMaterial(doc, index, null), '가져온 재질 값으로')}>가져온 값으로</button>
           <span className="dim-text">{lock ?? (saved ? '' : '덮어쓴 값이 없습니다.')}</span>
@@ -592,10 +601,10 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             onBlur={(e) => { if (e.target.value !== doc.lighting.key.color) save('lighting', key({ color: e.target.value }), `조명 색 ${e.target.value}`); else setPending(null) }} />
           <span className="dim-text">{l.key.color}</span>
         </label>
-        <ChoiceChips label="주 조명 세기" value={l.key.intensity} choices={LIGHT} disabledWhy={lock}
-          onChange={(n) => save('lighting', key({ intensity: n }), `조명 세기 ${n}`)} />
-        <ChoiceChips label="전체 밝기" value={l.ambientIntensity} choices={LIGHT} disabledWhy={lock}
-          onChange={(n) => save('lighting', { ...doc.lighting, ambientIntensity: n }, `전체 밝기 ${n}`)} />
+        <StepChips stacked label="주 조명 세기" value={l.key.intensity} steps={LIGHT} disabledWhy={lock}
+          onPick={(n) => save('lighting', key({ intensity: n }), `조명 세기 ${n}`)} />
+        <StepChips stacked label="전체 밝기" value={l.ambientIntensity} steps={LIGHT} disabledWhy={lock}
+          onPick={(n) => save('lighting', { ...doc.lighting, ambientIntensity: n }, `전체 밝기 ${n}`)} />
         <p className="dim-text">조명은 장면에 고정되어, 방향을 바꿔도 같은 빛 아래에서 견줍니다.</p>
       </>
     }
@@ -623,8 +632,10 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
           <button type="button" className="ed-btn-sm" disabled={!!lock} onClick={() => zoomCamera(1.1)}>카메라 축소</button>
           <span className="dim-text">{shown.camera.projection.kind === 'orthographic' ? `세로 범위 ${rounded(shown.camera.projection.span)}` : `거리 ${rounded(shown.camera.projection.distance)}`}</span>
         </div>
-        {p.kind === 'perspective' && <ChoiceChips label="렌즈" value={p.fovDeg} choices={[[25, '좁게'], [45, '표준'], [75, '넓게']]} format={(n) => `${n}°`} disabledWhy={lock}
-          onChange={(n) => save('camera', { ...c, projection: { ...p, fovDeg: n } }, `시야각 ${n}°`)} />}
+        {p.kind === 'perspective' && <StepChips stacked label="렌즈" value={p.fovDeg}
+          steps={[{ value: 25, text: '좁게' }, { value: 45, text: '표준' }, { value: 75, text: '넓게' }]}
+          format={(n) => `${n}°`} disabledWhy={lock}
+          onPick={(n) => save('camera', { ...c, projection: { ...p, fovDeg: n } }, `시야각 ${n}°`)} />}
       </>
     }
     if (item === 'canvas') {
@@ -688,8 +699,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             }}>◆</DragHandle>
         </div>
       </div> : <p className="dim-text">기본 자세는 찍을 시각이 없습니다.</p>) : <>
-        <ChoiceChips label="컷 수" value={t.frames.length} choices={[[4, '4'], [6, '6'], [8, '8']]} format={(n) => `${n}개`} disabledWhy={lock}
-          onChange={(n) => save('takes', replaceTake({ ...t, frames: evenTimes(clips[t.clip.clipIndex]?.durationMs ?? 1, n).map((ms, i) =>
+        <StepChips stacked label="컷 수" value={t.frames.length} steps={[4, 6, 8].map((n) => ({ value: n, text: String(n) }))}
+          format={(n) => `${n}개`} disabledWhy={lock}
+          onPick={(n) => save('takes', replaceTake({ ...t, frames: evenTimes(clips[t.clip.clipIndex]?.durationMs ?? 1, n).map((ms, i) =>
             ({ takenAtMs: ms, durationMs: t.frames[i]?.durationMs ?? t.frames[0].durationMs })) }), `${t.id} 컷 ${n}개`)} />
         <div className="sc-time">
           <div className="sc-cut-list" role="group" aria-label="컷 고르기">

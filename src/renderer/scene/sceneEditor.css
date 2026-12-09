@@ -91,12 +91,9 @@
 .sc-drag-vec .sc-drag-field input[type='range'] { grid-row: 2; grid-column: 1 / -1; margin: 0; }
 .sc-drag-vec .sc-drag-field output { grid-row: 1; grid-column: 2; min-width: 0; font-size: 11px; }
 
-.sc-choices { display: grid; gap: 3px; font-size: 12px; }
-.sc-choices > div { display: flex; flex-wrap: wrap; gap: 4px; }
-.sc-choices button[aria-pressed="true"] { color: #fff; background: #404040; font-weight: 700; }
 .sc-size-choices { display: grid; gap: 3px; }
-.sc-size-choices .sc-choices > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.sc-size-choices .sc-choices button { padding-inline: 4px; }
+.sc-size-choices .step-chips-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sc-size-choices .step-chips-options button { padding-inline: 4px; }
 .sc-size-choices details { font-size: 11px; color: #a3a3a3; }
 .sc-size-choices summary { width: fit-content; cursor: pointer; }
 .sc-size-choices .sc-field { grid-template-columns: auto minmax(0, 1fr) auto; }

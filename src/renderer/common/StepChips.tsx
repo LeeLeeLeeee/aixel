@@ -6,18 +6,26 @@ export interface Step<T> {
 }
 
 /**
- * M15c. A value picked from a few named steps (원칙 2), or from common values with a small 「직접 적기」 after them
- * (원칙 4). The step in use is named in words after the chips; a value off the steps reads as itself there. The typed
- * box takes the button's place at the same size, so nothing moves when it opens.
+ * Named presets with an optional 「직접 적기」 field. Only an exact match selects a chip.
+ * The typed box takes the button's place at the same size, so nothing moves when it opens.
  */
-export function StepChips<T extends string | number>({ label, steps, value, onPick, disabled, now, typed }: {
+export function StepChips<T extends string | number>({
+  label, steps, value, onPick, disabled, disabledWhy, now, format, original, stacked, pickCurrent, typed
+}: {
   label: string
-  steps: Step<T>[]
+  steps: readonly Step<T>[]
   value: T
   onPick: (value: T) => void
   disabled?: boolean
+  disabledWhy?: string | null
   /** The words after the chips; by default the step's text, or the value when it is off the steps. */
   now?: string
+  format?: (value: T) => string
+  /** The value comes from the source asset. Name it 「원래 값」 when it has no matching chip. */
+  original?: boolean
+  /** Put the label and readout above the chips. */
+  stacked?: boolean
+  pickCurrent?: boolean
   /**
    * 「직접 적기」 for a whole number (or a decimal with `step` below 1) within min–max; with `open`, above min (not equal).
    * Keep these the same as what saving takes, so a value the plan already holds can be typed back.
@@ -28,8 +36,10 @@ export function StepChips<T extends string | number>({ label, steps, value, onPi
   const [why, setWhy] = useState<string | null>(null)
   /** Set by Escape before the box goes, so the blur that may follow saves nothing. */
   const cancelled = useRef(false)
-  const on = steps.find((s) => s.value === value)
-  const shown = why ?? now ?? (on ? on.text : `${String(value)}${typed?.unit ?? ''}`)
+  const current = steps.find((step) => step.value === value)
+  const readout = now ?? current?.text ?? (format ? format(value) : `${String(value)}${typed?.unit ?? ''}`)
+  const shown = why ?? (original && !current ? `원래 값 ${readout}` : readout)
+  const locked = disabled || !!disabledWhy
   const commit = (text: string): void => {
     setTyping(null)
     if (cancelled.current) {
@@ -48,15 +58,18 @@ export function StepChips<T extends string | number>({ label, steps, value, onPi
     setWhy(null)
     typed.onTyped(n)
   }
-  return (
-    <div className="step-chips" role="group" aria-label={label}>
-      <span className="step-chips-label">{label}</span>
+  const options = (
+    <>
       {steps.map((s, i) => (
-        <button key={i} type="button" className="pill pill-sm" aria-pressed={s.value === value} disabled={disabled}
-          onClick={() => { setWhy(null); onPick(s.value) }}>{s.text}</button>
+        <button key={i} type="button" className={stacked ? 'ed-btn-sm' : 'pill pill-sm'} aria-pressed={s.value === value}
+          disabled={locked} title={disabledWhy ?? undefined} onClick={() => {
+            setWhy(null)
+            if (pickCurrent || s.value !== value) onPick(s.value)
+          }}>{s.text}</button>
       ))}
       {typed ? typing === null ? (
-        <button type="button" className="step-chips-type" disabled={disabled} onClick={() => setTyping('')}>직접 적기</button>
+        <button type="button" className="step-chips-type" disabled={locked} title={disabledWhy ?? undefined}
+          onClick={() => setTyping('')}>직접 적기</button>
       ) : (
         <input className="step-chips-type" aria-label={`${label} 직접 적기`} autoFocus inputMode="decimal" value={typing}
           onChange={(e) => setTyping(e.target.value)} onBlur={(e) => commit(e.target.value)}
@@ -69,7 +82,16 @@ export function StepChips<T extends string | number>({ label, steps, value, onPi
             }
           }} />
       ) : null}
-      <span className={why ? 'step-chips-now hint-warn' : 'step-chips-now'} aria-live="polite">{shown}</span>
+    </>
+  )
+  const status = <span className={why ? 'step-chips-now hint-warn' : 'step-chips-now'} aria-live="polite">
+    {stacked ? `· ${shown}` : shown}
+  </span>
+  return (
+    <div className={stacked ? 'step-chips step-chips-stacked' : 'step-chips'} role="group" aria-label={label}>
+      <span className="step-chips-label">{label}{stacked && <> {status}</>}</span>
+      {stacked ? <div className="step-chips-options">{options}</div> : options}
+      {!stacked && status}
     </div>
   )
 }

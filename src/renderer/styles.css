@@ -369,7 +369,6 @@ h1 {
   border-color: #262626;
   cursor: default;
 }
-/* M15c: named steps and common values (StepChips). The step in use is named in words after the chips. */
 .step-chips {
   display: flex;
   flex-wrap: wrap;
@@ -409,6 +408,14 @@ input.step-chips-type {
   font-size: 12px;
   color: #d4d4d4;
 }
+.step-chips-stacked {
+  display: grid;
+  gap: 3px;
+}
+.step-chips-stacked .step-chips-label { color: inherit; }
+.step-chips-stacked .step-chips-now { color: #a3a3a3; }
+.step-chips-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.step-chips-stacked button[aria-pressed='true'] { color: #fff; background: #404040; font-weight: 700; }
 .pill-row {
   display: flex;
   flex-wrap: wrap;

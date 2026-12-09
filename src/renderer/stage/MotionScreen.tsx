@@ -142,7 +142,7 @@ function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number 
         <label>새 동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
         <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
         <div className="motion-actions">
-          <StepChips label="컷 수" value={request.frameCount} steps={[4, 6, 8, 12].map((n) => ({ value: n, text: `${n}컷` }))}
+          <StepChips pickCurrent label="컷 수" value={request.frameCount} steps={[4, 6, 8, 12].map((n) => ({ value: n, text: `${n}컷` }))}
             onPick={(frameCount) => setRequest({ ...request, frameCount, pictureSetDirection: undefined })} now={`${request.frameCount}컷`}
             typed={{ min: 1, max: 24, unit: '컷', onTyped: (frameCount) => setRequest({ ...request, frameCount, pictureSetDirection: undefined }) }} />
           <label className="check-line"><input type="checkbox" checked={request.loop} onChange={(e) => setRequest({ ...request, loop: e.target.checked, pictureSetDirection: undefined })} /> 반복 재생</label>
@@ -800,7 +800,7 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   }
   return (
     <div className="motion-hold" role="group" aria-label="컷 옮기기">
-      <StepChips label="맞출 컷" value={index} steps={rows.map((_, i) => ({ value: i, text: `컷 ${i + 1}` }))} onPick={(i) => { setCut(i); setWhy('') }}
+      <StepChips pickCurrent label="맞출 컷" value={index} steps={rows.map((_, i) => ({ value: i, text: `컷 ${i + 1}` }))} onPick={(i) => { setCut(i); setWhy('') }}
         now={`컷 ${index + 1} · ${holdText(row)}`} />
       <canvas ref={canvas} className="motion-hold-pad" tabIndex={0} width={(picture?.width ?? 1) * zoom} height={(picture?.height ?? 1) * zoom}
         data-zoom={zoom} data-first={first} data-last={last} data-floor={shape?.floor ?? ''} aria-label={`컷 ${index + 1} 옮기기 그림`}
