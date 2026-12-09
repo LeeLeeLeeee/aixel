@@ -1398,3 +1398,14 @@
   color: #8f8f8f;
   font-size: 11px;
 }
+.ed-region-col {
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px;
+}
+.ed-region-col .ed-region-btn {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+}

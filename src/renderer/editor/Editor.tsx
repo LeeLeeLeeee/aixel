@@ -378,7 +378,7 @@ export function Editor({
   }
   const fillArea = (): void => {
     if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다', (n) => `영역의 ${n}칸을 ${paintColor}로 채웠습니다`)
+    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다', (n) => `영역의 ${n}칸을 ${paintColor} 색으로 채웠습니다`)
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {

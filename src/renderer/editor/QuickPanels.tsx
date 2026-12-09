@@ -86,12 +86,14 @@ export interface RegionAction {
   run: () => void
 }
 
-const BAR_H = 30
+const ROW_H = 30
+const COL_W = 150
 const GAP = 6
 
 /**
- * M13a. The row of area actions next to the selection, in picture coordinates. It goes above or below the area,
- * whichever covers fewer painted cells (outside the picture covers none).
+ * M13a. The area actions next to the selection, in picture pixels. It tries the right side and the left side (as a
+ * column), then below and above (as a row), and takes the place that covers the fewest painted cells; past the
+ * picture's edge it covers none.
  */
 export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   sel: Rect
@@ -103,29 +105,49 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   actions: RegionAction[]
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
-  const [barW, setBarW] = useState(560)
-  useLayoutEffect(() => {
-    if (box.current && box.current.offsetWidth !== barW) setBarW(box.current.offsetWidth)
-  })
+  const [rowW, setRowW] = useState(740)
+  const colH = actions.length * 26 + 8
   const artW = width * zoom
   const selLeft = (flip ? width - sel.x - sel.width : sel.x) * zoom
-  const left = Math.max(Math.min(0, artW - barW), Math.min(selLeft, Math.max(0, artW - barW)))
-  const above = sel.y * zoom - BAR_H - GAP
-  const below = (sel.y + sel.height) * zoom + GAP
-  const covered = (top: number): number => {
+  const selTop = sel.y * zoom
+  const selRight = selLeft + sel.width * zoom
+  const selBottom = selTop + sel.height * zoom
+  const rowLeft = Math.max(Math.min(0, artW - rowW), Math.min(selLeft, Math.max(0, artW - rowW)))
+  const covered = (left: number, top: number, w: number, h: number): number => {
     let n = 0
     const y0 = Math.max(0, Math.floor(top / zoom))
-    const y1 = Math.min(height, Math.ceil((top + BAR_H) / zoom))
+    const y1 = Math.min(height, Math.ceil((top + h) / zoom))
     const x0 = Math.max(0, Math.floor(left / zoom))
-    const x1 = Math.min(width, Math.ceil((left + barW) / zoom))
+    const x1 = Math.min(width, Math.ceil((left + w) / zoom))
     for (let y = y0; y < y1; y++) {
       for (let sx = x0; sx < x1; sx++) if (cells[y * width + (flip ? width - 1 - sx : sx)]) n++
     }
     return n
   }
-  const top = covered(below) < covered(above) ? below : above
+  const places = [
+    { col: true, left: selRight + GAP, top: selTop },
+    { col: false, left: rowLeft, top: selBottom + GAP },
+    { col: false, left: rowLeft, top: selTop - ROW_H - GAP },
+    { col: true, left: selLeft - COL_W - GAP, top: selTop }
+  ]
+    // The left side and the top past the picture are cut off by the scroll box, so those places must stay inside.
+    .filter((p) => p.left >= 0 && p.top >= 0)
+  const best = (places.length > 0 ? places : [{ col: true, left: selRight + GAP, top: selTop }])
+    .map((p) => ({ ...p, n: covered(p.left, p.top, p.col ? COL_W : rowW, p.col ? colH : ROW_H) }))
+    .reduce((a, b) => (b.n < a.n ? b : a))
+  useLayoutEffect(() => {
+    if (!best.col && box.current && box.current.offsetWidth !== rowW) setRowW(box.current.offsetWidth)
+  })
   return (
-    <div ref={box} role="toolbar" aria-label="고른 영역" className="ed-region" style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
+    <div
+      ref={box}
+      role="toolbar"
+      aria-label="고른 영역"
+      aria-orientation={best.col ? 'vertical' : 'horizontal'}
+      className={best.col ? 'ed-region ed-region-col' : 'ed-region'}
+      style={{ left: best.left, top: best.top, width: best.col ? COL_W : undefined }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       {actions.map((a) => (
         <button key={a.id} type="button" className="ed-region-btn" disabled={a.why !== null} title={a.why ?? `${a.label} (${a.keys})`} onClick={a.run}>
           {a.label}
