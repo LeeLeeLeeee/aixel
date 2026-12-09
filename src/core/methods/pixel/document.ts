@@ -23,6 +23,8 @@ export const PIXEL_MANNEQUIN_SCHEMA_VERSION = 4
 export const PIXEL_BODY_PLAN_SCHEMA_VERSION = 5
 /** Layer slots retained when a reference is moved must not be discarded by an older app. */
 export const PIXEL_LAYER_ORDER_SCHEMA_VERSION = 6
+/** Older apps must not open a cut's reference as a reference for the whole document. */
+const PIXEL_REFERENCE_FRAME_SCHEMA_VERSION = 7
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -65,6 +67,8 @@ export interface ReferenceLayer extends LayerBase {
   kind: 'reference'
   /** A reference explicitly added by the person; stage-provided references have no source. */
   source?: 'user'
+  /** An omitted ID makes the reference available in every cut. A deleted cut's ID can be restored by undo. */
+  frameId?: string
   image: BlobRef
   x: number
   y: number
@@ -268,7 +272,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -299,7 +303,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -314,7 +318,8 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: layers.some((l) => l.orderOffset) ? PIXEL_LAYER_ORDER_SCHEMA_VERSION
+    schemaVersion: layers.some((l) => l.kind === 'reference' && l.frameId !== undefined) ? PIXEL_REFERENCE_FRAME_SCHEMA_VERSION
+      : layers.some((l) => l.orderOffset) ? PIXEL_LAYER_ORDER_SCHEMA_VERSION
       : layers.some((l) => l.kind === 'rig-part' && l.mannequin && !FORMAT4_PLANS.includes(l.mannequin.template)) ? PIXEL_BODY_PLAN_SCHEMA_VERSION
       : layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
@@ -370,6 +375,7 @@ export function hasSchema3Fields(doc: PixelDocument): boolean {
   if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
     if (layer.orderOffset !== undefined) return true
+    if (layer.kind === 'reference') return layer.frameId !== undefined
     if (layer.kind !== 'rig-part') return false
     if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
@@ -426,7 +432,11 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
       return { ...base, kind: 'fx', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }
     case 'reference':
       if (raw.source !== undefined && raw.source !== 'user') throw new Error(`${what}: 모르는 밑바탕 출처 ${String(raw.source)}`)
-      return { ...base, kind: 'reference', image: blob(raw.image, `${what}.image`), x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`), ...(raw.source === 'user' ? { source: 'user' as const } : {}) }
+      return {
+        ...base, kind: 'reference', image: blob(raw.image, `${what}.image`), x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`),
+        ...(raw.source === 'user' ? { source: 'user' as const } : {}),
+        ...(raw.frameId === undefined ? {} : { frameId: asString(raw.frameId, `${what}.frameId`) })
+      }
     case 'rig-part':
       return parseRigLayer(raw, base, what, frameIds)
     default:

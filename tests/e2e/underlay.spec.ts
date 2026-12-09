@@ -8,6 +8,7 @@ import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -16,6 +17,107 @@ import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
 const DARK = '#14121a'
 const RED = '#c0602e'
 const GREEN = '#8ea26a'
+
+test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수 있다', async () => {
+  test.setTimeout(150_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-underlay-cut-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const image = blankImage(24, 16)
+    for (let x = 4; x < 12; x++) setPixel(image, x, 8, DARK)
+    setPixel(image, 12, 8, RED)
+    const input = join(temp, 'source.png')
+    await writeFile(input, encodePng(image))
+    const { assetId } = await importPicture(lib, input, { name: '두 컷 시험' })
+    const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const original = await touch.readDraft()
+    const copy = duplicateFrame(original.document, 'f1')
+    await touch.applyEdit({ author: 'human', reason: '컷 복제', baseHash: documentHash(original.document), changes: copy.changes })
+
+    const bin = join(temp, 'bin')
+    const plan = join(temp, 'plan.json')
+    await mkdir(bin)
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
+    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
+    await chmod(join(bin, 'codex'), 0o755)
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const preview = (cut: number) => page.locator(`canvas[aria-label="1배 미리보기 · 컷 ${cut}"]`)
+    const at = async (x: number, y: number): Promise<[number, number]> => {
+      const box = await page.locator('.ed-hit').boundingBox()
+      if (!box) throw new Error('편집 칸이 보이지 않습니다')
+      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      return [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+    }
+    const bodyCells = async (frameId: string) => {
+      const { document: doc } = await touch.readDraft()
+      const body = doc.layers.find((layer) => layer.id === 'body')
+      if (!body) throw new Error('몸 레이어가 없습니다')
+      return (await layerGrid(doc, { blobs: touch.asset.blobs }, body, frameId)).cells.slice(8 * 24 + 4, 8 * 24 + 6)
+    }
+    await button('두 컷 시험').click()
+    await button('직접 고치기').click()
+    await button('다음 컷').click()
+    await expect(preview(2)).toBeVisible()
+    await button(RED).click()
+    await page.mouse.click(...await at(4, 8))
+    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, DARK])
+    await button('사각형 선택').click()
+    await page.mouse.move(...await at(5, 8))
+    await page.mouse.down()
+    await page.mouse.move(...await at(6, 9))
+    await page.mouse.up()
+    await button('AI에게 다시 요청').click()
+    const dialog = page.getByRole('dialog', { name: 'AI에게 다시 요청' })
+    await expect(dialog.getByLabel('범위').locator('option:checked')).toHaveText('고른 곳만')
+    await dialog.getByLabel('고칠 이유').fill('컷 2에서 고른 칸을 붉게')
+    await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await dialog.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await button('단계 화면에서 확인').click()
+    const accept = button('밑바탕으로 받기')
+    await expect(accept).toBeVisible({ timeout: 40_000 })
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    await button('직접 고치기').click()
+    await expect(preview(2)).toBeVisible()
+    const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
+    await expect(highlight).toBeVisible()
+    const shots = process.env.AIXEL_E2E_SHOTS
+    if (shots) await page.screenshot({ path: join(shots, 'reopened-cut2.png'), scale: 'css' })
+
+    await button('앞 컷').click()
+    await expect(preview(1)).toBeVisible()
+    await expect(highlight).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^밑바탕 보기/ })).toBeDisabled()
+    await expect(page.getByText('컷 2의 밑바탕입니다', { exact: true })).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 'other-cut1.png'), scale: 'css' })
+    await button('연필').click()
+    await button(RED).click()
+    await page.keyboard.down('u')
+    await page.mouse.click(...await at(4, 8))
+    await page.keyboard.up('u')
+    await expect(page.locator('.ed-msg')).toContainText('컷 2의 밑바탕입니다')
+    await expect(button('밑바탕 색 (U)')).toHaveAttribute('aria-pressed', 'false')
+
+    await button('다음 컷').click()
+    await expect(preview(2)).toBeVisible()
+    await button(DARK).click()
+    await page.keyboard.down('u')
+    await page.mouse.click(...await at(5, 8))
+    await page.keyboard.up('u')
+    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, RED])
+    expect(await bodyCells('f1')).toEqual([DARK, DARK])
+    expect((await touch.readDraft()).document.layers.find((layer) => layer.kind === 'reference')).toMatchObject({ frameId: copy.frameId })
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
 
 test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 칠한다', async () => {
   test.setTimeout(150_000)

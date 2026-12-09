@@ -20,6 +20,8 @@ export interface EditorLayer {
   lockedWhy: string | null
   /** Why this reference cannot be deleted, or null when it can. */
   referenceDeleteWhy: string | null
+  /** Present for a reference that belongs to one cut. */
+  referenceFrameId?: string
   /** Canvas-sized `#rrggbb` or null cells, row-major, for the frame shown. */
   cells: (string | null)[]
   dither?: number[]

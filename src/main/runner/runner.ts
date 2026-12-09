@@ -1249,9 +1249,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         const source = selection ? '고른 곳만 다시'
           : view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
         const ctx = { blobs: asset.blobs }
-        const png = encodePng(await renderFrame(aiDraft.document, ctx, selection?.frameId ?? aiDraft.document.frames[0].id, PREVIEW_KINDS, true))
+        const frameId = selection?.frameId ?? aiDraft.document.frames[0].id
+        const png = encodePng(await renderFrame(aiDraft.document, ctx, frameId, PREVIEW_KINDS, true))
         await opts.bridge.withStageAcceptance(prepared, view.runId, () => takeUnderlay({
-          stage: new StageStore<PixelDocument>(asset, view.target.stageId), ctx, png, draftHash: request.draftHash,
+          stage: new StageStore<PixelDocument>(asset, view.target.stageId), ctx, png, frameId, draftHash: request.draftHash,
           source: `${source} · ${view.number}번`, runId: view.runId, guard
         }), guard)
         return await decide(l, 'accepted', `실행 ${view.number}의 그림을 밑바탕으로 받았습니다`)

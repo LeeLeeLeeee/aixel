@@ -136,7 +136,12 @@ export class EditorSession {
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
       await stage.createDraft(latest.document, 'human')
     }
-    return new EditorSession(lib.root, asset, stage)
+    const session = new EditorSession(lib.root, asset, stage)
+    const doc = await session.document()
+    const underlay = doc.layers.findLast((layer) =>
+      layer.kind === 'reference' && layer.visible && doc.frames.some(({ id }) => id === layer.frameId))
+    if (underlay?.kind === 'reference') session.selected = underlay.frameId ?? null
+    return session
   }
 
   private get ctx(): MethodContext {
@@ -179,7 +184,12 @@ export class EditorSession {
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
-      layers.push({ id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible, lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells, dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined })
+      layers.push({
+        id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
+        lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
+        ...(layer.kind === 'reference' && layer.frameId !== undefined && { referenceFrameId: layer.frameId }),
+        dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined
+      })
     }
     const history: EditorHistoryRow[] = []
     for (const id of draft.history.done.slice(-HISTORY_ROWS).reverse()) {
