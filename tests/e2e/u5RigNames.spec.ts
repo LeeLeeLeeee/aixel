@@ -159,7 +159,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await expect(page.locator('.ed-joint-name')).toHaveText('목')
       await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
-      await button('단계 화면에서 확인').click()
+      await button('단계 화면으로').click()
 
       // 2. 부위 검사 결과는 부위 이름으로.
       await page.getByRole('button', { name: /06 부위/ }).first().click()
@@ -184,7 +184,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       }
       await expect.soft(page.locator('.ed-rig-handle-anchor')).toHaveAttribute('aria-label', '왼 앞다리 위 붙는 점 끌기')
       await shot(page, 'u5-3-part-facts')
-      await button('단계 화면에서 확인').click()
+      await button('단계 화면으로').click()
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
 
       // 4. 몸 틀 편집기: 부위 ID 없이 부위 이름, 팔다리 사슬은 「두 마디」.

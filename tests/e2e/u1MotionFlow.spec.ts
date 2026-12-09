@@ -103,8 +103,8 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       await expect(page.locator('.ed-cut-chip')).toContainText('130ms')
       await shot(page, '1-editor-cut3')
 
-      // 2: 「단계 화면에서 확인」 goes back to the motion; the path's 「라이브러리」 goes to the library.
-      await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+      // 2: 「단계 화면으로」 goes back to the motion; the path's 「라이브러리」 goes to the library.
+      await page.getByRole('button', { name: '단계 화면으로' }).click()
       await expect(page.getByRole('heading', { name: /걷기/ }).first()).toBeVisible()
       await expect(page.getByRole('button', { name: '컷 3 보기' })).toBeVisible()
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
@@ -205,7 +205,7 @@ test('U1: 동작 고르기의 체크 상자는 제 글자 앞에, 「이 캐릭�
       // The box is on its words' line, just before them.
       const place = await picker.getByRole('checkbox', { name: '자동 정리 안 함' }).evaluate((input) => {
         const label = input.closest('label')!
-        const text = [...label.childNodes].find((node) => node.nodeType === 3 && node.textContent!.trim())!
+        const text = Array.from(label.childNodes).find((node) => node.nodeType === 3 && node.textContent!.trim())!
         const range = input.ownerDocument.createRange()
         range.selectNodeContents(text)
         const t = range.getBoundingClientRect()

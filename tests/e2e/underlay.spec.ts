@@ -78,7 +78,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
     await dialog.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(dialog).toHaveCount(0)
-    await button('단계 화면에서 확인').click()
+    await button('단계 화면으로').click()
     const accept = button('밑바탕으로 받기')
     await expect(accept).toBeVisible({ timeout: 40_000 })
     await accept.click()
