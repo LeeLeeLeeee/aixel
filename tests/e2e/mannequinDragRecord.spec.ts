@@ -1,0 +1,274 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { Matrix4, Vector3 } from 'three'
+import { openAsset } from '../../src/core/asset'
+import { createLibrary, type Library } from '../../src/core/library'
+import { addLibraryMotion, openLibraryDoc } from '../../src/core/mannequinLibrary'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createCharacter, openStage } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { motionPose } from '../../src/shared/bodyMotion'
+import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { editWords } from '../../src/shared/mannequinHandles'
+import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
+import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
+
+// M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the words under the view,
+// and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
+// AIXEL_SNAPSHOT_WRITE=1 writes the record again.
+// Review A-1: the two editors build a drag on different values. The 모형 editor builds on the fit it shows now (its
+// preview, once the drag has moved); the 동작 editor on the pose taken when the drag began, which for a motion with
+// rootYCells is the root height already turned from cells into 키 units. Two steps hold what that gives today:
+// model-ring-outside-edit (an edit saved from outside while the ring is held is put back by the drag's save) and the
+// motion steps' root.y (each drag saves the turned height, so it shrinks). Both are recorded as they are, not as wanted.
+
+const RECORD = resolve('tests/e2e/mannequinDragRecord.json')
+const ORBIT = { azimuth: 315, elevation: 15 }
+
+type Step = Record<string, unknown>
+type Record_ = { [step: string]: Step }
+
+function figure(): Buffer {
+  const image = blankImage(64, 64)
+  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, x === 26 ? '#14121a' : '#c0602e')
+  return encodePng(image)
+}
+
+async function withModelStage(lib: Library): Promise<string> {
+  const { asset } = await createCharacter(lib.root, { name: '모형 시험', request: '모형 시험', gameId: null, partRig: 'biped', mannequin: true })
+  const png = figure()
+  const store = new StageStore<PixelDocument>(asset, '04-touch')
+  await store.createDraft(pixelDocument(64, 64, ['#14121a', '#c0602e'], await asset.blobs.put(png, 'png')), 'human', { inputs: [], startedFrom: null })
+  await store.commitVersion('human')
+  await openStage({ root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+  return asset.meta.assetId
+}
+
+async function savedFit(lib: Library, assetId: string): Promise<MannequinFit> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  return mannequinLayer((await store.readDraft()).document)!.layer.mannequin
+}
+
+async function setRest(lib: Library, assetId: string, key: string, value: number): Promise<void> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  const doc = (await store.readDraft()).document
+  const fit = mannequinLayer(doc)!.layer.mannequin
+  const edits = [{ path: ['rest', key] as ['rest', string], before: fit.rest[key] ?? null, after: value }]
+  await store.applyEdit({ author: 'human', reason: editWords(fit, edits), baseHash: documentHash(doc), changes: mannequinChanges(doc, edits) })
+}
+
+async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
+  const box = await page.locator('.sc-live').boundingBox()
+  if (!box) throw new Error('3D 보기가 없습니다')
+  const { r, u } = cameraFor(ORBIT)
+  const q = p.clone().sub(new Vector3(0, 0.5, 0))
+  const half = 0.8
+  return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
+}
+
+/** The canvas's size and a hash of its pixels. */
+async function canvasPrint(page: Page, label: RegExp): Promise<string> {
+  return page.getByLabel(label).evaluate((canvas: HTMLCanvasElement) => {
+    const data = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? new Uint8ClampedArray()
+    let h = 2166136261
+    for (let i = 0; i < data.length; i++) h = Math.imul(h ^ data[i], 16777619) >>> 0
+    return `${canvas.width}x${canvas.height}:${h.toString(16)}`
+  })
+}
+
+/** Presses a ring at its point whose tangent shows longest, pulls `px` along it in `steps`, and lets go. */
+async function ringDrag(page: Page, frame: Matrix4, px: number, steps: number, held?: () => Promise<void>): Promise<void> {
+  const onRing = (t: number): Vector3 => new Vector3(Math.cos((t * Math.PI) / 180) * 0.16, Math.sin((t * Math.PI) / 180) * 0.16, 0).applyMatrix4(frame)
+  let best = 0
+  let bestLen = -1
+  for (let t = 0; t < 360; t += 15) {
+    const a = await screenOf(page, onRing(t))
+    const b = await screenOf(page, onRing(t + 5))
+    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    if (len > bestLen) [best, bestLen] = [t, len]
+  }
+  const a = await screenOf(page, onRing(best))
+  const b = await screenOf(page, onRing(best + 5))
+  const dir = { x: (b.x - a.x) / bestLen, y: (b.y - a.y) / bestLen }
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.move(a.x + 1, a.y)
+  await page.mouse.down()
+  if (held) {
+    await page.mouse.move(a.x + dir.x * 4, a.y + dir.y * 4, { steps: 2 })
+    await held()
+  }
+  await page.mouse.move(a.x + dir.x * px, a.y + dir.y * px, { steps })
+  await page.mouse.up()
+}
+
+/** Presses the handle at a model point and drags it by a screen offset. */
+async function pointDrag(page: Page, at: Vector3, dx: number, dy: number, steps: number): Promise<void> {
+  const from = await screenOf(page, at)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.move(from.x + 1, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + dx, from.y + dy, { steps })
+  await page.mouse.up()
+}
+
+test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-m23a-pin-'))
+  const write = !!process.env.AIXEL_SNAPSHOT_WRITE
+  const saved = write ? null : JSON.parse(await readFile(RECORD, 'utf8')) as Record_
+  const record: Record_ = {}
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), 'M23 A 시험')
+    const assetId = await withModelStage(lib)
+    await setRest(lib, assetId, 'arm_l_up.spread', 60)
+    // A motion that keeps its root height in picture cells: cut 1 holds root.y 1.5 cells and a bent knee.
+    const motion: MotionDoc = {
+      kind: 'motion', name: '고정 시험 동작', template: 'humanoid', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '1', ms: 100 }, { id: 'c2', label: '2', ms: 100 }],
+      keys: { c1: { pose: { 'root.y': 1.5, 'leg_l_lo.bend': 30 }, ease: 'linear' } },
+      loop: false, rootYCells: true, travel: 0, hit: null
+    }
+    const { id: motionId } = await addLibraryMotion(lib, 'pin', motion, false)
+
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const step = async (name: string, read: () => Promise<Step>): Promise<void> => {
+        if (name in record) throw new Error(`step ${name} twice`)
+        if (!saved) {
+          await page.waitForTimeout(1500)
+          record[name] = await read()
+          return
+        }
+        const want = saved[name]
+        if (!want) throw new Error(`no record for ${name}`)
+        await expect.poll(read, { message: name, timeout: 10_000 }).toEqual(want)
+        record[name] = want
+      }
+
+      // ── 모형 editor ──
+      await button('모형 시험').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('모형 맞추기').click()
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      const modelRead = async (): Promise<Step> => {
+        const fit = await savedFit(lib, assetId)
+        return {
+          rest: fit.rest, joints: fit.joints,
+          problem: await page.locator('.mq-problem').innerText(),
+          label: await page.locator('.sc-view-label').innerText(),
+          ring: await page.locator('.mq-ring-label').allInnerTexts(),
+          one: await canvasPrint(page, /^손질 그림과 모형 1배$/),
+          zoomed: await canvasPrint(page, /^손질 그림과 모형 [2-9]배$/)
+        }
+      }
+      await step('model-open', modelRead)
+      const model = async () => {
+        const fit = await savedFit(lib, assetId)
+        return { fit, posed: posedModel(fit) }
+      }
+      const part = (label: string) => page.locator('.mq-part', { hasText: label }).click()
+
+      // Ring past its end (왼 정강이 굽히기 0–150°).
+      await part('왼 정강이')
+      let { fit, posed } = await model()
+      await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 400, 12)
+      await step('model-ring-end', modelRead)
+      // A short ring pull.
+      ;({ fit, posed } = await model())
+      await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 30, 5)
+      await step('model-ring-short', modelRead)
+      // Review A-1: an edit saved from outside (왼 정강이 굽히기 70°) while the 왼 위팔 ring is held.
+      await part('왼 위팔')
+      await button('옆으로 벌리기').click()
+      ;({ fit, posed } = await model())
+      await ringDrag(page, angleFrame(fit, posed, fit.rest, 'arm_l_up', 'spread'), 40, 6, async () => {
+        await setRest(lib, assetId, 'leg_l_lo.bend', 70)
+        await expect(page.locator('.mq-history')).toContainText('왼 정강이 굽히기 70°')
+      })
+      await step('model-ring-outside-edit', modelRead)
+      // 관절 옮기기 past ±0.15.
+      await part('왼 정강이')
+      await button('옮기기').click()
+      ;({ fit, posed } = await model())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(posed.world.get('leg_l_lo')!), 160, 10, 8)
+      await step('model-joint-end', modelRead)
+      // 자세 옮기기 past the part's range.
+      await part('왼 위팔')
+      await button('자세 옮기기').click()
+      ;({ fit, posed } = await model())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(posed.world.get('arm_l_up')!), 140, 30, 8)
+      await step('model-nudge-end', modelRead)
+      // 몸 옮기기 past ±2.
+      await part('몸 전체')
+      await button('옮기기').click()
+      ;({ fit, posed } = await model())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 400, -60, 10)
+      await step('model-root-end', modelRead)
+      ;({ fit, posed } = await model())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), -40, 0, 4)
+      await step('model-root-short', modelRead)
+
+      // ── 모형 동작 editor ──
+      await button('단계 화면으로').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await button('라이브러리').click()
+      await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
+      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
+      const motionRead = async (): Promise<Step> => {
+        const doc = (await openLibraryDoc(lib, 'motion', motionId)).document as MotionDoc
+        return {
+          keys: doc.keys,
+          problem: await page.locator('.mq-problem').innerText(),
+          label: await page.locator('.sc-view-label').innerText(),
+          ring: await page.locator('.mq-ring-label').allInnerTexts(),
+          one: await canvasPrint(page, /^가이드 1배$/),
+          zoomed: await canvasPrint(page, /^가이드 [2-9]배$/)
+        }
+      }
+      await step('motion-open', motionRead)
+      const shownModel = async () => {
+        const doc = (await openLibraryDoc(lib, 'motion', motionId)).document as MotionDoc
+        const base = previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: DIRECTION_AZIMUTH.e ?? 270, elevation: 0 })
+        const pose = motionPose(base, doc, 0)
+        const fit = { ...base, rest: pose }
+        return { fit, posed: posedModel(base, pose, 'floor') }
+      }
+      await part('왼 정강이')
+      ;({ fit, posed } = await shownModel())
+      await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
+      await step('motion-ring', motionRead)
+      ;({ fit, posed } = await shownModel())
+      await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 400, 12)
+      await step('motion-ring-end', motionRead)
+      await part('왼 위팔')
+      await button('옮기기').click()
+      ;({ fit, posed } = await shownModel())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(posed.world.get('arm_l_up')!), 120, 40, 8)
+      await step('motion-part-end', motionRead)
+      await part('몸 전체')
+      await button('옮기기').click()
+      ;({ fit, posed } = await shownModel())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 60, -20, 8)
+      await step('motion-root', motionRead)
+      ;({ fit, posed } = await shownModel())
+      await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 400, -80, 10)
+      await step('motion-root-end', motionRead)
+    } finally {
+      await app.close()
+    }
+    if (write) await writeFile(RECORD, `${JSON.stringify(record, null, 2)}\n`)
+    else expect(Object.keys(record)).toEqual(Object.keys(saved ?? {}))
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
