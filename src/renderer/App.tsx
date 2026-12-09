@@ -13,6 +13,7 @@ import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type OpenTarget } from './library/Library'
+import { allPictures, type DesignSelection } from './library/InputFields'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
@@ -26,7 +27,7 @@ const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAG
 const METHOD_EDITORS: MethodEditorRegistry = new Map([['paint', PaintEditor], ['3d', SceneEditor]])
 
 type Screen =
-  | { kind: 'library' }
+  | { kind: 'library'; fromRender?: { root: string; design: DesignSelection } }
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus }
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
@@ -150,12 +151,21 @@ function Screens(): React.JSX.Element {
         onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
         onStage={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null })}
+        onCreateFromRender={({ version, set, cut }) => setScreen({
+          kind: 'library',
+          fromRender: {
+            root: library.root,
+            design: { set, choice: { slot: 'design', assetId: version.assetId, name: nameOf(version.assetId), version, pick: allPictures(set, cut) } }
+          }
+        })}
         onEditor={(stageId, method, note) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}) })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
       />
     )
   }
+  const fromRender = screen.kind === 'library' ? screen.fromRender : undefined
   return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
+    initialDesign={fromRender?.root === library?.root ? fromRender?.design : undefined}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload} />
 }

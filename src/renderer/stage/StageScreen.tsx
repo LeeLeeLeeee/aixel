@@ -17,7 +17,8 @@ import {
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
-import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
+import { SCENE_METHOD, SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
+import type { PictureSetFields } from '../library/InputFields'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
 import { ScenePlayer } from '../scene/ScenePlayer'
@@ -58,6 +59,8 @@ export interface StageScreenProps {
   todoFocus?: TodoFocus
   onTodo: (todo: CharacterTodo) => void
   onLibrary: () => void
+  /** Starts a character from the cut being viewed in a confirmed 04 render. */
+  onCreateFromRender: (source: { version: InputVersionRef; set: PictureSetFields; cut: SceneCutKey }) => void
   onStage: (stageId: string, note?: string) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string, method: string, note?: string) => void

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
-import type { AssetInputChoice, AssetOutputChoice, PictureSet } from '../../shared/assetInputs'
+import type { AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow, LibraryResult, LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
@@ -13,7 +13,7 @@ import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { wordJosa } from '../../shared/korean'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
-import { DesignInput } from './InputFields'
+import { DesignInput, type DesignSelection } from './InputFields'
 import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
@@ -64,10 +64,11 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages }
 }
 
-export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged }: {
+export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, initialDesign }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
+  initialDesign?: DesignSelection
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -137,7 +138,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset root={library.root} bodies={bodies} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
+            <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
@@ -351,7 +352,9 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void }): React.JSX.Element {
+function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
+  root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void; initialDesign?: DesignSelection
+}): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
@@ -361,8 +364,7 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
-  const [design, setDesign] = useState<AssetInputChoice | null>(null)
-  const [selectedSet, setSelectedSet] = useState<PictureSet | null>(null)
+  const [design, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   const [request, setRequest] = useState('')
   const [name, setName] = useState('')
@@ -453,7 +455,7 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
         onMade({ assetId: result.assetId, stageId: '01-import' })
         return
       }
-      const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design] : [])]
+      const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
       const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion }
       const made = other
         ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}) })
@@ -638,10 +640,7 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
           <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 02가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       )}
-      <DesignInput outputs={outputs} choice={design} selectedSet={selectedSet} onChange={(choice, set) => {
-        setDesign(choice)
-        if (set !== undefined) setSelectedSet(set)
-      }} />
+      <DesignInput outputs={outputs} selected={design} onChange={setDesign} />
       {!design ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}
       <div className="run-actions">

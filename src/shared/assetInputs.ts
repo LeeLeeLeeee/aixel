@@ -37,7 +37,7 @@ export interface PictureSet {
   schemaVersion: 1
   /** Game view the set was made for, or null when unknown (a single imported picture). */
   view: 'side' | 'top-down' | 'quarter' | null
-  /** The direction the receiving asset starts from (its 01 picture). Must be one of `directions`. */
+  /** The default direction for choosing a receiving asset's 01 picture. Must be one of `directions`. */
   baseDirection: PictureSetDirection
   canvas: { width: number; height: number }
   /** The ground point in canvas pixels (the feet of a character), or null when the set has none. */
@@ -66,7 +66,7 @@ export interface PictureSetFile {
  * Times are copied so the receiving side keeps them even if it reads only the pick.
  */
 export interface PictureSetPick {
-  /** The picture its 01 starts from: one frame of the base direction. */
+  /** The direction and cut its 01 starts from. */
   design: { direction: PictureSetDirection; frame: number }
   /** Directions and frames the receiving asset uses later (07 방향 references, motion cut times). Frame = index in the set. */
   directions: { id: PictureSetDirection; frames: { frame: number; durationMs: number }[] }[]
@@ -80,7 +80,6 @@ export function pickPictureSet(set: PictureSet, pick: PictureSetPick): PictureSe
     return picture
   }
   frameAt(pick.design.direction, pick.design.frame)
-  if (pick.design.direction !== set.baseDirection) throw new Error('기준 방향에서 시작 그림을 다시 골라 주세요.')
   if (!pick.directions.length || new Set(pick.directions.map(({ id }) => id)).size !== pick.directions.length) {
     throw new Error('쓸 방향을 중복 없이 골라 주세요')
   }
@@ -133,7 +132,7 @@ export interface AssetOutputChoice {
 export interface AssetInputChoice {
   slot: string
   assetId: string
-  /** The source version the person saw when choosing (its export stage's newest confirmed version then). */
+  /** The confirmed source version the person chose from its export stage. */
   version: InputVersionRef
   /** Only for `picture-set` slots: chosen from `version`. */
   pick?: PictureSetPick

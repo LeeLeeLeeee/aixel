@@ -198,7 +198,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
         {!script && result && directionCount === null && !model ? (
           <span className="hint">
-            바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
+            바뀐 칸 {changed}개{painted ? ` · 고른 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
           </span>
         ) : null}
       </div>

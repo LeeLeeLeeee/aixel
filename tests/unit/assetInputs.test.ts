@@ -226,12 +226,16 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
   })
 
   it('7. 첫 진입은 고른 예전 컷을 쓰고, 새 판에 컷이 없으면 다시 고른다', async () => {
-    const { lib, source, asset } = await makeSetConsumer(sePick(2))
+    const choice: PictureSetPick = { ...sePick(2), design: { direction: 'ne', frame: 2 } }
+    const { lib, source, asset } = await makeSetConsumer(choice)
     await importPictureSet(lib, await setFolder([110]), { kind: 'character', assetId: source.meta.assetId })
     await confirm(source, '01-import')
     const view = await openStage(target(asset))
     expect(view.upstream).toMatchObject([{ used: { version: 1 }, latest: { version: 2 } }])
-    expect(view.design!.candidates[0].note).toContain('v1 · se · 3번째 컷')
+    expect(view.assetInputs).toMatchObject([{ pick: choice, used: { version: 1 } }])
+    const [candidate] = view.design!.candidates
+    expect(candidate.note).toContain('v1 · ne · 3번째 컷')
+    expect(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(figure('#214473'))
     const key = view.upstream[0].key!
     await expect(chooseUpstream(target(asset), key, 'restart')).rejects.toThrow('3번째 컷이 없습니다')
     const pick: PictureSetPick = { ...sePick(), directions: [{ id: 'se', frames: [{ frame: 0, durationMs: 100 }] }] }

@@ -15,13 +15,14 @@ import type {
   RunLogLine,
   RunQueueView,
   RunResult,
+  RunRigSnapshot,
   RunStartRequest,
   RunState,
   RunTarget,
   RunView
 } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
-import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { josa } from '../../shared/korean'
 import { modelProblem, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
@@ -35,7 +36,7 @@ import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/f
 import { hashJson } from '../../core/hash'
 import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
-import { rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
+import { findRigLayer, rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../core/stage'
 import { takeUnderlay } from '../../core/underlay'
 import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
@@ -49,6 +50,23 @@ import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, 
 import { acceptMethod, assertWaiting, methodContext, methodResult, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
+
+function comparesJoints(stageId: string): boolean {
+  return RIG_STAGES.some((id) => id === stageId) || partsStageDirection(stageId) !== null
+}
+
+function rigSnapshot(doc: PixelDocument): RunRigSnapshot {
+  const layer = findRigLayer(doc)
+  const skeleton = layer?.skeleton
+  return {
+    width: doc.width,
+    height: doc.height,
+    bones: skeleton?.bones.map(({ id, parent, pivot }) => ({ id, parent, pivot })) ?? [],
+    ikEnds: Object.entries(skeleton?.ik ?? {}).map(([id, { bones, end }]) => ({ id, boneId: bones[1], point: end })),
+    tips: skeleton?.tips ?? {},
+    partCount: layer?.parts.length ?? 0
+  }
+}
 
 export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
   bridge: StageBridge<P, S>
@@ -480,13 +498,15 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   /** The run's prepared values: in memory, else read back from prepared.json, else (no stage module) made again. */
-  const preparedOf = async (l: Live<P, S>): Promise<P> => {
-    if (l.prepared) return l.prepared
-    const file = join(l.folder, 'prepared.json')
-    if (opts.bridge.restorePreparedRun && (await exists(file))) l.prepared = await opts.bridge.restorePreparedRun(await readJson(file))
-    else l.prepared = await opts.bridge.prepare(l.record.request)
+  const savedPreparation = async (l: Live<P, S>): Promise<P | null> => {
+    if (!l.prepared && opts.bridge.restorePreparedRun) {
+      const file = join(l.folder, 'prepared.json')
+      if (await exists(file)) l.prepared = await opts.bridge.restorePreparedRun(await readJson(file))
+    }
     return l.prepared
   }
+
+  const preparedOf = async (l: Live<P, S>): Promise<P> => (await savedPreparation(l)) ?? (l.prepared = await opts.bridge.prepare(l.record.request))
 
   // ---------- starting ----------
 
@@ -1143,6 +1163,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       ...(cmp.finish ? { finish: cmp.finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
+      ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
       ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
     }
@@ -1169,14 +1190,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return { ...empty, aiHash: documentHash(script.document), ...await opts.bridge.scriptPreview(await preparedOf(l), script) }
     }
     const out = script.document
-    const cmp = mine ? await compareRun(mine, out, mine, ctx) : null
+    const joints = comparesJoints(l.record.view.target.stageId)
+    const prepared = joints ? await savedPreparation(l) : null
+    const before = joints ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mine
+    const cmp = before ? await compareRun(before, out, before, ctx) : null
     return {
       ...empty,
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
-      beforePreview: mine ? await preview(mine, ctx) : null,
+      beforePreview: before ? await preview(before, ctx) : null,
       afterPreview: await preview(out, ctx),
+      ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
       ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
     }
   }

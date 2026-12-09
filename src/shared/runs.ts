@@ -180,6 +180,17 @@ export interface OverlapCell extends RunCell {
   mine: string | null
 }
 
+export interface RunRigSnapshot {
+  width: number
+  height: number
+  /** Setup-pose joints in canvas cells, with their parent links. */
+  bones: { id: string; parent: string | null; pivot: CellPoint }[]
+  ikEnds: { id: string; boneId: string; point: CellPoint }[]
+  /** Tip cells by bone id. */
+  tips: Record<string, CellPoint>
+  partCount: number
+}
+
 export interface RunResult {
   runId: string
   /** Whether this result can be accepted as a user underlay. */
@@ -203,6 +214,8 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
+  jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }
   /** M6a: the finishing values the run changed (`compareFinish`, m6a-kinds.md 2-5). Missing: it changed none. */
   finish?: FinishChange
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
