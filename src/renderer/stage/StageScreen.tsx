@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
-import { CharacterTodos } from './CharacterTodos'
+import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
 import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { AssetFinishView, CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
+import type { AssetFinishView, CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -63,7 +63,7 @@ export interface StageScreenProps {
   onLibrary: () => void
   /** Starts a character from the cut being viewed in a confirmed 04 render. */
   onCreateFromRender: (source: { version: InputVersionRef; set: PictureSetFields; cut: SceneCutKey }) => void
-  onStage: (stageId: string, note?: string) => void
+  onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   onEditor: (stageId: string, method: string, note?: string) => void
   onMotions: () => void
@@ -190,7 +190,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   return (
     <StageBody
       {...props}
-      key={stage.def.id}
+      key={`${assetId}/${stage.def.id}`}
       graph={graph}
       onGraphChanged={() => setRelist((n) => n + 1)}
       stage={stage}
@@ -224,6 +224,7 @@ interface BodyProps extends StageScreenProps {
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
+  const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, enabled: graph.kind === 'character' })
   // M12e: a 시안 request to Codex and agy shows both runs; the run card follows the first still going.
   const batch = stage.def.candidates ? designBatch(stage, runs) : []
   const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
@@ -1032,15 +1033,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
       // U2 (4): a 관절 run compares the run's own before and after, joints drawn on both.
       const left = result.beforePreview
       const leftLabel = `실행 전 원본 · ${joints.before?.bones.length ? `관절 ${joints.before.bones.length}개` : '관절 없음'}`
-      const rightLabel = `AI 결과 · 관절 ${joints.after.bones.length}개 · 받아들이면 이렇게 됩니다`
+      const rightLabel = `AI 결과 · 관절 ${joints.after.bones.length}개`
       const before = joints.before
       const beforeOverlay = before ? (scale: number) => <JointOverlay rig={before} moved={joints.moved} side="before" scale={scale} /> : undefined
       const afterOverlay = (scale: number) => <JointOverlay rig={joints.after} moved={joints.moved} side="after" scale={scale} />
       return split ? (
-        <SideBySide left={left} right={merged} leftLabel={leftLabel} rightLabel={rightLabel} leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null}
+        <SideBySide left={left} right={result.afterPreview} leftLabel={leftLabel} rightLabel={rightLabel} leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null}
           leftOverlay={beforeOverlay} rightOverlay={afterOverlay} />
       ) : (
-        <Slider before={left} after={merged} beforeLabel={leftLabel} afterLabel={rightLabel} marks={[]} backdrop={backdrop}
+        <Slider before={left} after={result.afterPreview} beforeLabel={leftLabel} afterLabel={rightLabel} marks={[]} backdrop={backdrop}
           beforeOverlay={beforeOverlay} afterOverlay={afterOverlay} />
       )
     }
@@ -1099,15 +1100,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (sceneRenderStage) {
+      const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => stage.def.id === SCENE_STAGES.render ? {
+        why,
+        secondary,
+        onMake: (set: PictureSetFields, cut: SceneCutKey) => {
+          if (version) p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: version.version, hash: version.documentHash }, set, cut })
+        }
+      } : undefined
+      const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `확정한 판의 그림만 쓸 수 있습니다. 먼저 v${next}${ro(next)} 확정하세요.`
       const shown = (
         <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
           readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
           label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `v${latest.version} 확정` : '작업본 없음'}
           open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
-          make={stage.def.id === SCENE_STAGES.render ? {
-            why: latest && (sameAsLatest || !stage.draft) ? null : `확정한 판의 그림만 쓸 수 있습니다. 먼저 v${next}${ro(next)} 확정하세요.`,
-            onMake: (set, cut) => latest && p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: latest.version, hash: latest.documentHash }, set, cut })
-          } : undefined} />
+          make={makeFrom(latest, makeWhy)} />
       )
       // A version card picked for comparison plays beside the shown set, unless it holds the same set.
       const compared = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) ?? null : null
@@ -1116,7 +1122,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return (
         <div className="scene-compare">
           <ScenePlayer target={target} version={compared.version} readKey={compared.documentHash}
-            label={`v${compared.version} · 비교 중`} open={null} backdrop={backdrop} />
+            label={`v${compared.version} · 비교 중`} open={null} backdrop={backdrop} make={makeFrom(compared, null, true)} />
           {shown}
         </div>
       )
@@ -1166,7 +1172,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (painting) return `칠한 곳 ${form.painted.length}칸`
     if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
     if (waiting && result && scene) return `AI가 바꾼 장면 값 ${sceneDetail(result)?.values.length ?? 0}개`
-    if (waiting && result && jointsText) return jointsText
+    if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 칸만 받을 수 있습니다` : jointsText
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
@@ -1226,7 +1232,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
   const zoom = (() => {
     if (chosen) {
-      const cell = chosen.check.cells[0] ?? null
+      const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
       const where = cell ? ` (${cell.x}, ${cell.y})` : ''
       return { title: `${chosen.n} ${chosen.check.label}${where}`, text: chosen.check.text, cell }
     }
@@ -1382,7 +1388,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     return null
   })()
-  const editInTodo = !!nextAction?.edit || (stage.blocked > 0 && stage.def.editable)
+  const editInTodo = !!nextAction?.edit || todos.groups.some(({ must, rows: [first] }) =>
+    must && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
   const action = (() => {
     if (pictureSet) return (
       <section className="card">
@@ -1610,9 +1617,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          {graph.kind === 'character' ? <CharacterTodos key={assetId} root={root} assetId={assetId} current={stage.def.id} runs={runs} onOpen={p.onTodo}
+          {graph.kind === 'character' ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
             next={nextAction?.node} nextPrimary={!!nextAction?.primary} onLook={(todo) => {
-              if (todo.focus.kind === 'check' && todo.focus.checkKey) setSelectedCheck(todo.focus.checkKey)
+              if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
+              if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
+              setSelectedCheck(todo.focus.checkKey)
+              setPassReason('')
             }} /> : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           <div ref={checksPanel} tabIndex={-1}>

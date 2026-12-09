@@ -43,21 +43,15 @@ function groupAction({ rows }: TodoGroup): string {
   return cuts.length > 1 && rows.every(({ cut }) => cut && !cut.includes(',')) ? `컷 ${cuts[0]}부터 ${rows[0].remedy}` : rows[0].remedy
 }
 
-export function CharacterTodos({ root, assetId, current, runs, onOpen, onLook, revision, next, nextPrimary = false }: {
+export function useCharacterTodos({ root, assetId, current, runs, revision, enabled = true }: {
   root: string
   assetId: string
   /** The open stage or motion: its rows come first, in status order. */
   current: string | null
   runs: RunView[]
-  onOpen: (todo: CharacterTodo) => void
-  /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
-  onLook?: (todo: CharacterTodo) => void
   revision?: number
-  /** U2 (3, 27, 30): what to press now on the open stage or motion, above the groups. */
-  next?: React.ReactNode
-  /** The next action holds the screen's orange button: the groups' buttons stay plain. */
-  nextPrimary?: boolean
-}): React.JSX.Element {
+  enabled?: boolean
+}): { groups: TodoGroup[]; error: boolean; loading: boolean } {
   const [view, setView] = useState<CharacterTodosView>(EMPTY)
   const [error, setError] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -65,10 +59,14 @@ export function CharacterTodos({ root, assetId, current, runs, onOpen, onLook, r
   const [changed, setChanged] = useState(0)
   const runChange = runs.filter(({ state }) => state !== 'queued' && state !== 'running')
     .map(({ runId, state, decision }) => `${runId}:${state}:${decision}`).join('/')
-  useEffect(() => window.aixelStages.onCharacterTodosChanged((target) => {
-    if (target.assetId === assetId) setChanged((current) => current + 1)
-  }), [assetId])
   useEffect(() => {
+    if (!enabled) return
+    return window.aixelStages.onCharacterTodosChanged((target) => {
+      if (target.assetId === assetId) setChanged((current) => current + 1)
+    })
+  }, [assetId, enabled])
+  useEffect(() => {
+    if (!enabled) return
     let live = true
     void window.aixelStages.characterTodos({ root, assetId }).then((answer) => {
       if (!live) return
@@ -81,9 +79,23 @@ export function CharacterTodos({ root, assetId, current, runs, onOpen, onLook, r
       setLoading(false)
     })
     return () => { live = false }
-  }, [root, assetId, focus, changed, revision, runChange])
+  }, [root, assetId, focus, changed, revision, runChange, enabled])
+  return { groups: enabled ? groupRows(todoRows(view, runs, current)) : [], error, loading }
+}
+
+export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary = false }: {
+  todos: ReturnType<typeof useCharacterTodos>
+  runs: RunView[]
+  onOpen: (todo: CharacterTodo) => void
+  /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
+  onLook?: (todo: CharacterTodo) => void
+  /** U2 (3, 27, 30): what to press now on the open stage or motion, above the groups. */
+  next?: React.ReactNode
+  /** The next action holds the screen's orange button: the groups' buttons stay plain. */
+  nextPrimary?: boolean
+}): React.JSX.Element {
+  const { groups, error, loading } = todos
   const byRun = new Map(runs.map((run) => [run.runId, run]))
-  const groups = groupRows(todoRows(view, runs, current))
   const must = groups.filter((group) => group.must)
   const look = groups.filter((group) => !group.must)
   const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))

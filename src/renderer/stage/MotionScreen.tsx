@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
-import { CharacterTodos } from './CharacterTodos'
+import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
@@ -74,6 +74,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
+  const todos = useCharacterTodos({ root, assetId, current: stageId, runs, revision })
   useEffect(() => {
     let live = true
     void window.aixelMotions.list({ root, assetId }).then((value) => {
@@ -117,7 +118,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
             </>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
-        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision}
+        <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
           next={next?.node} nextPrimary={!!next?.primary} />
       </div>
     </div>
