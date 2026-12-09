@@ -29,8 +29,8 @@ function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 900,
-    minHeight: 560,
+    minWidth: 1280,
+    minHeight: 760,
     title: 'aixel',
     icon: appIcon,
     backgroundColor: '#000000',

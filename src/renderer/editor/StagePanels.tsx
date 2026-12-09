@@ -71,6 +71,22 @@ export function numbered(stage: StageView | null): NumberedCheck[] {
   return [...failing, ...notices].map((check, i) => ({ n: i + 1, check }))
 }
 
+/** The check line of the bottom bar and the drawer head: blocking checks, then the notices that found something. */
+export function checkWords(stage: StageView | null): { head: string; notices: string | null; bar: string } {
+  const checks = stage?.checks?.checks ?? []
+  const blocks = checks.filter((c) => c.level === 'block')
+  const failing = blocks.filter((c) => !c.ok).length
+  const notes = checks.filter((c) => c.level === 'notice')
+  const found = notes.filter((c) => !c.ok).length
+  if (!stage?.checks) return { head: '아직 검사한 것이 없습니다', notices: null, bar: '아직 검사 없음' }
+  const head = failing > 0 ? `확정을 막는 검사 ${failing}개 · 확정 전에 고쳐 주세요` : `확정을 막는 검사 ${blocks.length}개 · 모두 통과`
+  return {
+    head,
+    notices: notes.length ? `알리기만 하는 검사 ${notes.length}개 가운데 지적 ${found}개` : null,
+    bar: `${failing > 0 ? `확정을 막는 검사 ${failing}개 못 넘음` : `확정을 막는 검사 ${blocks.length}개 모두 통과`}${found ? ` · 지적 ${found}개` : ''}`
+  }
+}
+
 function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
@@ -87,19 +103,22 @@ export function CheckPanel({ stage, selected, onSelect, proposal, cell, remainin
   onTake: () => void
   onSkip: () => void
 }): React.JSX.Element {
+  const [all, setAll] = useState(false)
   const rows = numbered(stage)
-  const blocks = (stage?.checks?.checks ?? []).filter((c) => c.level === 'block')
-  const failing = blocks.filter((c) => !c.ok).length
-  const head = !stage?.checks ? '아직 검사한 것이 없습니다' : failing > 0 ? `확정을 막는 검사 ${failing}개 · 확정 전에 고쳐 주세요` : `확정을 막는 검사 ${blocks.length}개 · 모두 통과`
+  const { head, notices } = checkWords(stage)
+  // 23번: checks that found nothing fold into one line; the picked one stays in view.
+  const passed = rows.filter(({ check }) => check.ok && check.id !== selected)
+  const shown = all ? rows : rows.filter((row) => !passed.includes(row))
   const proposals = stage?.proposals ?? []
   return (
     <section className="ed-checks">
       <div className="ed-history-head">
         <h2>검사</h2>
         <span className="dim-text">{head}</span>
+        {notices ? <span className="dim-text ed-check-notices">{notices}</span> : null}
       </div>
       <ol className="ed-check-list">
-        {rows.map(({ n, check }) => (
+        {shown.map(({ n, check }) => (
           <li key={check.id}>
             <button type="button" className="ed-check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
               <span className={check.level === 'block' ? 'ed-num ed-num-block' : 'ed-num'}>{n}</span>
@@ -107,11 +126,17 @@ export function CheckPanel({ stage, selected, onSelect, proposal, cell, remainin
                 {check.label}
                 {check.proposalId ? ' · 정리 제안 있음' : ''}
               </span>
-              <span className="dim-text">{check.amount}</span>
+              <span className="dim-text">{selected === check.id ? `${check.amount} · 보는 중` : check.amount}</span>
             </button>
           </li>
         ))}
       </ol>
+      {passed.length ? (
+        <div className="ed-check-rest">
+          <span className="dim-text">{all ? `통과한 검사 ${passed.length}개를 함께 보는 중` : `나머지 ${passed.length}개 통과`}</span>
+          <button type="button" className="ed-btn-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : '펼치기'}</button>
+        </div>
+      ) : null}
       <div className="ed-proposal">
         {proposal && cell ? (
           <>

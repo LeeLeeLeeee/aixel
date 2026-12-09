@@ -38,6 +38,14 @@ interface Props {
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
   onHover?: (cell: Point | null) => void
   paintSource?: ColorSource | null
+  /** Cells highlighted over the darkened picture. Effect results are drawn as part of their layer. */
+  preview?: CanvasPreview | null
+  /** U4: px at the bottom covered by an open drawer; the picture centres in the space above it. */
+  inset?: number
+}
+
+export interface CanvasPreview {
+  cells: { x: number; y: number; color: string | null }[]
 }
 
 /**
@@ -86,6 +94,18 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.globalAlpha = 1
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
     } else ctx.drawImage(one, 0, 0, width, height)
+    if (props.preview) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.fillRect(0, 0, width, height)
+      for (const c of props.preview.cells) {
+        if (c.color === null) {
+          ctx.clearRect(c.x * zoom, c.y * zoom, zoom, zoom)
+          continue
+        }
+        ctx.fillStyle = c.color
+        ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
+      }
+    }
     if (props.underlayDiff?.length) {
       ctx.fillStyle = 'rgba(251, 146, 60, 0.72)'
       for (const i of props.underlayDiff) ctx.fillRect(i % view.width * zoom, Math.floor(i / view.width) * zoom, zoom, zoom)
@@ -94,7 +114,7 @@ export function Canvas(props: Props): React.JSX.Element {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
     for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
     for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff])
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff, props.preview])
 
   useEffect(() => {
     const canvas = beforeRef.current
@@ -182,7 +202,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const lineLeft = Math.round((width * pos) / 100)
 
   return (
-    <div className="ed-stage">
+    <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
       <div
         ref={scrollRef}
         className="ed-scroll"

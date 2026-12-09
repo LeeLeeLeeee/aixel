@@ -313,7 +313,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
           }).toEqual({ x: part.anchor.x + dx, y: part.anchor.y })
           await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
           await expect.poll(async () => documentHash((await parts.readDraft()).document)).toBe(documentHash(original))
-          await button('단계 화면에서 확인').click()
+          await button('단계 화면으로').click()
         }
         await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
         await shot(page, `05-${title.replace(' ', '-')}`)

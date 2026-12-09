@@ -126,7 +126,7 @@ export interface EditorRigPart {
   frameOrder: number | null
   turnBones: { id: string; pivot: { x: number; y: number }; disabledWhy: string | null }[]
   /** Where it sits in the shown cut, or null when the cut does not show it; `width`, `height`: its shape picture's size. */
-  placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number } | null
+  placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number; swap?: Record<string, string> } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
   cells: (string | null)[]
   dither?: number[]
