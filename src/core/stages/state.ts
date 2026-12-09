@@ -30,7 +30,7 @@ import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direct
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { assetBodyPlan } from '../../shared/bodyPlan'
+import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
@@ -729,8 +729,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
     if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
     // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
-    // draft only, so undoing them before confirming leaves the character where it was).
-    const confirmed = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.bodyPlan ? mannequinLayer(draft.document)?.layer.mannequin : null
+    // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
+    // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
+    const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
+    const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
     if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
       ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
       await saveAssetMeta(ctx.asset)

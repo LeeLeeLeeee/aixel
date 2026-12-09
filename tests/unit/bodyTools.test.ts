@@ -7,6 +7,7 @@ import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, partsBodyStatus, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
 import { prepareStageRun } from '../../src/core/stages/runs'
+import { confirmStage, openStage } from '../../src/core/stages'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { assetBodyPlan } from '../../src/shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
@@ -138,17 +139,27 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     expect(status.plan?.summary).toMatch(/^초안: 부위 \d+개/)
 
     const message = await usePlanForCharacter(lib, id)
-    expect(message).toBe('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인해 주세요')
+    expect(message).toBe('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다')
+    // 리뷰 중간 1: only the 모형 draft moves (one undo step); the character names the plan when the 모형 is confirmed.
     const asset = await openAsset(lib, assetId)
-    expect(asset.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(asset.meta.bodyPlan).toBeUndefined()
     expect(asset.meta.mannequin).toBe(true)
-    expect(assetBodyPlan(asset.meta)).toEqual({ template: id, templateVersion: 1 })
-    const model = mannequinLayer((await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
-    expect([model.template, model.templateVersion]).toEqual([id, 1])
-    expect(Object.keys(model.rest).length).toBeGreaterThan(0)
-    // Again on the confirmed plan: nothing new to confirm, the 모형 stays on it.
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const fitOf = async () => mannequinLayer((await model.readDraft()).document)!.layer.mannequin
+    expect([(await fitOf()).template, (await fitOf()).templateVersion]).toEqual([id, 1])
+    expect(Object.keys((await fitOf()).rest).length).toBeGreaterThan(0)
+    // Undone in the 모형: back on 네발, the character still on 네발.
+    expect((await model.undo())?.reason).toMatch(/^부위로 지은 몸 틀/)
+    expect((await fitOf()).template).toBe('quadruped')
+    expect(assetBodyPlan((await openAsset(lib, assetId)).meta)?.template).toBe('quadruped')
+    // Again, then the 모형 confirmed: the character takes the plan.
     await usePlanForCharacter(lib, id)
     expect((await openBodyPlan(lib, id)).version).toBe(1)
+    const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
+    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    const after = await openAsset(lib, assetId)
+    expect(after.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(assetBodyPlan(after.meta)).toEqual({ template: id, templateVersion: 1 })
   })
 
   it('06을 확정하지 않은 캐릭터는 까닭을 말하고 실행하지 않음', async () => {

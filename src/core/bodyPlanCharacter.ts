@@ -4,7 +4,7 @@
  * plan into the library as the character's own and moves the 모형 onto it. Either way only the 모형 draft changes, in one
  * undo step; the character's `meta.bodyPlan` names the confirmed 모형's plan and moves when the 모형 is confirmed.
  */
-import { bodyPlan, bodyPlanName, isBuiltInBodyPlan, latestBodyPlan } from '../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanName, isBuiltInBodyPlan, latestBodyPlan } from '../shared/bodyPlan'
 import { bodyValueProblem, jointShiftProblem, MANNEQUIN_STAGE, poseValueProblem, type MannequinFit } from '../shared/mannequin'
 import type { MannequinPlanView } from '../shared/mannequinEditor'
 import type { AssetHandle } from './asset'
@@ -112,7 +112,9 @@ export async function usePlanForCharacter(lib: Library, id: string): Promise<str
   const plan = bodyPlan(id, version)
   if (!plan) throw new Error(`몸 틀 ${id} v${version}을 읽지 못했습니다`)
   const fit = partsFit(plan, await readPartsSource(asset))
-  asset.meta.bodyPlan = { id, version }
+  // 리뷰 중간 1: the 모형 draft changes in one undo step and the character names the plan when its 모형 is confirmed
+  // (`confirmStage`), as 「새 판 받기」 does; only a body with no plan yet (직접 구성) names it now, to have a 모형 at all.
+  if (!assetBodyPlan(asset.meta)) asset.meta.bodyPlan = { id, version }
   asset.meta.mannequin = true
   await saveAssetMeta(asset)
   const ctx = await stageContext({ root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
@@ -125,5 +127,5 @@ export async function usePlanForCharacter(lib: Library, id: string): Promise<str
     author: 'human', reason: `부위로 지은 몸 틀: ${bodyPlanName(fit)}`, baseHash: documentHash(draft.document),
     changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }]
   })
-  return `몸 틀 v${version}을 확정하고 ${asset.meta.name} 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인해 주세요`
+  return `몸 틀 v${version}을 확정하고 ${asset.meta.name} 모형 작업본을 만들었습니다. 모형 단계에서 04 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다`
 }
