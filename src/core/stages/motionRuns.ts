@@ -137,7 +137,6 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       return {
         ...snapshot, aiDraft: { from: 'draft' },
         prompt: `aixel MCP 도구로 동작 「${settings.request.name}」에서 고른 칸을 고칩니다.
-고른 칸 (x, y): ${cells.map(({ x, y }) => `(${x}, ${y})`).join(', ')}
 요청: ${reason.trim()}`
       }
     }

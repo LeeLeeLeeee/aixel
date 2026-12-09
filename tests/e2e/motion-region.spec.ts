@@ -15,6 +15,7 @@ import { versionRef } from '../../src/core/stages/state'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
+const SIZE = 384
 const shots = process.env.AIXEL_E2E_SHOTS
 
 test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 컷에 밑바탕을 받는다', async () => {
@@ -24,7 +25,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const image = blankImage(24, 24)
+    const image = blankImage(SIZE, SIZE)
     for (let y = 6; y < 19; y++) {
       for (let x = 8; x < 16; x++) {
         if (y < 16 || x < 11 || x > 12) setPixel(image, x, y, y < 11 ? DARK : RED)
@@ -44,7 +45,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     const second = 'cut-2'
     const body = source.document.layers.find((layer) => layer.id === 'body')
     if (body?.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
-    const trim = blankImage(24, 24)
+    const trim = blankImage(SIZE, SIZE)
     setPixel(trim, 9, 9, RED)
     const trimCel = { image: await asset.blobs.put(encodePng(trim), 'png'), x: 0, y: 0, z: 0 }
     const pinned = versionRef(asset, source)
@@ -63,12 +64,14 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
         document.frames.map(async ({ id }) => (await layerGrid(document, { blobs: asset.blobs }, layer, id)).cells)))
     }
     const expected = await grids()
+    const readRegion = { x: 0, y: 0, width: 24, height: 24 }
     const plan = join(temp, 'plan.json')
     await writeFile(plan, JSON.stringify({
+      readRegion,
       rejectedEdits: [
         { frame: first.id, layer: 'body', cells: [{ x: 8, y: 8, before: DARK, after: RED }], error: '잠겨 있습니다' },
         { frame: second, layer: 'trim', cells: [{ x: 9, y: 9, before: RED, after: DARK }], error: '고른 레이어만' },
-        { frame: second, layer: 'body', cells: [{ x: 10, y: 8, before: DARK, after: RED }], error: '고른 칸만' }
+        { frame: second, layer: 'body', cells: [{ x: 351, y: 8, before: null, after: RED }], error: '고른 칸만' }
       ],
       edits: [[{ x: 8, y: 8, before: DARK, after: RED }]]
     }))
@@ -94,9 +97,10 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
       await expect(preview(2)).toBeVisible()
       await button('몸').click()
       await button('사각형 선택').click()
-      await page.mouse.move(...await at(8, 8))
+      while (Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10) > 1) await button('작게 보기').click()
+      await page.mouse.move(...await at(0, 0))
       await page.mouse.down()
-      await page.mouse.move(...await at(9, 9))
+      await page.mouse.move(...await at(350, 350))
       await page.mouse.up()
       await expect(page.locator('.ed-sel')).toBeVisible()
       await button('AI에게 다시 요청').click()
@@ -119,7 +123,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     if (shots) await page.screenshot({ path: join(shots, 'request.png'), scale: 'css' })
     const scope = dialog.getByLabel('범위')
     await expect(scope.locator('option:checked')).toHaveText('고른 곳만')
-    await expect(dialog).toContainText('고른 곳 4칸 · 컷 2 · 몸 레이어')
+    await expect(dialog).toContainText('고른 곳 123201칸 · 컷 2 · 몸 레이어')
     await scope.selectOption('cuts')
     await expect(dialog).toContainText('모든 컷 1, 2')
     await scope.selectOption('painted')
@@ -131,11 +135,11 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     if (shots) await page.screenshot({ path: join(shots, 'result.png'), scale: 'css' })
     await accept.click()
     await expect(accept).toHaveCount(0)
-    expected[1][8 * 24 + 8] = RED
+    expected[1][8 * SIZE + 8] = RED
     expect(await grids()).toEqual(expected)
     expect((await stage.readDraft()).origin).toEqual(origin)
 
-    await writeFile(plan, JSON.stringify({ edits: [[{ x: 9, y: 8, before: DARK, after: RED }]] }))
+    await writeFile(plan, JSON.stringify({ readRegion, edits: [[{ x: 9, y: 8, before: DARK, after: RED }]] }))
     await openRedo()
     await submit()
     const underlay = button('밑바탕으로 받기')
@@ -168,7 +172,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await page.keyboard.down('u')
     await page.mouse.click(...await at(9, 8))
     await page.keyboard.up('u')
-    expected[1][8 * 24 + 9] = RED
+    expected[1][8 * SIZE + 9] = RED
     await expect.poll(grids).toEqual(expected)
   } finally {
     await app?.close()

@@ -2,7 +2,7 @@
 // A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
-// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, body? }
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { match, strictEqual } from 'node:assert'
 import { copyFile, realpath } from 'node:fs/promises'
@@ -93,7 +93,7 @@ if (plan.body) {
   process.exit(0)
 }
 
-let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body' }))?.[1]
+let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body', region: plan.readRegion }))?.[1]
 for (const { error, ...edit } of plan.rejectedEdits ?? []) {
   match(await call('pixel_set_cells', { ...edit, baseHash: hash, reason: '범위 밖 편집 시험' }), new RegExp(error))
 }
