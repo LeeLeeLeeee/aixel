@@ -70,6 +70,7 @@
 | M20 | 끝 (2026-12-09) | aixel 합침 3fb1871(m20-batch: m20/v1 5b3b220, v2 09c56e4, v3 2e40445, v4 a46b73a, v5 1c11eaf + 합친 뒤 고침 bd2f1ef) | 사용성 3차 17개: 렌더 전 할 일 「렌더 실행」, 캐릭터 「게임에 보내기」·받아들이기·밑바탕으로 받기를 할 일로(아이템·소품은 아래 카드 그대로), 확정 뒤 검사 칸 글, 다시 요청 기본 「처음부터 다시」, 새 캐릭터 동작 화면 까닭과 「손질 단계로 가기」, 다른 동작·단계 일 접기, 빈 자세 칸 안내, 오류 쉬운 글과 「같은 요청 다시 보내기」, 편집기 검사 목록·발끝 잘림·관절 단계 첫 도구, 밑바탕 표시 이름, 「검사 설정」 입구·끌 수 없는 목록 정리·꺼 둔 검사 이름, 렌더에서 요청 글 없이 새 캐릭터, 3D 양식 버튼 위치, 「기본값으로 렌더까지」, 숫자 표기 |
 | M21 | 끝 (2026-12-10) | aixel 합침 f53196b(m21-batch: m21/w1 3ab00e0, w2 7ca7bdb, w3 6b01267, w4 4018dd0) | 미뤄 둔 일 중 흐름 막힘: 한 색 그림 보내기(타일은 팔레트 빼고, 손에 드는 아이템·여러 장 이펙트는 보내기 전 거절), 검사를 끄면 겹치는 정리 자동 고침도 건너뜀(떨어진 점 → 점 지우기, 둘레와 색이 다른 칸 → specks와 그 칸 보호, 색 덩어리 → fragments), 모형 동작 컷 「순서 바꿈」·「이 컷 순서 되돌리기」를 계획 앞뒤 순서(숨은 슬롯 포함) 기준으로, 렌더만 확정한 3D 에셋은 「모두 확정」(동작 실행 기록이 있으면 동작 단계) |
 | M22 | 끝 (2026-12-10) | aixel 합침 ef33016(m22-batch: r0 e8d828d, r3 23d1d7d, r1 a438d89, r2 2434cf8, r7 fe02b3b, r6 b1948e1, r5 c83b9d9 + 합친 뒤 import 정리 b718943) | 리팩토링(pstack poteto-mode, 동작 그대로): 안 쓰는 import 지우기와 noUnusedLocals, 단계 화면 판단을 stageModel.ts로·결과 검토 useRunReview·보내기 useSendOnce·RigActions(StageScreen.tsx 2403→1798줄, StageBody 1747→1146), 동작 화면이 같은 useRunReview, 편집기 단축키·포인터 표와 리그·영역 훅(Editor.tsx 1538→1303), 단계별 검사를 stageCheckTable 표로(allStageChecks 134→18줄), runner 도구별 분기를 TOOL_SPECS로, 이전 코드 공통 도우미를 migrateShared.ts로 |
+| M23 | 끝 (2026-12-10) | aixel 합침 3a3e36d(m23-batch: b 740dd0c, c 9ae1662, d ff16c60, e 74a937a, fix-rooty 542627e(A 7bd8c9b 포함)) | 리팩토링 둘째 바퀴(동작 그대로): 실행 결과 읽기·받기를 runResults.ts로(runner.ts 1432→1197, 받기·버리기 잠금과 decide 순서 유지)·부위 범위 검사를 rigScope.ts로, prepareStageRun을 일곱 함수+stageRunRules 표로(본문 215→39줄)와 stageState·confirmWhy 순수 함수, 편집기 칠할 곳을 paintTarget.ts로, SceneEditor·PaintEditor 작업본 흐름을 useDraftEditor로, 모형·자세 동작 편집기 3D 보기·끌기를 mannequinHandles·MannequinViewport로. 버그 고침: 자세 동작 편집기 끌기 저장이 rootYCells 몸 높이를 배율 제곱으로 나누던 것·안 끈 축 반올림·자동 물결 각도가 키에 들어가 두 배 되던 것(keptPose: 끈 값만 움직인 만큼) |
 
 ## M1 기록
 
@@ -362,6 +363,16 @@
 - 크기: src는 +2182 −1572줄(새 파일로 옮긴 몫), 큰 파일은 StageScreen.tsx 2403→1798, Editor.tsx 1538→1303, state.ts 972→914, migrate.ts 792→728, runner.ts 1463→1432.
 - 판 시험(m22-batch ef33016): typecheck, vitest 79파일 655개, build, pytest 31개(8 건너뜀), e2e 66/66 통과.
 
+## M23 기록 (리팩토링 둘째 바퀴)
+
+- 사용자(2026-12-10): 「2」(리팩토링 둘째 바퀴). M22와 같은 방식(poteto-mode refactoring 플레이북, worker.md 첫 줄, 고정 시험 먼저, PR 대신 로컬 가지).
+- 조사·계획 claude-b-3(다섯 단위, 하지 않음 11건), 계획 검토 codex-b-3(10건을 개발 중에 단위별로 먼저 전달: A 끌기 원본이 편집기마다 다름, B 받기·버리기 잠금 범위와 decide 저장 순서, C body 조기 반환·method 거절 순서·겹친 거절·시작 문서 해시, D 고른 곳 없는 방향키 거절 갈래, E 칠하는 중 저장 막기·늦은 그림 버리기·실패한 저장 다시 읽기). 정함: C2는 C 뒤에 넣음, 모형 편집기에 E 훅은 안 씀.
+- B·E codex-b, C claude-b-2, D·A claude-b-3. 리뷰 codex-b-3: 다섯 단위 모두 동작 바뀜 없음. 합치기 claude-b-2(B·C·D·E), 리드(A·고침).
+- 고정 시험(새로): stageRunRecord(요청 112개, 겹친 거절 3쌍, 시작 문서 해시; prepareStageRun 호출 160번 전후 같음), C2 판단 12288조합(리뷰 27648조합) 같음, runResults 쪽(호출 77건 같음, 두 실행기 경합·decide 중단), editorPaintRecord 36장면, draftEditorRecord, mannequinDragRecord 14장면, poseKeyDrag.
+- A 고정 시험을 만들다 찾은 기존 버그: 자세 동작 편집기에서 rootYCells 동작(탈것 등)의 키를 끌면 몸 높이가 배율 제곱으로 나뉨(1.5→0.00065) → 고침(claude-b-3), 리뷰에서 안 끈 축 반올림(1.5→1.488, 없던 키에 0)과 물고기 헤엄 등 자동 물결 각도가 키에 들어가 화면에서 두 배(−14.9→−29.9→−44.8)도 찾아 keptPose로 함께 고침, 몸 높이 0–2칸 멈춤 글.
+- 크기: src +1356 −1012줄. runner.ts 1432→1197, rigChanges.ts 983→872, MannequinEditor 848→770, PoseMotionEditor 987→921, SceneEditor 867→794, PaintEditor 731→656, runs.ts 849→934(규칙 표와 일곱 함수로 늘었지만 prepareStageRun 본문 215→39줄).
+- 판 시험(m23-batch 3a3e36d): typecheck, vitest 85파일 711개, build, pytest 31개(8 건너뜀), e2e 74/74 통과.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -420,3 +431,4 @@
 - M20(뒤로): 누를 수 있는 확정 고정 칸(AI 결과 대기 중 등)은 그대로, 밑바탕 뒤 다음 행동은 그 화면에 있는 동안만, 몸 틀 없는 새 캐릭터는 모형을 더해야 「부위 리그 더하기」가 생김(안내 글로만), 새 양식의 픽셀·2D 검사 셈은 어림, 실제 AI가 필요한 흐름(자동 걷기 완성, 관절 AI 전후 비교, 실행 취소)은 검증 못 함.
 - M21(뒤로): 「모든 컷에서 앞으로/뒤로」 뒤 「이 컷 순서 되돌리기」는 같은 순위 부위를 바꾼 전체 순서로 둠, 단계 화면 동작 탭 칩은 렌더만 확정해도 「내 차례」, e2e 흔들림 cleanup.spec:96(라이브러리 바꾼 뒤 「지우기」 꺼짐, 부하 아래).
 - M22(뒤로): 편집기 영역 선택 훅은 인자가 많아 흐름을 보려면 여러 파일을 오감, 동작 화면을 계획 칸과 결과 칸으로 나누지 않음(계획 상태를 지우는 때가 달라질 수 있음), 받아들이기·버리기 뒤처리는 화면마다 따로, 부위 리그 이전은 전용 시험 없음, 기존 흠 둘(받아들인 뒤 「작업본에 넣었습니다」는 관절 단계만, confirmable의 옆 실행 조건은 확정을 못 엶).
+- M23(뒤로): 모형 편집기 손잡이를 쥔 사이 바깥(AI·다른 창) 저장이 끌기 저장에 덮임(드묾), 몸 높이 손잡이 간격 0.048칸(키 단위 반올림), 3D 보기 효과 넷은 편집기마다 남김, StageBody 그림 칸·실행 상태 이름 붙이기 등 하지 않음 11건(리드 작업 폴더 m23-refactor-plan.md).
