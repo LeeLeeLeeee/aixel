@@ -990,7 +990,8 @@ export function Editor({
               <span className="ed-run-text">{runText ?? ''}</span>
             )}
             {target.stageId?.startsWith('motion-') ? (
-              <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} checked={checked} onStarted={(text) => setNote({ text, refused: false })} />
+              <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view} layer={active} selection={selection}
+                checked={checked} onStarted={(text) => setNote({ text, refused: false })} />
             ) : (
               <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
                 onStarted={(text) => setNote({ text, refused: false })} />

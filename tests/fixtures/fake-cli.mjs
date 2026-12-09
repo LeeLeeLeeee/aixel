@@ -3,7 +3,8 @@
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, body? }
-import { strictEqual } from 'node:assert'
+// rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
+import { match, strictEqual } from 'node:assert'
 import { copyFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -93,6 +94,9 @@ if (plan.body) {
 }
 
 let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body' }))?.[1]
+for (const { error, ...edit } of plan.rejectedEdits ?? []) {
+  match(await call('pixel_set_cells', { ...edit, baseHash: hash, reason: '범위 밖 편집 시험' }), new RegExp(error))
+}
 for (const [i, cells] of plan.edits.entries()) {
   try {
     const text = await call('pixel_set_cells', { layer: 'body', baseHash: hash, reason: `가짜 편집 ${i + 1}`, cells })

@@ -100,7 +100,7 @@ function aspect(width: number, height: number): string {
   return `${width / d}:${height / d}`
 }
 
-function validatePainted(cells: CellPoint[], source: { width: number; height: number }): void {
+export function validatePainted(cells: CellPoint[], source: { width: number; height: number }): void {
   if (!cells.length) throw new Error('고칠 곳을 한 칸 이상 칠해 주세요')
   if (cells.some(({ x, y }) => !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= source.width || y >= source.height)) {
     throw new Error('칠한 곳이 그림 밖에 있습니다')

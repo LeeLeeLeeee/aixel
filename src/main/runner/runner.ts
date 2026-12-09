@@ -264,7 +264,8 @@ function parseRecord(value: unknown): RunRecord | null {
 function canTakeUnderlay(record: RunRecord): boolean {
   const { view } = record
   if (record.method || !record.aiDraft || record.fresh || view.worker.type !== 'cli') return false
-  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE || isMotionStage(view.target.stageId)) return false
+  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE) return false
+  if (isMotionStage(view.target.stageId) && !record.request.editorSelection) return false
   return view.task.kind === 'redo' && (view.task.redo.kind === 'reason' || view.task.redo.kind === 'painted')
 }
 
@@ -1178,7 +1179,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       edits,
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       ...(cmp.finish ? { finish: cmp.finish } : {}),
-      beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
+      beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,

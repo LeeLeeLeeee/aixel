@@ -17,8 +17,9 @@ import { MotionPicker } from './MotionPicker'
 import { StepChips } from '../common/StepChips'
 import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
+import { ResultCard } from './Cards'
 import { Single, Slider } from './Picture'
-import { motionConfirmedText } from './words'
+import { cellKey, motionConfirmedText, overlapPicks } from './words'
 import './stage.css'
 import './motion.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
@@ -278,7 +279,10 @@ function MotionDetail({
   const [status, setStatus] = useState<string | null>(null)
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
   const [sent, setSent] = useState(false)
-  const [result, setResult] = useState<RunResult | null>(null)
+  const [loadedResult, setLoadedResult] = useState<RunResult | null>(null)
+  const [resultError, setResultError] = useState<string | null>(null)
+  const [resultReload, setResultReload] = useState(0)
+  const [keep, setKeep] = useState(new Map<string, 'mine' | 'ai'>())
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
   const [cutIndex, setCutIndex] = useState(0)
@@ -289,6 +293,8 @@ function MotionDetail({
   const pending = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const resultId = waiting ? run.runId : null
+  const painted = run?.task.kind === 'redo' && run.task.redo.kind === 'painted' ? run.task.redo.cells : null
+  const result = loadedResult?.runId === resultId ? loadedResult : null
   const detail = useRef<HTMLDivElement>(null)
   const handledTodo = useRef<TodoFocus | undefined>(undefined)
   useEffect(() => {
@@ -319,13 +325,18 @@ function MotionDetail({
   useEffect(() => {
     if (!resultId) return
     let live = true
+    setLoadedResult(null)
+    setResultError(null)
+    setKeep(new Map())
     void window.aixelRuns.runResult(resultId).then((answer) => {
       if (!live) return
-      if (!answer.ok) setStatus(answer.error)
-      else setResult(answer.result)
+      if (answer.ok) setLoadedResult(answer.result)
+      else setResultError(answer.error)
+    }, (error: unknown) => {
+      if (live) setResultError(messageOf(error))
     })
     return () => { live = false }
-  }, [resultId, view?.draftHash])
+  }, [resultId, resultReload, view?.draftHash])
 
   const act = async (job: () => Promise<void>): Promise<void> => {
     setBusy(true)
@@ -370,14 +381,18 @@ function MotionDetail({
     if (!answer.ok) throw new Error(answer.error)
     if (task.kind === 'redo') onOpen(stageId)
   }
-  const decide = async (take: boolean): Promise<void> => {
-    if (!resultId || !result || result.runId !== resultId) return
-    const answer = take
-      ? await window.aixelRuns.acceptRun({ runId: resultId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
-      : await window.aixelRuns.discardRun(resultId)
+  const decide = async (action: 'cells' | 'underlay' | 'discard', cellsOnly = false): Promise<void> => {
+    if (!resultId) return
+    const picks = painted && result ? overlapPicks(result.overlaps, keep) : []
+    const answer = action === 'discard' ? await window.aixelRuns.discardRun(resultId)
+      : result && (action === 'underlay' || picks) ? await window.aixelRuns.acceptRun({
+        runId: resultId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination: action, cellsOnly
+      }) : null
+    if (!answer) return
     if (!answer.ok) throw new Error(answer.error)
-    setView(await window.aixelMotions.open(target))
+    if (action !== 'underlay') setView(await window.aixelMotions.open(target))
     onSummaryChange()
+    if (action === 'underlay') onEditor(stageId)
   }
   const loginRun = run && runNeedsLogin(run) ? run : null
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
@@ -466,20 +481,33 @@ function MotionDetail({
               <p className="hint">{run.progress.lastLine}</p>
             </section>
           ) : null}
-          {waiting ? (
+          {waiting && painted ? (
+            <ResultCard run={run} scope={`고른 곳 ${painted.length}칸 · 고른 컷과 레이어`}
+              result={result} error={resultError} onReload={() => setResultReload((current) => current + 1)}
+              keep={keep}
+              onKeep={(cell, choice) => setKeep((current) => new Map(current).set(cellKey(cell), choice))}
+              onKeepAll={(choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice])))}
+              picksMissing={result?.overlaps.filter((cell) => !keep.has(cellKey(cell))).length ?? 0}
+              busy={busy} painted
+              onAccept={(cellsOnly) => void act(() => decide('cells', cellsOnly))}
+              onUnderlay={() => void act(() => decide('underlay'))}
+              onDiscard={() => void act(() => decide('discard'))}
+            />
+          ) : null}
+          {waiting && (!painted || result?.afterPreview) ? (
             <section className="motion-card">
-              <h2>실행 결과</h2>
-              {result?.runId === resultId && result.afterPreview ? (
+              <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
+              {result?.afterPreview ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
-                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel="지금 동작" afterLabel="새 결과" backdrop="dark" marks={[]} />
+                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={painted ? '실행 전' : '지금 동작'} afterLabel="새 결과" backdrop="dark" marks={[]} />
                     : <Single src={result.afterPreview} label="새 결과" backdrop="dark" marks={[]} paint={null} />}
                 </div>
-              ) : <p className="hint">결과를 읽는 중입니다…</p>}
-              <div className="motion-actions">
-                <button type="button" className="btn" disabled={busy || result?.runId !== resultId} onClick={() => void act(() => decide(true))}>받아들이기</button>
-                <button type="button" className="btn" disabled={busy || result?.runId !== resultId} onClick={() => void act(() => decide(false))}>버리기</button>
-              </div>
+              ) : <p className="hint">{resultError ?? '결과를 읽는 중입니다…'}</p>}
+              {!painted ? <div className="motion-actions">
+                <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('cells'))}>받아들이기</button>
+                <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('discard'))}>버리기</button>
+              </div> : null}
             </section>
           ) : null}
         </div>
