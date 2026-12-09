@@ -136,6 +136,16 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await shot(page, 'play-delete')
       await page.waitForTimeout(800)
       expect(documentHash((await stage.readDraft()).document), '재생 중 Delete는 칸을 지우지 않아야 합니다').toBe(unplayed)
+      // 재확인: held down, the key's repeats after the stop do not clear the first cut's selection either.
+      await play.click()
+      await expect(chip).toHaveText(/재생 중 · 컷 [2-9]/)
+      await page.keyboard.down('Delete')
+      await expect(play).toHaveAttribute('aria-pressed', 'false')
+      await page.keyboard.down('Delete')
+      await page.keyboard.down('Delete')
+      await page.waitForTimeout(800)
+      expect(documentHash((await stage.readDraft()).document), '누른 채 반복되는 Delete도 칸을 지우지 않아야 합니다').toBe(unplayed)
+      await page.keyboard.up('Delete')
       await page.keyboard.press('Escape')
 
       // 그 칸 보기: the check's cells come up larger, above the open checks drawer.

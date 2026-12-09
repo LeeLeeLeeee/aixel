@@ -179,6 +179,8 @@ export function Editor({
   const moving = useRef<Map<string, { x: number; y: number }>>(new Map())
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
   const stopPress = useRef(false)
+  /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
+  const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
   const [zoom, setZoom] = useState(0)
@@ -852,6 +854,12 @@ export function Editor({
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
+      // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
+      if (e.repeat && stopKey.current === key) {
+        e.preventDefault()
+        return
+      }
+      if (!e.repeat) stopKey.current = null
       if (key === 'u' && !mod && !e.altKey && !e.shiftKey) {
         if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
         setUnderlayHeld(true)
@@ -878,6 +886,7 @@ export function Editor({
       // While playing, the cut on screen is not the one edited: a key that changes cells (or undoes) only stops the play.
       if (playAt !== null && (changesCells || (mod && key === 'z'))) {
         e.preventDefault()
+        stopKey.current = key
         setPlayAt(null)
         return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
       }
@@ -936,8 +945,14 @@ export function Editor({
       if (t) selectTool(t.id)
     }
     window.addEventListener('keydown', onKey)
-    const onKeyUp = (e: KeyboardEvent): void => { if (e.code === 'KeyU') setUnderlayHeld(false) }
-    const onBlur = (): void => setUnderlayHeld(false)
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() === stopKey.current) stopKey.current = null
+      if (e.code === 'KeyU') setUnderlayHeld(false)
+    }
+    const onBlur = (): void => {
+      stopKey.current = null
+      setUnderlayHeld(false)
+    }
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
     return () => {
