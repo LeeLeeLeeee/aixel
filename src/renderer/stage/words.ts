@@ -149,9 +149,13 @@ export interface AssetStatus {
   openStageId: string
 }
 
-/** 3D 05 동작 stays in the library only: with the render confirmed and no motion work, the asset has nothing left to do. */
+/**
+ * 3D 05 동작 stays in the library only: with the render confirmed and no motion work, the asset has nothing left to do.
+ * Any motion run counts as work, a failed or canceled one too: the person goes back to 05 동작 to see why.
+ */
 function sceneMotionLeft(stage: StageView, stages: StageView[], runs: RunView[]): boolean {
-  if (stage.def.id !== SCENE_STAGES.motion || stage.state !== 'empty' || stageRun(stage, runs)) return false
+  if (stage.def.id !== SCENE_STAGES.motion || stage.state !== 'empty') return false
+  if (runs.some((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check')) return false
   return stages.some(({ def, state }) => def.id === SCENE_STAGES.render && state === 'confirmed')
 }
 

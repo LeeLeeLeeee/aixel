@@ -80,6 +80,10 @@ describe('stage words', () => {
     // A motion run on its way: the row shows 05 동작 at work, as before.
     const moving = run({ target: { root: '/lib', assetId: 'a1', stageId: '05-motion' } })
     expect(assetStatus(stages, [moving])).toMatchObject({ stageLabel: '05 동작', chip: { tone: 'work' }, openStageId: '05-motion' })
+    // A first motion run that failed or was cancelled still leaves work at 05 동작: the row opens it, not 04 렌더.
+    for (const ended of [{ state: 'failed' as const }, { state: 'canceled' as const }]) {
+      expect(assetStatus(stages, [{ ...moving, ...ended }])).toMatchObject({ stageLabel: '05 동작', openStageId: '05-motion' })
+    }
   })
 
   it('every stage confirmed: nothing to do', () => {
