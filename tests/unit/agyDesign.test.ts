@@ -58,6 +58,9 @@ describe('M12e agy 그림 가져오기', () => {
     expect((await readdir(out)).sort()).toEqual(['candidate-1.png', 'candidate-2.png'])
     expect(await readFile(join(out, 'candidate-1.png'), 'utf8')).toBe('first')
     expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 1)).toBe(1)
+    // 07 방향, 동작 시트: every picture has a place, so two pictures for one place are refused rather than guessed.
+    await expect(collectAgyPictures(brain, [ID], since, join(root, 'out'), 1, true)).rejects.toThrow('2장')
+    expect(await collectAgyPictures(brain, [ID], since, join(root, 'out'), 2, true)).toBe(2)
   }, 30_000)
 
   it('PNG 없이 JPG만 내면 까닭을 말하고 받지 않는다', async () => {

@@ -139,7 +139,7 @@ interface Live<P, S> {
   resolveEnded: () => void
   killTimer: NodeJS.Timeout | null
   /** agy: its conversations, when it started, how many pictures to copy and where from (agy keeps them itself). */
-  agy?: { sessions: Set<string>; since: number; count: number; brain: string; login: boolean }
+  agy?: { sessions: Set<string>; since: number; count: number; exact: boolean; brain: string; login: boolean }
 }
 
 /**
@@ -638,8 +638,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const previous = runs.get(runId)?.record
     if (!previous || !runNeedsLogin(previous.view)) return refuse('다시 보낼 로그인 실패 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
+    // A 둘 다 request is one batch (rooted at its first run): the other AI's runs in it do not count as more recent,
+    // so each AI can be logged in to and retried in turn.
+    const batchOf = (run: RunView): string => run.companionOf ?? run.runId
+    const toolOf = (run: RunView): string => run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
+    const inBatch = libraryRuns(previous.view.target.root).some(({ record }) => record.view.companionOf === previous.view.runId) || !!previous.view.companionOf
     if (libraryRuns(previous.view.target.root).some(({ record }) =>
-      record.view.companionOf !== previous.view.runId && record.view.runId !== previous.view.companionOf &&
+      !(inBatch && batchOf(record.view) === batchOf(previous.view) && toolOf(record.view) !== toolOf(previous.view)) &&
       sameTarget(record.view.target, previous.view.target) && (!ended(record.view.state) ||
         (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind))
     )) return refuse('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
@@ -647,7 +652,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
       const { withAgy: _both, ...again } = previous.request
-      return await start(again)
+      return await start(again, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)
     }
@@ -727,7 +732,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (choice.tool === 'agy') {
       const count = designRun?.count ?? stageCli?.draws
       if (!count) return finishFailed(l, 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다. 이 요청은 도구로 칸을 고치거나 그림을 검토하니 Codex나 Claude를 골라 주세요.', null)
-      l.agy = { sessions: new Set(), since: Date.now(), count, brain: agyBrain(env), login: false }
+      l.agy = { sessions: new Set(), since: Date.now(), count, exact: !designRun, brain: agyBrain(env), login: false }
     }
     const toolArgs = choice.tool === 'claude' ? claudeArgs : choice.tool === 'agy' ? agyArgs : codexArgs
     if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
@@ -966,7 +971,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
       if (l.agy) {
-        const copied = await collectAgyPictures(l.agy.brain, l.agy.sessions, l.agy.since, join(l.workDir, 'out'), l.agy.count)
+        const copied = await collectAgyPictures(l.agy.brain, l.agy.sessions, l.agy.since, join(l.workDir, 'out'), l.agy.count, l.agy.exact)
         if (l.cancelRequested) return await finishCanceled(l)
         if (copied === 0) return await finishFailed(l, 'agy가 그림을 만들지 않고 끝났습니다.', oneLine(l.end.message || '받은 그림이 없습니다.', 350))
         note(l, `agy 그림 ${copied}장을 가져왔습니다.`)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
-import { PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -477,7 +477,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
-  const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
+  const directionWhy = !directionStage ? null : !directions.length ? '그릴 방향을 하나 이상 골라 주세요.'
+    : worker.type === 'cli' && worker.choice.tool === 'agy' && directions.length > 1 ? AGY_ONE_DIRECTION : null
   // M10c: 05 from the model starts from the newest confirmed 모형 fitted to the 04 version picked (core runs.ts).
   const modelStage = stage.def.id === '05-joints' && stage.def.inputs.includes(MANNEQUIN_STAGE) ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
   const touchVersion = inputVersion ?? input?.versions.at(-1) ?? null
@@ -597,7 +598,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
     : null
   const pickedTool = pickedWorker.choice.tool
-  const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
+  // agy does not review: with agy picked, the review goes to the model that did not draw (Codex unless Codex drew).
+  const reviewTool = pickedTool === 'agy' ? reviewer?.type === 'cli' && reviewer.choice.tool === 'codex' ? 'claude' : 'codex'
+    : reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
     ? pickedTool === 'claude' ? 'codex' : 'claude'
     : pickedTool
   // The account and model picked here belong to the picked tool; the other model reviews with its own CLI defaults.

@@ -89,16 +89,34 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await expect(page.locator('.cand')).toHaveCount(5, { timeout: 60_000 })
     await shot(page, '4-agy-login')
 
+    // Both logged out: each AI is logged in to and run again in turn, and the other's help stays until it is.
+    await writeFile(codexPlan, JSON.stringify({ loginRequired: true }))
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('망토를 더하기')
+    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await expect(batch).toContainText('Codex · 실행 7 · 실패', { timeout: 30_000 })
+    await expect(batch).toContainText('agy · 실행 8 · 실패', { timeout: 30_000 })
+    await writeFile(codexPlan, JSON.stringify({ designFile: join(SRC, 'cand1.png') }))
+    await batch.locator('li', { hasText: 'Codex · 실행 7' }).getByRole('button', { name: '다시 하기' }).click()
+    await expect(page.locator('.cand')).toHaveCount(6, { timeout: 60_000 })
+    await expect(batch).toContainText('Codex · 실행 9 · 끝남 · 시안 1장 받음')
+    await expect(batch).toContainText('agy · 실행 8 · 실패')
+    await shot(page, '5-codex-retried')
+    await writeFile(agyPlan, JSON.stringify({ pictures: [join(SRC, 'cand2.png')] }))
+    await batch.locator('li', { hasText: 'agy · 실행 8' }).getByRole('button', { name: '다시 하기' }).click()
+    await expect(page.locator('.cand')).toHaveCount(7, { timeout: 60_000 })
+    await expect(batch).toContainText('agy · 실행 10 · 끝남 · 시안 1장 받음')
+
     // agy만: one run, no second AI.
     await writeFile(agyPlan, JSON.stringify({ pictures: [join(SRC, 'cand3.png')] }))
     await page.getByLabel('실행할 AI').selectOption('agy')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('색을 더 밝게')
     await page.getByRole('button', { name: '다시 요청', exact: true }).click()
-    await expect(page.locator('.cand')).toHaveCount(6, { timeout: 60_000 })
-    await expect(page.locator('.cand').nth(5)).toContainText('다시 요청 · agy')
+    await expect(page.locator('.cand')).toHaveCount(8, { timeout: 60_000 })
+    await expect(page.locator('.cand').nth(7)).toContainText('다시 요청 · agy')
 
     // Pick an agy 시안 and confirm it.
-    await page.locator('.cand', { hasText: '첫 요청 · agy' }).first().click()
+    // Eight 시안 scroll inside the picture area and the first row sits half under its top edge: press the card's words.
+    await page.locator('.cand', { hasText: '첫 요청 · agy' }).first().getByText('첫 요청 · agy').click()
     const confirm = page.getByRole('button', { name: /^시안 \d+로 확정$/ })
     await expect(confirm).toBeEnabled()
     await confirm.click()
@@ -110,7 +128,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
       const root = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement
       return root.scrollWidth - root.clientWidth
     })).toBe(0)
-    await shot(page, '5-confirmed-900')
+    await shot(page, '6-confirmed-900')
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })

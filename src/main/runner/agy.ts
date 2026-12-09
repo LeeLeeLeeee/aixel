@@ -56,8 +56,9 @@ async function newPictures(brain: string, sessions: Iterable<string>, since: num
  * Copies the PNGs agy made in this run's conversations (written after `since`) to out/candidate-1.png …, oldest
  * first, at most `count`. Waits until two looks a second apart see the same files and sizes (a picture may still be
  * being written when agy ends). Returns how many it copied; a JPG or WebP without any PNG is refused with why.
+ * `exact`: each picture has a place (a direction, a sheet), so any other number of PNGs is refused rather than guessed.
  */
-export async function collectAgyPictures(brain: string, sessions: Iterable<string>, since: number, out: string, count: number): Promise<number> {
+export async function collectAgyPictures(brain: string, sessions: Iterable<string>, since: number, out: string, count: number, exact = false): Promise<number> {
   const ids = [...sessions]
   let pictures = await newPictures(brain, ids, since)
   for (let look = 0; look < 10; look++) {
@@ -70,6 +71,9 @@ export async function collectAgyPictures(brain: string, sessions: Iterable<strin
   const pngs = pictures.filter(({ file }) => extname(file).toLowerCase() === '.png')
   if (pngs.length === 0 && pictures.length > 0) {
     throw new Error(`agy가 PNG가 아닌 그림(${extname(pictures[0].file)})만 냈습니다. 시안은 투명 배경 PNG여야 해서 받지 않았습니다.`)
+  }
+  if (exact && pngs.length > 0 && pngs.length !== count) {
+    throw new Error(`agy가 그림을 ${pngs.length}장 냈습니다. 이 요청은 ${count}장을 받아야 어느 그림이 어디에 들어갈지 확실해서 받지 않았습니다. 다시 실행해 주세요.`)
   }
   const taken = pngs.slice(0, count)
   for (const [i, { file }] of taken.entries()) await copyFile(file, join(out, `candidate-${i + 1}.png`))
