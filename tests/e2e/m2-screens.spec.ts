@@ -125,6 +125,12 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await shot(page, '2-0-stage-design')
     await page.getByRole('button', { name: '시안 2로 확정' }).click()
     await expect(box(page, '01 디자인')).toContainText('v1 확정')
+    // M20 3: confirmed, nothing to confirm: no card fixed at the bottom, so 다시 요청's AI fields are all in view.
+    await expect(page.locator('.todo-next')).toContainText('01 디자인 v1을 확정했습니다')
+    await expect(page.locator('.confirm-card')).toHaveCount(0)
+    await page.getByRole('button', { name: '다시 요청', exact: true }).scrollIntoViewIfNeeded()
+    await expect(page.locator('.card', { hasText: '다시 요청' }).locator('.run-choice')).toBeInViewport({ ratio: 1 })
+    await shot(page, 'm20-3-design-confirmed')
     // Right after confirming, the picked candidate is that version, not 확정 전.
     await expect(page.locator('.versions')).toContainText('v1로 확정함')
 
@@ -148,12 +154,20 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
     await expect(box(page, '02 픽셀')).toContainText('v1 확정')
+    // M20 4: after confirming, 「할 일」 holds no finding of this stage, so the folded checks say what they hold.
+    await expect(page.locator('.checks-folded')).not.toContainText('지적은 위 할 일에 묶어 두었습니다')
+    await expect(page.locator('.checks-folded')).toContainText(/지적 \d+개 · 펼쳐서 보기|모두 통과/)
+    await shot(page, 'm20-4-pixel-confirmed')
 
     await box(page, '03 정리').click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
     await expect(box(page, '03 정리')).toContainText('v1 확정')
+    // M20 16: 정리 is the app's script too, so 다시 요청 starts at 처음부터 다시; the reason tab still warns.
+    await expect(page.getByRole('tab', { name: '처음부터 다시' })).toHaveAttribute('aria-selected', 'true')
+    await shot(page, 'm20-16-clean-redo-default')
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await expect(page.getByText('정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.')).toBeVisible()
 
     // 04 손질 starts from 03 v1.
@@ -347,13 +361,18 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
 
     // The deterministic result keeps 02 v1 and does not enqueue another 03.
     await box(page, '02 픽셀').click()
+    // M20 16: the app's script stage opens 다시 요청 at 처음부터 다시, where a reason may be left out.
+    await expect(page.getByRole('tab', { name: '처음부터 다시' })).toHaveAttribute('aria-selected', 'true')
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await expect(page.getByText('정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.')).toBeVisible()
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('외곽선을 정리해 주세요')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
-    await expect(page.locator('.confirm-card')).toContainText('같은 결과라 새 판을 만들지 않았습니다.')
-    await expect(page.getByRole('button', { name: 'v2로 확정' })).toBeDisabled()
+    // M20 3: nothing to confirm, so the reason is a card in the flow, not a button fixed at the bottom.
+    await expect(page.locator('.confirm-note')).toContainText('같은 결과라 새 판을 만들지 않았습니다.')
+    await expect(page.locator('.confirm-card')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'v2로 확정' })).toHaveCount(0)
     expect(await workers('03-clean')).toHaveLength(1)
     await expect(box(page, '04 손질')).toContainText('v1 확정')
 

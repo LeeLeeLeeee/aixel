@@ -84,7 +84,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await expect(accept).toBeVisible({ timeout: 40_000 })
     await accept.click()
     await expect(accept).toHaveCount(0)
-    await button('직접 고치기').click()
+    await button('편집기에서 따라 칠하기').click()
     await page.getByRole('button', { name: /^타임라인/ }).click()
     await expect(preview(2)).toBeVisible()
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
@@ -157,15 +157,24 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await page.getByRole('button', { name: '다시 요청', exact: true }).click()
     const accept = page.getByRole('button', { name: '밑바탕으로 받기' })
     await expect(accept).toBeVisible({ timeout: 40_000 })
+    // M20 5: the three ways sit side by side at the top of 「할 일」, each with what it does; the card below has none.
+    const next = page.locator('.todo-next')
+    await expect(next.locator('.todo-next-choices li')).toHaveText(['받아들이기그림에 넣음', '밑바탕으로 받기따라 칠할 밑바탕으로 둠', '버리기기록만 남김'])
+    await expect(accept).toHaveCount(1)
+    expect((await accept.boundingBox())?.y ?? 900).toBeLessThan(500)
+    const shots = process.env.AIXEL_E2E_SHOTS
+    if (shots) await page.screenshot({ path: join(shots, 'm20-5-underlay-choices.png') })
     await accept.click()
     await expect(accept).toHaveCount(0)
+    await expect(next).toContainText('밑바탕으로 받았습니다')
+    if (shots) await page.screenshot({ path: join(shots, 'm20-5-underlay-taken.png') })
     let draft = await touch.readDraft()
     const body = draft.document.layers.find((layer) => layer.id === 'body')
     if (!body) throw new Error('no body layer')
     expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(DARK)
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference').map((layer) => layer.name)).toEqual([expect.stringContaining('칠한 곳만 다시')])
 
-    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await next.getByRole('button', { name: '편집기에서 따라 칠하기' }).click()
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
     await expect(highlight).toBeVisible()
     await expect(page.getByText('켜고 따라 칠하기', { exact: true })).toBeVisible()
@@ -270,7 +279,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
 
     // An attempted change outside the rectangle is rejected, while a cell inside changes.
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 4, y: 8, before: DARK, after: RED }], [{ x: 5, y: 8, before: DARK, after: RED }]] }))
-    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await page.getByRole('button', { name: '편집기에서 따라 칠하기' }).click()
     await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
     await expect(page.locator('.ed-hit')).toBeVisible()
     await page.mouse.move(...at(5, 8))

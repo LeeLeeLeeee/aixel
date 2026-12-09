@@ -6,12 +6,26 @@ import { DIRECTION_WORDS, takeWords } from './sceneValues'
 
 type Scope = 'all' | 'cuts'
 
+/** What the render card hands 「할 일」 when the draft has no render set yet (M20 1): the run button goes up there. */
+export interface SceneRender {
+  /** The draft has no render set: the first render is the one thing to press. */
+  empty: boolean
+  label: string
+  why: string | null
+  send: () => void
+  /** The card with the choices; with `sendAbove` its own button gives way to the one in 「할 일」. */
+  card: (sendAbove: boolean) => React.JSX.Element
+}
+
 /**
  * 04/05: renders a confirmed 03 version's plan with the app's off-screen renderer. 04 takes a still plan, 05 a motion plan;
  * the result is compared and taken into the draft like any script result. 「고른 컷만 다시」 redraws one cut of the draft's
  * set and keeps the others; when the draft's set cannot take it, the reason is written before anything is sent.
+ * A hook, so the stage screen can put 「렌더 실행」 in 「할 일」 while the card keeps the choices.
  */
-export function SceneRenderCard(p: {
+export function useSceneRender(p: {
+  /** Off on other stages: nothing is read. */
+  on: boolean
   target: StageTarget
   /** Changes when a new 03 version may exist, so the list is read again. */
   readKey: string
@@ -21,7 +35,7 @@ export function SceneRenderCard(p: {
   draftInput: number | null
   busyWhy: string | null
   onSend: (payload: SceneRenderTask, inputVersion: number) => void
-}): React.JSX.Element {
+}): SceneRender {
   const kind = p.target.stageId === SCENE_STAGES.motion ? 'motion' : 'still'
   const [inputs, setInputs] = useState<SceneRenderInput[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -33,6 +47,7 @@ export function SceneRenderCard(p: {
   const [reason, setReason] = useState('')
   const [draftSet, setDraftSet] = useState<{ hash: string; set: SceneSetView | null } | null>(null)
   useEffect(() => {
+    if (!p.on) return
     let live = true
     void window.aixelScene.renderInputs(p.target).then((r) => {
       if (!live) return
@@ -40,14 +55,14 @@ export function SceneRenderCard(p: {
       setError(r.ok ? null : r.error)
     })
     return () => { live = false }
-  }, [p.target.root, p.target.assetId, p.target.stageId, p.readKey])
+  }, [p.on, p.target.root, p.target.assetId, p.target.stageId, p.readKey])
   useEffect(() => {
     let live = true
     const hash = p.draftHash
-    if (!hash) return setDraftSet(null)
+    if (!hash || !p.on) return setDraftSet(null)
     void window.aixelScene.renderSet(p.target, null).then((r) => { if (live) setDraftSet({ hash, set: r.ok ? r.value : null }) })
     return () => { live = false }
-  }, [p.target.root, p.target.assetId, p.target.stageId, p.draftHash])
+  }, [p.on, p.target.root, p.target.assetId, p.target.stageId, p.draftHash])
 
   const input = inputs?.find((row) => row.version === version) ?? inputs?.at(-1) ?? null
   const takes = input?.takes.filter((take) => take.kind === kind) ?? []
@@ -86,7 +101,10 @@ export function SceneRenderCard(p: {
     }
     setReason('')
   }
-  return (
+  const label = scope === 'cuts' ? '고른 컷 다시 렌더' : '렌더 실행'
+  // The draft's set is read (or there is no draft) and holds no render: nothing to compare yet.
+  const empty = !p.draftHash || (draftSet?.hash === p.draftHash && !set)
+  const card = (sendAbove: boolean): React.JSX.Element => (
     <section className="card">
       <h3>{kind === 'still' ? '정지 세트 렌더' : '동작 세트 렌더'}</h3>
       <div className="scene-render-fields">
@@ -132,10 +150,15 @@ export function SceneRenderCard(p: {
             onChange={(event) => setReason(event.currentTarget.value)} />
         </label>
       </div>
-      <button type="button" className="btn btn-sm" disabled={!!why} onClick={send}>{scope === 'cuts' ? '고른 컷 다시 렌더' : '렌더 실행'}</button>
-      <p className="hint why-slot">{why ?? (scope === 'cuts'
-        ? `${row ? `${DIRECTION_WORDS[row.id]} 컷 ${cut + 1}` : '고른 컷'}만 다시 그리고 다른 컷의 PNG는 그대로 둡니다.`
-        : '앱이 화면 밖에서 방향마다 렌더합니다. 결과를 비교한 뒤 작업본에 넣습니다.')}</p>
+      {sendAbove ? <p className="hint">고른 뒤 위 할 일의 「렌더 실행」을 누릅니다.</p> : (
+        <>
+          <button type="button" className="btn btn-sm" disabled={!!why} onClick={send}>{label}</button>
+          <p className="hint why-slot">{why ?? (scope === 'cuts'
+            ? `${row ? `${DIRECTION_WORDS[row.id]} 컷 ${cut + 1}` : '고른 컷'}만 다시 그리고 다른 컷의 PNG는 그대로 둡니다.`
+            : '앱이 화면 밖에서 방향마다 렌더합니다. 결과를 비교한 뒤 작업본에 넣습니다.')}</p>
+        </>
+      )}
     </section>
   )
+  return { empty, label, why, send, card }
 }

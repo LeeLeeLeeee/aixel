@@ -898,3 +898,7 @@ h3.checks-fold-line > .hint { flex: 1; }
 .joint-overlay .joint { fill: #fff; stroke: #1b5d8a; stroke-width: 1.5; }
 .joint-overlay .joint-moved { fill: #ef7f55; stroke: #fff; stroke-width: 2; }
 .joint-overlay .joint-was { fill: none; stroke: #ef7f55; stroke-width: 3; }
+/* M20 5: a result's three ways, each with what it does beside it (in 「할 일」). */
+.todo-next-choices { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin: 0; padding: 0; list-style: none; }
+.todo-next-choices li { display: contents; }
+.todo-next-choices .hint { margin: 0; }
