@@ -288,8 +288,8 @@ const setSkeletonTool = defineTool({
   name: 'rig_set_skeleton',
   title: '뼈 목록 쓰기',
   description:
-    '직접 구성 몸의 05에서 뼈 목록 전체를 한 번에 씁니다(부모가 앞, 뿌리 하나). 뼈마다 id, 부모, 관절 칸, 자식이 없으면 끝 칸, 옆(near/far/centre). ' +
-    '짝 뼈는 이름에 near나 far를 넣고 다른 쪽은 그 낱말만 다릅니다(한쪽만 그려져도 leg_near_up처럼). 두 마디 다리는 ik에 이름, 위아래 뼈, 끝 칸, 굽는 쪽(1, -1)을 줍니다. ' +
+    '직접 구성 몸의 05에서 뼈 목록 전체를 한 번에 씁니다(부모가 앞, 뿌리 하나). 뼈마다 id, 부모, 관절 칸, 자식도 IK 끝도 없으면 끝 칸, 옆(near/far/centre). ' +
+    '짝 뼈는 이름에 near나 far를 넣고 다른 쪽은 그 낱말만 다릅니다(한쪽만 그려져도 leg_near_up처럼). 두 마디 다리는 ik에 이름, 위아래 뼈, 끝 칸, 굽는 쪽(1이면 가운데 관절이 + 각도 쪽, rig_pose의 +와 같은 쪽)을 줍니다. ' +
     '하나라도 틀리면 까닭을 모두 적어 아무것도 바꾸지 않습니다. 두발과 네발은 rig_set_joints를 씁니다.',
   readOnly: false,
   input: {

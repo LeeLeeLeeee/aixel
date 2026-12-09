@@ -83,9 +83,13 @@ describe('M12d 뼈 목록 쓰기 (D3)', () => {
     const bad = [
       { bones: [...CRAB.bones.slice(0, 1), { ...CRAB.bones[1], tip: { x: 13, y: -1 } }], err: '캔버스' },
       { bones: [{ ...CRAB.bones[2], parent: 'nobody' }, ...CRAB.bones], err: '앞에 없습니다' },
-      { bones: [...CRAB.bones, { id: 'tail', parent: null, pivot: { x: 1, y: 1 } }], err: '뿌리 뼈는 하나' }
+      { bones: [...CRAB.bones, { id: 'tail', parent: null, pivot: { x: 1, y: 1 } }], err: '뿌리 뼈는 하나' },
+      // 이어서: the 05 check refuses a tip where an IK end already ends the bone.
+      { bones: CRAB.bones.map((b) => (b.id === 'claw_near_lo' ? { ...b, tip: { x: 3, y: 4 } } : b)), ik: CRAB.ik, err: 'IK 사슬의 아래 뼈에는 끝 칸을' }
     ]
-    for (const { bones, err } of bad) await expect(callTool(ctx, 'rig_set_skeleton', { baseHash: now, reason: '틀림', bones })).rejects.toThrow(err)
+    for (const { bones, err, ik } of bad as { bones: unknown[]; err: string; ik?: unknown }[]) {
+      await expect(callTool(ctx, 'rig_set_skeleton', { baseHash: now, reason: '틀림', bones, ...(ik ? { ik } : {}) })).rejects.toThrow(err)
+    }
     expect(documentHash((await stage.readDraft()).document)).toBe(now)
   })
 

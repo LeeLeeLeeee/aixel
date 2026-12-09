@@ -615,6 +615,9 @@ export function setSkeleton(doc: PixelDocument, layerId: string, spec: SkeletonS
   }
   const roots = spec.bones.filter((b) => b.parent === null)
   if (roots.length !== 1) problems.push(`뿌리 뼈는 하나입니다(지금 ${roots.length}개)`)
+  // The 05 check reads a tip only where no child and no IK end says where the bone ends (게: AI gave both).
+  const ikLower = new Set(Object.values(spec.ik ?? {}).map((chain) => chain.bones[1]))
+  for (const bone of spec.bones) if (bone.tip && ikLower.has(bone.id)) problems.push(`${bone.id}: IK 사슬의 아래 뼈에는 끝 칸을 주지 않습니다(IK 끝 칸이 그 끝입니다)`)
   for (const [name, chain] of Object.entries(spec.ik ?? {})) {
     const [upper, lower] = chain.bones
     if (spec.bones.find((b) => b.id === lower)?.parent !== upper) problems.push(`IK ${name}: ${lower}의 부모가 ${upper}여야 합니다`)
