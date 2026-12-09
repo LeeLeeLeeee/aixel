@@ -9,7 +9,8 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
-import { rigScope, scopeProblem, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { reorderParts, resetFrameOrder, rigScope, scopeProblem, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
 import type { EditChange } from '../../src/core/edits'
 import { decodePng, pixelAt } from '../../src/core/png'
@@ -123,6 +124,70 @@ describe('rig AI tools', () => {
 })
 
 describe('editor rig screen', () => {
+  it('reorders one cut or every cut as one undoable edit', async () => {
+    const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+    const source = (await stage.readDraft()).document
+    const second = duplicateFrame(source, 'f1')
+    await edit(stage, () => second.changes)
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    const order = async (cut: string) => {
+      const layer = await rigLayer(stage)
+      return rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[cut]).map((p) => p.partId)
+    }
+    const back = ['torso', 'arm_near_up']
+    const front = ['arm_near_up', 'torso']
+    const before = (await session.view()).history.length
+    expect((await session.view()).rig?.parts.find((p) => p.id === 'torso')?.turnBones.map((b) => b.id)).toEqual(['root', 'neck'])
+    await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'torso', to: 1, scope: 'frame' })
+    expect(await order('f1')).toEqual(front)
+    expect(await order(second.frameId)).toEqual(back)
+    expect((await session.view()).frames.map((f) => f.rigOrderChanged)).toEqual([true, false])
+    expect((await session.view()).history.length).toBe(before + 1)
+    await session.undo()
+    expect(await order('f1')).toEqual(back)
+    await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'torso', to: 1, scope: 'all' })
+    expect(await order('f1')).toEqual(front)
+    expect(await order(second.frameId)).toEqual(front)
+    expect((await session.view()).history.length).toBe(before + 1)
+    await session.undo()
+    expect(await order('f1')).toEqual(back)
+    expect(await order(second.frameId)).toEqual(back)
+  })
+
+  it('writes the right pose order for ordinary and reconstructed motion rebuilds', async () => {
+    const { stage } = await rigAsset('06-parts', 'biped')
+    const doc = (await stage.readDraft()).document
+    const layer = doc.layers[0]
+    if (layer.kind !== 'rig-part') throw new Error('no rig layer')
+    const withPose: PixelDocument = { ...doc, layers: [{ ...layer, poses: { f1: POSE } }] }
+    const changed = (reconstructed: boolean) => {
+      const change = reorderParts(withPose, 'rig', 'f1', 'torso', 1, 'frame', reconstructed, true)[0]
+      if (change.type !== 'value') throw new Error('expected layer change')
+      return (change as unknown as { after: typeof layer }).after
+    }
+    expect(changed(false).poses?.f1.order).toEqual({ torso: 1, arm_near_up: 0 })
+    expect(changed(true).poses?.f1.order).toEqual({ torso: 1, arm_near_up: -1 })
+    const moved = changed(false)
+    const defaultReversed: PixelDocument = { ...doc, layers: [{ ...moved, parts: [...moved.parts].reverse() }] }
+    const reset = resetFrameOrder(defaultReversed, 'rig', 'f1')[0]
+    if (reset.type !== 'value') throw new Error('expected layer change')
+    expect((reset as unknown as { after: typeof layer }).after.poses?.f1.order).toEqual({ arm_near_up: 0, torso: 1 })
+  })
+
+  it('moves past the visible target in the default order even when a cut omits parts', async () => {
+    const { stage } = await rigAsset('06-parts', 'biped')
+    const doc = (await stage.readDraft()).document
+    const layer = doc.layers[0]
+    if (layer.kind !== 'rig-part') throw new Error('no rig layer')
+    const middle = { ...layer.parts[1], id: 'hidden' }
+    const sparse: PixelDocument = { ...doc, layers: [{ ...layer, parts: [layer.parts[0], middle, layer.parts[1]] }] }
+    const change = reorderParts(sparse, 'rig', 'f1', 'torso', 1, 'all')[0]
+    if (change.type !== 'value') throw new Error('expected layer change')
+    const moved = (change as unknown as { after: typeof layer }).after
+    expect(moved.parts.map((p) => p.id)).toEqual(['hidden', 'arm_near_up', 'torso'])
+    expect(rigDrawOrder(moved.parts.map((p) => p.id), moved.frames.f1).map((p) => p.partId)).toEqual(['arm_near_up', 'torso'])
+  })
+
   it('shows the rig only when meta.partRig is set', async () => {
     const off = await rigAsset('06-parts', null)
     expect((await (await EditorSession.open(off.lib.root, off.assetId, '06-parts')).view()).rig).toBeNull()

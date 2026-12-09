@@ -8,6 +8,7 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { setDragField } from './dragField'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -80,8 +81,9 @@ printf '%s\\n' '${reviewResult}'
       await page.getByLabel('만드는 방법').selectOption('hold')
       await page.getByLabel('컷 1 자세').fill('발을 바닥에 댑니다')
       await page.getByLabel('컷 2 자세').fill('몸을 위로 올립니다')
-      await page.getByLabel('컷 2 아래 이동').fill('-2')
-      await page.getByLabel('컷 2 아래 행').fill('16')
+      await setDragField(page.getByLabel('컷 2 아래 이동'), -2)
+      await page.getByLabel('컷 2 자세').locator('xpath=../..').getByRole('button', { name: '0행부터 조절' }).click()
+      await setDragField(page.getByLabel('컷 2 아래 행'), 16)
       await page.getByLabel('컷 3 자세').fill('원래 높이로 돌아옵니다')
       if (shots) await page.screenshot({ path: join(shots, '2-motion-plan.png') })
       await page.getByRole('button', { name: '계획 승인하고 컷 만들기' }).click()

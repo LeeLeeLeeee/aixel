@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
 import { TurnRow, type TurnState } from './TurnPreview'
-
-type Point = { x: number; y: number }
 
 interface Props {
   rig: EditorRig
@@ -12,10 +10,13 @@ interface Props {
   onSelect: (partId: string) => void
   /** False while a plain or fx layer of the same picture is being edited. */
   rigActive: boolean
+  bone: string | null
+  onBone: (id: string) => void
   /** 「±15° 돌려 보기」; shown here in rig motion, where the timeline takes the strip under the canvas. */
   turn: TurnState
   /** The chosen palette colour, for 「고른 색으로」 on a ramp step; null when none is chosen. */
   paintColor: string | null
+  orderChanged: boolean
   act: (action: EditorAction) => void
 }
 
@@ -83,8 +84,9 @@ export function RigPanel(props: Props): React.JSX.Element {
 function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
   const n = rig.parts.length
-  const backWhy = part.order === 0 ? '맨 뒤 부위입니다' : null
-  const frontWhy = part.order === n - 1 ? '맨 앞 부위입니다' : null
+  const visible = rig.parts.filter((p) => p.frameOrder !== null).length
+  const backWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === 0 ? '맨 뒤 부위입니다' : null
+  const frontWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === visible - 1 ? '맨 앞 부위입니다' : null
   const ramps = rig.ramps.filter((r) => part.ramps.length === 0 || part.ramps.includes(r.name))
   return (
     <section className="ed-side-sec">
@@ -98,39 +100,24 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>{part.parentName ?? '없음 · 맨 위 부위'}</dd>
         <dt>앵커</dt>
         <dd>
-          <PointInput
-            label={`${part.name} 앵커`}
-            value={part.anchor}
-            onCommit={(after) =>
-              act({
-                type: 'rigPoint',
-                partId: part.id,
-                which: 'anchor',
-                before: part.anchor,
-                after
-              })
-            }
-          />
+          <span>({part.anchor.x}, {part.anchor.y}) · 그림의 점을 끌어 옮김</span>
           {part.parentName ? <span className="dim-text">부모 부위에 붙는 점</span> : null}
         </dd>
         <dt>기준점</dt>
         <dd>
-          <PointInput
-            label={`${part.name} 기준점`}
-            value={part.pivot}
-            onCommit={(after) =>
-              act({
-                type: 'rigPoint',
-                partId: part.id,
-                which: 'pivot',
-                before: part.pivot,
-                after
-              })
-            }
-          />
+          <span>({part.pivot.x}, {part.pivot.y}) · 그림의 점을 끌어 옮김</span>
           <span className="dim-text">{part.parentName ? '이 부위가 도는 점' : '몸 전체가 도는 점'}</span>
         </dd>
-        <dt>앞뒤 순서</dt>
+        {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
+          <dt>이 컷 순서</dt>
+          <dd>
+            <span>{part.frameOrder === null ? '이 컷에 없음' : `뒤에서 ${part.frameOrder + 1}번째`}</span>
+            <button type="button" className="ed-btn-sm" disabled={part.frameOrder === null || part.frameOrder === 0} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder - 1, scope: 'frame' })}>이 컷에서 뒤로</button>
+            <button type="button" className="ed-btn-sm" disabled={part.frameOrder === null || part.frameOrder >= rig.parts.filter((p) => p.frameOrder !== null).length - 1} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder + 1, scope: 'frame' })}>이 컷에서 앞으로</button>
+            <button type="button" className="ed-btn-sm" disabled={!props.orderChanged} onClick={() => act({ type: 'rigResetOrder', frameId: props.frameId })}>이 컷 순서 되돌리기</button>
+          </dd>
+        </> : null}
+        <dt>모든 컷의 기본 순서</dt>
         <dd>
           <span>
             {n}개 중 뒤에서 {part.order + 1}번째
@@ -141,15 +128,10 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
             disabled={backWhy !== null}
             title={backWhy ?? undefined}
             onClick={() =>
-              act({
-                type: 'rigOrder',
-                partId: part.id,
-                before: part.order,
-                after: part.order - 1
-              })
+              part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder - 1, scope: 'all' })
             }
           >
-            뒤로
+            모든 컷에서 뒤로
           </button>
           <button
             type="button"
@@ -157,15 +139,10 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
             disabled={frontWhy !== null}
             title={frontWhy ?? undefined}
             onClick={() =>
-              act({
-                type: 'rigOrder',
-                partId: part.id,
-                before: part.order,
-                after: part.order + 1
-              })
+              part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder + 1, scope: 'all' })
             }
           >
-            앞으로
+            모든 컷에서 앞으로
           </button>
           {backWhy || frontWhy ? <span className="dim-text">{backWhy ?? frontWhy}</span> : null}
         </dd>
@@ -252,43 +229,10 @@ function RampRow({ ramp, paintColor, act }: { ramp: { name: string; colors: stri
   )
 }
 
-function PointInput({ label, value, onCommit }: { label: string; value: Point; onCommit: (p: Point) => void }): React.JSX.Element {
-  const [x, setX] = useState(String(value.x))
-  const [y, setY] = useState(String(value.y))
-  useEffect(() => {
-    setX(String(value.x))
-    setY(String(value.y))
-  }, [value.x, value.y])
-  const commit = (): void => {
-    const next = { x: Number(x), y: Number(y) }
-    if (!Number.isInteger(next.x) || !Number.isInteger(next.y)) {
-      setX(String(value.x))
-      setY(String(value.y))
-      return
-    }
-    if (next.x === value.x && next.y === value.y) return
-    onCommit(next)
-  }
-  const keys = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Enter') commit()
-  }
-  return (
-    <>
-      <input className="ed-input ed-coord" aria-label={`${label} x`} value={x} onChange={(e) => setX(e.target.value)} onBlur={commit} onKeyDown={keys} />
-      <input className="ed-input ed-coord" aria-label={`${label} y`} value={y} onChange={(e) => setY(e.target.value)} onBlur={commit} onKeyDown={keys} />
-    </>
-  )
-}
-
 function PoseSection(props: Props): React.JSX.Element {
   const { rig, frameId, act } = props
-  const [rot, setRot] = useState<Record<string, string>>({})
   const saved = rig.pose?.rot ?? {}
-  useEffect(() => setRot({}), [frameId, rig.pose])
-  const value = (bone: string): string => rot[bone] ?? String(saved[bone] ?? 0)
-  const bad = rig.bones.filter((b) => !Number.isFinite(Number(value(b))))
-  const changed = rig.bones.some((b) => Number(value(b)) !== (saved[b] ?? 0))
-  const why = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : bad.length > 0 ? `숫자가 아닌 각도가 있습니다: ${bad.join(', ')}` : !changed && !rig.needsRebuild ? '바꾼 각도가 없습니다' : null)
+  const why = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : !rig.needsRebuild ? '다시 지을 변경이 없습니다' : null)
   return (
     <section className="ed-side-sec">
       <div className="ed-side-head">
@@ -301,7 +245,7 @@ function PoseSection(props: Props): React.JSX.Element {
           <span key={bone} style={{ display: 'contents' }}>
             <dt title={bone}>{partLabel(bone)}</dt>
             <dd>
-              <input className="ed-input ed-coord" aria-label={`${bone} 각도`} value={value(bone)} onChange={(e) => setRot({ ...rot, [bone]: e.target.value })} />
+              <button type="button" className="ed-btn-sm" aria-pressed={props.bone === bone} disabled={!rig.parts.some((part) => part.turnBones.some((item) => item.id === bone))} onClick={() => props.onBone(bone)}>{saved[bone] ?? 0}° · {props.bone === bone ? '고름' : '돌리기'}</button>
             </dd>
           </span>
         ))}
@@ -316,14 +260,14 @@ function PoseSection(props: Props): React.JSX.Element {
             act({
               type: 'rigPose',
               frameId,
-              rot: Object.fromEntries(rig.bones.map((b) => [b, Number(value(b))]).filter(([, v]) => v !== 0))
+              rot: saved
             })
           }
         >
           이 자세로 다시 짓기
         </button>
       </div>
-      <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'}</p>
+      <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'} · 부위를 골라 그림의 회전 손잡이를 끕니다. Shift는 15°씩 돕니다.</p>
       <div className="ed-turn-side">
         <TurnRow state={props.turn} boxW={84} label="이 컷 자세에서 고른 부위를 ±15° · 1배, 06 기준 모양으로 그림" />
       </div>

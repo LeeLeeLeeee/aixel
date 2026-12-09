@@ -11,7 +11,7 @@ import {
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
 import { fitWithin, guideRgba, partMask, posedModel, projectJoints } from '../../shared/mannequinModel'
 import { EditorHeader } from '../editor/Editor'
-import { NumberField } from '../scene/SceneFields'
+import { DragField } from '../scene/SceneFields'
 
 type Raw = Record<string, unknown>
 
@@ -61,6 +61,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [selectedAngle, setSelectedAngle] = useState<string | null>(null)
   const [poseId, setPoseId] = useState('stand')
   const [custom, setCustom] = useState<MannequinPose | null>(null)
   const [side, setSide] = useState<keyof typeof VIEWS>('quarter')
@@ -69,6 +70,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
   const [control, setControl] = useState({ id: '', label: '', pair: false })
   const one = useRef<HTMLCanvasElement>(null)
   const four = useRef<HTMLCanvasElement>(null)
+  const poseDrag = useRef<{ key: string; min: number; max: number; before: number; start: number; x: number; y: number } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -167,6 +169,32 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
     if (value === 0) delete next[key]
     else next[key] = value
     setCustom(next)
+  }
+  const angle = part?.angles.find((a) => a.name === selectedAngle) ?? part?.angles[0]
+  const beginPoseDrag = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    if (!plan || !part || !angle) return
+    registerBodyPlans([plan])
+    const fit: MannequinFit = { template: plan.id, templateVersion: 1, body: {}, joints: {}, extras: [], rest: pose, view: VIEWS[side].view, scale: 40, ground: { x: 48, y: 90 } }
+    const placed = { ...fit, ...fitWithin(fit, { left: 6, top: 6, right: SIZE - 7, bottom: SIZE - 7 }) }
+    const joint = projectJoints(placed, posedModel(placed, pose)).find((j) => j.part === part.id && j.kind === 'joint')
+    if (!joint) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = rect.left + joint.x * rect.width / SIZE, y = rect.top + joint.y * rect.height / SIZE
+    const key = `${part.id}.${angle.name}`
+    poseDrag.current = { key, min: angle.min, max: angle.max, before: pose[key] ?? 0, start: Math.atan2(e.clientY - y, e.clientX - x), x, y }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  }
+  const movePoseDrag = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const d = poseDrag.current
+    if (!d) return
+    let delta = (Math.atan2(e.clientY - d.y, e.clientX - d.x) - d.start) * 180 / Math.PI
+    if (delta > 180) delta -= 360
+    if (delta < -180) delta += 360
+    const step = e.shiftKey ? 15 : 1
+    const value = Math.round((d.before - delta) / step) * step
+    setError(value < d.min || value > d.max ? `${angle?.label ?? '각도'}는 ${d.min}–${d.max}° 범위에서 멈춥니다` : '')
+    setPoseValue(d.key, Math.max(d.min, Math.min(d.max, value)))
   }
   const partWhy = !chosen ? '나무에서 부모 부위를 고르면 그 아래에 더합니다.' : null
   const writtenIds = rows.map((r) => r.id)
@@ -303,7 +331,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
             <p className="hint">{part ? `${part.label}의 각도 · 미리보기 자세를 고칩니다` : '나무에서 부위를 고르면 그 부위의 각도를 돌립니다.'}</p>
             {part?.angles.map((a) => (
               <div key={a.name} className="mq-row">
-                <NumberField label={a.label} value={pose[`${part.id}.${a.name}`] ?? 0} min={a.min} max={a.max} unit="°" onProblem={(t) => setError(t ?? '')}
+                <button type="button" className="ed-btn-sm" aria-pressed={angle?.name === a.name} onClick={() => setSelectedAngle(a.name)}>{a.label} 돌리기</button>
+                <DragField label={a.label} value={pose[`${part.id}.${a.name}`] ?? 0} min={a.min} max={a.max} unit="°" onProblem={(t) => setError(t ?? '')}
                   onPreview={(n) => setPoseValue(`${part.id}.${a.name}`, n)} onCommit={(n) => setPoseValue(`${part.id}.${a.name}`, n)} />
                 <span className="dim-text mq-range">{rangeText({ min: a.min, max: a.max, unit: '°' })}</span>
               </div>
@@ -348,9 +377,9 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
             </label>
           </div>
           <figure className="bp-preview">
-            <canvas ref={four} className="bp-four" width={SIZE} height={SIZE} aria-label="가이드 4배" />
+            <canvas ref={four} className="bp-four" width={SIZE} height={SIZE} aria-label="가이드 4배" title={angle ? `${angle.label} · 관절을 중심으로 끌기 · Shift는 15°` : '부위를 고르세요'} onPointerDown={beginPoseDrag} onPointerMove={movePoseDrag} onPointerUp={() => { poseDrag.current = null }} onPointerCancel={() => { poseDrag.current = null }} />
             <canvas ref={one} className="bp-one" width={SIZE} height={SIZE} aria-label="가이드 1배" />
-            <figcaption className="hint">{VIEWS[side].label} · 기본 체형 · 4배와 1배</figcaption>
+            <figcaption className="hint">{VIEWS[side].label} · 기본 체형 · 4배와 1배 · {angle ? `${angle.label}: 그림을 끌어 돌리기 (Shift 15°)` : '부위를 고르면 그림을 끌어 돌릴 수 있습니다'}</figcaption>
           </figure>
           <p className="hint">{users}</p>
         </section>

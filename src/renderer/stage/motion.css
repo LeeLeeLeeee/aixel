@@ -120,3 +120,7 @@
   .pick-layout { grid-template-columns: 200px 344px; }
   .pick-controls { grid-column: 1 / -1; }
 }
+
+.motion-drag { min-width: 125px; }
+.motion-drag .sc-field { grid-template-columns: minmax(0, 1fr) auto; }
+.motion-drag .sc-field > span:first-child { grid-column: 1 / -1; }

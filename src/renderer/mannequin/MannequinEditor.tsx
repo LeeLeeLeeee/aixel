@@ -13,7 +13,7 @@ import { RIG_STAGES } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
-import { NumberField, OnOff } from '../scene/SceneFields'
+import { DragField, NumberField, OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
 import { ModelNextActions } from './ModelNextActions'
@@ -402,7 +402,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         </div>
         {angleKeys.map((k) => (
           <div key={k.key} className="mq-row">
-            <NumberField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} unit="°" {...fieldProps}
+            <DragField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} unit="°" {...fieldProps}
               onPreview={(n) => previewRest(k.key, n)} onCommit={(n) => { const next = setRest(k.key, n); if (next) commit(next) }} />
             <span className="dim-text mq-range">{rangeText(k)}</span>
           </div>
@@ -412,7 +412,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         <span className="mq-group-label">{part ? '자세에서 옮기기' : '몸 전체 옮기기'}</span>
         {moveKeys.map((k) => (
           <div key={k.key} className="mq-row">
-            <NumberField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} step={0.01} unit="키" {...fieldProps}
+            <DragField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} step={0.01} unit="키" {...fieldProps}
               onPreview={(n) => previewRest(k.key, n)} onCommit={(n) => { const next = setRest(k.key, n); if (next) commit(next) }} />
             <span className="dim-text mq-range">{rangeText(k)}</span>
           </div>
@@ -422,7 +422,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         <span className="mq-group-label">관절 위치 보정 · 그림에 맞추기</span>
         {(['x', 'y', 'z'] as const).map((axis) => (
           <div key={axis} className="mq-row">
-            <NumberField label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={baseShift[axis]} min={-JOINT_SHIFT} max={JOINT_SHIFT} step={0.005} unit="키" {...fieldProps}
+            <DragField label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={baseShift[axis]} min={-JOINT_SHIFT} max={JOINT_SHIFT} step={0.005} unit="키" {...fieldProps}
               onPreview={(n) => setPreview(n === null ? null : { ...fit, joints: { ...fit.joints, [part.id]: { ...shift, [axis]: n } } })}
               onCommit={(n) => commit({ ...fit, joints: { ...fit.joints, [part.id]: { ...shift, [axis]: n } } })} />
             <span className="dim-text mq-range">±{JOINT_SHIFT} 키</span>
@@ -461,7 +461,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <span />
           </label>
           <div className="mq-row">
-            <NumberField label="내려다보기" value={base.view.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} unit="°" {...fieldProps}
+            <DragField label="내려다보기" value={base.view.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} unit="°" {...fieldProps}
               onPreview={(n) => setPreview(n === null ? null : { ...fit, view: { ...fit.view, elevation: n } })}
               onCommit={(n) => commit({ ...fit, view: { ...fit.view, elevation: n } })} />
             <span className="dim-text mq-range">{ELEVATION_RANGE[0]}–{ELEVATION_RANGE[1]}°</span>
@@ -473,10 +473,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           </div>
           {(['x', 'y'] as const).map((axis) => (
             <div key={axis} className="mq-row">
-              <NumberField label={axis === 'x' ? '바닥 기준 가로' : '바닥 기준 세로'} value={base.ground[axis]} min={-1000} max={3000} step={0.5} unit="칸" {...fieldProps}
+              <DragField label={axis === 'x' ? '바닥 기준 가로' : '바닥 기준 세로'} value={base.ground[axis]} min={Math.max(-1000, base.ground[axis] - 16)} max={Math.min(3000, base.ground[axis] + 16)} step={0.5} unit="칸" {...fieldProps}
                 onPreview={(n) => setPreview(n === null ? null : { ...fit, ground: { ...fit.ground, [axis]: n } })}
                 onCommit={(n) => commit({ ...fit, ground: { ...fit.ground, [axis]: n } })} />
-              <span className="dim-text mq-range">칸 경계</span>
+              <span className="dim-text mq-range">−1000–3000칸 안에서 놓고 다시 끌기</span>
             </div>
           ))}
         </div>

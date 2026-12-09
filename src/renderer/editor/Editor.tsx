@@ -21,6 +21,7 @@ import {
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RigPanel } from './RigPanel'
+import { RigHandles } from './RigHandles'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
@@ -118,6 +119,7 @@ export function Editor({
   const [onion, setOnion] = useState(false)
   /** M5 rig: the chosen part, the 「어느 부위 칸인지 보기」 and 「앵커 보기」 toggles, the joint being dragged. */
   const [partId, setPartId] = useState<string | null>(null)
+  const [boneId, setBoneId] = useState<string | null>(null)
   const [ownerView, setOwnerView] = useState(false)
   const [pointView, setPointView] = useState(true)
   const [jointDrag, setJointDrag] = useState<{ kind: 'pivot' | 'end' | 'tip'; name: string; x: number; y: number } | null>(null)
@@ -667,13 +669,16 @@ export function Editor({
                 marks={compare ? [] : marks}
                 ground={ground}
                 onion={onion ? onionCells : null}
+                overlay={rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <>
+                  {rigActive && part ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                </> : null}
                 onCell={onCell}
                 onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
               />
             ) : null}
             {view.timeline ? (
               <span className="ed-cut-chip">
-                컷 {cutIndexOf(view) + 1} · {view.frames[cutIndexOf(view)]?.durationMs}ms
+                컷 {cutIndexOf(view) + 1}{view.frames[cutIndexOf(view)]?.rigOrderChanged ? ' · 순서 바꿈' : ''} · {view.frames[cutIndexOf(view)]?.durationMs}ms
               </span>
             ) : null}
           </div>
@@ -786,9 +791,12 @@ export function Editor({
                 setPartId(id)
                 setActiveId(rig.layerId)
               }}
+              bone={part?.turnBones.some((bone) => bone.id === boneId) ? boneId : part?.turnBones[0]?.id ?? null}
+              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId) } }}
               rigActive={rigActive}
               turn={turn}
               paintColor={paintColor}
+              orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
             />
           ) : null}

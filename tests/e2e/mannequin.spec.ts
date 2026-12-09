@@ -14,6 +14,7 @@ import { createCharacter } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
+import { setDragField } from './dragField'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 const ORBIT = { azimuth: 315, elevation: 15 }
@@ -129,14 +130,13 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await still()
       await shot(page, '03-part-picked')
 
-      // 숫자 칸: out of range is refused in words; in range saves one edit.
+      // 드래그 범위 끝을 글로 알리고, 범위 안의 값은 한 번에 저장한다.
       const bend = page.locator('.mq-row', { hasText: '굽히기' }).locator('input')
-      await bend.fill('170')
+      await bend.press('End')
+      await expect(bend).toHaveValue('150')
       await expect(page.locator('.mq-problem')).toContainText('0–150')
       await shot(page, '04a-number-refused')
-      await bend.press('Escape')
-      await bend.fill('40')
-      await bend.press('Enter')
+      await setDragField(bend, 40)
       await expect(page.locator('.mq-history')).toContainText('왼 정강이 굽히기 40°')
       expect((await savedFit(lib, biped)).rest['leg_l_lo.bend']).toBe(40)
       await still()
@@ -201,8 +201,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       // 위팔 고리 (리뷰 재현): 기본 보기에서 옆으로 벌리기 100°, 나머지 0°로 두고 벌리기 고리를 15px 끌면 벌리기만 바뀐다.
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
       const spreadField = page.locator('.mq-row', { hasText: '옆으로 벌리기' }).locator('input')
-      await spreadField.fill('100')
-      await spreadField.press('Enter')
+      await setDragField(spreadField, 100)
       await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).toBe(100)
       await button('옆으로 벌리기').click()
       await expect(page.locator('.mq-ring-label')).toHaveText('옆으로 벌리기 100°')
@@ -282,8 +281,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
         await expect(next).toBeVisible()
         const before = await positions()
-        await bend.fill(kept.rest['leg_l_lo.bend'] === 40 ? '35' : '40')
-        await bend.press('Enter')
+        await setDragField(bend, kept.rest['leg_l_lo.bend'] === 40 ? 35 : 40)
         await expect(next).toBeHidden()
         await expect.poll(positions).toEqual(before)
         await button('되돌리기').click()
@@ -330,8 +328,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
       await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
       const lift = page.locator('.mq-row').first().locator('input')
-      await lift.fill('30')
-      await lift.press('Enter')
+      await setDragField(lift, 30)
       await expect(page.locator('.mq-history')).toContainText('꼬리 1')
       await shot(page, '11-quadruped-posed')
 
@@ -348,8 +345,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect.poll(async () => (await savedFit(lib, side)).view.azimuth).toBe(270)
       const canvasCheck = page.locator('.mq-check', { hasText: '캔버스 안' })
       const forward = page.locator('.mq-row', { hasText: '앞으로 옮기기' }).locator('input')
-      await forward.fill('2')
-      await forward.press('Enter')
+      await setDragField(forward, 2)
       await expect(canvasCheck).toContainText('막음')
       await expect(canvasCheck).toContainText('모형 전체가 캔버스 밖에 있습니다')
       await expect(button('판 확정')).toBeDisabled()

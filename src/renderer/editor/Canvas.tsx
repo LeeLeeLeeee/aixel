@@ -27,6 +27,8 @@ interface Props {
   focus?: { cells: (string | null)[]; label: string } | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
   points?: { x: number; y: number; label: string | null; strong: boolean }[]
+  /** Interaction layers live above the drawing hit area and stay within the picture. */
+  overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
   onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
   onWheelZoom: (delta: 1 | -1) => void
@@ -238,6 +240,7 @@ export function Canvas(props: Props): React.JSX.Element {
           ) : (
             <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setCursor(null)} />
           )}
+          {!props.compare ? props.overlay : null}
         </div>
       </div>
       {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}

@@ -83,3 +83,6 @@
 .scene-compare { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .scene-render-cut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .scene-render-cut-why { min-block-size: 1lh; }
+
+.sc-drag-field input[type='range'] { min-width: 0; width: 100%; }
+.sc-drag-field output { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }

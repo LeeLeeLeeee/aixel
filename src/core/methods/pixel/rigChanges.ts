@@ -246,6 +246,66 @@ export function setPartOrder(doc: PixelDocument, layerId: string, partId: string
   return layerChange(doc, index, markRebuild({ ...layer, parts }, new Set([partId])))
 }
 
+/** Reorder what is visible in a cut. Keeping z and pose.order together makes a later rebuild retain the edit. */
+export function reorderParts(doc: PixelDocument, layerId: string, frameId: string, partId: string, to: number, scope: 'frame' | 'all', reconstructed = false, motion = false): EditChange[] {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  if (!doc.frames.some((f) => f.id === frameId)) throw new Error(`없는 컷: ${frameId}`)
+  partOf(layer, partId)
+  const oldIds = layer.parts.map((p) => p.id)
+  const shown = rigDrawOrder(oldIds, layer.frames[frameId] ?? [])
+  const from = shown.findIndex((p) => p.partId === partId)
+  if (from < 0) throw new Error('이 컷에 없는 부위입니다')
+  if (!Number.isInteger(to) || to < 0 || to >= shown.length) throw new Error('이 컷의 부위 순서 밖입니다')
+  if (to === from) return []
+  const targetId = shown[to].partId
+  const after = to > from
+  const parts = [...layer.parts]
+  if (scope === 'all') {
+    const at = parts.findIndex((p) => p.id === partId)
+    const [moved] = parts.splice(at, 1)
+    const target = parts.findIndex((p) => p.id === targetId)
+    parts.splice(target + (after ? 1 : 0), 0, moved)
+  }
+  const ids = parts.map((p) => p.id)
+  const frames = { ...layer.frames }
+  const poses = layer.poses || motion ? { ...layer.poses } : undefined
+  for (const [cut, list] of Object.entries(layer.frames)) {
+    if (scope === 'frame' && cut !== frameId) continue
+    const ordered = rigDrawOrder(oldIds, list)
+    const at = ordered.findIndex((p) => p.partId === partId)
+    if (at >= 0 && ordered.some((p) => p.partId === targetId)) {
+      const [moved] = ordered.splice(at, 1)
+      const target = ordered.findIndex((p) => p.partId === targetId)
+      ordered.splice(target + (after ? 1 : 0), 0, moved)
+    }
+    const ranks = new Map(ordered.map((p, i) => [p.partId, i]))
+    // Use the default positions of the present parts, so absent parts do not cause spurious overrides.
+    const defaultPresent = ids.filter((id) => ranks.has(id))
+    frames[cut] = list.map((p) => ({ ...p, z: ids.indexOf(defaultPresent[ranks.get(p.partId)!]) - ids.indexOf(p.partId) }))
+    if (poses && (poses[cut] || motion)) {
+      const pose = poses[cut] ?? { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+      // Reconstructed plans store offsets; ordinary rig plans sort slots by the values themselves.
+      const order = reconstructed
+        ? { ...pose.order, ...Object.fromEntries(frames[cut].map((p) => [p.partId, p.z])) }
+        : { ...pose.order, ...Object.fromEntries(ids.map((id, i) => [id, defaultPresent.includes(id) ? ids.indexOf(defaultPresent[ranks.get(id)!]) : i])) }
+      poses[cut] = { ...pose, order }
+    }
+  }
+  return layerChange(doc, index, { ...layer, parts, frames, ...(poses ? { poses } : {}) })
+}
+
+/** Remove only this cut's order overrides. */
+export function resetFrameOrder(doc: PixelDocument, layerId: string, frameId: string, reconstructed = false): EditChange[] {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  if (!doc.frames.some((f) => f.id === frameId)) throw new Error(`없는 컷: ${frameId}`)
+  const frames = { ...layer.frames, [frameId]: (layer.frames[frameId] ?? []).map((p) => ({ ...p, z: 0 })) }
+  // Ordinary plans use order as absolute priorities, not offsets. Preserve the current
+  // default part order even when it differs from the original rig's layer numbers.
+  const order = reconstructed ? {} : Object.fromEntries(layer.parts.map((p, i) => [p.id, i]))
+  const poses = layer.poses?.[frameId] ? { ...layer.poses, [frameId]: { ...layer.poses[frameId], order } } : layer.poses
+  return layerChange(doc, index, { ...layer, frames, ...(poses ? { poses } : {}) })
+}
+
 /** Which ramps a part may use. */
 export function setPartRamps(doc: PixelDocument, layerId: string, partId: string, ramps: string[]): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)

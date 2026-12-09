@@ -12,6 +12,8 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
+import { DragField } from '../scene/SceneFields'
+import '../scene/sceneEditor.css'
 import { Single, Slider } from './Picture'
 import { motionConfirmedText } from './words'
 import './stage.css'
@@ -648,16 +650,24 @@ function PlanTable({ plan, onChange }: { plan: MotionPlan; onChange: (plan: Moti
           <td><input className="input motion-number" aria-label={`컷 ${i + 1} 시간`} required type="number" min={1} max={60000} value={Number.isNaN(row.durationMs) ? '' : row.durationMs} onChange={(e) => update(i, { durationMs: e.target.valueAsNumber })} /></td>
           {hold ? (
             <>
-              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 오른쪽 이동`} required type="number" value={Number.isNaN(row.x) ? '' : row.x} onChange={(e) => update(i, { x: e.target.valueAsNumber })} /></td>
-              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 이동`} required type="number" value={Number.isNaN(row.y) ? '' : row.y} onChange={(e) => update(i, { y: e.target.valueAsNumber })} /></td>
-              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 위 행`} placeholder="0" type="number" min={0} value={row.topRow ?? ''} onChange={(e) => update(i, { topRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
-              <td><input className="input motion-number" aria-label={`컷 ${i + 1} 아래 행`} placeholder="허리" type="number" min={0} value={row.bottomRow ?? ''} onChange={(e) => update(i, { bottomRow: e.target.value ? e.target.valueAsNumber : undefined })} /></td>
+              <td><MotionDrag label={`컷 ${i + 1} 오른쪽 이동`} value={row.x} min={-4096} max={4096} onChange={(x) => update(i, { x })} /></td>
+              <td><MotionDrag label={`컷 ${i + 1} 아래 이동`} value={row.y} min={-4096} max={4096} onChange={(y) => update(i, { y })} /></td>
+              <td><MotionDrag label={`컷 ${i + 1} 위 행`} value={row.topRow ?? 0} min={0} max={row.bottomRow ?? 4095} onChange={(topRow) => update(i, { topRow })} /><button type="button" className="ed-btn-sm" onClick={() => update(i, { topRow: undefined })}>기본 0</button></td>
+              <td>{row.bottomRow === undefined ? <><span>기본 허리</span><button type="button" className="ed-btn-sm" onClick={() => update(i, { bottomRow: row.topRow ?? 0 })}>{row.topRow ?? 0}행부터 조절</button></> : <><MotionDrag label={`컷 ${i + 1} 아래 행`} value={row.bottomRow} min={row.topRow ?? 0} max={4095} onChange={(bottomRow) => update(i, { bottomRow })} /><button type="button" className="ed-btn-sm" onClick={() => update(i, { bottomRow: undefined })}>기본 허리</button></>}</td>
             </>
           ) : null}
         </tr>
       ))}</tbody>
     </table>
   )
+}
+
+/** A short range recentres after each drag, while the actual plan limits stay reachable. */
+function MotionDrag({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }): React.JSX.Element {
+  const [problem, setProblem] = useState<string | null>(null)
+  return <div className="motion-drag"><DragField label={label} value={value} min={Math.max(min, value - 32)} max={Math.min(max, value + 32)} unit="칸" onPreview={() => undefined} onCommit={onChange} onProblem={setProblem} />
+    {problem ? <span className="dim-text">더 끌려면 놓고 다시 끄세요 · 허용 범위 {min}–{max}칸</span> : null}
+  </div>
 }
 
 function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {

@@ -12,6 +12,7 @@ import { createCharacter, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
+import { setDragField } from './dragField'
 
 // M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
 // 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을
@@ -125,12 +126,11 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
 
       // 조절값: the pose shown (날개 1 젖히기, 날개 2 접기) saved as 1, both sides.
       await tree('날개 1').click()
-      const angle = (name: RegExp) => page.getByRole('group', { name: '조절값' }).getByRole('spinbutton', { name })
-      await angle(/^앞으로 젖히기/).fill('-40')
-      await angle(/^앞으로 젖히기/).press('Enter')
+      const angle = (name: RegExp) => page.getByRole('group', { name: '조절값' }).getByRole('slider', { name })
+      const setAngle = async (name: RegExp, value: number): Promise<void> => setDragField(angle(name), value)
+      await setAngle(/^앞으로 젖히기/, -40)
       await tree('날개 2').click()
-      await angle(/^접기/).fill('120')
-      await angle(/^접기/).press('Enter')
+      await setAngle(/^접기/, 120)
       await expect(page.getByLabel('시험 자세')).toHaveValue('custom')
       await still()
       await shot(page, '01-pose-1440')
@@ -229,6 +229,33 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await button('실행').click()
         await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
         await button('받아들이기').click()
+        if (title === '06 부위') {
+          const parts = new StageStore<PixelDocument>(asset, '06-parts')
+          await button('직접 고치기').click()
+          const handle = page.locator('.ed-rig-handle-anchor')
+          await expect(handle).toBeVisible()
+          const original = (await parts.readDraft()).document
+          const rig = original.layers.find((layer) => layer.kind === 'rig-part')
+          if (!rig || rig.kind !== 'rig-part') throw new Error('no rig layer')
+          const part = rig.parts[0]
+          await page.locator('.ed-rig-row').filter({ has: page.getByText(part.name, { exact: true }) }).click()
+          await expect(handle).toHaveAttribute('aria-label', `${part.name} 앵커 끌기`)
+          const bounds = await handle.boundingBox()
+          if (!bounds) throw new Error('no anchor handle')
+          const zoom = Number((await page.locator('.ed-zoom span').innerText()).replace('배', ''))
+          const dx = part.anchor.x < original.width - 1 ? 1 : -1
+          await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+          await page.mouse.down()
+          await page.mouse.move(bounds.x + bounds.width / 2 + dx * zoom, bounds.y + bounds.height / 2, { steps: 4 })
+          await page.mouse.up()
+          await expect.poll(async () => {
+            const layer = (await parts.readDraft()).document.layers.find((item) => item.kind === 'rig-part')
+            return layer?.kind === 'rig-part' ? layer.parts.find((item) => item.id === part.id)?.anchor : null
+          }).toEqual({ x: part.anchor.x + dx, y: part.anchor.y })
+          await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+          await expect.poll(async () => documentHash((await parts.readDraft()).document)).toBe(documentHash(original))
+          await button('단계 화면에서 확인').click()
+        }
         await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
         await shot(page, `05-${title.replace(' ', '-')}`)
         await button('v1로 확정').click()

@@ -9,8 +9,9 @@ import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, editPaletteColor, moveLayer, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import type { Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigDrawOrder } from '../core/methods/pixel/render'
+import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { readMotion } from '../core/stages/motions'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
@@ -193,7 +194,13 @@ export class EditorSession {
     const frames: EditorFrame[] = []
     for (const frame of doc.frames) {
       const cells = gridFromRgba(await renderFrame(doc, this.ctx, frame.id, PREVIEW_KINDS)).cells
-      frames.push({ id: frame.id, durationMs: frame.durationMs, tags: tagsOf(doc, frame.id), cells })
+      const rigLayer = rig ? findRigLayer(doc) : null
+      const ids = rigLayer?.parts.map((p) => p.id) ?? []
+      const placed = rigLayer?.frames[frame.id] ?? []
+      const present = ids.filter((id) => placed.some((p) => p.partId === id))
+      const ordered = rigDrawOrder(ids, placed)
+      const rigOrderChanged = ordered.some((p, i) => p.partId !== present[i])
+      frames.push({ id: frame.id, durationMs: frame.durationMs, tags: tagsOf(doc, frame.id), cells, rigOrderChanged })
     }
     const tags: EditorTag[] = doc.tags.map((t) => ({ name: t.name, from: t.from, to: t.to, fromIndex: cutIndex(doc, t.from), toIndex: cutIndex(doc, t.to), repeat: t.repeat }))
     const versionHasCut = latest?.document.frames.some((f) => f.id === frameId) ?? false
@@ -293,6 +300,9 @@ export class EditorSession {
 
   private rigParts(doc: PixelDocument, layer: RigPartLayer, frameId: string, cellsOf: Map<string, (string | null)[]>): EditorRigPart[] {
     const names = new Map(layer.parts.map((p) => [p.id, p.name]))
+    const frameOrder = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? []).map((p) => p.partId)
+    const pose = layer.poses?.[frameId] ?? { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+    const solved = layer.skeleton ? solveSkeleton(layer.skeleton, pose) : new Map()
     const children = (parent: string | null): typeof layer.parts => layer.parts.filter((p) => p.parent === parent)
     const out: EditorRigPart[] = []
     const visit = (parent: string | null, depth: number): void => {
@@ -308,6 +318,12 @@ export class EditorSession {
           anchor: { ...part.anchor },
           pivot: { ...part.pivot },
           order: layer.parts.indexOf(part),
+          frameOrder: frameOrder.includes(part.id) ? frameOrder.indexOf(part.id) : null,
+          turnBones: (layer.skeleton?.bones ?? []).filter((bone) => bone.partId === part.id).map((bone) => ({
+            id: bone.id, pivot: solved.get(bone.id)?.pivot ?? bone.pivot,
+            disabledWhy: bone.id in pose.world ? '화면 기준 각도가 정해져 있어 돌릴 수 없습니다'
+              : Object.entries(layer.skeleton?.ik ?? {}).some(([id, chain]) => id in pose.ik && chain.bones.includes(bone.id)) ? '이 관절은 IK가 움직이고 있습니다' : null
+          })),
           placed: placed ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z } : null,
           cells: cellsOf.get(part.id) ?? new Array<string | null>(doc.width * doc.height).fill(null),
           shapes: layer.shapes
@@ -433,6 +449,14 @@ export class EditorSession {
       }
       case 'rigOrder':
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
+      case 'rigReorder': {
+        const reconstructed = kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
+        return { changes: reorderParts(doc, layer.id, action.frameId, action.partId, action.to, action.scope, reconstructed, kind === 'motion'), reason: `${action.scope === 'all' ? '모든 컷' : `컷 ${cutIndex(doc, action.frameId) + 1}`} · ${name(action.partId)} 순서 바꿈` }
+      }
+      case 'rigResetOrder': {
+        const reconstructed = kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
+        return { changes: resetFrameOrder(doc, layer.id, action.frameId, reconstructed), reason: `컷 ${cutIndex(doc, action.frameId) + 1} · 부위 순서 되돌림` }
+      }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })

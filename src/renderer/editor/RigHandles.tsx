@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react'
+import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
+import { cellsCanvas } from './paint'
+
+type Point = { x: number; y: number }
+type Drag = { kind: 'anchor' | 'pivot'; before: Point; current: Point; offset: Point } | { kind: 'turn'; start: number; before: number; current: number }
+
+interface Props {
+  rig: EditorRig
+  part: EditorRigPart
+  frameId: string
+  bone: string | null
+  width: number
+  height: number
+  zoom: number
+  flip: boolean
+  act: (action: EditorAction) => void
+  onNote: (text: string) => void
+}
+
+/** Point and turn handles sit above the ordinary canvas hit area. */
+export function RigHandles(props: Props): React.JSX.Element {
+  const { rig, part, zoom, flip } = props
+  const ref = useRef<HTMLDivElement>(null)
+  const ghost = useRef<HTMLCanvasElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const [preview, setPreview] = useState<Drag | null>(null)
+  const width = props.width * zoom, height = props.height * zoom
+  const pixel = (p: Point): Point => ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
+  const chosen = part.turnBones.find((item) => item.id === props.bone) ?? part.turnBones[0]
+  const pivot = pixel(chosen?.pivot ?? part.pivot)
+  const bone = chosen?.id ?? null
+  const turnWhy = !bone ? '이 부위를 돌릴 관절이 없습니다' : chosen?.disabledWhy ?? rig.rebuildWhy
+  const startAngle = bone ? rig.pose?.rot[bone] ?? 0 : 0
+
+  useEffect(() => {
+    const ctx = ghost.current?.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, props.width, props.height)
+    ctx.save()
+    if (flip) { ctx.translate(props.width, 0); ctx.scale(-1, 1) }
+    ctx.drawImage(cellsCanvas(props.width, props.height, part.cells), 0, 0)
+    ctx.restore()
+  }, [props.width, props.height, part.cells, flip, preview?.kind])
+
+  const cellAt = (e: React.PointerEvent, offset: Point): Point => {
+    const rect = ref.current!.getBoundingClientRect()
+    const rawX = Math.floor((e.clientX - rect.left - offset.x) / zoom)
+    const rawY = Math.floor((e.clientY - rect.top - offset.y) / zoom)
+    const x = Math.max(0, Math.min(props.width - 1, flip ? props.width - 1 - rawX : rawX))
+    const y = Math.max(0, Math.min(props.height - 1, rawY))
+    if (rawX < 0 || rawY < 0 || rawX >= props.width || rawY >= props.height) props.onNote('점은 그림 밖으로 옮길 수 없어 가장자리에서 멈춥니다')
+    return { x, y }
+  }
+  const angleAt = (e: React.PointerEvent): number => {
+    const rect = ref.current!.getBoundingClientRect()
+    return Math.atan2(e.clientY - rect.top - pivot.y, e.clientX - rect.left - pivot.x) * 180 / Math.PI
+  }
+  const downPoint = (e: React.PointerEvent<HTMLButtonElement>, kind: 'anchor' | 'pivot'): void => {
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const rect = ref.current!.getBoundingClientRect()
+    const p = pixel(part[kind])
+    const offset = { x: e.clientX - rect.left - p.x, y: e.clientY - rect.top - p.y }
+    drag.current = { kind, before: part[kind], current: part[kind], offset }
+    setPreview(drag.current)
+  }
+  const downTurn = (e: React.PointerEvent<HTMLButtonElement>): void => {
+    if (turnWhy) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { kind: 'turn', start: angleAt(e), before: startAngle, current: startAngle }
+    setPreview(drag.current)
+  }
+  const move = (e: React.PointerEvent<HTMLButtonElement>): void => {
+    const now = drag.current
+    if (!now) return
+    if (now.kind !== 'turn') {
+      drag.current = { ...now, current: cellAt(e, now.offset) }
+    } else {
+      let delta = angleAt(e) - now.start
+      if (delta > 180) delta -= 360
+      if (delta < -180) delta += 360
+      const step = e.shiftKey ? 15 : 1
+      const raw = Math.round((now.before + delta * (flip ? 1 : -1)) / step) * step
+      if (raw < -180 || raw > 180) props.onNote('각도는 −180°에서 180° 사이에서 멈춥니다')
+      drag.current = { ...now, current: Math.max(-180, Math.min(180, raw)) }
+    }
+    setPreview(drag.current)
+  }
+  const up = (): void => {
+    const now = drag.current
+    drag.current = null
+    setPreview(null)
+    if (!now) return
+    if (now.kind !== 'turn') {
+      if (now.before.x !== now.current.x || now.before.y !== now.current.y) props.act({ type: 'rigPoint', partId: part.id, which: now.kind, before: now.before, after: now.current })
+      return
+    }
+    if (!bone || now.current === now.before) return
+    const rot = { ...(rig.pose?.rot ?? {}), [bone]: now.current }
+    if (rot[bone] === 0) delete rot[bone]
+    props.act({ type: 'rigPose', frameId: props.frameId, rot })
+  }
+  const pointButton = (kind: 'anchor' | 'pivot', offset: number): React.JSX.Element => {
+    const value = preview?.kind === kind ? preview.current : part[kind]
+    const p = pixel(value)
+    const label = kind === 'anchor' ? '앵커' : '기준점'
+    return <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={`${label} · 그림의 칸으로 끌기`} style={{ left: p.x + offset, top: p.y }}
+      onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
+  }
+  const turnX = Math.max(10, Math.min(width - 10, pivot.x + Math.max(25, zoom * 2)))
+  const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
+  const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
+  return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
+    {rig.stage === 'parts' ? <>{pointButton('anchor', -7)}{pointButton('pivot', 7)}</> : null}
+    {rig.stage === 'motion' && part.placed ? <>
+      {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
+      <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />
+      <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '기준점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
+        onPointerDown={downTurn} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }}>↻</button>
+      <span className="ed-rig-turn-label" style={{ left: turnX, top: turnY + 11 }}>{turnWhy ?? `${preview?.kind === 'turn' ? preview.current : startAngle}° · Shift 15°`}</span>
+    </> : null}
+  </div>
+}

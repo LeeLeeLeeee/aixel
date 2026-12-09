@@ -206,7 +206,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
         </div>
       </div>
       <div className="ed-tl-cut">
-        <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}</strong>
+        <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}{cut.rigOrderChanged ? ' · 순서 바꿈' : ''}</strong>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
             복제
@@ -312,12 +312,13 @@ function Cut(props: {
         type="button"
         className="ed-tl-thumb"
         aria-pressed={editing}
-        aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${props.ai ? ' · AI가 고치는 중' : ''}`}
+        aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${frame.rigOrderChanged ? ' · 순서 바꿈' : ''}${props.ai ? ' · AI가 고치는 중' : ''}`}
         style={{ background: editing ? '#404040' : '#171717' }}
         onClick={props.onSelect}
       >
         <span className="ed-tl-n" style={{ color: editing ? '#ffffff' : '#a3a3a3' }}>
           {n}
+          {frame.rigOrderChanged ? ' · 순서 바꿈' : ''}
           {props.ai ? ' AI' : ''}
         </span>
         <canvas ref={ref} />

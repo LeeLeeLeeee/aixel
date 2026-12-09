@@ -1289,3 +1289,13 @@
   padding: 0;
   min-width: 0;
 }
+
+/* The rig interaction layers are confined to the picture, not the surrounding panels. */
+.ed-rig-handles { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.ed-rig-handle { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; background: #f97316; pointer-events: auto; cursor: grab; touch-action: none; padding: 0; }
+.ed-rig-handle-pivot { border-radius: 2px; background: #22a6b3; }
+.ed-rig-handle-turn { background: #296ac4; color: #fff; font-size: 13px; line-height: 13px; }
+.ed-rig-handle:disabled { opacity: .5; cursor: not-allowed; }
+.ed-rig-turn-line { position: absolute; height: 1px; background: #fff; transform-origin: 0 0; }
+.ed-rig-turn-label { position: absolute; padding: 2px 4px; background: #171717; color: #fff; font-size: 11px; white-space: nowrap; }
+.ed-rig-turn-ghost { position: absolute; left: 0; top: 0; image-rendering: pixelated; opacity: .75; }

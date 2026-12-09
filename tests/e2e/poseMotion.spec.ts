@@ -15,6 +15,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { SheetJson } from '../../src/shared/mannequinLibrary'
 import { flipPose, type MotionDoc, type PoseSetDoc } from '../../src/shared/mannequinMotion'
+import { setDragField } from './dragField'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 
@@ -116,8 +117,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       // 자세에서 부위 위치 옮기기: the left upper arm moved outward 0.02 키 in this pose only.
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
       const outward = page.locator('.mq-row', { hasText: '바깥으로 옮기기' }).locator('input')
-      await outward.fill('0.02')
-      await outward.press('Enter')
+      await setDragField(outward, 0.02)
       await expect.poll(async () => (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose['arm_l_up.x']).toBe(0.02)
       await shot(page, '04-poses-part-moved')
       await button('판 확정').click()

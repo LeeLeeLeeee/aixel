@@ -403,6 +403,45 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()
       await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
       await shot(page, 'm11e-editor')
+
+      const originalStackDoc = (await directionalStage.readDraft()).document
+      const originalHistory = (await directionalStage.readDraft()).history.done.length
+
+      // The rotation handle changes the chosen bone in one edit; Shift snaps to 15°.
+      const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
+      await posePanel.locator('dt[title="head"] + dd button').click()
+      const turn = page.locator('.ed-rig-handle-turn:enabled')
+      await expect(turn).toBeVisible()
+      await turn.scrollIntoViewIfNeeded()
+      const handle = await turn.boundingBox()
+      const handles = await page.locator('.ed-rig-handles').boundingBox()
+      const line = page.locator('.ed-rig-turn-line')
+      if (!handle || !handles) throw new Error('no rotation handle')
+      const pivot = await line.evaluate((element) => ({ x: parseFloat(element.style.left), y: parseFloat(element.style.top) }))
+      const px = handles.x + pivot.x, py = handles.y + pivot.y
+      const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await expect(page.locator('.ed-rig-turn-ghost')).toBeVisible()
+      const beforeTurn = await page.locator('.ed-rig-turn-label').innerText()
+      await page.keyboard.down('Shift')
+      const radians = Math.PI / 12
+      await page.mouse.move(px + (x - px) * Math.cos(radians) - (y - py) * Math.sin(radians), py + (x - px) * Math.sin(radians) + (y - py) * Math.cos(radians), { steps: 6 })
+      await expect(page.locator('.ed-rig-turn-label')).not.toHaveText(beforeTurn)
+      await page.mouse.up()
+      await page.keyboard.up('Shift')
+      await expect.poll(async () => (await directionalStage.readDraft()).history.done.length, { timeout: 30_000 }).toBe(originalHistory + 1)
+      await expect(page.locator('.ed-msg')).not.toContainText('거절함')
+      const turned = (await directionalStage.readDraft()).document
+      const beforePose = rigIn(originalStackDoc).layer.poses?.[frameId]?.rot ?? {}
+      const afterPose = rigIn(turned).layer.poses?.[frameId]?.rot ?? {}
+      expect(afterPose).not.toEqual(beforePose)
+      const changedAngles = Object.keys(afterPose).filter((bone) => afterPose[bone] !== (beforePose[bone] ?? 0))
+      expect(changedAngles).toHaveLength(1)
+      expect(Math.abs(afterPose[changedAngles[0]] % 15)).toBe(0)
+      await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => documentHash((await directionalStage.readDraft()).document)).toBe(documentHash(originalStackDoc))
+
       await button('단계 화면에서 확인').click()
       await expect(page.getByRole('heading', { name: /옆걸음 · 오른쪽 위/ })).toBeVisible()
       // The open motion's rows come first; the rest stay below it.

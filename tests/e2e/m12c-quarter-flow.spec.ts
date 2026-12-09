@@ -14,6 +14,7 @@ import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { setDragField } from './dragField'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library): Promise<string> {
@@ -93,8 +94,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       // A hand-moved ground stays where it is when another angle is picked.
       const groundX = page.locator('.mq-row', { hasText: '바닥 기준 가로' }).locator('input')
       const moved = first.ground.x - 2
-      await groundX.fill(String(moved))
-      await groundX.press('Enter')
+      await setDragField(groundX, moved)
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved)
       await page.locator('.mq-elevation', { hasText: '40°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(40)

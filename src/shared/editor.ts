@@ -38,6 +38,8 @@ export interface EditorFrame {
   tags: string[]
   /** Canvas-sized composite (what the game shows), row-major. */
   cells: (string | null)[]
+  /** This cut has a part order different from the default. */
+  rigOrderChanged?: boolean
 }
 
 /** A motion (frame tag) over cuts `from`–`to` (cut IDs; indexes are places in the timeline, from 0). */
@@ -115,6 +117,9 @@ export interface EditorRigPart {
   pivot: { x: number; y: number }
   /** Index in the back-to-front list. */
   order: number
+  /** Position in this cut's actual draw order; null if absent. */
+  frameOrder: number | null
+  turnBones: { id: string; pivot: { x: number; y: number }; disabledWhy: string | null }[]
   /** Where it sits in the shown cut, or null when the cut does not show it. */
   placed: { shapeId: string; x: number; y: number; z: number } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
@@ -188,6 +193,8 @@ export type EditorAction =
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
   | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot'; before: { x: number; y: number }; after: { x: number; y: number } }
   | { type: 'rigOrder'; partId: string; before: number; after: number }
+  | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
+  | { type: 'rigResetOrder'; frameId: string }
   | { type: 'rigPaint'; shapeId: string; cells: EditorCell[] }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }

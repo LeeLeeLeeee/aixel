@@ -21,7 +21,7 @@ import {
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
-import { NumberField, OnOff } from '../scene/SceneFields'
+import { DragField, NumberField, OnOff } from '../scene/SceneFields'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
@@ -409,7 +409,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           {group.list.filter((k) => !motion || !k.key.endsWith('.spin')).map((k) => {
             const unit = k.key === 'root.y' && motion?.rootYCells ? '칸' : k.unit
             return <div key={k.key} className="mq-row">
-              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={unit}
+              <DragField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={unit}
                 disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
               <span className="dim-text mq-range">{rangeText(k).replace(k.unit, unit)}</span>
             </div>
@@ -669,8 +669,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
               {([{ key: 'amplitude', label: '크기', min: -180, max: 180, unit: '°' }, { key: 'cycles', label: '횟수', min: 1, max: 24, unit: '회' },
                 { key: 'grow', label: '증가율', min: 0, max: 8, unit: '' }] as const).map(({ key, label: field, min, max, unit }) => (
                 <div className="pm-ms" key={key}>
-                  <NumberField label={`${label} ${field}`} value={wave[key]} min={min} max={max} unit={unit} integer={key === 'cycles'}
-                    disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} />
+                  {key === 'amplitude' ? <DragField label={`${label} ${field}`} value={wave[key]} min={min} max={max} step={1} unit={unit}
+                    disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} /> :
+                    <NumberField label={`${label} ${field}`} value={wave[key]} min={min} max={max} unit={unit} integer={key === 'cycles'}
+                      disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} />}
                 </div>
               ))}
             </> : null}
@@ -741,7 +743,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
         </select>
       </label>
       <div className="pm-ms">
-        <NumberField label="내려다보기" value={sheetView.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} integer unit="°" onProblem={setProblem} onPreview={() => undefined}
+        <DragField label="내려다보기" value={sheetView.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} step={1} unit="°" onProblem={setProblem} onPreview={() => undefined}
           onCommit={(elevation) => setSheetView((v) => ({ ...v, elevation }))} />
       </div>
       <label className="pm-inline">모형

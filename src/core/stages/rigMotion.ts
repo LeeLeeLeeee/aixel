@@ -344,7 +344,10 @@ export function createRigBuilder(root: string, options: PythonOptions, aiDraft?:
     if (rig.poses.some((pose) => !pose)) throw new Error('컷을 지을 자세가 없습니다. 동작 계획을 확인해 주세요')
     const folder = await mkdtemp(join(tmpdir(), 'aixel-rig-build-'))
     try {
-      const { built, failures } = await buildRigOutput({ asset, setup, document, plan: { ...settings.plan, rig }, cuts }, folder, options, false, (await stage.latestVersion())?.document)
+      const { built, failures } = await buildRigOutput({
+        asset, setup, document, plan: { ...settings.plan, rig }, cuts,
+        ...(settings.model ? { notices: MODEL_MOTION_NOTICES, skipCutCleanup: true } : {})
+      }, folder, options, false, (await stage.latestVersion())?.document)
       return { plan: rig, built, failures: failures.map(({ text }) => text) }
     } finally {
       await rm(folder, { recursive: true, force: true })
