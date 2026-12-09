@@ -234,7 +234,7 @@ export interface DirectionPicture {
  */
 export const RIG_TOOLS = [
   'rig_read', 'rig_where', 'rig_checks',
-  'rig_set_joints', 'rig_shape_cells', 'rig_move_cells', 'rig_set_part', 'rig_set_placement', 'rig_pose',
+  'rig_set_joints', 'rig_set_skeleton', 'rig_shape_cells', 'rig_move_cells', 'rig_set_part', 'rig_set_placement', 'rig_pose',
   'pixel_set_ramp'
 ] as const
 export type RigToolName = (typeof RIG_TOOLS)[number]
