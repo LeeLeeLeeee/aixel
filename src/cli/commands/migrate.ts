@@ -1,5 +1,6 @@
 import { openLibrary } from '../../core/library'
-import { MigrationDeferred, migrateRegistered } from '../../core/migrate'
+import { migrateRegistered } from '../../core/migrate'
+import { MigrationDeferred } from '../../core/migrateShared'
 import { migratePartrig } from '../../core/migratePartrig'
 
 export async function runMigrate(library: string, folder: string, name: string, options: Record<string, string>) {

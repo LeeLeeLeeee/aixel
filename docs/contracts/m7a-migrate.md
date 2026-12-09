@@ -43,7 +43,7 @@ game-workbench는 사본의 `.workbench/aixel-migrations/<planId>/plan.json`에 
 | 사본 `art/make/<이름>/aixel-managed.json`(v1) | game-workbench, 등록 잠금 안 | 소유권(등록 항목) |
 | 사본 `art/make/<이름>/aixel-draft.json` | game-workbench, 등록 잠금 안 | 소유권(미등록 항목) |
 
-aixel은 게임 사본에 쓰지 않고, game-workbench는 라이브러리에 쓰지 않습니다. 하나씩 옮기는 기존 `aixel migrate`(M3, M5 `--format partrig`)는 지금처럼 스스로 v1 표식을 씁니다. 일괄 이전의 v1은 game-workbench가 씁니다. 두 저장소에서 「`aixel migrate`만 씁니다」라고 적은 주석(aixel `src/core/migrate.ts`의 `LOCK_FILE`, game-workbench `app/src/shared/aixelImport.ts`의 `AixelManagedLock`)을 이 표에 맞게 고칩니다.
+aixel은 게임 사본에 쓰지 않고, game-workbench는 라이브러리에 쓰지 않습니다. 하나씩 옮기는 기존 `aixel migrate`(M3, M5 `--format partrig`)는 지금처럼 스스로 v1 표식을 씁니다. 일괄 이전의 v1은 game-workbench가 씁니다. 두 저장소에서 「`aixel migrate`만 씁니다」라고 적은 주석(aixel `src/core/migrateShared.ts`의 `LOCK_FILE`, game-workbench `app/src/shared/aixelImport.ts`의 `AixelManagedLock`)을 이 표에 맞게 고칩니다.
 
 ## 3. 에셋별 진행과 재개
 
