@@ -501,7 +501,10 @@ def main(run_dir):
             rule = spec.get("outline", "darkest")
             if dither is not None:
                 protected = dither if protected is None else protected | dither
-            image, counts = clean.clean(source, colors, rule, protected_cells=protected)
+            # 떨어진 점 off: the same rule as the app's stray check, so clean-up leaves those dots too. Not recorded as
+            # skipped: the app works that check out itself.
+            dots = not any(fnmatchcase("stray", pattern) for pattern in skips.patterns)
+            image, counts = clean.clean(source, colors, rule, protected_cells=protected, dots=dots)
             print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" else "떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)

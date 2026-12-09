@@ -176,10 +176,11 @@ def close_outline(img, line, protected_cells=None):
     return img, outside, inside
 
 
-def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cells=None):
+def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cells=None, dots=True):
     """(cleaned image, counts). mats: {(r, g, b): material}, by default from the palette's hues (material.py).
     keep: (r, g, b) colours the fragment pass never changes (꼭 남길 디테일).
-    protected_cells: mask of touched cells to leave in place during sprite clean-up."""
+    protected_cells: mask of touched cells to leave in place during sprite clean-up.
+    dots: False leaves lone dots as they are, outline closing included (the asset turned 떨어진 점 off)."""
     n = {"dots": 0, "outline": 0, "stairs": 0, "specks": 0, "fragments": 0, "accents": 0, "closed": 0, "closedInside": 0}
     if texture:
         return to_palette(img, colors), n
@@ -188,6 +189,10 @@ def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cel
     img = img.copy()
     if protected_cells is None:
         protected_cells = np.zeros(img.shape[:2], dtype=bool)
+    if not dots:
+        protected_cells = protected_cells.copy()
+        for y, x in floating_dots(img):
+            protected_cells[y, x] = True
     for y, x in floating_dots(img):
         if protected_cells[y, x]:
             continue
