@@ -958,7 +958,7 @@ export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'ass
   return { ...view, groups: view.groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.key === 'padding' ? { ...row, note: PADDING_OUTLINE_NOTE } : row) })) }
 }
 
-export const PADDING_OUTLINE_NOTE = '캔버스 끝에 붙은 쪽은 보낼 때 외곽선이 빠집니다'
+const PADDING_OUTLINE_NOTE = '캔버스 끝에 붙은 쪽은 보낼 때 외곽선이 빠집니다'
 
 /** M19: replaces the asset's keys turned off. Under the graph lock, so a confirm judges and records one setting. */
 export async function setAssetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>, off: string[]): Promise<CheckSettingsView> {
