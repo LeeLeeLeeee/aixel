@@ -53,13 +53,14 @@ const runsApi: AixelRunsApi = {
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
 
 // Character stages (M2).
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 
 const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
-  addMannequin: (target) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target),
+  addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
+  addPartRig: (target) => ipcRenderer.invoke(ADD_PART_RIG_IPC, target),
   characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
   onCharacterTodosChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
@@ -122,12 +123,12 @@ const motionsApi: AixelMotionsApi = {
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
   confirm: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
-  takeModel: (target, choices) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices),
-  attachShort: (target) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target),
-  buildPastReview: (target, runId, seenDraftHash) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash),
+  takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
+  attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
+  buildPastReview: (target, runId, seenDraftHash, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash, skipCutCleanup),
   pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
   resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
-  tryCut: (target, doc, cut, dir) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir),
+  tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
   keyEdit: (target, doc) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc)
 }
 

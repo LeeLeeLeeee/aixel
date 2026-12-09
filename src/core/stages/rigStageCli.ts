@@ -6,6 +6,8 @@ import { parsePixelDocument, type PixelDocument } from '../methods/pixel/documen
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { documentHash } from '../stage'
+import { AGY_ONE_DIRECTION } from '../../shared/runs'
+import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
@@ -117,7 +119,12 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
   await writeFile(join(dir, 'prompt.txt'), prompt)
-  return { prompt, write: true, images,
+  if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
+    // agy's pictures carry no direction; one direction a run is the only way each lands where it was asked.
+    if (selected.length !== 1) throw new Error(AGY_ONE_DIRECTION)
+    return { prompt: `${prompt}\n\n${agyDrawSteps(selected.length, images)}`, write: true, draws: selected.length }
+  }
+  return { prompt, write: true, images, draws: selected.length,
     command: [join(resourceRoot, 'resources', 'stages', 'gen.sh'), dir, String(selected.length)] }
 }
 

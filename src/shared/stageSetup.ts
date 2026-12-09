@@ -18,7 +18,7 @@ export type RigBody = 'biped' | 'quadruped' | 'custom'
 
 export interface StageSettings {
   pythonPath: string
-  agyDesign: boolean
+  agyDraw: boolean
   runDefaults: Record<AccountTool, RunDefaults>
 }
 

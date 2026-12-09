@@ -41,7 +41,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [featherPx, setFeather] = useState(0)
-  const pick = useRunChoice(false, run?.worker.type === 'cli' ? run.worker.choice : null)
+  const pick = useRunChoice('none', run?.worker.type === 'cli' ? run.worker.choice : null)
   const going = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const why = busy ? '작업본을 저장하는 중입니다.' : blocked ?? pick.why ??

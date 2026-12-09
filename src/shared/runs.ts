@@ -57,9 +57,12 @@ export interface RunTarget {
 export interface PixelLogicalSize { width: number; height: number }
 export const PIXEL_LOGICAL_SIZE_MAX = 2048
 
+/** agy's pictures carry no direction, so 07 asks it for one direction a run. */
+export const AGY_ONE_DIRECTION = 'agy는 07 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
+
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }
@@ -86,6 +89,8 @@ export interface RunStartRequest {
   /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
    * it shows up as an overlap or a plain human change when the result comes back). */
   seenDraftHash: string | null
+  /** 01 디자인 「Codex와 agy 둘 다」: the runner starts an agy run beside this one (`RunView.companionOf`). */
+  withAgy?: boolean
 }
 
 // ── 실행 상태 ──────────────────────────────────────────────
@@ -151,6 +156,8 @@ export interface RunView {
   lateResultRefused: boolean
   /** Input versions the run was pinned to at start (처음부터 다시에서 고른 앞 판). Records from before M2 fixes have none. */
   inputs?: { stageId: string; version: number }[]
+  /** 01 디자인: the run this agy run was started with (one 시안 받기 asks the picked AI and agy together). */
+  companionOf?: string
 }
 
 // ── 결과 ───────────────────────────────────────────────────
@@ -260,7 +267,7 @@ export interface RunLog {
 
 export function runNeedsLogin(run: RunView | null | undefined): boolean {
   return run?.state === 'failed' && run.worker.type === 'cli' &&
-    /not logged in|please run \/login|login required|not authenticated|authentication required|run `?codex login/i.test(
+    /not logged in|please run \/login|login required|not authenticated|authentication required|authentication failed|run `?codex login/i.test(
       [run.failure?.reason, run.failure?.detail].join(' ')
     )
 }

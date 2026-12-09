@@ -47,7 +47,7 @@ def shifted(a, dx, dy, fill=0):
 
 
 def measure(frame, img, owner, names, angles, R=8, line=None, *,
-            landmarks: dict[str, tuple[int, int, int]] | None = None):
+            landmarks: dict[str, tuple[int, int, int]] | None = None, offsets=None):
     """Per part: n, best offset, match and cover there, match at no offset, and cells of any requested landmark. With the
     outline colour, a planned outline cell left out counts as covered: the 외곽선 기준 trims a doubled step there
     (2026-11-24); an opening it leaves is the outline check's to find."""
@@ -62,17 +62,18 @@ def measure(frame, img, owner, names, angles, R=8, line=None, *,
         want = img[ys, xs, :3]
         lined = (want == line).all(1) if line is not None else np.zeros(n, bool)
         best = None
-        for dy in range(-R, R + 1):
-            for dx in range(-R, R + 1):
-                Y, X = ys + dy, xs + dx
-                ok = (Y >= 0) & (Y < frame.shape[0]) & (X >= 0) & (X < frame.shape[1])
-                hit = np.zeros(n, bool)
-                hit[ok] = (rgb[Y[ok], X[ok]] == want[ok]).all(1) & on[Y[ok], X[ok]]
-                score = (int(hit.sum()), -(abs(dx) + abs(dy)))
-                if best is None or score > best[0]:
-                    cov = lined.copy()
-                    cov[ok] |= on[Y[ok], X[ok]]
-                    best = (score, dx, dy, int(cov.sum()))
+        positions = [offsets[name]] if offsets is not None and name in offsets else (
+            (dx, dy) for dy in range(-R, R + 1) for dx in range(-R, R + 1))
+        for dx, dy in positions:
+            Y, X = ys + dy, xs + dx
+            ok = (Y >= 0) & (Y < frame.shape[0]) & (X >= 0) & (X < frame.shape[1])
+            hit = np.zeros(n, bool)
+            hit[ok] = (rgb[Y[ok], X[ok]] == want[ok]).all(1) & on[Y[ok], X[ok]]
+            score = (int(hit.sum()), -(abs(dx) + abs(dy)))
+            if best is None or score > best[0]:
+                cov = lined.copy()
+                cov[ok] |= on[Y[ok], X[ok]]
+                best = (score, dx, dy, int(cov.sum()))
         (m, _), dx, dy, cov = best
         zero = int(((rgb[ys, xs] == want).all(1) & on[ys, xs]).sum())
         rows[name] = {"n": n, "dx": dx, "dy": dy, "match": round(m / n, 3), "cover": round(cov / n, 3),

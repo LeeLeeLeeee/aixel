@@ -40,6 +40,8 @@ const DOWN_CELLS = 1.2
 const LIFT_CELLS = 1.5
 /** A standing foot that moved this much more than `travel` since the cut before has stepped anew (not held). */
 const STEP_CELLS = 2
+/** The drawn limb's length over the model's is kept within these (a limb drawn almost end-on, a missing bone). */
+const LIMB_RATIO = { min: 0.25, max: 4 }
 
 export interface ModelCut {
   pose: RigPose
@@ -206,6 +208,12 @@ function rigChains(template: MannequinTemplate, skeleton: RigSkeleton, map: Map<
   return out
 }
 
+/** Whether `pose` turns or moves any of `parts` away from the fit's rest pose. */
+function movesFrom(rest: MannequinPose, pose: MannequinPose, parts: string[]): boolean {
+  const keys = new Set([...Object.keys(rest), ...Object.keys(pose)].filter((key) => parts.some((part) => key.startsWith(`${part}.`))))
+  return [...keys].some((key) => (pose[key] ?? 0) !== (rest[key] ?? 0))
+}
+
 const hasMove = (pose: MannequinPose, id: string): boolean => ['x', 'y', 'z'].some((axis) => (pose[`${id}.${axis}`] ?? 0) !== 0)
 
 function withoutMove(pose: MannequinPose, id: string): MannequinPose {
@@ -252,6 +260,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
   const map = modelBoneMap(skeleton, fit)
   const chains = rigChains(template, skeleton, map)
   const restModel = posedModel(fit, fit.rest, ground)
+  const moves = (pose: MannequinPose, parts: string[]): boolean => movesFrom(fit.rest, pose, parts)
   const rest = seenAll(fit, camera, restModel)
   const top = template.parts.find((p) => p.parent === null)!.id
   const rootBone = skeleton.bones.find((b) => b.parent === null)
@@ -312,8 +321,27 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const foot = [...map].find(([, part]) => part === end)?.[0]
     if (foot) feetOf.set(rigName, { bone: foot, off: { x: pivots.get(foot)!.x - chain.end.x, y: pivots.get(foot)!.y - chain.end.y } })
   }
+  // M12b: the drawn limbs are seldom as long as the model's (a 모형 left at its default 체형): an end moves on the rig by
+  // the model's move times the drawn chain's length over the model's, so a short drawn leg takes short steps it can
+  // reach, and the body moves (travel, bob) by the standing legs' ratio.
+  const limbRatio = new Map<string, number>()
+  for (const [name, [upper, lower]] of Object.entries(template.chains)) {
+    const rigName = chains.get(name)
+    const end = limbEnd(template, lower)
+    if (!rigName || !end) continue
+    const chain = skeleton.ik[rigName]
+    const [b0, b1] = chain.bones.map((id) => pivots.get(id)!)
+    const drawn = Math.hypot(b1.x - b0.x, b1.y - b0.y) + Math.hypot(chain.end.x - b1.x, chain.end.y - b1.y)
+    const tip = end === lower ? toScreen(fit, camera, tipAt(restModel, end)) : rest.get(end)!.joint
+    const knee = rest.get(lower)!.joint
+    const hip = rest.get(upper)!.joint
+    const model = Math.hypot(knee.x - hip.x, knee.y - hip.y) + Math.hypot(tip.x - knee.x, tip.y - knee.y)
+    if (drawn > 0 && model > 0) limbRatio.set(rigName, Math.min(LIMB_RATIO.max, Math.max(LIMB_RATIO.min, drawn / model)))
+  }
   const plant = ground === 'none' ? [] : template.contacts.filter((id) => !contacts || contacts[id] === 'plant')
   const legs = Object.keys(template.chains).filter((name) => chains.has(name) && plant.includes(limbEnd(template, template.chains[name][1]) ?? ''))
+  const legRatios = legs.flatMap((name) => limbRatio.get(chains.get(name)!) ?? [])
+  const bodyRatio = legRatios.length ? legRatios.reduce((a, b) => a + b, 0) / legRatios.length : 1
   const poses = motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
   const models = poses.map((pose) => posedModel(fit, pose, ground))
   const standing = models.map((model) => new Set(plant.filter((id) => {
@@ -392,7 +420,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const move: Record<string, Point> = {}
     const rootNow = now.get(top)!.joint
     const rootRest = rest.get(top)!.joint
-    const rootMove = { x: Math.round(rootNow.x - rootRest.x), y: Math.round(rootNow.y - rootRest.y) }
+    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - rootRest.y) * bodyRatio) }
     if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
     for (const [bone, part] of map) {
       if (bone === rootBone.id) continue
@@ -407,11 +435,14 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const gap = Math.round(Math.hypot(d.x, d.y))
       if (gap > GAP_CELLS) cutNotes.push(`관절 벌어짐: ${partLabel(bone)} ${gap}칸`)
     }
-    // Where each limb's end goes on the rig (design 5-4): the 2D rest end moved by as many cells as the model's end
-    // moved from its rest pose. `reachIk` then pulls it inside the two bones' reach.
+    // Where each limb's end goes on the rig (design 5-4). A limb the pose leaves as it rests keeps its drawn end, moved
+    // by as many cells as the model's end moved. M12b: a limb the pose moves goes where the model puts its end from its
+    // own joint (times the drawn length over the model's), so the drawn stance (one foot drawn ahead of the other) does
+    // not make one step of a walk wide and the next one crossed. `reachIk` then pulls it inside the two bones' reach.
+    let unpinned: ReturnType<typeof solveSkeleton> | null = null
     const reachTo = (name: string): Point | null => {
       const rigName = chains.get(name)
-      const lower = template.chains[name][1]
+      const [upper, lower] = template.chains[name]
       const end = limbEnd(template, lower)
       if (!rigName || !end) return null
       const chain = skeleton.ik[rigName]
@@ -419,7 +450,12 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const b = end === lower ? toScreen(fit, camera, tipAt(model, end)) : now.get(end)!.joint
       const restOff = feetOf.get(rigName)?.off ?? { x: 0, y: 0 }
       const off = rotate(restOff, world.get(chain.bones[1]) ?? 0)
-      return { x: chain.end.x + restOff.x + b.x - a.x - off.x, y: chain.end.y + restOff.y + b.y - a.y - off.y }
+      const k = limbRatio.get(rigName) ?? 1
+      if (!sideways || !moves(pose, [upper, lower, end])) return { x: chain.end.x + restOff.x + (b.x - a.x) * k - off.x, y: chain.end.y + restOff.y + (b.y - a.y) * k - off.y }
+      unpinned ??= solveSkeleton(skeleton, { rot, world: {}, move, ik: {}, attach: {}, order: {} })
+      const from = unpinned.get(chain.bones[0])!.pivot
+      const hip = now.get(upper)!.joint
+      return { x: from.x + (b.x - hip.x) * k - off.x, y: from.y + (b.y - hip.y) * k - off.y }
     }
     const feet = standing[index]
     const down = new Set(Object.keys(template.chains).filter((name) => feet.has(limbEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
@@ -484,7 +520,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
   }
   // Travel is the motion's own number on screen (design 5-4): a standing foot goes back by it every cut, whatever the
   // model's keys do with it (the default walks are drawn in place).
-  const travel = sideways ? round1(motion.travel * fit.scale * across) : 0
+  const travel = sideways ? round1(motion.travel * fit.scale * across * bodyRatio) : 0
   const measured = slides.length ? -slides.reduce((a, b) => a + b, 0) / slides.length : null
   if (sideways && measured !== null && Math.abs(measured - travel) > 1) {
     notes.push(`모형의 디딘 발은 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 디딘 발을 잡습니다`)
@@ -592,13 +628,22 @@ export function reachIk(skeleton: RigSkeleton, c: Pick<ModelCut, 'pose' | 'notes
  * by IK where it was drawn.
  */
 export function liftChain(skeleton: RigSkeleton, pose: RigPose, rigName: string): RigPose {
+  return nudgeChain(skeleton, pose, rigName, -LIFT_CELLS)
+}
+
+/** A limb's end moved `dy` cells down (up when negative), held by IK where it was drawn otherwise. */
+export function nudgeChain(skeleton: RigSkeleton, pose: RigPose, rigName: string, dy: number, keepFeet = false): RigPose {
   const chain = skeleton.ik[rigName]
   const target = pose.ik[rigName]
-  if (target) return { ...pose, ik: { ...pose.ik, [rigName]: { x: target.x, y: round1(target.y - LIFT_CELLS) } } }
+  const solvedAll = solveSkeleton(skeleton, pose)
+  // A foot hanging off the limb keeps its angle on screen, so the end moves without the foot tipping.
+  const world = { ...pose.world }
+  if (keepFeet) for (const b of skeleton.bones) if (b.parent === chain.bones[1] && !(b.id in world)) world[b.id] = solvedAll.get(b.id)!.angle
+  if (target) return { ...pose, world, ik: { ...pose.ik, [rigName]: { x: target.x, y: round1(target.y + dy) } } }
   const lower = skeleton.bones.find((b) => b.id === chain.bones[1])!
-  const solved = solveSkeleton(skeleton, pose).get(lower.id)!
+  const solved = solvedAll.get(lower.id)!
   const off = rotate({ x: chain.end.x - lower.pivot.x, y: chain.end.y - lower.pivot.y }, solved.angle)
-  return { ...pose, ik: { ...pose.ik, [rigName]: { x: round1(solved.pivot.x + off.x), y: round1(solved.pivot.y + off.y - LIFT_CELLS) } } }
+  return { ...pose, world, ik: { ...pose.ik, [rigName]: { x: round1(solved.pivot.x + off.x), y: round1(solved.pivot.y + off.y + dy) } } }
 }
 
 /** A standing foot drawn above the floor row goes down onto it (its IK end lowered by the rows it floats). */

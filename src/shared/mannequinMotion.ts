@@ -8,6 +8,7 @@ import {
   ROOT_LABEL, otherSidePart, partDef, poseKeys, poseValueProblem,
   type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId
 } from './mannequin'
+import { walkPoses } from './gaits'
 import { partLowest, posedModel } from './mannequinModel'
 import type { TemplateSource } from './motionTemplates'
 
@@ -352,6 +353,9 @@ const QUAD_POSES: Record<string, { pose: MannequinPose; note: string }> = {
 /** The default poses and motions are written for the built-in plans' v1 part and angle names. */
 const DEFAULTS_VERSION = 1
 
+/** 손 흔들어 인사: what every waving cut keeps, the right upper arm forward and a little out. */
+const WAVE: MannequinPose = { 'arm_r_up.raise': 90, 'arm_r_up.spread': 20 }
+
 /** The plans with default poses and motions (M11c adds the new bodies'). */
 export const DEFAULT_POSE_PLANS: readonly MannequinTemplateId[] = ['humanoid', 'quadruped']
 
@@ -367,25 +371,16 @@ export function defaultPoseSet(template: MannequinTemplateId): PoseSetDoc {
 const cut = (id: string, label: string, ms: number): MotionCut => ({ id, label, ms })
 const key = (pose: MannequinPose, note?: string): MotionKey => ({ pose, ease: 'step', ...(note ? { note } : {}) })
 
-/** 사람형 걷기: left foot down, down, passing; then the same three flipped for the right foot. */
-const HUMAN_WALK: MannequinPose[] = [
-  HUMAN_POSES['걷기 한 발'].pose,
-  { 'leg_l_up.raise': 15, 'leg_l_lo.bend': 20, 'leg_r_up.raise': -10, 'leg_r_lo.bend': 45, 'foot_r.bend': -15, 'arm_l_up.raise': -10, 'arm_r_up.raise': 15, 'arm_l_lo.bend': 15, 'arm_r_lo.bend': 20 },
-  { 'leg_l_up.raise': -5, 'leg_l_lo.bend': 5, 'leg_r_up.raise': 30, 'leg_r_lo.bend': 60, 'foot_r.bend': 10, 'arm_l_lo.bend': 15, 'arm_r_lo.bend': 15 }
-]
-
 /**
- * 네발짐승 걷기 4컷: one foot lands per cut, hind before fore on each side (왼 뒤, 왼 앞, 오른 뒤, 오른 앞), so three feet
- * stand while one swings. Each leg steps forward, mid, back, then swings; cuts 3 and 4 are cuts 1 and 2 flipped.
+ * M12b: the default walks are the 동작 틀's walks at their default values on the plan's default body (`gaits.ts`):
+ * each standing foot stays on the floor and goes back by the travel, so the 보폭 is the 이동 값.
  */
-const QUAD_WALK: MannequinPose[] = [
-  QUAD_POSES['걷기'].pose,
-  {
-    'hl_l_thigh.raise': 22, 'hl_l_shin.bend': 50, 'hl_l_foot.bend': 28, 'fl_l_up.raise': 8, 'fl_l_lo.bend': 24, 'fl_l_foot.bend': 32,
-    'hl_r_thigh.raise': 46, 'hl_r_shin.bend': 98, 'hl_r_foot.bend': 72, 'fl_r_up.raise': -34, 'fl_r_lo.bend': 34,
-    'tail_1.raise': 12
-  }
-]
+function defaultWalk(template: 'humanoid' | 'quadruped'): MannequinPose[] {
+  const leg = bodyPlanFor({ template, templateVersion: DEFAULTS_VERSION }).body.find((b) => b.id === 'leg')!.value
+  return template === 'humanoid'
+    ? walkPoses('humanoid', { leg, stride: 0.75, cuts: 6, bob: 0, swing: 22.5 }).poses
+    : walkPoses('quadruped', { leg, stride: 0.73, cuts: 4, bob: 0, swing: 0 }).poses
+}
 
 export interface DefaultMotion {
   id: string
@@ -399,7 +394,7 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
   const base = { kind: 'motion' as const, template, templateVersion: DEFAULTS_VERSION, travel: 0, hit: null }
   const label = bodyPlanFor(base).label
   if (template === 'humanoid') {
-    const walk = [...HUMAN_WALK, ...HUMAN_WALK.map((p) => flipPose(base, p))]
+    const walk = defaultWalk('humanoid')
     return [
       {
         id: 'humanoid-stand', name: `${label} 서 있기`, doc: {
@@ -412,12 +407,28 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
         id: 'humanoid-walk', name: `${label} 걷기 6컷`, doc: {
           ...base, name: '걷기', loop: true, travel: 0.12,
           cuts: [cut('c1', '왼발 닿음', 120), cut('c2', '내려앉음', 90), cut('c3', '오른발 지나감', 120), cut('c4', '오른발 닿음', 120), cut('c5', '내려앉음', 90), cut('c6', '왼발 지나감', 120)],
-          keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose, i === 0 ? '자세: 걷기 한 발' : undefined)]))
+          keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose)]))
+        }
+      },
+      {
+        // M12b: the right hand (the near one seen from the side) comes up in front of the body, above the shoulder,
+        // and waves from the elbow twice; the upper arm stays forward so the hand is clear of the head. Standing still.
+        id: 'humanoid-wave', name: `${label} 손 흔들어 인사`, doc: {
+          ...base, name: '손 흔들어 인사', loop: false,
+          cuts: [cut('c1', '손 듦', 160), cut('c2', '바깥으로', 140), cut('c3', '안으로', 140), cut('c4', '바깥으로', 140), cut('c5', '안으로', 140), cut('c6', '손 내림', 180)],
+          keys: {
+            c1: key({ 'arm_r_up.raise': 50, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 70 }),
+            c2: key({ ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
+            c3: key({ ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
+            c4: key({ ...WAVE, 'arm_r_lo.bend': 55, 'hand_r.bend': -20 }),
+            c5: key({ ...WAVE, 'arm_r_lo.bend': 110, 'hand_r.bend': 20 }),
+            c6: key({ 'arm_r_up.raise': 25, 'arm_r_up.spread': 10, 'arm_r_lo.bend': 30 })
+          }
         }
       }
     ]
   }
-  const walk = [...QUAD_WALK, ...QUAD_WALK.map((p) => flipPose(base, p))]
+  const walk = defaultWalk('quadruped')
   return [
     {
       id: 'quadruped-stand', name: `${label} 서 있기`, doc: {
@@ -430,7 +441,7 @@ export function defaultMotions(template: MannequinTemplateId): DefaultMotion[] {
       id: 'quadruped-walk', name: `${label} 걷기 4컷`, doc: {
         ...base, name: '걷기', loop: true, travel: 0.1,
         cuts: [cut('c1', '왼 뒷발 닿음', 150), cut('c2', '왼 앞발 닿음', 150), cut('c3', '오른 뒷발 닿음', 150), cut('c4', '오른 앞발 닿음', 150)],
-        keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose, i === 0 ? '자세: 걷기' : undefined)]))
+        keys: Object.fromEntries(walk.map((pose, i) => [`c${i + 1}`, key(pose)]))
       }
     }
   ]

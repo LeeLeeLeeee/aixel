@@ -1,5 +1,5 @@
-// Turns Claude Code (`--output-format stream-json`) and Codex (`exec --json`) output lines into short Korean
-// activity lines, refusals and the run's own end. Ported from the earlier workbench runner without its
+// Turns Claude Code (`--output-format stream-json`), Codex (`exec --json`) and agy (`--output-format stream-json`)
+// output lines into short Korean activity lines, refusals and the run's own end. Ported from the earlier workbench runner without its
 // make-step and partrig parts.
 
 export interface LineEvent {
@@ -15,6 +15,8 @@ export interface LineEvent {
   opened?: string
   /** A file Claude's Read tool failed to open, with the tool's error: kept for the failure detail if never opened. */
   readFailed?: { path: string; error: string }
+  /** agy: a conversation of the run (its own or an image-generator's); its pictures are kept under that ID. */
+  session?: string
 }
 
 type Json = Record<string, unknown>
@@ -68,7 +70,7 @@ function deniedTool(name: string, input: unknown): string {
   return detail ? `${name}: ${oneLine(detail, 120)}` : name
 }
 
-export type StreamFormat = 'claude' | 'codex'
+export type StreamFormat = 'claude' | 'codex' | 'agy'
 
 /** One reader per run (Claude refusals refer back to the tool call by id). */
 export function createLineReader(format: StreamFormat): (line: string) => LineEvent[] {
@@ -157,6 +159,44 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
     return []
   }
 
+  // agy 1.5.25: init, then step_update per step (tool ACTIVE/DONE/ERROR, subagents), then one result.
+  const agy = (e: Json): LineEvent[] => {
+    if (e.event === 'init') {
+      const model = isObject(e.init) ? text(e.init.model) : ''
+      return [{ activity: `시작했습니다${model ? ` · ${model}` : ''}`, session: text(e.conversation_id) }]
+    }
+    if (e.event === 'result' && isObject(e.result)) {
+      const result = e.result
+      const ok = result.status === 'SUCCESS'
+      const message = plainText(text(result.response)).trim() || text(result.error).trim() || (ok ? '' : 'agy 실행이 실패했습니다.')
+      const denied = (Array.isArray(result.denied_actions) ? result.denied_actions.filter(isObject) : [])
+        .map((d) => text(d.display_name) || text(d.action) || '도구')
+      return [
+        ...[...new Set(denied)].map((name) => ({ denied: name })),
+        { activity: `${ok ? '끝' : '실패'}: ${oneLine(message) || '완료'}`, end: { ok, message: message || null } }
+      ]
+    }
+    const step = e.event === 'step_update' && isObject(e.step_update) ? e.step_update : null
+    if (!step) return []
+    const subagents = isObject(step.subagent_info) && Array.isArray(step.subagent_info.subagents) ? step.subagent_info.subagents.filter(isObject) : []
+    const sessions: LineEvent[] = [text(step.conversation_id), ...subagents.map((agent) => text(agent.conversation_id))]
+      .filter(Boolean).map((session) => ({ session }))
+    if (step.step_type === 'subagent' && step.state === 'ACTIVE') {
+      return [...sessions, { activity: subagents.some((agent) => agent.type_name === 'image-generator') ? '그림 그리는 중' : '하위 에이전트 부르는 중' }]
+    }
+    if (step.step_type !== 'tool') return sessions
+    const tool = text(step.tool_name) || '도구'
+    const params = isObject(step.tool_info) && isObject(step.tool_info.parameters) ? step.tool_info.parameters : {}
+    if (step.state === 'ACTIVE') {
+      const command = text(params.CommandLine)
+      if (command) return [...sessions, { activity: `명령 실행: ${oneLine(command)}` }]
+      return [...sessions, { activity: ['read_file', 'view_file', 'list_dir', 'find_by_name', 'grep_search'].includes(tool) ? '자료 읽는 중' : `도구 사용: ${tool}` }]
+    }
+    if (step.state !== 'ERROR') return sessions
+    const error = isObject(step.tool_info) && isObject(step.tool_info.error) ? text(step.tool_info.error.message) : ''
+    return [...sessions, { activity: `주의: ${oneLine(error) || `${tool} 호출 실패`}` }]
+  }
+
   return (line) => {
     let event: unknown
     try {
@@ -165,6 +205,6 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
       return []
     }
     if (!isObject(event)) return []
-    return format === 'claude' ? claude(event) : codex(event)
+    return format === 'claude' ? claude(event) : format === 'agy' ? agy(event) : codex(event)
   }
 }

@@ -14,7 +14,7 @@ import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/l
 import { probePixelGrid } from '../core/stages/runs'
 import { passRigLook } from '../core/stages/rigLook'
 import {
-  addDirections, addMannequin, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  addDirections, addMannequin, addPartRig, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, setFinish, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -23,7 +23,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { listAccounts } from './runner/executable'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -38,7 +38,7 @@ export function configureStageRuns(service: StageRuns): void {
 }
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
-const defaultSettings: StageSettings = { pythonPath: 'python3', agyDesign: false, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
+const defaultSettings: StageSettings = { pythonPath: 'python3', agyDraw: true, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
 let pythonProbe: { path: string; result: Promise<StagePythonStatus> } | undefined
 
 function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
@@ -69,7 +69,8 @@ export async function getSettings(): Promise<StageSettings> {
   const saved = await readJson(file) as Partial<StageSettings>
   return {
     pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
-    agyDesign: saved.agyDesign === true,
+    // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
+    agyDraw: saved.agyDraw !== false,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
@@ -209,9 +210,17 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(ADD_MANNEQUIN_IPC, async (_event, target: AssetTarget) => {
+  ipcMain.handle(ADD_MANNEQUIN_IPC, async (_event, target: AssetTarget, body?: { id: string; version: number }) => {
     try {
-      await addMannequin(target)
+      await addMannequin(target, body)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(ADD_PART_RIG_IPC, async (_event, target: AssetTarget) => {
+    try {
+      await addPartRig(target)
       return { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
@@ -333,7 +342,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_SETUP_IPC.saveSettings, async (_event, settings: StageSettings) => {
     const saved = {
       pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
-      agyDesign: settings.agyDesign === true,
+      agyDraw: settings.agyDraw === true,
       runDefaults: readRunDefaults(settings.runDefaults)
     }
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model)

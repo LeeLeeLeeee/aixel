@@ -23,8 +23,8 @@ export function registerMotionsIpc(): void {
     pickMotion(target, request, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>
     resumePickMotion(target, name, worker, await python()))
-  ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null) =>
-    tryCut(target, { doc, cut, dir }, await python()))
+  ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
+    tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
@@ -34,17 +34,17 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.confirm, (_event, target: StageTarget, hash: string) => confirmMotion(target, hash))
   ipcMain.handle(MOTIONS_IPC.fromModel, async (_event, target: Omit<StageTarget, 'stageId'>, request: ModelMotionRequest) =>
     createModelMotion(target, request, await python()))
-  ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[]) => {
-    const answer = await takeModelVersion(target, choices, await python())
+  ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean) => {
+    const answer = await takeModelVersion(target, choices, await python(), skipCutCleanup)
     return { ...answer, view: await openMotion(target) }
   })
-  ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget) => {
-    await attachShortShapes(target, await python())
+  ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget, skipCutCleanup?: boolean) => {
+    await attachShortShapes(target, await python(), skipCutCleanup)
     return openMotion(target)
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
-  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null) => {
-    await buildPastPoseReview(target, { runId, seenDraftHash }, await python())
+  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) => {
+    await buildPastPoseReview(target, { runId, seenDraftHash, skipCutCleanup }, await python())
     return openMotion(target)
   })
 }

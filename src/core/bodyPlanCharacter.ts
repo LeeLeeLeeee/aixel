@@ -25,7 +25,7 @@ import { ensureTouch } from './stages/state'
 export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<MannequinPlanView> {
   const latest = latestBodyPlan(fit.template)
   const newer = latest && latest.version > fit.templateVersion ? latest.version : null
-  const copyWhy = asset.meta.partRig !== 'custom' || !asset.meta.bodyPlan
+  const copyWhy = (asset.meta.partRig && asset.meta.partRig !== 'custom') || !asset.meta.bodyPlan
     ? '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
     : null
   const document = isBuiltInBodyPlan(fit.template) ? null : await readVersion(asset.lib, fit.template, fit.templateVersion).catch(() => null)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
-import { PIXEL_LOGICAL_SIZE_MAX, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -11,7 +11,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  checkKey, ChecksCard, ConfirmCard, confirmLabel, numberChecks, RedoCard, ResultCard, RigQualityCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, ConfirmCard, confirmLabel, DesignBatchCard, numberChecks, RedoCard, ResultCard, RigQualityCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
@@ -24,6 +24,7 @@ import { ScenePlayer } from '../scene/ScenePlayer'
 import { SceneRenderCard } from '../scene/SceneRenderCard'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
@@ -37,7 +38,7 @@ import { StateChip } from './StateChip'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, designBatch, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
@@ -215,7 +216,9 @@ interface BodyProps extends StageScreenProps {
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
-  const run = stageRun(stage, runs)
+  // M12e: a 시안 request to Codex and agy shows both runs; the run card follows the first still going.
+  const batch = stage.def.candidates ? designBatch(stage, runs) : []
+  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
   const scriptWaiting = waiting && run.worker.type === 'app'
@@ -237,7 +240,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
     }
   }
-  const stopped = run ? null : lastStoppedRun(stage, runs)
+  const stopped = run || batch.length ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : EMPTY_FORM)
@@ -251,10 +254,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [passReason, setPassReason] = useState('')
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
   const lastChoice = [...runs].sort((a, b) => b.number - a.number)
-    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId)
+    .filter((item) => item.worker.type === 'cli' && item.task.kind !== 'check' && item.target.assetId === assetId && !item.companionOf)
     .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id))
     .map((item) => item.worker.type === 'cli' ? item.worker.choice : null)[0] ?? null
-  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign, lastChoice)
+  // M12e: agy draws new pictures only: 01 시안 (with 둘 다), 07 방향, and a kind's frame or pose sheet.
+  const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
+    : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [split, setSplit] = useState(false)
   // Pixel 02: 나란히 at 1×, the 01 picture (a 3D render, say) beside the pixel result as the game shows them.
@@ -475,7 +480,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy
     : redoBlock(stage, form, run)
   const tileWhy = tileRedo && stage.kindPanel?.panel === 'tileset' && !activeTile ? '고칠 타일을 골라 주세요.' : null
-  const directionWhy = directionStage && !directions.length ? '그릴 방향을 하나 이상 골라 주세요.' : null
+  const directionWhy = !directionStage ? null : !directions.length ? '그릴 방향을 하나 이상 골라 주세요.'
+    : worker.type === 'cli' && worker.choice.tool === 'agy' && directions.length > 1 ? AGY_ONE_DIRECTION : null
   // M10c: 05 from the model starts from the newest confirmed 모형 fitted to the 04 version picked (core runs.ts).
   const modelStage = stage.def.id === '05-joints' && stage.def.inputs.includes(MANNEQUIN_STAGE) ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
   const touchVersion = inputVersion ?? input?.versions.at(-1) ?? null
@@ -491,10 +497,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
     sending.current = true
     p.setBusy(true)
     try {
-      if (worker.type === 'cli') saveTool(worker.choice.tool)
+      if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
+        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' ? { withAgy: true } : {}),
         ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
@@ -594,7 +601,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
     : null
   const pickedTool = pickedWorker.choice.tool
-  const reviewTool = reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
+  // agy does not review: with agy picked, the review goes to the model that did not draw (Codex unless Codex drew).
+  const reviewTool = pickedTool === 'agy' ? reviewer?.type === 'cli' && reviewer.choice.tool === 'codex' ? 'claude' : 'codex'
+    : reviewer?.type === 'cli' && reviewer.choice.tool === pickedTool
     ? pickedTool === 'claude' ? 'codex' : 'claude'
     : pickedTool
   // The account and model picked here belong to the picked tool; the other model reviews with its own CLI defaults.
@@ -703,8 +712,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   const cancel = async (): Promise<void> => {
     if (!run) return
-    const r = await window.aixelRuns.cancelRun(run.runId)
-    if (!r.ok) p.setMessage(r.error)
+    // 둘 다: one 실행 취소 stops both AIs of the request.
+    for (const item of batch.length ? batch.filter((b) => !isEnded(b)) : [run]) {
+      const r = await window.aixelRuns.cancelRun(item.runId)
+      if (!r.ok) p.setMessage(r.error)
+    }
   }
   /**
    * M11d-2 (design v4 6-4): after 04 the model is fitted to the picture's painted box at the game's height angle (the
@@ -1279,7 +1291,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === exportStage) && p.graph.mannequinAddable ? (
-          <AddMannequin root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+          <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+        ) : null}
+        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === MANNEQUIN_STAGE) && p.graph.partRigAddable ? (
+          <AddPartRig root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -1435,6 +1450,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : null}
           <ZoomCard src={waiting && merged && !chosen ? merged : checkPreview ?? shownPreview} title={zoom.title} text={zoom.text} cell={zoom.cell} />
+          {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}
           {pictureSet ? (
             <section className="card">
@@ -1458,7 +1474,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {stage.def.id === MANNEQUIN_STAGE && sameAsLatest ? (
             <section className="card">
-              <ModelNextActions parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
+              <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
                 onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
@@ -1533,20 +1549,79 @@ function AddDirections(p: {
   )
 }
 
-/** 「모형 단계 더하기」: puts the 모형 stage after 04 for a biped or quadruped part rig. */
-function AddMannequin(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+/** A body the 모형 of a character without a part rig may take: the app's plans and the library's confirmed ones. */
+interface ModelBody { value: string; label: string; plan: { id: string; version: number } }
+
+function modelBodies(items: BodyPlanItem[]): ModelBody[] {
+  return items.flatMap((item) => item.version !== null && item.confirmed ? [{
+    value: `${item.id}@${item.version}`, plan: { id: item.id, version: item.version },
+    label: item.builtIn ? item.confirmed.label : `${item.confirmed.label} v${item.version} (라이브러리)`
+  }] : [])
+}
+
+/**
+ * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here (M12c);
+ * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
+ */
+function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
+  const [bodies, setBodies] = useState<ModelBody[] | null>(null)
+  const [chosen, setChosen] = useState('')
+  const [readWhy, setReadWhy] = useState<string | null>(null)
+  useEffect(() => {
+    if (!p.needsBody) return
+    let active = true
+    void window.aixelMannequinLibrary.bodies(p.root).then((r) => {
+      if (!active) return
+      if (!r.ok) return setReadWhy(`몸 틀을 읽지 못했습니다: ${r.error}`)
+      const list = modelBodies(r.value.items)
+      setBodies(list)
+      setChosen((now) => now || (list.find(({ plan }) => plan.id === 'humanoid') ?? list[0])?.value || '')
+    })
+    return () => { active = false }
+  }, [p.root, p.needsBody])
+  const body = bodies?.find(({ value }) => value === chosen) ?? null
   const add = async (): Promise<void> => {
+    if (p.needsBody && !body) return
     setAdding(true)
-    const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId })
+    const r = await window.aixelStages.addMannequin({ root: p.root, assetId: p.assetId }, body?.plan)
     setAdding(false)
     if (!r.ok) return p.setMessage(`모형 단계를 더하지 못했습니다: ${r.error}`)
-    p.setMessage('모형 단계를 더했습니다. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.')
+    p.setMessage(`모형 단계를 더했습니다${body ? ` (몸 구조 ${body.label})` : ''}. 04 다음 「모형」에서 3D 모형을 그림에 맞춥니다.`)
     p.onAdded()
   }
   return (
     <span className="hint">
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>모형 단계 더하기</button>
+      {p.needsBody ? (
+        <label>
+          몸 구조{' '}
+          <select value={chosen} disabled={adding || !bodies} aria-label="모형 몸 구조" onChange={(e) => setChosen(e.target.value)}>
+            {bodies ? null : <option value="">{readWhy ? '읽지 못함' : '읽는 중'}</option>}
+            {(bodies ?? []).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>{' '}
+        </label>
+      ) : null}
+      <button type="button" className="btn btn-sm" disabled={adding || (p.needsBody && !body)} onClick={() => void add()}>모형 단계 더하기</button>
+      {adding ? ' 더하는 중…' : null}
+      {readWhy ? ` ${readWhy}` : null}
+    </span>
+  )
+}
+
+/** 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. */
+function AddPartRig(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+  const [adding, setAdding] = useState(false)
+  const add = async (): Promise<void> => {
+    setAdding(true)
+    const r = await window.aixelStages.addPartRig({ root: p.root, assetId: p.assetId })
+    setAdding(false)
+    if (!r.ok) return p.setMessage(`부위 리그를 더하지 못했습니다: ${r.error}`)
+    p.setMessage('부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
+    p.onAdded()
+  }
+  return (
+    <span className="hint">
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>부위 리그 더하기</button>
       {adding ? ' 더하는 중…' : null}
     </span>
   )
@@ -1725,7 +1800,7 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
               {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
             </span>
             <span className="ver-line">
-              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '디자인 입력' : c.tool} · {formatDay(c.createdAt)}
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '디자인 입력' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
             </span>
             {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} v{version}</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}

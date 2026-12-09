@@ -38,7 +38,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
     }))
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     // The 그림 검토 and 컷 순서 helpers answer from the test (as in M11c's run), for the motion run below.
     const bin = join(temp, 'bin')
     await mkdir(bin)

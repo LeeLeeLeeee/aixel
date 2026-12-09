@@ -74,6 +74,10 @@ export interface StageGraph {
   directionSetsBlocked?: { set: DirectionSetName; why: string }[]
   /** M10a. 「모형 단계 더하기」 may add the 모형 stage (a biped or quadruped part rig without it). */
   mannequinAddable?: boolean
+  /** M12c. The character has no body yet, so 「모형 단계 더하기」 asks for one (a character without a part rig). */
+  mannequinNeedsBody?: boolean
+  /** M12c. 「부위 리그 더하기」 may add 05 and 06 on the 모형's body (a character drawn without a part rig). */
+  partRigAddable?: boolean
   /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
   partsBody?: PartsBodyStatus
 }
@@ -415,7 +419,10 @@ export interface AixelStagesApi {
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
-  addMannequin(target: { root: string; assetId: string }): Promise<{ ok: true } | { ok: false; error: string }>
+  /** M12c: `body` is the plan a character without a part rig chose for its 모형. */
+  addMannequin(target: { root: string; assetId: string }, body?: { id: string; version: number }): Promise<{ ok: true } | { ok: false; error: string }>
+  /** M12c: gives a character drawn without a part rig 05 and 06 on its 모형's body. */
+  addPartRig(target: { root: string; assetId: string }): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export type PixelGridResult =
@@ -461,3 +468,4 @@ export interface PassRigLookRequest {
 export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
 export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
 export const ADD_MANNEQUIN_IPC = 'stages:add-mannequin'
+export const ADD_PART_RIG_IPC = 'stages:add-part-rig'

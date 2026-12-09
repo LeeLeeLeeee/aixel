@@ -218,6 +218,16 @@ class RigToolsTest(unittest.TestCase):
         motion = self.read("out/motions/motion.json")
         self.assertEqual([frame["ms"] for frame in motion["frames"]], [75, 145])
 
+        hand = next(part for part in motion["frames"][1]["parts"] if part["part"] == "hand")
+        x, y = hand["pos"]
+        run_rig(self, self.root, "build", cutCleanup=True)
+        patches = self.read("out/cut-cleanup.json")
+        self.assertIn({"x": x, "y": y, "before": "#a77355", "after": "#303030"}, patches["turn"])
+        run_rig(self, self.root, "build", cutCleanup=True, touchedShapes=["hand.p090_0"])
+        protected = self.read("out/cut-cleanup.json")
+        self.assertFalse(any((cell["x"], cell["y"]) == (x, y) for cell in protected["turn"]))
+        self.assertEqual(protected["rest"], patches["rest"])
+
         self.write(turned, original)
         run_rig(self, self.root, "outline", shapes=["hand.p090_0"])
         self.assertEqual(self.read("out/proposals.json"), [{

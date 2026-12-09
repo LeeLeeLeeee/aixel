@@ -3,10 +3,11 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
-import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigPlacement, RigPose } from './document'
+import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigCutCleanup, RigPlacement, RigPose } from './document'
 
 /** A rig layer's share of one cut: its placements and the pose it was built from. */
 interface RigCut {
+  cleanup?: RigCutCleanup
   placements: RigPlacement[] | null
   pose: RigPose | null
   /** Whether the cut must be built again (`needsRebuild`); left out keeps the mark as it is. */
@@ -123,6 +124,13 @@ function withCut(layers: Layer[], frameId: string, cels: Map<string, Cel | null>
       if (cut.placements === null) delete next[frameId]
       else next[frameId] = cut.placements
       const out = { ...layer, frames: next }
+      if (cut.cleanup || out.cutCleanup?.[frameId]) {
+        const cleanup = { ...out.cutCleanup }
+        if (cut.cleanup) cleanup[frameId] = cut.cleanup
+        else delete cleanup[frameId]
+        if (Object.keys(cleanup).length) out.cutCleanup = cleanup
+        else delete out.cutCleanup
+      }
       const stale = cut.placements === null ? false : cut.stale
       if (stale === false && out.needsRebuild?.includes(frameId)) out.needsRebuild = out.needsRebuild.filter((id) => id !== frameId)
       if (stale === true && !out.needsRebuild?.includes(frameId)) out.needsRebuild = [...(out.needsRebuild ?? []), frameId]
@@ -143,7 +151,7 @@ function cutContent(doc: PixelDocument, frameId: string): { cels: Map<string, Ce
   for (const layer of doc.layers) {
     if (layer.kind === 'pixel' || layer.kind === 'fx') cels.set(layer.id, layer.cels[frameId] ?? null)
     if (layer.kind === 'rig-part') {
-      rig.set(layer.id, { placements: layer.frames[frameId] ?? null, pose: layer.poses?.[frameId] ?? null, stale: layer.needsRebuild?.includes(frameId) ?? false })
+      rig.set(layer.id, { placements: layer.frames[frameId] ?? null, pose: layer.poses?.[frameId] ?? null, cleanup: layer.cutCleanup?.[frameId], stale: layer.needsRebuild?.includes(frameId) ?? false })
     }
   }
   return { cels, rig }

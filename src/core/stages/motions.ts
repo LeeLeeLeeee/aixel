@@ -9,7 +9,8 @@ import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
 import { UNMAPPED_BONES_GUIDE } from '../methods/pixel/modelPose'
-import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { BODY_KINDS, PREVIEW_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/render'
+import { findRigLayer } from '../methods/pixel/rigChanges'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
@@ -170,9 +171,14 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
   const review = draftHash ? await readMotionReview(stage, draftHash, used) : null
   const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
   const rigFailures = draft && rig ? await readRigMotionChecks(stage, draft.document, used) : undefined
-  const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => ({
-    id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS)))
-  }))) : []
+  const layer = draft && settings.model ? findRigLayer(draft.document) : null
+  const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => {
+    const cleanedCells = layer ? currentCutCleanup(layer, id)?.cells.length : undefined
+    return {
+      id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS))),
+      ...(cleanedCells !== undefined && { cleanedCells })
+    }
+  })) : []
   const newer = settings.model ? await modelUpdate(asset, settings.model) : null
   const model = settings.model && {
     motionId: settings.model.motionId, version: settings.model.version,

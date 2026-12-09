@@ -9,7 +9,7 @@ import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asArray, asBool, asRecord, asString } from '../json'
-import type { PixelDocument } from '../methods/pixel/document'
+import { parseCutCleanupCells, type PixelDocument } from '../methods/pixel/document'
 import { findRigLayer, rebuildCuts, type BuildOutput } from '../methods/pixel/rigChanges'
 import type { PartrigVariantJson } from '../methods/pixel/rigFolder'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
@@ -29,6 +29,7 @@ export interface RigMotionBuild {
   cuts: string[]
   /** Plan check rules that only inform (a model motion's contact and weight, 3판 M10d). */
   notices?: readonly string[]
+  skipCutCleanup?: boolean
 }
 
 /** A model motion is built from a pose the model already stands in: its 디딤 and 무게 are judged by the pictures review. */
@@ -166,14 +167,22 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const earlier = confirmed && findRigLayer(confirmed) ? confirmed : input.document
   const before = input.plan.rig.reconstructed ? await earlierArgs(input.asset, input.document, earlier, folder) : {}
   const placements = input.plan.rig.reconstructed ? await replayPlacements(input) : {}
+  const cutCleanup = !!input.notices?.includes(MODEL_MOTION_NOTICES[0]) && !input.skipCutCleanup
+  const touchedShapes = cutCleanup ? hasRig(input.document).shapes.filter(({ touched }) => touched)
+    .map((shape) => `${shape.partId}.${variantOf(shape)}`) : []
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
-    keep, cuts: input.cuts, firstBuild, ...before, ...placements, ...(input.notices?.length ? { notices: [...input.notices] } : {})
+    keep, cuts: input.cuts, firstBuild, cutCleanup, touchedShapes, ...before, ...placements,
+    ...(input.notices?.length ? { notices: [...input.notices] } : {})
   })
   const failures = await readFailures(result, input.document, input.notices)
   if (!result.files.includes('motions/motion.json')) throw new Error(failures.map(({ text }) => text).join('\n') || '리그 컷을 짓지 못했습니다.')
   const built: BuildOutput = {
     parts: await result.json('parts/parts.json') as BuildOutput['parts'],
     motion: await result.json('motions/motion.json') as BuildOutput['motion'],
+    ...(cutCleanup && { cutCleanup: Object.fromEntries(
+      Object.entries(asRecord(await result.json('cut-cleanup.json'), '컷 자동 정리')).map(([id, cells]) =>
+        [id, parseCutCleanupCells(cells, '컷 자동 정리')])
+    ) }),
     variants: await Promise.all(result.files.filter((file) => /^parts\/(?!parts\.json$)[^/]+\.json$/.test(file))
       .map(async (file) => await result.json(file) as PartrigVariantJson))
   }
@@ -191,7 +200,8 @@ export async function buildRigMotion(input: RigMotionBuild, folder: string, opti
     if (!isValueChange(change)) throw new Error('지원하지 않는 리그 변경입니다')
     return applyValueChange(doc, change, 'forward')
   }, input.document)
-  return { document, changes, failures }
+  return { document, changes, failures, cutCleanup: built.cutCleanup &&
+    Object.entries(built.cutCleanup).map(([id, cells]) => ({ id, cells: cells.length })) }
 }
 
 /** `before-<n>.png` per cut of `document` that `earlier` also draws ('' otherwise), for the replayed-motion checks. */
@@ -291,8 +301,9 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   }))).filter((id): id is string => id !== null) : null
   const keep = characterKeepColors(await readCharacterSpec(asset))
   const before = old && confirmed ? await earlierArgs(asset, document, confirmed, folder) : {}
+  const placedCuts = document.frames.filter(({ id }) => layer.cutCleanup?.[id] !== undefined).map(({ id }) => id)
   const report = await runRigPython(folder, 'inspect', sourceHash(input, keep), options, {
-    keep, frames: files, ...(changed ? { cuts: changed } : {}), ...before
+    keep, frames: files, placedCuts, ...(changed ? { cuts: changed } : {}), ...before
   })
   const pending = new Set(layer.needsRebuild)
   const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ frameId: id, text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])

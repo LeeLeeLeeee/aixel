@@ -23,10 +23,15 @@ export interface MannequinEditorView {
   undoId: string | null
   redoId: string | null
   lastEdit: { reason: string; author: string } | null
-  /** M10f: the character's direction set, when it draws more directions (the height angle is picked for them). */
+  /**
+   * M10f: the character's direction set, when it draws more directions (the height angle is picked for them). M12c: else
+   * the set a quarter or top-down game's camera gives, so the angle is picked before the set is added.
+   */
   directionSet: 'top-down' | 'quarter' | null
   /** M10f: the 「기본」 height angle: the one last picked for this game's characters, else the direction set's. */
   defaultElevation: number
+  /** M12c: whether the character has a part rig (05, 06); one drawn without has the 모형 alone until 「부위 리그 더하기」. */
+  partRig: boolean
   /** M11f: the body plan the model reads, a newer confirmed version, and the character's own copy. */
   plan: MannequinPlanView
 }

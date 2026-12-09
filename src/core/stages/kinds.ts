@@ -16,6 +16,7 @@ import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
+import { StageStore } from '../stage'
 import { ro, wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
@@ -56,18 +57,24 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
   const tile = await readTileRequest(asset)
   if (tile) return TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
   const request = await readKindRequest(asset)
-  if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: bundleStage(asset) }
+  if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: await bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
 }
 
-/** A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). */
-export function bundleStage(asset: AssetHandle): StageId {
-  return asset.meta.method === 'pixel' && asset.meta.partRig ? RIG_STAGES[1] : getMethod(asset.meta.method).exportStage
+/**
+ * A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). M12c: a rig added later
+ * (`partRigAdded`) takes over only once its first 06 is confirmed; until then the bundle goes out from 04 as before.
+ */
+export async function bundleStage(asset: AssetHandle): Promise<StageId> {
+  const drawn = getMethod(asset.meta.method).exportStage
+  if (asset.meta.method !== 'pixel' || !asset.meta.partRig) return drawn
+  if (asset.meta.partRigAdded && !(await new StageStore(asset, RIG_STAGES[1]).latestVersion())) return drawn
+  return RIG_STAGES[1]
 }
 
 /** The stage that is sent to the game and shown in the library list: the kind graph's, or the character's bundle stage. */
 export async function exportStageOf(asset: AssetHandle): Promise<StageId> {
-  return (await stageGraph(asset)).exportStage ?? bundleStage(asset)
+  return (await stageGraph(asset)).exportStage ?? await bundleStage(asset)
 }
 
 export async function createKindAsset(input: KindAssetRequest): Promise<{ asset: AssetHandle; defaults: StageDefaults }> {

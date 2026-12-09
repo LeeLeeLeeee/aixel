@@ -3,10 +3,21 @@ import { modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunChoice, type RunTool 
 import { useStageSettings } from './StageSettings'
 
 const KEY = 'aixel.runTool'
+/** M12e: 01 「Codex와 agy 둘 다」 is remembered apart from the tool ('0' after picking one AI; unset = 둘 다). */
+const BOTH_KEY = 'aixel.runBoth'
 
-export function saveTool(tool: RunTool): void {
+/** Remembers the picked AI for the next request; `both` only where 둘 다 can be picked (01 시안). */
+export function saveTool(tool: RunTool, both?: boolean): void {
   localStorage.setItem(KEY, tool)
+  if (both !== undefined) localStorage.setItem(BOTH_KEY, both ? '1' : '0')
 }
+
+/**
+ * Where agy can be picked (M12e). agy only draws new pictures (out of its own image-generator): `pick` offers it
+ * beside Claude and Codex, `pair` also offers 「Codex와 agy 둘 다」 (01 시안, the default), `none` hides it (runs that
+ * change cells with the app's tools, reviews). The setting 「그림 요청에 agy 쓰기」 off hides it everywhere.
+ */
+export type AgyOffer = 'none' | 'pick' | 'pair'
 
 function fromChoice(from: RunChoice | null): Partial<Record<RunTool, { account?: string; model?: string }>> {
   // An empty account or model is the CLI default the run used, not a gap to fill from the settings.
@@ -17,13 +28,14 @@ function fromChoice(from: RunChoice | null): Partial<Record<RunTool, { account?:
  * `from`: the choice of the run this one follows (다시 요청 keeps the account and model picked first). It is taken when
  * it changes; picking by hand afterwards wins until the next run.
  */
-export function useRunChoice(allowAgy = false, from: RunChoice | null = null) {
+export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null) {
   const { settings, error } = useStageSettings()
   const [tool, setTool] = useState<RunTool>(() => {
     if (from) return from.tool
     const last = localStorage.getItem(KEY)
     return RUN_TOOLS.find((t) => t === last) ?? 'codex'
   })
+  const [bothPicked, setBoth] = useState(() => localStorage.getItem(BOTH_KEY) !== '0')
   const [overrides, setOverrides] = useState<Partial<Record<RunTool, { account?: string; model?: string }>>>(() => fromChoice(from))
   const fromKey = from ? `${from.tool}/${from.account ?? ''}/${from.model ?? ''}` : ''
   useEffect(() => {
@@ -31,8 +43,10 @@ export function useRunChoice(allowAgy = false, from: RunChoice | null = null) {
     setTool(from.tool)
     setOverrides(fromChoice(from))
   }, [fromKey])
-  const tools: RunTool[] = allowAgy && settings?.agyDesign ? ['claude', 'codex', 'agy'] : ['claude', 'codex']
-  const shownTool = tools.includes(tool) ? tool : 'codex'
+  const agyOn = agy !== 'none' && settings?.agyDraw === true
+  const tools: RunTool[] = agyOn ? ['codex', 'agy', 'claude'] : ['claude', 'codex']
+  const both = agyOn && agy === 'pair' && bothPicked
+  const shownTool = both ? 'codex' : tools.includes(tool) ? tool : 'codex'
   const defaults = shownTool === 'agy' ? null : settings?.runDefaults[shownTool]
   const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []
   const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
@@ -43,7 +57,11 @@ export function useRunChoice(allowAgy = false, from: RunChoice | null = null) {
       : modelProblem(choice.model)
   const change = (values: { account?: string; model?: string }): void =>
     setOverrides((current) => ({ ...current, [shownTool]: { ...current[shownTool], ...values } }))
-  return { choice, tools, accounts, model, why, ready: settings !== null, setTool, change }
+  const pickTool = (value: RunTool | 'both'): void => {
+    setBoth(value === 'both')
+    if (value !== 'both') setTool(value)
+  }
+  return { choice, tools, accounts, model, why, ready: settings !== null, setTool: pickTool, change, both, offerBoth: agyOn && agy === 'pair' }
 }
 
 export function AccountSelect({ value, accounts, onChange, disabled }: {
@@ -70,8 +88,9 @@ export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
     <div className="run-choice">
       <label className="run-pick">
         <span className="hint">{toolLabel}</span>
-        <select id={toolId} className="input input-sm" value={pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool)} disabled={!pick.ready}>
-          {pick.tools.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}
+        <select id={toolId} className="input input-sm" value={pick.both ? 'both' : pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool | 'both')} disabled={!pick.ready}>
+          {pick.offerBoth ? <option value="both">Codex와 agy 둘 다</option> : null}
+          {pick.tools.map((tool) => <option key={tool} value={tool}>{pick.offerBoth && tool !== 'claude' ? `${RUN_TOOL_LABELS[tool]}만` : RUN_TOOL_LABELS[tool]}</option>)}
         </select>
       </label>
       {pick.choice.tool !== 'agy' ? (

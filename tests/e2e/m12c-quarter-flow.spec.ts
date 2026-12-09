@@ -1,0 +1,140 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { createLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages'
+import { exportStageOf } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+
+/** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
+async function bookHolder(lib: Library): Promise<string> {
+  const image = blankImage(64, 64)
+  for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
+  for (let y = 24; y < 36; y++) for (let x = 38; x < 52; x++) setPixel(image, x, y, '#14121a')
+  const { asset } = await createCharacter(lib.root, { name: '책 든 사람', request: '책을 든 사람', gameId: 'q' })
+  const store = new StageStore<PixelDocument>(asset, '04-touch')
+  await store.createDraft(pixelDocument(64, 64, ['#c0602e', '#14121a'], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
+  await store.commitVersion('human')
+  return asset.meta.assetId
+}
+
+async function savedFit(lib: Library, assetId: string): Promise<MannequinFit> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  return mannequinLayer((await store.readDraft()).document)!.layer.mannequin
+}
+
+test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에 맞추기, 각도 고르기, 모형 확정, 부위 리그 더하기', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m12c-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), 'M12c 시험')
+    // AIXEL_E2E_M12C_HERO: an asset folder of a library copy (a migrated character without a part rig), copied in.
+    const source = process.env.AIXEL_E2E_M12C_HERO
+    let assetId: string
+    if (source) {
+      await cp(join(dirname(dirname(source)), 'profiles'), join(lib.root, 'profiles'), { recursive: true })
+      await cp(source, join(lib.root, 'assets', basename(source)), { recursive: true })
+      assetId = basename(source)
+    } else {
+      await writeJsonAtomic(join(lib.root, 'profiles', 'q.json'), {
+        schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+        palette: null, style: null, characters: [], items: []
+      })
+      assetId = await bookHolder(lib)
+    }
+    const name = (await openAsset(lib, assetId)).meta.name
+
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (label: string) => page.getByRole('button', { name: label, exact: true })
+
+      // 몸 구조 고르기: the 04 of a character without a part rig asks for the 모형's body.
+      await button(name).click()
+      await page.locator('.strip-box[title="04 손질"]').click()
+      const body = page.getByLabel('모형 몸 구조')
+      await expect(body).toBeEnabled()
+      await expect(body).toHaveValue(/^humanoid@/)
+      await expect(button('부위 리그 더하기')).toHaveCount(0)
+      await shot(page, 'm12c-01-body-choice')
+      await button('모형 단계 더하기').click()
+      await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
+      await expect(page.locator('.strip-box[title="05 관절"]')).toHaveCount(0)
+      const added = (await openAsset(lib, assetId)).meta
+      expect(added.partRig).toBeUndefined()
+      expect(added.bodyPlan?.id).toBe('humanoid')
+      expect(await exportStageOf(await openAsset(lib, assetId))).toBe('04-touch')
+
+      // 04에 맞추기 and the height angle, without a direction set.
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('모형 맞추기').click()
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('.mq-elevation')).toHaveCount(4)
+      const first = await savedFit(lib, assetId)
+      expect(first.view.elevation).toBe(30)
+      // Under the feet (x 32), not the painted box's middle (39).
+      if (!source) expect(Math.abs(first.ground.x - 32)).toBeLessThan(2)
+      await shot(page, 'm12c-02-model-angles')
+
+      // A hand-moved ground stays where it is when another angle is picked.
+      const groundX = page.locator('.mq-row', { hasText: '바닥 기준 가로' }).locator('input')
+      const moved = first.ground.x - 2
+      await groundX.fill(String(moved))
+      await groundX.press('Enter')
+      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved)
+      await page.locator('.mq-elevation', { hasText: '40°' }).click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(40)
+      expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
+
+      // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at.
+      await button('04에 맞추기').click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(first.ground.x)
+      await page.locator('.mq-elevation', { hasText: '30°' }).click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(30)
+      await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
+      await button('판 확정').click()
+      await expect(page.getByText('부위 리그 없음 · 단계 보기에서 더합니다')).toBeVisible({ timeout: 10_000 })
+      await shot(page, 'm12c-03-model-confirmed')
+
+      // 900px: no sideways scroll, the angle choices and 판 확정 stay on screen.
+      await page.setViewportSize({ width: 900, height: 900 })
+      expect(await page.evaluate(() => {
+        const root = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement
+        return root.scrollWidth <= root.clientWidth
+      })).toBe(true)
+      await expect(button('판 확정')).toBeInViewport()
+      await shot(page, 'm12c-04-model-900')
+      await page.setViewportSize({ width: 1440, height: 900 })
+
+      // 부위 리그 더하기: 05 and 06 join; the bundle still goes out from 04 until 06 is confirmed.
+      await button('단계 보기').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await button('부위 리그 더하기').click()
+      await expect(page.locator('.strip-box[title="05 관절"]')).toBeVisible()
+      await expect(page.locator('.strip-box[title="06 부위"]')).toBeVisible()
+      await expect(button('부위 리그 더하기')).toHaveCount(0)
+      const rigged = await openAsset(lib, assetId)
+      expect(rigged.meta).toMatchObject({ partRig: 'biped', partRigAdded: true, mannequin: true })
+      expect(await exportStageOf(rigged)).toBe('04-touch')
+      await shot(page, 'm12c-05-part-rig-added')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

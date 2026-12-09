@@ -12,7 +12,7 @@ import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { findMotions, readMotion } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { basisOf, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
@@ -52,7 +52,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const launch = async () => {
       const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
       const page = await app.firstWindow()
@@ -86,6 +86,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
           return b && [Math.round(b.x - frame.x), Math.round(b.y - frame.y), Math.round(b.width), Math.round(b.height)]
         }))
       }
+      const skipCleanup = picker.getByRole('checkbox', { name: '자동 정리 안 함' })
       for (const width of [900, 1440]) {
         await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
         await picker.scrollIntoViewIfNeeded()
@@ -107,13 +108,18 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         expect(await where()).toEqual(before)
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
         // 한 컷 짓기: the base direction's cut 2, built and shown as 「짓기 전 미리보기」.
+        const skip = width === 1440
+        await skipCleanup.setChecked(skip)
         await picker.locator('input[aria-label="컷"]').fill('2')
         await button('이 컷만 지어 보기').click()
-        await expect(picker.locator('.pick-try figcaption')).toHaveText('짓기 전 미리보기 · 기준 방향 컷 2', { timeout: 180_000 })
+        const caption = skip ? '짓기 전 미리보기 · 기준 방향 컷 2' : /^짓기 전 미리보기 · 기준 방향 컷 2 · 자동 정리 \d+칸$/
+        await expect(picker.locator('.pick-try figcaption')).toHaveText(caption, { timeout: 180_000 })
         await expect(picker.locator('.pick-try img')).toBeVisible()
         expect(await where()).toEqual(before)
         await shot(page, `02-tried-${width}`)
       }
+
+      await skipCleanup.uncheck()
 
       // 리뷰 2: a name that cannot be a motion's is refused before anything is saved to the library.
       const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length
@@ -169,7 +175,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       expect(await libraryVersions(lib, 'motion', motionId)).toEqual([1])
       const saved = await readLibraryVersion(lib, 'motion', motionId, 1) as MotionDoc
       const template = templateById('humanoid-walk')!
-      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: 1, values: { ...defaultValues(template), stride: 1 } })
+      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: TEMPLATE_VERSION, values: { ...defaultValues(template), stride: 1 } })
       // Both directions built from the plans they were started with; the base plan's travel is the longer stride's.
       for (const { stage } of motions) {
         const settings = await readMotion(stage)

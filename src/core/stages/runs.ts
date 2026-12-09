@@ -13,6 +13,7 @@ import { openAsset } from '../asset'
 import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
+import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
@@ -89,7 +90,7 @@ export interface PrepareStageOptions {
   inputVersion?: number
   resourceRoot?: string
   pythonPath?: string
-  agyDesign?: boolean
+  agyDraw?: boolean
 }
 
 /** 32×32 → 「1:1」, 144×96 → 「3:2」. */
@@ -181,8 +182,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (worker.type === 'cli' && task.kind !== 'check' && (ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo))) {
     throw new Error('이 단계는 앱의 Python 작업으로 실행합니다')
   }
-  if (worker.type === 'cli' && ctx.id === DESIGN && worker.choice.tool === 'agy' && !options.agyDesign) {
-    throw new Error('설정에서 agy 디자인을 켠 뒤 다시 실행해 주세요')
+  if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) {
+    throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
   }
   await ensureDesign(ctx)
   await ensureTouch(ctx)
@@ -760,6 +761,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
+  if (worker.type === 'cli' && worker.choice.tool === 'agy') {
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, refs.map(({ file }) => file))}`, count: design.count }
+  }
   if (claude) {
     const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
     return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }

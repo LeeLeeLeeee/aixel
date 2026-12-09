@@ -92,7 +92,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
   }, [])
   const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null))
   const changed = !!edited && !!settings && (
-    edited.pythonPath !== settings.pythonPath || edited.agyDesign !== settings.agyDesign ||
+    edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw ||
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
@@ -127,8 +127,8 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
           <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
           <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
           <label className="check-line">
-            <input type="checkbox" checked={draft.agyDesign} onChange={(e) => setEdited({ ...draft, agyDesign: e.target.checked })} disabled={saving} />
-            01 디자인 시안을 agy로도 받기
+            <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
+            그림 요청에 agy 쓰기 (끄면 실행 고르기에서 agy가 빠집니다)
           </label>
           {ACCOUNT_TOOLS.map((tool) => {
             const defaults = draft.runDefaults[tool]

@@ -130,7 +130,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const env = { ...process.env }
     delete env.CLAUDE_CONFIG_DIR
     const app = await electron.launch({
@@ -181,6 +181,12 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.locator('.motion-status')).toBeFocused()
       await shot(page, '02-pose-rejected')
       // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
+      const cleanup = page.getByRole('checkbox', { name: '새로 짓는 컷 자동 정리 안 함' })
+      const previewBefore = await page.locator('.motion-pictures').first().boundingBox()
+      await cleanup.check()
+      await expect(cleanup).toBeChecked()
+      expect(await page.locator('.motion-pictures').first().boundingBox()).toEqual(previewBefore)
+      await cleanup.uncheck()
       await rejected.getByRole('button', { name: '그래도 짓기' }).click()
       await expect(page.locator('.motion-status')).toContainText('자세 검토를 넘기고 컷을 지었습니다', { timeout: 300_000 })
       await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toContainText('사람이 Codex 자세 검토의 거절을 넘기고 지음. 검토 까닭: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.')
@@ -188,6 +194,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])
       await expect(rejected).toHaveCount(0)
       await expect(rejectionTodo).toHaveCount(0)
+      const cleanupCounts = await page.locator('.motion-cleanup-count').allTextContents()
+      expect(cleanupCounts).toHaveLength(6)
+      expect(cleanupCounts.every((text) => /^자동 정리 \d+칸$/.test(text))).toBe(true)
       await shot(page, '02-built')
       await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
       const heading = page.locator('.motion-pictures').first()

@@ -44,7 +44,18 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   if (asset.meta.method !== 'pixel') return none
   const latest = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
   const input = latest?.inputs[0]
-  if (!latest || input?.stageId !== source.stageId) return none
+  if (!latest || !input) return none
+  // M12c: a rig added later moves the bundle from 04 to 06; a 07 drawn on 04 is not silently left out of it.
+  if (input.stageId !== source.stageId) {
+    const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
+    const from = input.stageId.slice(0, 2)
+    const to = source.stageId.slice(0, 2)
+    return {
+      directions: null,
+      stale: `07 v${latest.version}${josa(latest.version, '은', '는')} ${from} v${input.version}에서 그렸고, 묶음은 이제 ${to} v${source.version}에서 나갑니다. ` +
+        `07에서 그린 방향(${drawn})과 뒤집기, 방향별 동작이 빠지지 않게 07을 ${to}에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.`
+    }
+  }
   if (sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) return { directions: latest, stale: null }
   const used = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version).catch(() => null)
   if (used?.documentHash === input.hash) {

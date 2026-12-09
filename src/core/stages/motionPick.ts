@@ -165,7 +165,7 @@ export async function startPick(target: AssetTarget, request: PickRequest, optio
     if (stage) stages.push({ stageId: stage.stageId, dir })
     else later.push(dir)
   }
-  const job: PickJob = { name, motion, stages, later, startedAt: new Date().toISOString(), stop: null }
+  const job: PickJob = { name, motion, stages, later, startedAt: new Date().toISOString(), stop: null, ...(request.skipCutCleanup === true && { skipCutCleanup: true }) }
   await writeJsonAtomic(pickPath(base), job)
   return { job, resumed: false }
 }
@@ -206,7 +206,7 @@ export async function readPick(target: AssetTarget, name: string): Promise<(Pick
  * direction's 08) and built by `rig2d` the same way, shown and thrown away. Nothing of the asset changes but its
  * blob store (the cut's shapes).
  */
-export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut: number; dir: Direction | null }, options: PythonOptions): Promise<PickTry> {
+export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut: number; dir: Direction | null; skipCutCleanup?: boolean }, options: PythonOptions): Promise<PickTry> {
   const asset = await stageAsset(target)
   const { doc } = request
   const cut = doc.cuts[request.cut]
@@ -233,10 +233,12 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   document.tags = [{ name: doc.name, from: cut.id, to: cut.id, direction: 'forward', repeat: 1 }]
   const folder = await mkdtemp(join(tmpdir(), 'aixel-try-cut-'))
   try {
-    const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES }, folder, options)
+    const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES, skipCutCleanup: request.skipCutCleanup }, folder, options)
     const image = pngUrl(encodePng(await renderFrame(built.document, { blobs: asset.blobs }, cut.id, PREVIEW_KINDS)))
     const issues = built.failures.filter(({ notice }) => !notice).map(({ text }) => text)
-    return { image, text: issues.length ? `검사 걸림: ${issues.join(' / ')}` : null }
+    const builtLayer = built.document.layers.find((item) => item.kind === 'rig-part')
+    const cleanedCells = builtLayer?.kind === 'rig-part' ? builtLayer.cutCleanup?.[cut.id]?.cells.length : undefined
+    return { image, cleanedCells, text: issues.length ? `검사 걸림: ${issues.join(' / ')}` : null }
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

@@ -63,7 +63,7 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
     expect(outOfReach(rig, modelPlan(fit, walk(), rig))).toEqual([])
   })
 
-  it('IK 목표는 2D 기준 끝에 모형 끝이 움직인 칸을 더한 곳이고, 컷당 이동은 배율과 투영만 곱한다', () => {
+  it('IK 목표는 2D 기준 끝에 모형 끝이 움직인 칸을 더한 곳이고, 컷당 이동은 배율과 투영에 그린 다리 비를 곱한다', () => {
     const fit = fitFor(270)
     const rig = rigOf(fit)
     const still: MotionDoc = { ...walk(), cuts: [{ id: 'c1', label: '기준', ms: 100, air: true }], keys: { c1: { pose: {}, ease: 'step' } }, travel: 0.12, hit: { cutId: 'c1', chain: 'arm_r' } }
@@ -73,8 +73,10 @@ describe('모형 동작을 리그 자세로 (M10d)', () => {
     // Kept off full stretch by the reach margin at most, and nothing fell short.
     expect(Math.hypot(target.x - chain.end.x, target.y - chain.end.y)).toBeLessThanOrEqual(0.7)
     expect(plan.cuts[0].notes.filter((n) => n.includes('못 미침'))).toEqual([])
+    // M12b: times the drawn legs over the model's; a rig drawn from the model itself has them within a cell or so.
     const across = Math.abs(cameraFor(fit.view).r.z)
-    expect(Math.abs(plan.travel)).toBeCloseTo(Math.round(0.12 * fit.scale * across * 10) / 10, 5)
+    expect(Math.abs(plan.travel) / (0.12 * fit.scale * across)).toBeGreaterThan(0.95)
+    expect(Math.abs(plan.travel) / (0.12 * fit.scale * across)).toBeLessThan(1.05)
   })
 
   it('바닥 맞춤은 다리만, 아래 관절을 옮긴 컷의 다리는 빼고 고친다', () => {

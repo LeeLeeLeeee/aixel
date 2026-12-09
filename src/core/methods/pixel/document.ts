@@ -205,6 +205,12 @@ export interface RigSkeleton {
   slots?: RigSlot[]
 }
 
+export interface RigCutCleanup {
+  /** Fingerprint of the original body placement, palette swaps, and shape images for this cut. */
+  source: string
+  cells: { x: number; y: number; before: string | null; after: string | null }[]
+}
+
 /** Part tree, anchors and pivots, shape list, and per-frame placements (plan 4-3). */
 export interface RigPartLayer extends LayerBase {
   kind: 'rig-part'
@@ -212,6 +218,7 @@ export interface RigPartLayer extends LayerBase {
   shapes: RigShape[]
   /** What is drawn: placements per cut. Rendering only pastes shapes; turning happens when shapes are built. */
   frames: Record<string, RigPlacement[]>
+  cutCleanup?: Record<string, RigCutCleanup>
   /** M5. 05 관절. Missing on rigs that came without a skeleton (partrig data). */
   skeleton?: RigSkeleton
   /** M5. The pose each cut was built from, by cut id. A cut without one was placed by hand. Copying a cut copies
@@ -457,12 +464,29 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     }
     layer.poses = poses
   }
+  if (raw.cutCleanup !== undefined) {
+    layer.cutCleanup = Object.fromEntries(Object.entries(asRecord(raw.cutCleanup, `${what}.cutCleanup`)).map(([id, value]) => {
+      const key = `${what}.cutCleanup.${id}`
+      const { source, cells } = asRecord(value, key)
+      return [id, { source: asString(source, `${key}.source`), cells: parseCutCleanupCells(cells, `${key}.cells`) }]
+    }))
+  }
   if (raw.moves !== undefined && raw.moves !== null) layer.moves = parseMoves(raw.moves, `${what}.moves`)
   if (raw.needsRebuild !== undefined && raw.needsRebuild !== null) {
     layer.needsRebuild = asArray(raw.needsRebuild, `${what}.needsRebuild`).map((c, i) => asString(c, `${what}.needsRebuild[${i}]`))
   }
   if (raw.mannequin !== undefined && raw.mannequin !== null) layer.mannequin = parseMannequinFit(raw.mannequin, `${what}.mannequin`)
   return layer
+}
+
+export function parseCutCleanupCells(value: unknown, what: string): RigCutCleanup['cells'] {
+  return asArray(value, what).map((item) => {
+    const { x, y, before, after } = asRecord(item, what)
+    if ((before !== null && !isHexColor(before)) || (after !== null && !isHexColor(after))) {
+      throw new Error(`${what}: 색이 #rrggbb 꼴이 아닙니다`)
+    }
+    return { x: asInt(x, what), y: asInt(y, what), before, after }
+  })
 }
 
 function cellList(value: unknown, what: string): [number, number][] {

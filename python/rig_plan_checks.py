@@ -646,7 +646,8 @@ def drawn_shimmer(plan, frames, rows, a, b):
 
 
 def measure_frame(plan, f, frame, line, *, landmarks=None):
-    rows = pc.measure(frame, f['img'], f['owner'], f['names'], f['angles'], line=line, landmarks=landmarks)
+    rows = pc.measure(frame, f['img'], f['owner'], f['names'], f['angles'], line=line, landmarks=landmarks,
+                      offsets=f.get('offsets'))
     edge_aware(f, frame, rows, line)
     for n, r in rows.items():
         r['seen'] = seen(f, n, rows)
@@ -668,22 +669,38 @@ PROFILES = {
 }
 
 
-def built_reference(plan, pristine):
+def built_reference(plan, pristine, actual=None, placed_cuts=()):
     """Use the variants and placements the builder actually chose, before shape edits."""
     reference = copy(plan)
     reference.frames = []
-    for frame, parts in zip(plan.frames, pristine.frames()):
+    actual_parts = actual.frames() if actual else [None] * len(pristine.motion['frames'])
+    for frame, parts, placed, saved in zip(plan.frames, pristine.frames(), actual_parts, pristine.motion['frames']):
         comp = pristine.compose(parts)
         img = pristine.render(comp)
         owner = np.full_like(comp['idx'], -1)
         layers, angles = {}, {}
-        for part, placed in zip(pristine.draw_order(parts), comp['placed']):
-            name = placed['part']
-            owner[comp['idx'] == placed['rank']] = frame['names'].index(name)
+        for part, tile in zip(pristine.draw_order(parts), comp['placed']):
+            name = tile['part']
+            owner[comp['idx'] == tile['rank']] = frame['names'].index(name)
             layers[name] = pristine.compose([part])['idx'] >= 0
-            angles[name] = pristine.shape(placed['key'])['raw']['angle']
-        reference.frames.append({**frame, 'img': img, 'owner': owner, 'layers': layers,
-                                 'angles': angles, 'top': rows_of(img[..., 3] > 0)[0]})
+            angles[name] = pristine.shape(tile['key'])['raw']['angle']
+        row = {**frame, 'img': img, 'owner': owner, 'layers': layers,
+               'angles': angles, 'top': rows_of(img[..., 3] > 0)[0]}
+        if placed is not None and saved['label'] in placed_cuts:
+            by_part = {p['part']: p for p in placed}
+            offsets = {}
+            for p in parts:
+                q = by_part.get(p['part'])
+                if q is None:
+                    continue
+                key = f"{p['part']}.{p['variant']}"
+                drawn_key = f"{q['part']}.{q['variant']}"
+                # The known placement stays independent of the corrected colours. Match and cover still
+                # use the actual PNG and the pristine tile at that offset.
+                offsets[p['part']] = tuple(v + b - u - a for u, a, v, b in zip(
+                    p['pos'], pristine.shape(key)['ref'], q['pos'], actual.shape(drawn_key)['ref']))
+            row['offsets'] = offsets
+        reference.frames.append(row)
     return reference
 
 

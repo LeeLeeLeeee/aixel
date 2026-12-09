@@ -372,7 +372,7 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(false)
   const painting = method === '2D 그림'
-  const pick = useRunChoice(!painting)
+  const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
@@ -462,12 +462,13 @@ function NewAsset({ root, bodies, characters, onMade }: { root: string; bodies: 
         setError(made.error)
         return void loadProfiles()
       }
-      if (!design) saveTool(pick.choice.tool)
+      if (!design) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
       const started = design ? null : await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: painting ? { kind: 'method', payload: { kind: 'paint-design', count: 3 } } : { kind: 'stage', design: { count: 3 } },
         worker: { type: 'cli', choice: pick.choice },
-        seenDraftHash: null
+        seenDraftHash: null,
+        ...(pick.both && !painting ? { withAgy: true } : {})
       })
       setRequest('')
       setName('')

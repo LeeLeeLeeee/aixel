@@ -11,8 +11,8 @@ import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
-import type { PixelDocument, Point, RigPart, RigPartLayer, RigPlacement, RigShape } from './document'
-import { BODY_KINDS, renderFrame, rigDrawOrder } from './render'
+import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
+import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
 import { solveSkeleton, solvedCell } from './rigSolve'
 import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
@@ -316,6 +316,51 @@ export async function hiddenCells(doc: PixelDocument, ctx: MethodContext, layer:
   return out
 }
 
+/** Carry forward the current cleanup on every cut that uses the painted shape. An exposed stroke wins over cleanup. */
+async function keepCleanupAfterPaint(
+  ctx: MethodContext, before: RigPartLayer, after: RigPartLayer, shapeId: string, image: Rgba, cells: ShapeCell[]
+): Promise<void> {
+  if (!before.cutCleanup) return
+  const parts = before.parts.map(({ id }) => id)
+  const body = new Set(before.parts.filter(({ role }) => role !== 'fx').map(({ id }) => id))
+  if (!body.has(shapeOf(before, shapeId).partId)) return
+  const changed = new Set(cells.filter(({ x, y, before }) => pixelAt(image, x, y) !== before).map(({ x, y }) => `${x},${y}`))
+  const images = new Map([[shapeId, image]])
+  const patches = { ...before.cutCleanup }
+  for (const [id, placements] of Object.entries(before.frames)) {
+    const painted = placements.filter((p) => p.shapeId === shapeId)
+    if (!painted.length) continue
+    const cleanup = currentCutCleanup(before, id)
+    if (!cleanup) continue
+    const inFront = rigDrawOrder(parts, placements.filter((p) => body.has(p.partId))).reverse()
+    const isStroke = (p: RigPlacement, x: number, y: number) =>
+      p.shapeId === shapeId && changed.has(`${x - p.x},${y - p.y}`)
+    const remaining: RigCutCleanup['cells'] = []
+    for (const cell of cleanup.cells) {
+      const { x, y } = cell
+      if (!painted.some((p) => isStroke(p, x, y))) {
+        remaining.push(cell)
+        continue
+      }
+      // A stroke counts as visible if the shape owns this cell before or after the edit, including erases.
+      for (const p of inFront) {
+        if (isStroke(p, x, y)) break
+        let tile = images.get(p.shapeId)
+        if (!tile) {
+          tile = decodePng(await ctx.blobs.get(shapeOf(before, p.shapeId).image))
+          images.set(p.shapeId, tile)
+        }
+        const dx = x - p.x, dy = y - p.y
+        if (dx < 0 || dy < 0 || dx >= tile.width || dy >= tile.height || pixelAt(tile, dx, dy) === null) continue
+        remaining.push(cell)
+        break
+      }
+    }
+    patches[id] = { source: cutCleanupSource(after, id), cells: remaining }
+  }
+  after.cutCleanup = patches
+}
+
 /**
  * Paints cells of one shape (shape-image cells). `setup` (06): only hidden cells may change, so the composite stays
  * the same; the shape's hidden state becomes `hand`. `motion`: any cell; the shape becomes `touched` and every cut
@@ -352,7 +397,9 @@ export async function paintShape(
   if (opts.mode === 'motion') nextShape.touched = true
   if (opts.mode === 'setup' && shape.hidden) nextShape.hidden = { ...shape.hidden, state: 'hand' }
   const shapes = layer.shapes.map((s) => (s.id === shapeId ? nextShape : s))
-  return layerChange(doc, index, { ...layer, shapes })
+  const next = { ...layer, shapes }
+  if (opts.mode === 'motion') await keepCleanupAfterPaint(ctx, layer, next, shapeId, image, cells)
+  return layerChange(doc, index, next)
 }
 
 // ── 칸 옮기기 (06) ───────────────────────────────────────────
@@ -631,6 +678,7 @@ export interface BuildOutput {
   parts: PartrigPartsJson
   variants: PartrigVariantJson[]
   motion: PartrigMotionJson
+  cutCleanup?: Record<string, RigCutCleanup['cells']>
 }
 
 /**
@@ -700,6 +748,16 @@ export async function rebuildCuts(
     poses[frame.label] = opts.plan.poses[doc.frames.findIndex((f) => f.id === frame.label)]
   }
   const next: RigPartLayer = { ...layer, shapes, frames, poses }
+  if (layer.cutCleanup || opts.built.cutCleanup) {
+    const patches = { ...layer.cutCleanup }
+    for (const id of targets) {
+      const cells = opts.built.cutCleanup?.[id]
+      if (cells) patches[id] = { source: cutCleanupSource(next, id), cells }
+      else delete patches[id]
+    }
+    if (Object.keys(patches).length) next.cutCleanup = patches
+    else delete next.cutCleanup
+  }
   const left = (layer.needsRebuild ?? []).filter((cut) => !targets.has(cut))
   if (layer.needsRebuild) next.needsRebuild = left
   return layerChange(doc, index, next)
@@ -751,7 +809,7 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
       // A pose value counts for its parts even when the build gives the same cells (the saved pose drives later rebuilds).
       if (poseChanged) poseParts(b, a.poses?.[cut] ?? null, b.poses?.[cut] ?? null, parts, unknown)
       const partChanged = pb.some((p) => parts.has(p.partId) && !same(a.parts.find((q) => q.id === p.partId) ?? null, b.parts.find((q) => q.id === p.partId) ?? null))
-      if (moved.length > 0 || usesChanged || poseChanged || partChanged) cuts.add(cut)
+      if (moved.length > 0 || usesChanged || poseChanged || partChanged || !same(a.cutCleanup?.[cut], b.cutCleanup?.[cut])) cuts.add(cut)
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) for (const cut of Object.keys(b.frames)) cuts.add(cut)
   }

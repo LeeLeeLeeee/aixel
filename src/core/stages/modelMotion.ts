@@ -23,7 +23,7 @@ import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { dropToFeet, liftChain, lowerChain, modelPlan, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
+import { dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { documentHash, StageStore, type InputRef, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
@@ -162,6 +162,29 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
         return shiftCut(pose, root, miss)
       })
       if (!moved) break
+    }
+    // M12b: a cut that jumped past the floor and back (a whole move shifts its lowest row by two) moves one limb instead:
+    // below the floor, the limbs drawn on the lowest row go up; above it, the standing feet go down. A limb's end lands
+    // on rounded cells, so the move is tried by the miss and then by one more row; kept only where the lowest row is
+    // then the floor.
+    for (let extra = 0; rig.ground === 'floor' && missed.size && extra < 2; extra++) {
+      const drawn = await probe()
+      const before = rig.poses
+      const nudged = rig.poses.map((pose, i) => {
+        const row = drawn[i]
+        if (rig.cuts[i].air || !row || row.bottom === null || row.bottom === skeleton.groundY) return null
+        const miss = skeleton.groundY - row.bottom
+        const limbs = miss < 0
+          ? [...new Set(Object.entries(row.lows).filter(([, y]) => y === row.bottom).map(([part]) => chainOf(part)))]
+          : projected.cuts[i].standing
+        const names = limbs.filter((name): name is string => !!name && !!skeleton.ik[name])
+        const dy = miss + Math.sign(miss) * extra
+        return names.length ? names.reduce((p, name) => nudgeChain(skeleton, p, name, dy, true), pose) : null
+      })
+      if (!nudged.some(Boolean)) break
+      rig.poses = rig.poses.map((pose, i) => nudged[i] ?? pose)
+      const after = await probe()
+      rig.poses = rig.poses.map((pose, i) => (nudged[i] && after[i]?.bottom !== skeleton.groundY ? before[i] : pose))
     }
     blocks.push(...await blocksIn(asset, setup, plan, motion.cuts, options, folder))
   } finally {
@@ -372,7 +395,7 @@ const wordsOf = (diff: CutDiff): string[] => [
  * or that are new are built again (touched shapes stay, `rebuildCuts`). A hand-placed cut whose pose changed is kept
  * or rebuilt as `choices` says; without a choice for it nothing changes and the conflicts come back.
  */
-export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
+export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions, skipCutCleanup?: boolean): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
   const { asset, stage } = await motionContext(target)
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
@@ -425,6 +448,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       frames: Object.fromEntries(Object.entries(layer.frames).filter(([id]) => newIds.includes(id))),
       poses: Object.fromEntries(Object.entries(layer.poses ?? {}).filter(([id]) => newIds.includes(id)))
     }
+    if (layer.cutCleanup) nextLayer.cutCleanup = Object.fromEntries(Object.entries(layer.cutCleanup).filter(([id]) => newIds.includes(id)))
     if (layer.needsRebuild) nextLayer.needsRebuild = layer.needsRebuild.filter((id) => newIds.includes(id))
     const tags = before.tags.map((tag) => tag.name === settings.request.name ? { ...tag, from: newIds[0], to: newIds.at(-1)!, repeat: doc.loop ? 0 : 1 } : tag)
     const shaped: PixelDocument = { ...before, frames, tags, layers: before.layers.map((item, i) => (i === index ? nextLayer : item)) }
@@ -434,7 +458,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     if (rebuild.length) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-take-'))
       try {
-        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES }, folder, options, confirmed)).document
+        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES, skipCutCleanup }, folder, options, confirmed)).document
       } finally {
         await rm(folder, { recursive: true, force: true })
       }
