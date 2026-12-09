@@ -7,14 +7,14 @@ import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
-import { setDragField } from './dragField'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 const ORBIT = { azimuth: 315, elevation: 15 }
@@ -54,7 +54,19 @@ async function savedFit(lib: Library, assetId: string): Promise<MannequinFit> {
   return mannequinLayer((await store.readDraft()).document)!.layer.mannequin
 }
 
-test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위, 되돌리기, 확정과 다시 열기', async () => {
+/**
+ * M15a: the screen no longer types exact values, so a test that needs one to start from saves it as a person's edit
+ * (the app reads the draft again and it is one undo step, as a drag would be).
+ */
+async function setRest(lib: Library, assetId: string, key: string, value: number): Promise<void> {
+  const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+  const doc = (await store.readDraft()).document
+  const fit = mannequinLayer(doc)!.layer.mannequin
+  const edits = [{ path: ['rest', key] as ['rest', string], before: fit.rest[key] ?? null, after: value }]
+  await store.applyEdit({ author: 'human', reason: editWords(fit, edits), baseHash: documentHash(doc), changes: mannequinChanges(doc, edits) })
+}
+
+test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위, 되돌리기, 확정과 다시 열기', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-mannequin-'))
   const shots = process.env.AIXEL_E2E_SHOTS
@@ -130,17 +142,17 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await still()
       await shot(page, '03-part-picked')
 
-      // 드래그 범위 끝을 글로 알리고, 범위 안의 값은 한 번에 저장한다.
-      const bend = page.locator('.mq-row', { hasText: '굽히기' }).locator('input')
-      await bend.press('End')
-      await expect(bend).toHaveValue('150')
-      await expect(page.locator('.mq-problem')).toContainText('0–150')
-      await shot(page, '04a-number-refused')
-      await setDragField(bend, 40)
+      // M15a: 값은 숫자 칸이나 밀대 없이 글로 읽고, 범위도 글로 둔다. 바뀐 값은 저장되면 그 줄에 나온다.
+      const bend = page.locator('.mq-read', { hasText: '굽히기' })
+      await expect(page.locator('.mq-props input')).toHaveCount(0)
+      await expect(bend).toContainText('0°')
+      await expect(bend).toContainText('0–150°')
+      await shot(page, '04a-read-value')
+      await setRest(lib, biped, 'leg_l_lo.bend', 40)
       await expect(page.locator('.mq-history')).toContainText('왼 정강이 굽히기 40°')
-      expect((await savedFit(lib, biped)).rest['leg_l_lo.bend']).toBe(40)
+      await expect(bend).toContainText('40°')
       await still()
-      await shot(page, '04-number-field')
+      await shot(page, '04-read-value-saved')
 
       // 손잡이: the knee's ring dragged far past 150° stops at the end.
       let fit = await savedFit(lib, biped)
@@ -200,8 +212,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
 
       // 위팔 고리 (리뷰 재현): 기본 보기에서 옆으로 벌리기 100°, 나머지 0°로 두고 벌리기 고리를 15px 끌면 벌리기만 바뀐다.
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
-      const spreadField = page.locator('.mq-row', { hasText: '옆으로 벌리기' }).locator('input')
-      await setDragField(spreadField, 100)
+      await setRest(lib, biped, 'arm_l_up.spread', 100)
       await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).toBe(100)
       await button('옆으로 벌리기').click()
       await expect(page.locator('.mq-ring-label')).toHaveText('옆으로 벌리기 100°')
@@ -270,7 +281,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
-      await expect(bend).toHaveValue(String(kept.rest['leg_l_lo.bend']))
+      await expect(bend).toContainText(`${kept.rest['leg_l_lo.bend'] ?? 0}°`)
       const version = await new StageStore<PixelDocument>(await openAsset(lib, biped), MANNEQUIN_STAGE).latestVersion()
       expect(mannequinLayer(version!.document)!.layer.mannequin).toEqual(kept)
       await shot(page, '09-reopened')
@@ -281,7 +292,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
         await expect(next).toBeVisible()
         const before = await positions()
-        await setDragField(bend, kept.rest['leg_l_lo.bend'] === 40 ? 35 : 40)
+        await setRest(lib, biped, 'leg_l_lo.bend', kept.rest['leg_l_lo.bend'] === 40 ? 35 : 40)
         await expect(next).toBeHidden()
         await expect.poll(positions).toEqual(before)
         await button('되돌리기').click()
@@ -295,7 +306,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
         const root = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement
         return root.scrollWidth - root.clientWidth
       })).toBeLessThanOrEqual(0)
-      for (const box of [await button('판 확정').boundingBox(), await page.locator('.mq-row', { hasText: '굽히기' }).locator('input').boundingBox()]) {
+      for (const box of [await button('판 확정').boundingBox(), await bend.boundingBox()]) {
         expect(box).not.toBeNull()
         expect(box!.x + box!.width).toBeLessThanOrEqual(900)
       }
@@ -327,8 +338,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await expect(page.locator('.mq-problem')).toHaveText('배율과 바닥 기준점이 이미 04 그림에 맞춰져 있습니다.')
       // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
       await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
-      const lift = page.locator('.mq-row').first().locator('input')
-      await setDragField(lift, 30)
+      await setRest(lib, quad, 'tail_1.raise', 30)
       await expect(page.locator('.mq-history')).toContainText('꼬리 1')
       await shot(page, '11-quadruped-posed')
 
@@ -344,8 +354,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 숫자 칸, 범위,
       await page.locator('.sc-field', { hasText: '바라보는 쪽' }).locator('select').selectOption('e')
       await expect.poll(async () => (await savedFit(lib, side)).view.azimuth).toBe(270)
       const canvasCheck = page.locator('.mq-check', { hasText: '캔버스 안' })
-      const forward = page.locator('.mq-row', { hasText: '앞으로 옮기기' }).locator('input')
-      await setDragField(forward, 2)
+      await setRest(lib, side, 'root.z', 2)
       await expect(canvasCheck).toContainText('막음')
       await expect(canvasCheck).toContainText('모형 전체가 캔버스 밖에 있습니다')
       await expect(button('판 확정')).toBeDisabled()

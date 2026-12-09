@@ -14,8 +14,9 @@ import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { SheetJson } from '../../src/shared/mannequinLibrary'
-import { flipPose, type MotionDoc, type PoseSetDoc } from '../../src/shared/mannequinMotion'
-import { setDragField } from './dragField'
+import { flipPose, previewFit, type MotionDoc, type PoseSetDoc } from '../../src/shared/mannequinMotion'
+import { Vector3 } from 'three'
+import { cameraFor, posedModel } from '../../src/shared/mannequinModel'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 
@@ -58,6 +59,16 @@ async function nextModel(lib: Library, assetId: string, body: Record<string, num
   const edits = Object.entries(body).map(([id, after]) => ({ path: ['body', id] as ['body', string], before: fit.body[id] ?? null, after }))
   await store.applyEdit({ author: 'human', reason: '체형', baseHash: documentHash(doc), changes: mannequinChanges(doc, edits) })
   await confirmStage({ root: lib.root, assetId, stageId: MANNEQUIN_STAGE }, documentHash((await store.readDraft()).document))
+}
+
+/** A model point on the 3D view at the editors' first orbit (the 모형 editor test's own projection). */
+async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
+  const box = await page.locator('.sc-live').boundingBox()
+  if (!box) throw new Error('3D 보기가 없습니다')
+  const { r, u } = cameraFor({ azimuth: 315, elevation: 15 })
+  const q = p.clone().sub(new Vector3(0, 0.5, 0))
+  const half = 0.8
+  return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
 }
 
 async function draftOf<T>(lib: Library, kind: 'poses' | 'motion', id: string): Promise<T> {
@@ -114,11 +125,25 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       const aim = set.poses.find((p) => p.name === '겨누기')!.pose
       expect(set.poses.find((p) => p.name === '겨누기 왼손')!.pose).toEqual(flipPose({ template: 'humanoid', templateVersion: 1 }, aim))
       await shot(page, '03-poses-flipped')
-      // 자세에서 부위 위치 옮기기: the left upper arm moved outward 0.02 키 in this pose only.
+      // 자세에서 부위 위치 옮기기 (M15a: the 「옮기기」 handle, no number field): the left upper arm dragged far in this
+      // pose only stops at its ±0.03 키 and says so; the row reads the saved value.
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
-      const outward = page.locator('.mq-row', { hasText: '바깥으로 옮기기' }).locator('input')
-      await setDragField(outward, 0.02)
-      await expect.poll(async () => (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose['arm_l_up.x']).toBe(0.02)
+      await expect(page.locator('.pm-props input')).toHaveCount(0)
+      await button('옮기기').click()
+      const aimed = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose
+      const arm = new Vector3().setFromMatrixPosition(posedModel({ ...previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 }), rest: aimed }).world.get('arm_l_up')!)
+      const from = await screenOf(page, arm)
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.move(from.x + 1, from.y)
+      await page.mouse.down()
+      await page.mouse.move(from.x + 120, from.y + 40, { steps: 8 })
+      await page.mouse.up()
+      await expect(page.locator('.mq-problem')).toContainText('±0.03 키 안입니다 · 끝에서 멈췄습니다')
+      await expect.poll(async () => Object.keys((await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose).filter((k) => /^arm_l_up\.[xyz]$/.test(k)).length).toBeGreaterThan(0)
+      const moved = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose
+      for (const axis of ['x', 'y', 'z']) expect(Math.abs(moved[`arm_l_up.${axis}`] ?? 0)).toBeLessThanOrEqual(0.03)
+      await expect(page.locator('.mq-read', { hasText: '바깥으로 옮기기' })).toContainText(`${moved['arm_l_up.x'] ?? 0}키`)
+      await button('돌리기').click()
       await shot(page, '04-poses-part-moved')
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
@@ -135,10 +160,24 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await button('이 컷에 불러오기').click()
       await expect(page.locator('.pm-cut').first()).toContainText('자세: 걷기 한 발')
       await page.getByRole('listitem', { name: '컷 2' }).click()
-      const ms = page.locator('.pm-ms', { hasText: '시간' }).locator('input')
-      await ms.fill('200')
-      await ms.press('Enter')
+      // M15a: a cut's time from the common steps, from its grip (10 ms a stop, one edit) and, last, typed.
+      const times = page.getByRole('group', { name: '시간 ms' })
+      await times.getByRole('button', { name: '200', exact: true }).click()
       await expect(page.locator('.pm-cut').nth(1)).toContainText('200ms')
+      await expect(times.getByRole('button', { name: '200', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      const grip = (await page.getByLabel('컷 2 시간 끌기').boundingBox())!
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(grip.x + grip.width / 2 + 20, grip.y + grip.height / 2, { steps: 4 })
+      await page.mouse.up()
+      await expect(page.locator('.pm-cut').nth(1)).toContainText('240ms')
+      await expect(page.locator('.pm-history').first()).toContainText('컷 2 · 200ms → 240ms')
+      await button('직접 적기').click()
+      const typed = page.locator('.pm-ms-chips input')
+      await typed.fill('200')
+      await typed.press('Enter')
+      await expect(page.locator('.pm-cut').nth(1)).toContainText('200ms')
+      await expect(button('직접 적기')).toBeVisible()
       await button('키 풀기').click()
       await expect(page.getByLabel('보간', { exact: true })).not.toHaveValue('')
       await expect(page.getByLabel('보간', { exact: true })).toBeDisabled()

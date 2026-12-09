@@ -42,3 +42,17 @@
 
 .pm-key-jump, .pm-key-toggle { min-inline-size: 6.5em; flex: none; }
 .pm-key-jump[hidden] { display: inline-block; visibility: hidden; }
+
+/* M15a: footer values are named chips on one line; a cut's time is dragged from the grip at its right end. */
+.vc-inline { display: flex; align-items: center; gap: 4px; flex: none; padding: 0; }
+.vc-inline .vc-label { font-size: 11px; color: #8f8f8f; }
+.vc-inline .vc-chips { grid-column: auto; }
+/* The note keeps its width whether it says a value or not, so nothing after it moves. */
+.vc-inline .vc-note { flex: none; width: 4.5em; text-align: start; }
+.pm-ms-chips { width: auto; display: flex; align-items: center; gap: 6px; }
+.pm-ms-chips .sc-field { width: 190px; }
+.pm-type { flex: none; font-size: 11px; }
+.pm-cut { position: relative; }
+.pm-cut-grip { position: absolute; top: 10px; bottom: 10px; right: 3px; width: 6px; border-radius: 3px; background: #5a5a5a; cursor: ew-resize; touch-action: none; }
+.pm-cut-grip:hover { background: #a3a3a3; }
+.pm-chain { display: flex; align-items: center; gap: 8px; flex: none; }

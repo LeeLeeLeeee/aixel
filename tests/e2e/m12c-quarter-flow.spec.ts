@@ -14,7 +14,6 @@ import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
-import { setDragField } from './dragField'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library): Promise<string> {
@@ -98,11 +97,37 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       if (!source) expect(Math.abs(first.ground.x - 32)).toBeLessThan(2)
       await shot(page, 'm12c-02-model-angles')
 
-      // A hand-moved ground stays where it is when another angle is picked.
-      const groundX = page.locator('.mq-row', { hasText: '바닥 기준 가로' }).locator('input')
+      // A hand-moved ground stays where it is when another angle is picked. M15a: the ground is the white cross on the
+      // large overlay, dragged 2 cells left (it stops on half cells); the drag is one edit.
+      const zoom = Number((await page.locator('.mq-handles canvas').getAttribute('aria-label'))!.match(/(\d+)배/)![1])
+      const pullBy = async (name: string, dx: number, dy: number): Promise<void> => {
+        const box = (await page.getByRole('button', { name }).boundingBox())!
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + dx, y + dy, { steps: 5 })
+        await page.mouse.up()
+      }
       const moved = first.ground.x - 2
-      await setDragField(groundX, moved)
+      await pullBy('바닥 기준점 끌기', -2 * zoom, 0)
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved)
+      expect((await savedFit(lib, assetId)).ground.y).toBe(first.ground.y)
+      await expect(page.locator('.mq-history')).toContainText('바닥 기준점')
+      // The ↕ over the head: pulled up, the model grows about its ground point; 되돌리기 takes the drag back at once.
+      await pullBy('배율 끌기', 0, -4 * zoom)
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(first.scale)
+      expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
+      await shot(page, 'm12c-02b-model-handles')
+      await button('되돌리기').click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBe(first.scale)
+      // Turning the wheel over the overlay is one edit for the whole turn.
+      const overlay = (await page.locator('.mq-handles').boundingBox())!
+      await page.mouse.move(overlay.x + overlay.width / 2, overlay.y + overlay.height / 2)
+      for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100)
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(first.scale)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBe(first.scale)
+      expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
       await page.locator('.mq-elevation', { hasText: '40°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(40)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved)

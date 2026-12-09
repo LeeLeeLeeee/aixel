@@ -6,10 +6,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { samePlan } from '../../shared/bodyPlan'
 import { motionForBody, motionGround, motionPose } from '../../shared/bodyMotion'
-import { guideRgba, partMask, posedModel } from '../../shared/mannequinModel'
+import { cameraFor, guideRgba, partMask, posedModel, toScreen, type PosedModel } from '../../shared/mannequinModel'
+import type { MannequinFit } from '../../shared/mannequin'
 import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
-  basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate
+  basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -17,6 +18,8 @@ import type { RunView } from '../../shared/runs'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { runAccountText, runLoginText } from '../common/runLogin'
 import { useStageSettings } from '../common/StageSettings'
+import { ValueChips, stepOf, uniqueSteps, type Step } from '../mannequin/ValueChips'
+import './motionPick.css'
 
 type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
 
@@ -54,6 +57,59 @@ function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions']
   image.data.set(rgba)
   canvas.getContext('2d')?.putImageData(image, 0, 0)
 }
+
+/** The preview box (CSS px); the cells are drawn into it whole (object-fit: contain). */
+const PREVIEW_BOX = 200
+
+/**
+ * M15a: a template value picked from named steps around its own default (no slider). 컷 수 takes its choices; a value
+ * that starts at 0 (몸 오르내림, 숙임) gets 없음 first.
+ */
+function valueSteps(v: TemplateValue): Step[] {
+  if (v.choices) return v.choices.map((c) => ({ word: `${c}${v.unit}`, value: c }))
+  const at = (n: number): number => clampValue(v, n)
+  const span = v.max - v.min
+  if (v.id === 'speed') return uniqueSteps([{ word: '느리게', value: at(v.value * 1.4) }, { word: '보통', value: v.value }, { word: '빠르게', value: at(v.value * 0.7) }])
+  if (v.id === 'stride') return uniqueSteps([{ word: '좁게', value: at(v.value * 0.75) }, { word: '보통', value: v.value }, { word: '넓게', value: at(v.value * 1.3) }])
+  if (v.value === 0) return uniqueSteps([{ word: '없음', value: 0 }, { word: '조금', value: at(v.min + span / 4) }, { word: '크게', value: at(v.min + span / 2) }])
+  return uniqueSteps([...(v.min === 0 ? [{ word: '없음', value: 0 }] : []), { word: '작게', value: at(v.value * 0.5) }, { word: '보통', value: v.value }, { word: '크게', value: at(v.value * 1.6) }])
+}
+
+/** The value in plain words: 「다리 길이의 0.75배」, 「한 바퀴 0.66초」, 「22.5°」. */
+function valueWords(v: TemplateValue, n: number): string {
+  if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${n}배`
+  if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(n)}`
+  return `${n}${v.unit}`
+}
+
+/** Which value a part of the preview pulls: a foot the 보폭, a hand the 팔 흔들기, the body's root part its 오르내림. */
+interface PickHandle { part: string; label: string; value: string; tip: boolean; x: number; y: number }
+
+function handlePoint(fit: MannequinFit, model: PosedModel, part: string, tip: boolean): { x: number; y: number } | null {
+  const m = model.world.get(part)
+  const geometry = model.parts.find((p) => p.id === part)
+  if (!m || !geometry) return null
+  const p = tip ? geometry.tip.clone().applyMatrix4(m) : geometry.tip.clone().set(0, 0, 0).applyMatrix4(m)
+  const s = toScreen(fit, cameraFor(fit.view), p)
+  return { x: s.x, y: s.y }
+}
+
+function previewHandles(fit: MannequinFit, model: PosedModel, ids: Set<string>): PickHandle[] {
+  const parts = model.template.parts
+  const out: PickHandle[] = []
+  for (const def of parts) {
+    const leaf = !parts.some((p) => p.parent === def.id)
+    const value = !def.parent ? (ids.has('bob') ? 'bob' : ids.has('bounce') ? 'bounce' : null)
+      : leaf && def.label.endsWith('발') && ids.has('stride') ? 'stride'
+        : leaf && def.label.endsWith('손') && ids.has('swing') ? 'swing' : null
+    if (!value) continue
+    const at = handlePoint(fit, model, def.id, !!def.parent)
+    if (at) out.push({ part: def.id, label: def.label, value, tip: !!def.parent, ...at })
+  }
+  return out
+}
+
+const HANDLE_WORDS: Record<string, string> = { stride: '발은 보폭', swing: '손은 팔 흔들기', bob: '몸 가운데는 위아래로 오르내림', bounce: '몸 가운데는 위아래로 튀는 높이' }
 
 const STEP_WORDS: Record<PickStep['state'], string> = { built: '지음', waiting: '짓기 전', queued: '대기 중', running: '짓는 중', stopped: '멈춤' }
 
@@ -126,6 +182,64 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     drawGuide(main.current, direction.fit, adapted, cut, ground, canvas)
     pick.directions.forEach((d, i) => drawGuide(small.current[i] ?? null, d.fit, adapted, cut, ground, canvas))
   }, [adapted, cut, ground, direction, pick.directions, canvas])
+
+  // M15a: the points on the large preview a person drags instead of sliding numbers (a foot, a hand, the body's root).
+  const mainBox = useRef<HTMLDivElement | null>(null)
+  const grabbing = useRef<{ handle: PickHandle; points: { value: number; x: number; y: number }[] } | null>(null)
+  const [grabNote, setGrabNote] = useState<string | null>(null)
+  const cells = canvas ?? { width: 1, height: 1 }
+  const k = Math.min(PREVIEW_BOX / cells.width, PREVIEW_BOX / cells.height)
+  const fitBox = { k, left: (PREVIEW_BOX - cells.width * k) / 2, top: (PREVIEW_BOX - cells.height * k) / 2 }
+  const handleIds = card?.template && !card.problem ? card.template.values.map((v) => v.id).join(',') : ''
+  const handles = useMemo(() => {
+    if (!handleIds || !adapted || !direction) return []
+    return previewHandles(direction.fit, posedModel(direction.fit, motionPose(direction.fit, adapted, cut), ground), new Set(handleIds.split(',')))
+  }, [handleIds, adapted, direction, cut, ground])
+  const grab = (h: PickHandle, event: React.PointerEvent<HTMLElement>): void => {
+    const template = card?.template
+    const def = template?.values.find((v) => v.id === h.value)
+    if (!template || !def || !fit || !direction) return
+    event.preventDefault()
+    setPlaying(false)
+    setTried(null)
+    // Where this point goes for each value on the cut shown, worked out once; the drag then takes the nearest.
+    const now = values[template.id] ?? defaultValues(template)
+    const count = Math.min(41, Math.round((def.max - def.min) / def.step) + 1)
+    const points: { value: number; x: number; y: number }[] = []
+    for (let i = 0; i < count; i++) {
+      const value = clampValue(def, def.min + ((def.max - def.min) * i) / (count - 1))
+      const made = templateMotion(template, { ...now, [def.id]: value }, basisOf(fit))
+      const model = posedModel(direction.fit, motionPose(direction.fit, motionForBody(made, fit), cut), motionGround(made))
+      const at = handlePoint(direction.fit, model, h.part, h.tip)
+      if (at) points.push({ value, ...at })
+    }
+    const spread = (axis: 'x' | 'y'): number => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
+    if (!points.length || Math.max(spread('x'), spread('y')) < 1) {
+      setGrabNote(`이 컷에서는 ${h.label}이 ${def.label}에 따라 움직이지 않습니다. 한 컷 앞이나 뒤에서 끌어 보세요.`)
+      return
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    grabbing.current = { handle: h, points }
+    setGrabNote(`${h.label}을 끄는 중 · ${def.label}`)
+  }
+  const drag = (event: React.PointerEvent<HTMLElement>): void => {
+    const g = grabbing.current
+    const box = mainBox.current?.getBoundingClientRect()
+    const template = card?.template
+    const def = template?.values.find((v) => v.id === g?.handle.value)
+    if (!g || !box || !template || !def) return
+    const x = (event.clientX - box.left - fitBox.left) / fitBox.k
+    const y = (event.clientY - box.top - fitBox.top) / fitBox.k
+    const far = (p: { x: number; y: number }): number => Math.hypot(p.x - x, p.y - y)
+    const best = g.points.reduce((a, b) => (far(b) < far(a) ? b : a))
+    setValue(template, def.id, best.value)
+    const end = best.value === def.min || best.value === def.max
+    setGrabNote(end ? `${def.label}은 ${valueWords(def, def.min)}–${valueWords(def, def.max)} 안에서 멈춥니다 · 끝에서 멈췄습니다` : `${g.handle.label}을 끄는 중 · ${def.label} ${valueWords(def, best.value)}`)
+  }
+  const letGo = (): void => {
+    grabbing.current = null
+    setGrabNote(null)
+  }
 
   // While a press goes on, its steps are read again now and then (a step can end without a run change).
   const changed = useRef(onChanged)
@@ -205,7 +319,18 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         </div>
         <div className="pick-preview">
           <div className="pick-stage">
-            <canvas ref={main} className="pick-main" aria-label={`${direction?.label ?? ''} 모형 미리보기 · 컷 ${cut + 1}`} />
+            <div className="pick-main-box" ref={mainBox}>
+              <canvas ref={main} className="pick-main" aria-label={`${direction?.label ?? ''} 모형 미리보기 · 컷 ${cut + 1}`} />
+              {handles.map((h) => {
+                const label = card?.template?.values.find((v) => v.id === h.value)?.label ?? ''
+                return (
+                  <button key={h.part} type="button" className={`pick-handle${h.tip ? '' : ' pick-handle-root'}`} aria-label={`${h.label} 끌어 ${label} 바꾸기`}
+                    title={`${h.label}을 끌면 ${label}이 바뀝니다`} disabled={busy !== null}
+                    style={{ left: fitBox.left + h.x * fitBox.k, top: fitBox.top + h.y * fitBox.k }}
+                    onPointerDown={(e) => grab(h, e)} onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo} />
+                )
+              })}
+            </div>
             {tried ? (
               <figure className="pick-try">
                 {tried.image ? <img src={tried.image} alt={`${tried.label} 짓기 전 미리보기`} /> : <div className="pick-try-empty" />}
@@ -231,10 +356,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           </div>
           <div className="motion-actions pick-play">
             <button type="button" className="btn btn-sm" disabled={!count} onClick={() => setPlaying(!playing)}>{playing ? '정지' : '재생'}</button>
-            <input type="range" min={1} max={Math.max(1, count)} value={cut + 1} aria-label="컷" onChange={(e) => { setPlaying(false); setCutIndex(e.target.valueAsNumber - 1); setTried(null) }} />
+            <button type="button" className="btn btn-sm" disabled={cut === 0} onClick={() => { setPlaying(false); setCutIndex(cut - 1); setTried(null) }}>한 컷 뒤</button>
+            <button type="button" className="btn btn-sm" disabled={cut >= count - 1} onClick={() => { setPlaying(false); setCutIndex(cut + 1); setTried(null) }}>한 컷 앞</button>
             <span className="hint pick-cut-word">컷 {cut + 1}/{count} · {doc?.cuts[cut]?.ms ?? 0}ms</span>
           </div>
           <p className="hint pick-travel">한 바퀴 {seconds(total)} · 컷마다 앞으로 {travelCells}칸(몸 높이 {doc?.travel ?? 0})</p>
+          <p className="hint pick-grab">{grabNote ?? (handles.length ? `그림의 점을 끌어 바꿉니다: ${(card?.template?.values ?? []).filter((v) => handles.some((h) => h.value === v.id)).map((v) => HANDLE_WORDS[v.id]).join(', ')}.` : '')}</p>
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby="pick-try-why" onClick={() => void act('컷 하나를 짓는', async () => {
               const label = `${direction?.label ?? ''} 컷 ${cut + 1}`
@@ -248,15 +375,15 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         <div className="pick-controls">
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
-              <legend>밀어서 정하는 값</legend>
+              <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>
               {card.template.values.map((v) => {
                 const now = (values[card.template!.id] ?? defaultValues(card.template!))[v.id] ?? v.value
+                const steps = valueSteps(v)
                 return (
-                  <label key={v.id} className="pick-value" title={v.hint}>
-                    <span>{v.label}</span>
-                    <input type="range" min={v.min} max={v.max} step={v.step} value={now} onChange={(e) => setValue(card.template!, v.id, e.target.valueAsNumber)} />
-                    <span className="hint pick-value-word">{now} {v.unit}</span>
-                  </label>
+                  <div key={v.id} className="pick-chips-row" title={v.hint}>
+                    <ValueChips label={v.label} steps={steps} value={now} inline chipClass="pill pick-chip" disabledWhy={busy ? `${busy} 중입니다…` : null}
+                      note={v.choices ? '' : `${stepOf(steps, now)?.word ?? '단계 밖'} · ${valueWords(v, now)}`} onPick={(n) => setValue(card.template!, v.id, n)} />
+                  </div>
                 )
               })}
               <button type="button" className="btn btn-sm" onClick={() => setValues({ ...values, [card.template!.id]: defaultValues(card.template!) })}>기본값으로</button>

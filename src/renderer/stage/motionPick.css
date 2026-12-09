@@ -1,0 +1,20 @@
+/* M15a 동작 고르기: values are named chips, and points on the large preview drag them. */
+.pick-main-box { position: relative; inline-size: 200px; block-size: 200px; }
+.pick-handle {
+  position: absolute; transform: translate(-50%, -50%); inline-size: 12px; block-size: 12px; padding: 0; margin: 0;
+  border: 2px solid #ffffff; border-radius: 50%; background: rgba(20, 22, 27, 0.6); box-shadow: 0 0 0 1px #14161b;
+  cursor: grab; touch-action: none;
+}
+.pick-handle-root { border-radius: 2px; cursor: ns-resize; }
+.pick-handle:disabled { cursor: default; opacity: 0.5; }
+.pick-grab { block-size: 2lh; margin: 0; overflow: hidden; }
+
+.pick-chips-row .vc-row { display: grid; grid-template-columns: 6em auto minmax(0, 1fr); align-items: center; gap: 6px; }
+.pick-chips-row .vc-label { font-size: 13px; }
+.pick-chips-row .vc-chips { display: flex; gap: 4px; }
+.pick-chips-row .vc-note { font-size: 12px; color: var(--muted, #b8bcc4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.motion-pick .pick-chip { height: 26px; padding: 0 10px; }
+/* Five values and 기본값으로 without scrolling; the column below has room, so nothing moves. */
+.motion-pick .pick-values { block-size: 236px; }
+.motion-pick .pick-chips-row .vc-row > * { grid-row: auto; grid-column: auto; }
+.motion-pick .pick-chips-row .vc-note { width: auto; max-width: none; text-align: start; }

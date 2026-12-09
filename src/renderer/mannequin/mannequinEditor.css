@@ -50,3 +50,33 @@
 .mq-elevation { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: transparent; border: 1px solid #333333; border-radius: 4px; color: #d4d4d4; font-size: 12px; cursor: pointer; }
 .mq-elevation:disabled { cursor: default; color: #a3a3a3; }
 .mq-elevation canvas { max-width: 100%; image-rendering: pixelated; }
+
+/* M15a: values are read, not typed or slid. A row says the value and its range; the handle is named in the group title. */
+.mq-read { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0 4px; font-size: 12px; }
+.mq-read output { font-variant-numeric: tabular-nums; color: #e5e5e5; }
+.mq-read .mq-range { min-width: 6.5em; }
+/* A value picked from named steps: name and the step in words on one line, the chips under them. */
+.vc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 6px; padding: 0 4px; font-size: 12px; }
+.vc-note { font-size: 11px; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14em; }
+.vc-chips { grid-column: 1 / -1; display: flex; flex-wrap: nowrap; gap: 3px; min-width: 0; }
+.vc-chip { padding: 1px 6px; font-size: 11px; background: transparent; color: #a3a3a3; white-space: nowrap; }
+.vc-chip[aria-pressed='true'] { background: #404040; color: #ffffff; }
+/* 배율과 바닥 기준점: two handles over the large 04 overlay. */
+.mq-handles { position: relative; flex: none; }
+.mq-handle {
+  position: absolute; transform: translate(-50%, -50%); width: 18px; height: 18px; padding: 0; margin: 0;
+  border: 0; background: none; cursor: grab; touch-action: none; color: #ffffff;
+}
+.mq-handle:disabled { cursor: default; opacity: 0.5; }
+.mq-handle-ground::before, .mq-handle-ground::after {
+  content: ''; position: absolute; background: #ffffff; box-shadow: 0 0 0 1px #14161b;
+}
+.mq-handle-ground::before { left: 0; right: 0; top: 8px; height: 2px; }
+.mq-handle-ground::after { top: 0; bottom: 0; left: 8px; width: 2px; }
+.mq-handle-scale {
+  border: 1px solid #ffffff; border-radius: 4px; background: rgba(20, 22, 27, 0.85); font-size: 12px; line-height: 16px; cursor: ns-resize;
+}
+.vc-row > .vc-label { grid-row: 1; grid-column: 1; }
+.vc-row > .vc-note { grid-row: 1; grid-column: 2; }
+.vc-row > .vc-chips { grid-row: 2; }
+.mq-handle-help { margin: 0; min-height: calc(2 * 1.45em); overflow-wrap: anywhere; }

@@ -3,26 +3,31 @@ import { Matrix4, Vector3, type Object3D } from 'three'
 import { bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
 import type { EditorTarget } from '../../shared/editor'
 import {
-  DIRECTION_AZIMUTH, ELEVATION_RANGE, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
+  DIRECTION_AZIMUTH, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rangeText, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, clampShift, editWords, fitEdits, fitToPicture, ringValue } from '../../shared/mannequinHandles'
-import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, type PosedModel } from '../../shared/mannequinModel'
+import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
-import { DragField, NumberField, OnOff } from '../scene/SceneFields'
+import { OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
 import { ModelNextActions } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
+import { ReadRow, ValueChips, stepOf, uniqueSteps, type Step } from './ValueChips'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 
 const ROOT = 'root'
+/** 돌리기 (one ring), 옮기기 (the body, or a part's joint place), 자세 옮기기 (a part's own small move in the pose). */
+type HandleMode = 'rotate' | 'translate' | 'nudge'
+/** M15a: the 내려다보기 steps when the character has no 방향 그림 choices. */
+const ELEVATION_STEPS: Step[] = [0, 20, 30, 40, 50].map((n) => ({ word: `${n}°`, value: n }))
 /** The zoomed overlay box keeps this size whatever the canvas size (smaller in a narrow window): nothing around it moves. */
 const ZOOM_BOX = 256
 const ZOOM_BOX_NARROW = 160
@@ -81,7 +86,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [problem, setProblem] = useState<string | null>(null)
   const [preview, setPreview] = useState<MannequinFit | null>(null)
   const [selected, setSelected] = useState<string>(ROOT)
-  const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
+  const [mode, setMode] = useState<HandleMode>('rotate')
   /** The angle the rotate ring turns (one ring per angle); null means the part's first angle. */
   const [ring, setRing] = useState<string | null>(null)
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
@@ -255,6 +260,23 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       setProblem(stopped ? '몸 전체는 옆과 앞뒤로 ±2 키, 바닥에서 0–2 키까지 옮깁니다 · 끝에서 멈췄습니다' : null)
       return
     }
+    if (modeRef.current === 'nudge') {
+      // 자세 옮기기: the part's own small move in its parent's frame (+x outward on both sides), within its range.
+      const delta = moved.clone().sub(start.standIn).applyMatrix4(new Matrix4().extractRotation(start.parent).invert())
+      const rest = { ...now.rest }
+      let stopped = false
+      for (const axis of ['x', 'y', 'z'] as const) {
+        const key = `${def.id}.${axis}`
+        const raw = (start.fit.rest[key] ?? 0) + (axis === 'x' && def.side === 'r' ? -delta.x : delta[axis])
+        const value = Math.round(Math.min(def.move, Math.max(-def.move, raw)) * 1000) / 1000
+        if (Math.abs(raw) > def.move + 1e-9) stopped = true
+        if (value === 0) delete rest[key]
+        else rest[key] = value
+      }
+      setPreview({ ...now, rest })
+      setProblem(stopped ? `${def.label} 위치는 ±${def.move} 키 안입니다 · 끝에서 멈췄습니다` : null)
+      return
+    }
     const at = new Vector3().setFromMatrixPosition(local)
     const before = start.fit.joints[def.id] ?? { x: 0, y: 0, z: 0 }
     const { shift, stopped } = clampShift({ x: before.x + at.x - start.at.x, y: before.y + at.y - start.at.y, z: before.z + at.z - start.at.z })
@@ -353,22 +375,66 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     }
   }, [view, fit, model, picture, showJoints, zoom])
 
+  // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
+
+  const handleBox = useRef<HTMLDivElement>(null)
+  const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; at: { x: number; y: number }; height: number } | null>(null)
+  const wheelTimer = useRef(0)
+  const top = fit && model ? screenBounds(fit, model).top : null
+  const cellAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const box = handleBox.current?.getBoundingClientRect()
+    if (!box || !view || !box.width || !box.height) return null
+    return { x: ((clientX - box.left) / box.width) * view.canvas.width, y: ((clientY - box.top) / box.height) * view.canvas.height }
+  }
+  /** The scale that puts the model's top at `height` cells over the ground, kept in range and said when it stops. */
+  const scaleTo = (start: MannequinFit, from: number, height: number): MannequinFit => {
+    const raw = from > 0 ? start.scale * (Math.max(0, height) / from) : start.scale
+    const scale = Math.round(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], raw)) * 1000) / 1000
+    setProblem(raw < SCALE_RANGE[0] || raw > SCALE_RANGE[1] ? `배율은 키 1 = ${SCALE_RANGE[0]}–${SCALE_RANGE[1]}칸에서 멈춥니다 · 끝에서 멈췄습니다` : null)
+    return { ...start, scale }
+  }
+  const startPull = (kind: 'ground' | 'scale', event: React.PointerEvent<HTMLElement>): void => {
+    const at = cellAt(event.clientX, event.clientY)
+    if (editWhy || !base || !model || top === null || !at) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    pull.current = { kind, start: base, at, height: base.ground.y - top }
+  }
+  const movePull = (event: React.PointerEvent<HTMLElement>): void => {
+    const p = pull.current
+    const at = cellAt(event.clientX, event.clientY)
+    if (!p || !at) return
+    // Both handles stop on half cells, so one drag lands where it was let go.
+    const half = (n: number): number => Math.round(n * 2) / 2
+    if (p.kind === 'scale') return setPreview(scaleTo(p.start, p.height, p.start.ground.y - half(at.y)))
+    const raw = { x: p.start.ground.x + half(at.x - p.at.x), y: p.start.ground.y + half(at.y - p.at.y) }
+    const ground = { x: Math.min(3000, Math.max(-1000, raw.x)), y: Math.min(3000, Math.max(-1000, raw.y)) }
+    setProblem(ground.x !== raw.x || ground.y !== raw.y ? '바닥 기준점은 −1000–3000칸 안에서 멈춥니다 · 끝에서 멈췄습니다' : null)
+    setPreview({ ...p.start, ground })
+  }
+  const endPull = (): void => {
+    if (!pull.current) return
+    pull.current = null
+    const now = latest.current
+    if (now) commit(now)
+  }
+  const wheelScale = (event: React.WheelEvent): void => {
+    if (editWhy || !base || !model || top === null || pull.current) return
+    const now = latest.current ?? base
+    setPreview(scaleTo(now, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05))
+    // A run of wheel turns is one edit: it is saved once the wheel rests.
+    window.clearTimeout(wheelTimer.current)
+    wheelTimer.current = window.setTimeout(() => {
+      const last = latest.current
+      if (last) commit(last)
+    }, 450)
+  }
+  useEffect(() => () => window.clearTimeout(wheelTimer.current), [])
+
   // ── 값 칸 ──
 
   const editWhy = busy ? '작업본 저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : null
   const plan = view?.plan ?? null
-  const fieldProps = { disabledWhy: editWhy, onProblem: setProblem }
-  const setRest = (key: string, value: number | null): MannequinFit | null => {
-    if (!fit) return null
-    const rest = { ...fit.rest }
-    if (value === null) delete rest[key]
-    else rest[key] = value
-    return { ...fit, rest }
-  }
-  const previewRest = (key: string, value: number | null): void => {
-    if (!view) return
-    setPreview(value === null ? null : { ...(preview ?? view.fit), rest: { ...(preview ?? view.fit).rest, [key]: value } })
-  }
   const keys = template ? poseKeys(template).filter((k) => k.part === (part?.id ?? ROOT)) : []
   const angleKeys = keys.filter((k) => k.unit === '°')
   const moveKeys = keys.filter((k) => k.unit === '키')
@@ -387,46 +453,28 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // Fields show the saved values (a preview is what the view shows): Enter saves only a value that differs from them.
   const base = view?.fit ?? null
-  const baseShift = part && base ? base.joints[part.id] ?? { x: 0, y: 0, z: 0 } : null
   const panel = !fit || !template || !base ? <p className="dim-text">작업본을 읽는 중입니다…</p> : (
     <>
       {angleKeys.length ? <div className="mq-group">
-        <span className="mq-group-label">돌리기 · 4-6 범위</span>
+        <span className="mq-group-label">돌리기 · 3D 보기의 고리를 끌어 돌립니다</span>
         <div className="mq-rings" role="group" aria-label="손잡이로 돌릴 각도">
           <span className="dim-text">손잡이</span>
           {partAngles.map((a) => (
-            <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={a.name === ringAngle?.name}
-              style={{ background: a.name === ringAngle?.name ? '#404040' : 'transparent', color: a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
+            <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={mode === 'rotate' && a.name === ringAngle?.name}
+              style={{ background: mode === 'rotate' && a.name === ringAngle?.name ? '#404040' : 'transparent', color: mode === 'rotate' && a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
               onClick={() => { setRing(a.name); setMode('rotate') }}>{a.label}</button>
           ))}
         </div>
-        {angleKeys.map((k) => (
-          <div key={k.key} className="mq-row">
-            <DragField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} unit="°" {...fieldProps}
-              onPreview={(n) => previewRest(k.key, n)} onCommit={(n) => { const next = setRest(k.key, n); if (next) commit(next) }} />
-            <span className="dim-text mq-range">{rangeText(k)}</span>
-          </div>
-        ))}
+        {angleKeys.map((k) => <ReadRow key={k.key} label={k.label} value={`${numberText(fit.rest[k.key] ?? 0)}°`} range={rangeText(k)} />)}
       </div> : <p className="dim-text">{partLabel}{part ? '는 돌리지 않습니다. 몸 전체나 아래 부위를 돌립니다.' : ''}</p>}
       <div className="mq-group">
-        <span className="mq-group-label">{part ? '자세에서 옮기기' : '몸 전체 옮기기'}</span>
-        {moveKeys.map((k) => (
-          <div key={k.key} className="mq-row">
-            <DragField label={k.label} value={base.rest[k.key] ?? 0} min={k.min} max={k.max} step={0.01} unit="키" {...fieldProps}
-              onPreview={(n) => previewRest(k.key, n)} onCommit={(n) => { const next = setRest(k.key, n); if (next) commit(next) }} />
-            <span className="dim-text mq-range">{rangeText(k)}</span>
-          </div>
-        ))}
+        <span className="mq-group-label">{part ? '자세에서 옮기기 · 「자세 옮기기」 손잡이로 끕니다' : '몸 전체 옮기기 · 「옮기기」 손잡이로 끕니다'}</span>
+        {moveKeys.map((k) => <ReadRow key={k.key} label={k.label} value={`${numberText(fit.rest[k.key] ?? 0)}키`} range={rangeText(k)} />)}
       </div>
-      {part && shift && baseShift ? <div className="mq-group">
-        <span className="mq-group-label">관절 위치 보정 · 그림에 맞추기</span>
+      {part && shift ? <div className="mq-group">
+        <span className="mq-group-label">관절 위치 보정 · 「옮기기」 손잡이로 그림에 맞춥니다</span>
         {(['x', 'y', 'z'] as const).map((axis) => (
-          <div key={axis} className="mq-row">
-            <DragField label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={baseShift[axis]} min={-JOINT_SHIFT} max={JOINT_SHIFT} step={0.005} unit="키" {...fieldProps}
-              onPreview={(n) => setPreview(n === null ? null : { ...fit, joints: { ...fit.joints, [part.id]: { ...shift, [axis]: n } } })}
-              onCommit={(n) => commit({ ...fit, joints: { ...fit.joints, [part.id]: { ...shift, [axis]: n } } })} />
-            <span className="dim-text mq-range">±{JOINT_SHIFT} 키</span>
-          </div>
+          <ReadRow key={axis} label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={`${numberText(shift[axis])}키`} range={`±${JOINT_SHIFT} 키`} />
         ))}
       </div> : null}
       {!part ? <>
@@ -442,14 +490,16 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         </div> : null}
         <div className="mq-group">
           <span className="mq-group-label">체형 · 바꾸면 키 1로 다시 맞춤</span>
-          {template.body.map((b) => (
-            <div key={b.id} className="mq-row">
-              <NumberField label={b.label} value={base.body[b.id] ?? b.value} min={b.min} max={b.max} step={0.01} {...fieldProps}
-                onPreview={(n) => setPreview(n === null ? null : { ...fit, body: { ...fit.body, [b.id]: n } })}
-                onCommit={(n) => commit({ ...fit, body: { ...fit.body, [b.id]: n } })} />
-              <span className="dim-text mq-range">{numberText(b.min)}–{numberText(b.max)}</span>
-            </div>
-          ))}
+          {template.body.map((b) => {
+            const now = base.body[b.id] ?? b.value
+            const steps = bodySteps(b)
+            return (
+              <ValueChips key={b.id} label={b.label} steps={steps} value={now} disabledWhy={editWhy}
+                note={stepOf(steps, now)?.word === '기본' ? '기본' : `${stepOf(steps, now)?.word ?? '단계 밖'} · 기본의 ${Math.round((now / b.value) * 100)}%`}
+                onPreview={(n) => setPreview(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
+                onPick={(n) => commit({ ...base, body: { ...base.body, [b.id]: n } })} />
+            )
+          })}
         </div>
         <div className="mq-group">
           <span className="mq-group-label">04 그림을 보는 방향</span>
@@ -460,25 +510,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             </select>
             <span />
           </label>
-          <div className="mq-row">
-            <DragField label="내려다보기" value={base.view.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} unit="°" {...fieldProps}
-              onPreview={(n) => setPreview(n === null ? null : { ...fit, view: { ...fit.view, elevation: n } })}
-              onCommit={(n) => commit({ ...fit, view: { ...fit.view, elevation: n } })} />
-            <span className="dim-text mq-range">{ELEVATION_RANGE[0]}–{ELEVATION_RANGE[1]}°</span>
-          </div>
-          <div className="mq-row">
-            <NumberField label="배율" value={base.scale} min={SCALE_RANGE[0]} max={SCALE_RANGE[1]} step={0.1} unit="칸" {...fieldProps}
-              onPreview={(n) => setPreview(n === null ? null : { ...fit, scale: n })} onCommit={(n) => commit({ ...fit, scale: n })} />
-            <span className="dim-text mq-range">키 1 = 칸 수</span>
-          </div>
-          {(['x', 'y'] as const).map((axis) => (
-            <div key={axis} className="mq-row">
-              <DragField label={axis === 'x' ? '바닥 기준 가로' : '바닥 기준 세로'} value={base.ground[axis]} min={Math.max(-1000, base.ground[axis] - 16)} max={Math.min(3000, base.ground[axis] + 16)} step={0.5} unit="칸" {...fieldProps}
-                onPreview={(n) => setPreview(n === null ? null : { ...fit, ground: { ...fit.ground, [axis]: n } })}
-                onCommit={(n) => commit({ ...fit, ground: { ...fit.ground, [axis]: n } })} />
-              <span className="dim-text mq-range">−1000–3000칸 안에서 놓고 다시 끌기</span>
-            </div>
-          ))}
+          {view?.directionSet ? null : (
+            <ValueChips label="내려다보기" steps={ELEVATION_STEPS} value={base.view.elevation} disabledWhy={editWhy}
+              note={`지금 ${numberText(base.view.elevation)}°`}
+              onPreview={(n) => setPreview(n === null ? null : { ...base, view: { ...base.view, elevation: n } })}
+              onPick={(n) => commit({ ...base, view: { ...base.view, elevation: n } })} />
+          )}
+          <ReadRow label="배율" value={`키 1 = ${numberText(fit.scale)}칸`} range="큰 그림의 ↕" />
+          <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}칸`} range="큰 그림의 십자" />
         </div>
         {view?.directionSet ? (
           <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
@@ -519,7 +558,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoId ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
-  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}는 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.` : null
+  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}는 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
+    : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
   const savePng = (k: 1 | 4): void => {
     if (!view || !fit) return
     setSaved(null)
@@ -596,7 +636,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             {ringLabel && ringAngle && fit ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ringLabel.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ringLabel.y - 26)) }}>
               {ringAngle.label} {numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°
             </span> : null}
-            <span className="sc-view-label">{partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : part ? '관절 옮기기' : '몸 옮기기'}</span>
+            <span className="sc-view-label">{partLabel} · {mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : mode === 'nudge' ? '자세 옮기기' : part ? '관절 옮기기' : '몸 옮기기'}</span>
             <span className="sc-view-note">빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 손잡이는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다.</span>
           </div>
           <div className="mq-overlay">
@@ -607,8 +647,20 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <span className="dim-text">1배</span>
             </div>
             <div className="mq-overlay-one">
-              <div className="mq-box" style={{ width: zoomBox, height: zoomBox }}>
-                <canvas ref={zoomed} className="mq-pixel" aria-label={`04 그림과 모형 ${zoom}배`} />
+              <div className="mq-box" style={{ width: zoomBox, height: zoomBox }} onWheel={wheelScale}>
+                <div ref={handleBox} className="mq-handles" style={{ width: (view?.canvas.width ?? 64) * zoom, height: (view?.canvas.height ?? 64) * zoom }}>
+                  <canvas ref={zoomed} className="mq-pixel" aria-label={`04 그림과 모형 ${zoom}배`} />
+                  {fit && top !== null && view ? <>
+                    <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점 끌기" disabled={!!editWhy}
+                      title="끌어서 바닥 기준점을 옮깁니다 (반 칸씩)"
+                      style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(fit.ground.y * zoom, view.canvas.height * zoom) }}
+                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} />
+                    <button type="button" className="mq-handle mq-handle-scale" aria-label="배율 끌기" disabled={!!editWhy}
+                      title="위아래로 끌거나 휠을 굴려 배율을 바꿉니다 (바닥 기준점은 그대로)"
+                      style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(top * zoom, view.canvas.height * zoom) }}
+                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull}>↕</button>
+                  </> : null}
+                </div>
               </div>
               <span className="dim-text">{zoom}배 · 04 그림 위에 부위 색, 관절은 검은 점</span>
             </div>
@@ -620,14 +672,15 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                 <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePng(4)}>4배</button>
               </div>
               <p className="dim-text mq-line">{saveWhy ?? saved ?? '지금 자세를 부위 색과 관절 점으로 저장합니다.'}</p>
+              <p className="dim-text mq-handle-help">큰 그림의 흰 십자를 끌면 바닥 기준점이, 머리 위 ↕를 위아래로 끌거나 휠을 굴리면 배율이 바뀝니다.</p>
             </div>
           </div>
           <footer className="sc-footer">
             <span className="sc-footer-label">손잡이</span>
-            {(['rotate', 'translate'] as const).map((value) => (
+            {(['rotate', 'translate', 'nudge'] as const).map((value) => (
               <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value} onClick={() => setMode(value)}
                 style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
-                {value === 'rotate' ? '돌리기' : '옮기기'}
+                {value === 'rotate' ? '돌리기' : value === 'translate' ? '옮기기' : '자세 옮기기'}
               </button>
             ))}
             <span className="sc-footer-label">보기</span>
@@ -670,9 +723,13 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 }
 
 /** Where the handle goes: for rotate, the chosen angle's own frame with only its ring; for move, the part's frame. */
-function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 'rotate' | 'translate', busy: boolean, ring: string | null) {
+function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: HandleMode, busy: boolean, ring: string | null) {
   if (busy) return null
   const def = selected === ROOT ? null : model.template.parts.find((p) => p.id === selected) ?? null
+  if (mode === 'nudge') {
+    const world = def ? model.world.get(def.id) ?? null : null
+    return world ? { mode: 'translate' as const, world, axes: { x: true, y: true, z: true } } : null
+  }
   const angle = (def ? def.angles : rootAngles()).find((a) => a.name === ring)
   if (mode === 'rotate') {
     if (!angle) return null
@@ -682,4 +739,20 @@ function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 
   const world = def ? model.world.get(def.id) ?? null : parentFrame(fit, model, fit.rest, null)
   if (!world) return null
   return { mode, world, axes: { x: true, y: true, z: true } }
+}
+
+/** Keeps a handle inside the box: a ground point off the canvas shows at the edge it lies past. */
+function edgeClamp(at: number, size: number): number {
+  return Math.min(size, Math.max(0, at))
+}
+
+/** M15a: 체형 steps around the plan's own value, worded by what the value measures (길이, 폭, 굵기 …). */
+const BODY_WORDS: [RegExp, string, string][] = [[/폭|너비/, '좁게', '넓게'], [/굵기/, '가늘게', '굵게'], [/두께/, '얇게', '두껍게'], [/높이/, '낮게', '높게'], [/길이|몸길이/, '짧게', '길게'], [/크기/, '작게', '크게']]
+function bodySteps(b: { label: string; min: number; max: number; value: number }): Step[] {
+  const [, less, more] = BODY_WORDS.find(([re]) => re.test(b.label)) ?? [null, '작게', '크게']
+  const at = (k: number): number => Math.round(Math.min(b.max, Math.max(b.min, b.value * k)) * 1000) / 1000
+  return uniqueSteps([
+    { word: `더 ${less}`, value: at(0.8) }, { word: less, value: at(0.9) }, { word: '기본', value: b.value },
+    { word: more, value: at(1.1) }, { word: `더 ${more}`, value: at(1.2) }
+  ])
 }

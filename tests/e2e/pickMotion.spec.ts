@@ -12,7 +12,7 @@ import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { findMotions, readMotion } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { basisOf, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { basisOf, clampValue, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
@@ -24,7 +24,7 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
-test('M11d-2 동작 고르기: 값 밀기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
+test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
   test.setTimeout(1_200_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m11d2-'))
@@ -77,7 +77,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option').first()).toContainText('이 몸의 동작 · 6컷 · 0.66초')
       await shot(page, '01-picker')
 
-      const watched = [picker.locator('.pick-main'), picker.locator('.pick-play button'), button('이 컷만 지어 보기'), button('이 캐릭터에 짓기'), button('키 편집으로 열기')]
+      const watched = [picker.locator('.pick-main'), picker.locator('.pick-play'), picker.locator('.pick-cut-word'), button('이 컷만 지어 보기'), button('이 캐릭터에 짓기'), button('키 편집으로 열기')]
       // Places inside the 「동작 고르기」 box (pressing a button may scroll the page at 900 wide; that is not a move).
       const where = async () => {
         const frame = (await picker.boundingBox())!
@@ -110,7 +110,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         // 한 컷 짓기: the base direction's cut 2, built and shown as 「짓기 전 미리보기」.
         const skip = width === 1440
         await skipCleanup.setChecked(skip)
-        await picker.locator('input[aria-label="컷"]').fill('2')
+        while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
+        await button('한 컷 앞').click()
+        await expect(picker.locator('.pick-cut-word')).toContainText('컷 2/')
         await button('이 컷만 지어 보기').click()
         const caption = skip ? '짓기 전 미리보기 · 기준 방향 컷 2' : /^짓기 전 미리보기 · 기준 방향 컷 2 · 자동 정리 \d+칸$/
         await expect(picker.locator('.pick-try figcaption')).toHaveText(caption, { timeout: 180_000 })
@@ -133,10 +135,15 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
 
       // 보폭: the preview's travel and the built cuts' travel change together.
       const travel = picker.locator('.pick-travel')
+      const strideDef = templateById('humanoid-walk')!.values.find(({ id }) => id === 'stride')!
+      const wide = clampValue(strideDef, strideDef.value * 1.3)
       const was = await travel.textContent()
-      await picker.locator('.pick-value', { hasText: '보폭' }).locator('input').fill('1')
+      // M15a: 보폭 from its named steps (no slider); the chip pressed and the value in words beside it.
+      const strideRow = picker.getByRole('group', { name: '보폭' })
+      await strideRow.getByRole('button', { name: '넓게', exact: true }).click()
       await expect(travel).not.toHaveText(was ?? '')
-      await expect(picker.locator('.pick-value', { hasText: '보폭' })).toContainText('1 다리 길이')
+      await expect(strideRow.getByRole('button', { name: '넓게', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(strideRow).toContainText(`넓게 · 다리 길이의 ${wide}배`)
       await button('이 캐릭터에 짓기').click()
       let job = picker.locator('.pick-job', { hasText: '걷기' })
       // 리뷰 5: the second direction's pose review is logged out: the press stops there, says which run and account
@@ -175,7 +182,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       expect(await libraryVersions(lib, 'motion', motionId)).toEqual([1])
       const saved = await readLibraryVersion(lib, 'motion', motionId, 1) as MotionDoc
       const template = templateById('humanoid-walk')!
-      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: TEMPLATE_VERSION, values: { ...defaultValues(template), stride: 1 } })
+      expect(saved.from).toMatchObject({ template: 'humanoid-walk', version: TEMPLATE_VERSION, values: { ...defaultValues(template), stride: wide } })
       // Both directions built from the plans they were started with; the base plan's travel is the longer stride's.
       for (const { stage } of motions) {
         const settings = await readMotion(stage)
