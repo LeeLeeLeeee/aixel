@@ -10,7 +10,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three'
 import { builtInBodyPlanSource, readBodyPlan, rightName } from './bodyPlan'
 import { PART_SHAPES, editStructure, toParts, type PartShape, type Reach } from './bodyPlanEdit'
 import { CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, type AngleDef, type ChainSpec, type ContactWay, type JointKind, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
-import { cameraFor, partLocal, posedModel, templateGeometry, toScreen, type Camera, type PartGeometry, type Prim } from './mannequinModel'
+import { cameraFor, partLocal, posedModel, screenBounds, templateGeometry, toScreen, type Camera, type PartGeometry, type Prim } from './mannequinModel'
 
 type Raw = Record<string, unknown>
 
@@ -772,7 +772,11 @@ export function fitFromParts(plan: MannequinTemplate, input: PartsInput, oneSide
   const ground = shifts.length
     ? { x: r3(median(shifts.map((s) => s.x))), y: r3(median(shifts.map((s) => s.y))) }
     : { x: input.width / 2, y: input.skeleton.groundY + 1 }
-  return { ...base, ground }
+  // The 모형 cannot be confirmed off the canvas (이어서: the joints matched on average left the feet under it): the model
+  // moves back inside, where it fits.
+  const bounds = screenBounds({ ...base, ground }, model)
+  const inside = (low: number, high: number, size: number): number => (high - low > size ? 0 : low < 0 ? -low : high > size ? size - high : 0)
+  return { ...base, ground: { x: r3(ground.x + inside(bounds.left, bounds.right, input.width)), y: r3(ground.y + inside(bounds.top, bounds.bottom, input.height)) } }
 }
 
 // ── 떨어짐 검사 (design 5절 2) ──────────────────────────────
