@@ -9,7 +9,7 @@ import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
   prepareStageRun, runPixelStage, setAssetCheckSettings, setAssetFinish
 } from '../../src/core/stages'
-import { CHECK_SETTINGS, checkIsOff, checkKeyOf, offForNewAsset, offSummary, rowOffKey, settingByKey, shownOff, skipPatterns } from '../../src/shared/checkSettings'
+import { CHECK_SETTINGS, checkIsOff, checkKeyOf, offForNewAsset, offSummary, rowOffKey, settingByKey, shownOff, skipPatterns, withShown } from '../../src/shared/checkSettings'
 import { SCENE_STAGES } from '../../src/shared/scene'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -128,6 +128,12 @@ describe('검사 설정 파일', () => {
     expect(offSummary(['clusters', 'stray', 'density'])).toBe('색 덩어리 외 2개 꺼 둠')
     expect(offForNewAsset(['clusters', 'stray', 'material-unlit'], 'character', true)).toEqual(['stray', 'material-unlit'])
     expect(offForNewAsset(['clusters', 'stray', 'material-unlit', 'wallWidth'], 'character', false)).toEqual(['clusters', 'stray'])
+
+    // Review M20 V4 중간 1: between an asset and the default only the shown keys move; hidden ones keep where they go.
+    const older = checkSettingsView([], sceneIds, ['clusters'], false, 'character')
+    expect(withShown(older, older.off, ['clusters'])).toEqual(['clusters'])
+    expect(withShown(scene, scene.off, [])).toEqual(['stray'])
+    expect(withShown(scene, ['material-unlit'], scene.off)).toEqual(['clusters', 'material-unlit'])
   })
 
   it('라이브러리 기본을 새 에셋에 복사하고, 지우면 새 에셋은 모두 켜진 채 시작한다', async () => {
