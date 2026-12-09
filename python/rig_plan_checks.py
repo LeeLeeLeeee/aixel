@@ -267,6 +267,7 @@ class Plan:
         W = rig2d.solve(self.rig, s)
         Hd, Wd = img.shape[:2]
         layers, xform, z, paint = {}, {}, {}, {}
+        bottom_rows = []
         order = sorted(enumerate(self.rig['slots']), key=lambda e: (s['order'].get(e[1]['name'], 0), e[0]))
         for rank, (_, sl) in enumerate(order):
             part = s['attach'].get(sl['name'], sl['part'])
@@ -275,7 +276,7 @@ class Plan:
             layer = np.zeros((Hd, Wd, 4), np.uint8)
             deg, pw = W[sl['bone']]
             sp = np.array(self.bone[sl['bone']]['pivot'], float)
-            rig2d.draw(layer, part, self.parts[part], sp, pw, deg)
+            rig2d.draw(layer, part, self.parts[part], sp, pw, deg, bottom_rows=bottom_rows)
             layers[sl['name']] = layer[..., 3] > 0
             paint[sl['name']] = layer
             xform[sl['name']] = (float(deg), np.round(pw), sp)
@@ -295,7 +296,8 @@ class Plan:
         centre = np.array([xs.mean(), ys.mean()]) if ys.size else np.zeros(2)
         return {'note': p.get('note', ''), 'air': bool(p.get('air')), 'turn': bool(p.get('turn')), 'ms': p.get('ms'), 'wheel_patterns': p.get('wheelPatterns', {}), 'img': img, 'owner': owner,
                 'names': names, 'angles': angles, 'colours': colours, 'layers': layers, 'paint': paint, 'xform': xform, 'z': z,
-                'top': top, 'bottom': bottom, 'touch': touch, 'centre': centre,
+                'top': top, 'bottom': bottom, 'unclipped_bottom': max((row for row, _ in bottom_rows), default=None),
+                'touch': touch, 'centre': centre,
                 'ends': ends, 'gaps': gaps}
 
     def carry(self, f, g, name, xs):

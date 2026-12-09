@@ -623,7 +623,9 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
     })),
-    draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
+    // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
+    // confirm, not the confirmed one: the screen reads this, not the document hash alone.
+    draft: ready && hash ? { documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},

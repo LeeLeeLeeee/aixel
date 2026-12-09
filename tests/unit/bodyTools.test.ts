@@ -5,14 +5,22 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, partsBodyStatus, startBodyPlan } from '../../src/core/bodyPlanLibrary'
-import { usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
+import { copyPlanForCharacter, planView, usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { confirmStage, openStage } from '../../src/core/stages'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
-import { assetBodyPlan } from '../../src/shared/bodyPlan'
+import { documentHash } from '../../src/core/stage'
+import { assetBodyPlan, sameBody } from '../../src/shared/bodyPlan'
+import { cutInAir, cutPose, defaultMotions } from '../../src/shared/mannequinMotion'
+import { motionForBody, motionMatch } from '../../src/shared/bodyMotion'
+import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
+import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
+import { modelPlan } from '../../src/core/methods/pixel/modelPose'
+import { characterModel } from '../../src/core/stages/modelOffer'
+import { blankImage, setPixel } from '../../src/core/png'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { importPicture } from '../../src/core/importPicture'
-import type { Library } from '../../src/core/library'
+import { openLibrary, type Library } from '../../src/core/library'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderPart } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
@@ -171,6 +179,107 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     await expect(prepareStageRun({ target: { root: lib.root, assetId, stageId: PARTS }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
       .rejects.toThrow('06 부위를 확정하면 만들 수 있습니다')
   })
+})
+
+describe('M13e 몸 틀 버튼: 06 카드와 모형 편집기 중 하나는 켜짐', () => {
+  const COPY_OFF = '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
+
+  /** The mouse with a confirmed 모형 on 네발; with `pinned`, 05 and 06 again with 05 jointed from that 모형. */
+  async function withModel(lib: Library, pinned: boolean): Promise<string> {
+    const assetId = await mouse(lib)
+    const meta = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), mannequin: true }))
+    const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
+    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    if (!pinned) return assetId
+    const asset = await openAsset(lib, assetId)
+    const model = (await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion())!
+    const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
+    // 05 v2 pins 04 and the 모형 as a run from the 모형 does; 06 v2 is cut by it.
+    const five = await new StageStore<PixelDocument>(asset, JOINTS).commitVersion('human', [versionRef(asset, touch), versionRef(asset, model)])
+    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human', [versionRef(asset, five)])
+    return assetId
+  }
+  const fitNow = async (lib: Library, assetId: string) =>
+    mannequinLayer((await new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
+
+  it('관절을 손으로 놓은 네발: 06 카드가 켜지고 모형 편집기는 06 카드를 가리킴', async () => {
+    const lib = await tempLibrary()
+    const assetId = await withModel(lib, false)
+    const asset = await openAsset(lib, assetId)
+    expect((await partsBodyStatus(asset)).why).toBeNull()
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBe(COPY_OFF)
+  })
+
+  it('관절을 모형에서 채운 네발: 06 카드는 모형 편집기를 가리키고, 「이 캐릭터용 몸 틀 만들기」가 켜져 캐릭터가 그 몸 틀을 씀', async () => {
+    // The window opens the library before the editor's buttons run; its plans are the ones read.
+    const lib = await openLibrary((await tempLibrary()).root)
+    const assetId = await withModel(lib, true)
+    let asset = await openAsset(lib, assetId)
+    expect((await partsBodyStatus(asset)).why).toBe('이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요')
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBeNull()
+
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const id = await copyPlanForCharacter(model, documentHash((await model.readDraft()).document))
+    expect([(await fitNow(lib, assetId)).template, (await fitNow(lib, assetId)).templateVersion]).toEqual([id, 1])
+    const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
+    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    asset = await openAsset(lib, assetId)
+    expect(asset.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(assetBodyPlan(asset.meta)).toEqual({ template: id, templateVersion: 1 })
+    // Its own plan now: 「몸 틀 열기」 shows next to the button (copyWhy null) and the library editor opens it.
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBeNull()
+    expect((await openBodyPlan(lib, id)).version).toBe(1)
+
+    // 리뷰 중간 1: 05 jointed again from the new 모형, and 06 cut from it comes out the same document as 06 v2. It is
+    // still a new 06 to confirm (not 「게임에 보내기」 of v2), and the character's motions then read the new 모형.
+    const newModel = (await model.latestVersion())!
+    const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
+    const five = await new StageStore<PixelDocument>(asset, JOINTS).commitVersion('human', [versionRef(asset, touch), versionRef(asset, newModel)])
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const six = (await parts.latestVersion())!
+    await parts.replaceDraft(six.document, 'human', { inputs: [versionRef(asset, five)], startedFrom: versionRef(asset, five) }, await parts.readDraft())
+    const partsStage = { root: lib.root, assetId, stageId: PARTS }
+    const view = await openStage(partsStage)
+    expect(view.draft!.documentHash).toBe(six.documentHash)
+    expect(view.draft!.matchesLatest).toBe(false)
+    expect(view.state).toBe('review')
+    // What stops it here is only the crumbs check a real run leaves under its result; not 「이미 확정한 판입니다」.
+    expect(view.confirmWhy).toBe('확정을 막는 검사 문제를 고쳐 주세요.')
+    const newest = await parts.commitVersion('human')
+    expect(newest.version).toBe(six.version + 1)
+    expect(newest.inputs).toEqual([versionRef(asset, five)])
+    expect((await characterModel(asset, newest)).fit.template).toBe(id)
+    expect((await openStage(partsStage)).draft!.matchesLatest).toBe(true)
+  })
+
+  // 리뷰 중간 2: the character's copy of 사람형 or 네발 is the same body, so the app's walk keeps its reading there. A
+  // rest pose with the body raised (root.y 0.05, over the 2% air line) must not lift every cut into the air.
+  for (const [template, rigKind] of [['humanoid', 'biped'], ['quadruped', 'quadruped']] as const) {
+    it(`${template} 사본 몸 틀: 내장 걷기가 내장 틀에서와 같은 계획(공중 컷 없음)`, async () => {
+      const lib = await openLibrary((await tempLibrary()).root)
+      const id = await startBodyPlan(lib, { plan: { id: template, version: 1 } }, '사본')
+      await actBodyPlan(lib, id, { type: 'confirm', hash: (await openBodyPlan(lib, id)).hash })
+      const picture = blankImage(96, 96)
+      for (let y = 10; y < 90; y++) for (let x = 30; x < 66; x++) setPixel(picture, x, y, '#c0602e')
+      const builtIn = { ...initialFit(template, { azimuth: 270, elevation: 0 }, picture), rest: { 'root.y': 0.05 } }
+      const copy = { ...builtIn, template: id, templateVersion: 1 }
+      expect(sameBody(builtIn, copy)).toBe(true)
+      expect(sameBody({ template: 'humanoid', templateVersion: 1 }, { template: 'quadruped', templateVersion: 1 })).toBe(false)
+      const walk = defaultMotions(template).find((m) => m.id === `${template}-walk`)!.doc
+      expect(motionMatch(walk, copy).same).toBe(true)
+      const moved = motionForBody(walk, copy)
+      expect(moved).toEqual({ ...walk, template: id, templateVersion: 1 })
+      expect(walk.cuts.some((cut, i) => cutInAir(cut, cutPose(moved, i)))).toBe(false)
+      const rigOf = (fit: typeof builtIn) => {
+        const skeleton = skeletonFromModel(fit, rigKind, guideImage(fit, fit.rest, 96, 96, { joints: false }))
+        return { skeleton, parts: skeleton.bones.map((b) => ({ id: b.id, parent: b.parent })) }
+      }
+      const onCopy = modelPlan(copy, walk, rigOf(copy))
+      expect(onCopy.cuts.some(({ cut }) => cut.air)).toBe(false)
+      expect(onCopy).toEqual(modelPlan(builtIn, walk, rigOf(builtIn)))
+    })
+  }
 })
 
 describe('M12d 이어서: 틀 부위 놓기, 실행 한 단계', () => {

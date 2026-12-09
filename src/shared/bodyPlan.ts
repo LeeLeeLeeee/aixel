@@ -536,6 +536,22 @@ export function samePlan(a: BodyPlanRef, b: BodyPlanRef): boolean {
 }
 
 /**
+ * M13e 리뷰 중간 2: whether two plan versions are the same body, by what they hold and not by name: 「이 캐릭터용 몸 틀
+ * 만들기」 copies a plan unchanged into the character's own v1, and a motion made on the original stays as it was there.
+ */
+export function sameBody(a: BodyPlanRef, b: BodyPlanRef): boolean {
+  if (samePlan(a, b)) return true
+  const body = (ref: BodyPlanRef): string | null => {
+    const plan = bodyPlan(ref.template, ref.templateVersion)
+    if (!plan) return null
+    const { id: _id, label: _label, version: _version, from: _from, ...rest } = plan
+    return JSON.stringify(rest)
+  }
+  const one = body(a)
+  return one !== null && one === body(b)
+}
+
+/**
  * M11a 리뷰 3: why a motion or pose set made on `doc`'s plan cannot go on a model of `model`'s, or null. Until M11c
  * maps angles across plans (design 3-1), only the same id and version go together.
  */

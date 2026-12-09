@@ -148,9 +148,10 @@ export async function probeRigPlan(input: RigMotionBuild, folder: string, option
   const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta) })
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
   const rows = asArray(report.rows, '리그 자세 검사의 행').map((row) => {
-    const { top, bottom, touch, lows, centre, span } = asRecord(row, '리그 자세 검사의 행')
+    const { top, bottom, unclippedBottom, touch, lows, centre, span } = asRecord(row, '리그 자세 검사의 행')
     return {
       top: typeof top === 'number' ? top : null, bottom: typeof bottom === 'number' ? bottom : null,
+      unclippedBottom: typeof unclippedBottom === 'number' ? unclippedBottom : null,
       touch: Array.isArray(touch) ? touch.filter((id): id is string => typeof id === 'string') : [],
       centre: typeof centre === 'number' ? centre : null,
       span: Array.isArray(span) && span.length === 2 && span.every((x) => typeof x === 'number') ? span as [number, number] : null,

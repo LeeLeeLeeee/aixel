@@ -89,7 +89,8 @@ export async function partsSourceProblem(asset: AssetHandle): Promise<string | n
   if (!rig) return '06 부위를 확정하면 만들 수 있습니다'
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
   const pinned = joints && (await readPinned(asset, joints)).inputs.some((input) => input.stageId === MANNEQUIN_STAGE)
-  if (pinned) return '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 편집기의 몸 틀을 고쳐 주세요'
+  // M13e: the 모형 editor's 「이 캐릭터용 몸 틀 만들기」 is on for these (planView), so the words name it.
+  if (pinned) return '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요'
   if (!findRigLayer(rig.document)?.skeleton) return '06에 05 관절이 없습니다'
   return null
 }

@@ -277,6 +277,16 @@ class RigToolsTest(unittest.TestCase):
         planned = self.read("planned/check.json")["failures"]
         self.assertIn("plan", [issue["check"] for issue in planned if issue["rule"] == "ground"])
 
+    def test_plan_reports_bottom_before_clipping_for_floor_fit(self):
+        self.write("poses.json", {"tag": "motion", "poses": [
+            {"frame": 1, "ms": 75, "move": {"torso": [0, 6]}},
+            {"frame": 2, "ms": 75},
+        ]})
+        run_rig(self, self.root, "plan")
+        report = self.read("out/check.json")
+        self.assertEqual([(row["bottom"], row["unclippedBottom"]) for row in report["rows"]], [(8, 11), (5, 5)])
+        self.assertEqual([issue["frame"] for issue in report["failures"] if issue["rule"] == "ground"], [1])
+
     def test_loop_distinguishes_scheduled_wheel_patterns(self):
         plan = {"tag": "motion", "loop": True, "poses": [{"frame": i, "ms": 75} for i in range(1, 4)]}
         plan["poses"][1]["wheelPatterns"] = {"hand": 1}
