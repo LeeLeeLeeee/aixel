@@ -295,14 +295,28 @@ export function reorderParts(doc: PixelDocument, layerId: string, frameId: strin
   return layerChange(doc, index, { ...layer, parts, frames, ...(poses ? { poses } : {}) })
 }
 
-/** Remove only this cut's order overrides. */
-export function resetFrameOrder(doc: PixelDocument, layerId: string, frameId: string, reconstructed = false): EditChange[] {
+/**
+ * A cut's placements with the z the rig build gives for an ordinary plan's absolute `order`
+ * (python/rig_ops.py: rank by order then 06 position, minus the 06 position).
+ */
+export function plannedPlacements<P extends { partId: string; z: number }>(partIds: string[], placements: P[], order: Record<string, number>): P[] {
+  const ranked = [...partIds].sort((a, b) => (order[a] ?? 0) - (order[b] ?? 0) || partIds.indexOf(a) - partIds.indexOf(b))
+  return placements.map((p) => ({ ...p, z: ranked.indexOf(p.partId) - partIds.indexOf(p.partId) }))
+}
+
+/**
+ * Remove only this cut's order overrides. A motion cut whose ordinary plan gave it its own depth order
+ * (`planOrder`, e.g. the far arm behind the body) goes back to that order instead of the 06 order.
+ */
+export function resetFrameOrder(doc: PixelDocument, layerId: string, frameId: string, reconstructed = false, planOrder: Record<string, number> = {}): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
   if (!doc.frames.some((f) => f.id === frameId)) throw new Error(`없는 컷: ${frameId}`)
-  const frames = { ...layer.frames, [frameId]: (layer.frames[frameId] ?? []).map((p) => ({ ...p, z: 0 })) }
+  const planned = !reconstructed && Object.keys(planOrder).length > 0
+  const placements = layer.frames[frameId] ?? []
+  const frames = { ...layer.frames, [frameId]: planned ? plannedPlacements(layer.parts.map((p) => p.id), placements, planOrder) : placements.map((p) => ({ ...p, z: 0 })) }
   // Ordinary plans use order as absolute priorities, not offsets. Preserve the current
   // default part order even when it differs from the original rig's layer numbers.
-  const order = reconstructed ? {} : Object.fromEntries(layer.parts.map((p, i) => [p.id, i]))
+  const order = planned ? { ...planOrder } : reconstructed ? {} : Object.fromEntries(layer.parts.map((p, i) => [p.id, i]))
   const poses = layer.poses?.[frameId] ? { ...layer.poses, [frameId]: { ...layer.poses[frameId], order } } : layer.poses
   return layerChange(doc, index, { ...layer, frames, ...(poses ? { poses } : {}) })
 }

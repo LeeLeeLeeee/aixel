@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
 import type { EditChange, Author } from '../core/edits'
-import { readJson } from '../core/fsx'
+import { exists, readJson } from '../core/fsx'
 import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
@@ -11,11 +11,11 @@ import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, edi
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
-import { readMotion } from '../core/stages/motions'
+import { readMotion, settingsPath } from '../core/stages/motions'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
@@ -218,14 +218,18 @@ export class EditorSession {
     this.lastHash = hash
     const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId)
     const frames: EditorFrame[] = []
-    for (const frame of doc.frames) {
+    const planOrders = rig ? await this.planOrders() : []
+    for (const [cut, frame] of doc.frames.entries()) {
       const cells = gridFromRgba(await renderFrame(doc, this.ctx, frame.id, PREVIEW_KINDS)).cells
       const rigLayer = rig ? findRigLayer(doc) : null
       const ids = rigLayer?.parts.map((p) => p.id) ?? []
       const placed = rigLayer?.frames[frame.id] ?? []
       const present = ids.filter((id) => placed.some((p) => p.partId === id))
       const ordered = rigDrawOrder(ids, placed)
-      const rigOrderChanged = ordered.some((p, i) => p.partId !== present[i])
+      // A motion cut built with its plan's own depth order is unchanged while it still follows that order.
+      const planOrder = planOrders[cut] ?? {}
+      const expected = Object.keys(planOrder).length > 0 ? rigDrawOrder(ids, plannedPlacements(ids, placed, planOrder)).map((p) => p.partId) : present
+      const rigOrderChanged = ordered.some((p, i) => p.partId !== expected[i])
       frames.push({ id: frame.id, durationMs: frame.durationMs, tags: tagsOf(doc, frame.id), cells, rigOrderChanged })
     }
     const tags: EditorTag[] = doc.tags.map((t) => ({ name: t.name, from: t.from, to: t.to, fromIndex: cutIndex(doc, t.from), toIndex: cutIndex(doc, t.to), repeat: t.repeat }))
@@ -470,6 +474,13 @@ export class EditorSession {
     }
   }
 
+  /** Each cut's depth order from an ordinary motion plan (by cut position), or none outside a planned motion. */
+  private async planOrders(): Promise<Record<string, number>[]> {
+    if (rigStageKind(this.stage.stageId) !== 'motion' || !(await exists(settingsPath(this.stage)))) return []
+    const rig = (await readMotion(this.stage)).plan?.rig
+    return rig && !rig.reconstructed ? rig.poses.map((pose) => pose?.order ?? {}) : []
+  }
+
   private rigLayerOf(doc: PixelDocument): RigPartLayer {
     const layer = findRigLayer(doc)
     if (!layer || !this.partRig()) throw new Error('부위로 움직이는 캐릭터가 아니라 부위를 고칠 수 없습니다')
@@ -494,7 +505,8 @@ export class EditorSession {
       }
       case 'rigResetOrder': {
         const reconstructed = kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
-        return { changes: resetFrameOrder(doc, layer.id, action.frameId, reconstructed), reason: `컷 ${cutIndex(doc, action.frameId) + 1} · 부위 순서 되돌림` }
+        const planOrder = (await this.planOrders())[cutIndex(doc, action.frameId)] ?? {}
+        return { changes: resetFrameOrder(doc, layer.id, action.frameId, reconstructed, planOrder), reason: `컷 ${cutIndex(doc, action.frameId) + 1} · 부위 순서 되돌림` }
       }
       case 'rigPaint': {
         if (action.dither && !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')
