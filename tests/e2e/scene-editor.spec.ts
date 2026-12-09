@@ -141,7 +141,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
 
       // 02 재질 and 03 조명과 카메라 open the same frame with their own items.
       await button('단계 보기').click()
-      await page.getByRole('button', { name: /02 재질/ }).click()
+      await page.getByRole('button', { name: /02 재질/ }).first().click()
       await button('직접 고치기').click()
       await expect(page.locator('.sc-props h2')).toHaveText('02 재질 · 재질')
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
@@ -163,7 +163,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
 
       await button('단계 보기').click()
-      await page.getByRole('button', { name: /03 조명과 카메라/ }).click()
+      await page.getByRole('button', { name: /03 조명과 카메라/ }).first().click()
       await button('직접 고치기').click()
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
       const undo03 = await y(page, '되돌리기')
@@ -292,7 +292,7 @@ test('3D material chips show off-preset GLB values and save the chosen overrides
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '여우', exact: true }).click()
-      await page.getByRole('button', { name: /02 재질/ }).click()
+      await page.getByRole('button', { name: /02 재질/ }).first().click()
       await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
 
       const roughness = page.getByRole('group', { name: '거칠기', exact: true })

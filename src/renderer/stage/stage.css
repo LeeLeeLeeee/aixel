@@ -877,3 +877,10 @@
 .checks-fold-line > span { flex: 1; font-size: 13px; }
 .checks-fold-line > .btn { flex: none; }
 h3.checks-fold-line > .hint { flex: 1; }
+
+/* U2 (4): joints over a 관절 run's comparison. */
+.joint-overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.joint-overlay line { stroke: #7cc8ff; stroke-width: 2; }
+.joint-overlay .joint { fill: #fff; stroke: #1b5d8a; stroke-width: 1.5; }
+.joint-overlay .joint-moved { fill: #ef7f55; stroke: #fff; stroke-width: 2; }
+.joint-overlay .joint-was { fill: none; stroke: #ef7f55; stroke-width: 3; }

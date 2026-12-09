@@ -331,12 +331,12 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '버리기' }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
     // 다시 검사: the notices judged on 03 get values for the edited draft; no version is made.
-    // U2 (27): the checks card is folded; its recheck row shows only while there is something to recheck.
+    // U2 (27): the checks card is folded to a line and its recheck row.
     const checksCard = page.locator('.checks-folded')
     await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeEnabled()
     await shot(page, '2-1i-recheck-needed')
     await checksCard.getByRole('button', { name: '다시 검사', exact: true }).click()
-    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toHaveCount(0, { timeout: 60_000 })
+    await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled({ timeout: 60_000 })
     await checksCard.getByRole('button', { name: '펼치기' }).click()
     await expect(page.locator('.card', { hasText: '알리기만 하는 검사' })).not.toContainText('다시 검사 필요')
     await expect(box(page, '04 손질')).not.toContainText('v1 확정')

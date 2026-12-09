@@ -139,3 +139,10 @@
 .sc-time-grip { position: absolute; top: 50%; transform: translate(-50%, -50%); cursor: ew-resize; }
 .sc-cut-list { display: flex; flex-wrap: wrap; gap: 3px; max-height: 75px; overflow-y: auto; }
 .sc-cut-list [aria-pressed="true"] { background: #365578; color: #fff; }
+
+/* U2 (15): a pixel character from the render being viewed. */
+.scene-player-make { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; border-radius: 8px; background: #1c1c1c; }
+.scene-player-make p { margin: 0; }
+.scene-player-make > div { flex: 1; min-width: 0; }
+.scene-player-make .btn-primary { flex: none; width: auto; padding-inline: 20px; }
+.scene-player-make { flex: none; }

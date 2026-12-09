@@ -97,7 +97,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false 
             {unfold}
           </div>
         )}
-        {recheck && (recheck.why === null || recheck.note) ? recheckRow : null}
+        {recheckRow}
       </section>
     )
   }
