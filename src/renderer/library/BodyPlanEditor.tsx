@@ -55,7 +55,11 @@ const EMPTY_CHAIN: NewChain = { kind: 'segments', name: '', parts: [], web: [], 
  * under it, chains, controls made from the pose shown, and the guide of a test pose at 1× and 4× in a fixed place.
  * Each change is one step of the draft's 편집 기록; 확정 makes a version and leaves the characters on the one they read.
  */
-export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; id: string; onBack: () => void; onChanged: () => void }): React.JSX.Element {
+export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
+  root: string; id: string; onBack: () => void; onChanged: () => void
+  /** M12d: after 「확정하고 캐릭터에 쓰기」, with the character and the message to show on its 모형 stage. */
+  onUsed?: (assetId: string, message: string) => void
+}): React.JSX.Element {
   const [view, setView] = useState<BodyPlanView | null>(null)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -125,6 +129,21 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
     })
   }
   const edit = (e: BodyPlanEdit, after?: () => void): void => send({ type: 'edit', edit: e }, after)
+  // M12d (design-m12d 1-4): a plan drafted from a character's 06 is confirmed and goes onto that character in one press.
+  const use = (assetId: string): void => {
+    if (busy) return
+    setBusy(true)
+    void window.aixelMannequinLibrary.useBody(root, id).then((r) => {
+      setBusy(false)
+      if (!r.ok) {
+        setNote('')
+        return setError(r.error)
+      }
+      onChanged()
+      if (onUsed) onUsed(assetId, r.value)
+      else setNote(r.value)
+    })
+  }
 
   if (!view) {
     return (
@@ -184,7 +203,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged }: { root: string; 
         <button type="button" className="ed-btn-sm" disabled={busy || !view.undoReason} title={view.undoReason ? `되돌리기: ${view.undoReason}` : '되돌릴 편집이 없습니다.'} onClick={() => send({ type: 'undo' })}>되돌리기</button>
         <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : '다시 할 편집이 없습니다.'} onClick={() => send({ type: 'redo' })}>다시 하기</button>
         <span className="ed-state">{state}</span>
-        <button type="button" className="ed-commit" disabled={busy || view.confirmWhy !== null} onClick={() => send({ type: 'confirm' })}>판 확정</button>
+        <button type="button" className={view.forAsset ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || view.confirmWhy !== null} onClick={() => send({ type: 'confirm' })}>판 확정</button>
+        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
       </EditorHeader>
       <div className="bp-body">
         <nav className="bp-tree" aria-label="부위 나무">

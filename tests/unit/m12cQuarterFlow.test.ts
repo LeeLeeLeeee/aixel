@@ -48,7 +48,8 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
   it('몸 구조를 골라 모형 단계만 더하고 04, 동작, 내보내기는 그대로 둔다', async () => {
     const { target, reopen } = await rigless()
     const before = await listStages(target(TOUCH))
-    expect(before.graph).toMatchObject({ mannequinAddable: true, mannequinNeedsBody: true, partRigAddable: false })
+    // M12d 이어서: without a 모형 the part rig on offer is 직접 구성.
+    expect(before.graph).toMatchObject({ mannequinAddable: true, mannequinNeedsBody: true, partRigAddable: true })
     await expect(addMannequin(target(TOUCH))).rejects.toThrow('몸 구조를 골라')
     await expect(addMannequin(target(TOUCH), { id: 'humanoid', version: 99 })).rejects.toThrow('이 앱에 없는 몸 틀')
 
@@ -80,7 +81,6 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     await turns.createDraft({ ...drawnDoc, directions: { set: 'quarter', base: 'se', drawn: { ne: drawnDoc.frames[0].id }, flip: {} } }, 'human',
       { inputs: [{ assetId: asset.meta.assetId, stageId: TOUCH, version: touchVersion.version, hash: touchVersion.documentHash }], startedFrom: null })
     await turns.commitVersion('human')
-    await expect(addPartRig(target(TOUCH))).rejects.toThrow('몸 구조를 먼저')
     await addMannequin(target(TOUCH), plan('humanoid'))
     await addPartRig(target(TOUCH))
 
@@ -116,6 +116,21 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     await addMannequin(other.target(TOUCH), plan('fish'))
     await addPartRig(other.target(TOUCH))
     expect((await other.reopen()).meta).toMatchObject({ partRig: 'custom', bodyPlan: plan('fish') })
+  })
+})
+
+describe('M12d 이어서: 모형 없이 직접 구성 부위 리그 (게)', () => {
+  it('모형이 없는 캐릭터는 몸 틀 없는 직접 구성 리그로 05, 06을 받고, 모형은 06에서 몸 틀을 만든 뒤에 붙는다', async () => {
+    const { target, reopen } = await rigless()
+    await addPartRig(target(TOUCH))
+    const meta = (await reopen()).meta
+    expect(meta).toMatchObject({ partRig: 'custom', partRigAdded: true })
+    expect(meta.bodyPlan).toBeUndefined()
+    expect(meta.mannequin).toBeUndefined()
+    const { graph } = await listStages(target(TOUCH))
+    expect(graph.stages.map(({ id }) => id)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', '05-joints', '06-parts'])
+    // The app asks before this: the 모형 button goes away until 06 makes a body plan (리뷰 중간 1).
+    expect(graph).toMatchObject({ mannequinAddable: false, partRigAddable: false })
   })
 })
 

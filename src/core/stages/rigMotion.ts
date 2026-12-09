@@ -108,7 +108,8 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
-    const summary = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }) }
+    const check = issue.check === 'plan' || issue.check === 'drawn' ? issue.check : undefined
+    const summary: RigMotionIssue = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }), ...(check && { check }) }
     if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ ...summary, notice: true }]
     if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [summary]
     const advice = outlineAdvice[issue.kind]
@@ -121,6 +122,7 @@ async function readFailures(result: Awaited<ReturnType<typeof runRigPython>>, do
       const overlap = rearOverlap === true ? '앞 부위의 외곽선 바로 뒤에 선이 겹쳤습니다. ' : ''
       return {
         text: `컷 ${issue.frame} · ${owner?.name ?? '부위 경계'} · 칸 (${x}, ${y}) — ${overlap}${how ?? text}`,
+        ...(check && { check }),
         cell: { frameId: frame.id, x, y, partId: owner?.id ?? null }
       }
     })

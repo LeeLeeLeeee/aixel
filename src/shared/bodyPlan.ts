@@ -553,7 +553,9 @@ const RIG_PLANS: Record<string, string> = { biped: 'humanoid', quadruped: 'quadr
  * 사람형 or 네발 for `biped` and `quadruped`, none otherwise.
  */
 export function assetBodyPlan(meta: { partRig?: string; bodyPlan?: { id: string; version: number } }): BodyPlanRef | null {
-  if (meta.partRig === 'custom' || !meta.partRig) return meta.bodyPlan ? { template: meta.bodyPlan.id, templateVersion: meta.bodyPlan.version } : null
+  // M12d: a 두발 or 네발 character drafted its own plan from its 06 (「확정하고 캐릭터에 쓰기」): that plan comes first.
+  if (meta.bodyPlan && (meta.partRig === 'custom' || !meta.partRig || !isBuiltInBodyPlan(meta.bodyPlan.id))) return { template: meta.bodyPlan.id, templateVersion: meta.bodyPlan.version }
+  if (meta.partRig === 'custom' || !meta.partRig) return null
   const id = meta.partRig ? RIG_PLANS[meta.partRig] : undefined
   const plan = id ? latestBodyPlan(id) : null
   return plan ? { template: plan.id, templateVersion: plan.version } : null

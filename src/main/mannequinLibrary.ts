@@ -9,6 +9,7 @@ import { listAssetIds, openLibrary, type Library } from '../core/library'
 import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from '../core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlan } from '../core/bodyPlanLibrary'
+import { usePlanForCharacter } from '../core/bodyPlanCharacter'
 import { motionForBody } from '../shared/bodyMotion'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
@@ -93,4 +94,5 @@ export function registerMannequinLibraryIpc(): void {
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.startBody, (_e, root: string, source: BodyPlanSource, label: string) => reply(async () => startBodyPlan(await openLibrary(root), source, label)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.openBody, (_e, root: string, id: string) => reply(async () => openBodyPlan(await openLibrary(root), id)))
   ipcMain.handle(MANNEQUIN_LIBRARY_IPC.actBody, (_e, root: string, id: string, action: BodyPlanAction) => reply(async () => actBodyPlan(await openLibrary(root), id, action)))
+  ipcMain.handle(MANNEQUIN_LIBRARY_IPC.useBody, (_e, root: string, id: string) => reply(async () => usePlanForCharacter(await openLibrary(root), id)))
 }

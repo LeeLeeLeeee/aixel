@@ -20,6 +20,7 @@ import {
   rigScope,
   scopeProblem,
   setJoints,
+  setSkeleton,
   setPartOrder,
   setPartPoint,
   setPlacement,
@@ -283,6 +284,32 @@ const setJointsTool = defineTool({
   }
 })
 
+const setSkeletonTool = defineTool({
+  name: 'rig_set_skeleton',
+  title: '뼈 목록 쓰기',
+  description:
+    '직접 구성 몸의 05에서 뼈 목록 전체를 한 번에 씁니다(부모가 앞, 뿌리 하나). 뼈마다 id, 부모, 관절 칸, 자식도 IK 끝도 없으면 끝 칸, 옆(near/far/centre). ' +
+    '짝 뼈는 이름에 near나 far를 넣고 다른 쪽은 그 낱말만 다릅니다(한쪽만 그려져도 leg_near_up처럼). 두 마디 다리는 ik에 이름, 위아래 뼈, 끝 칸, 굽는 쪽(1이면 가운데 관절이 + 각도 쪽, rig_pose의 +와 같은 쪽)을 줍니다. ' +
+    '하나라도 틀리면 까닭을 모두 적어 아무것도 바꾸지 않습니다. 두발과 네발은 rig_set_joints를 씁니다.',
+  readOnly: false,
+  input: {
+    ...editArgs,
+    bones: z.array(z.object({
+      id: z.string(), parent: z.string().nullable(), pivot: point, tip: point.optional(), side: z.enum(['near', 'far', 'centre']).optional()
+    }).strict()).min(1).max(200),
+    ik: z.record(z.string(), z.object({ upper: z.string(), lower: z.string(), end: point, bend: z.union([z.literal(1), z.literal(-1)]) }).strict()).optional()
+  },
+  async run(ctx, args) {
+    requireEdit(ctx)
+    requireStage(ctx, ['joints'], 'rig_set_skeleton')
+    const { t, doc } = await draftDoc(ctx, args.asset)
+    assertBase(doc, args.baseHash)
+    const ik = Object.fromEntries(Object.entries(args.ik ?? {}).map(([name, c]) => [name, { bones: [c.upper, c.lower] as [string, string], end: c.end, bend: c.bend }]))
+    const changes = setSkeleton(doc, rigOf(doc).id, { bones: args.bones, ik })
+    return applyRig(ctx, t, doc, args, changes, `뼈 ${args.bones.length}개, IK ${Object.keys(ik).length}개`)
+  }
+})
+
 const shapeCellsTool = defineTool({
   name: 'rig_shape_cells',
   title: '모양 칸 칠하기',
@@ -427,7 +454,7 @@ const rampTool = defineTool({
   }
 })
 
-export const RIG_AI_TOOLS: readonly AiTool[] = [readTool, whereTool, checksTool, setJointsTool, shapeCellsTool, moveCellsTool, setPartTool, setPlacementTool, poseTool, rampTool]
+export const RIG_AI_TOOLS: readonly AiTool[] = [readTool, whereTool, checksTool, setJointsTool, setSkeletonTool, shapeCellsTool, moveCellsTool, setPartTool, setPlacementTool, poseTool, rampTool]
 
 /** What `rig_pose` asks the app for: the whole plan with these cuts' new poses, and the Python build result. */
 export interface RigBuildRequest {

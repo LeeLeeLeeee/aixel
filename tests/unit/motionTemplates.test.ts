@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import quadruped from '../../src/shared/bodies/quadruped.v1.json'
+import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { motionForBody } from '../../src/shared/bodyMotion'
 import { parseLibraryDoc } from '../../src/core/mannequinLibrary'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, setPixel } from '../../src/core/png'
@@ -15,6 +18,17 @@ describe('동작 틀 (M11d-2)', () => {
     expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run'])
     expect(templatesFor({ template: 'quadruped', templateVersion: 1 }).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run'])
     expect(templatesFor({ template: 'fish', templateVersion: 1 })).toEqual([])
+  })
+
+  it('네발에서 시작한 캐릭터 자기 몸 틀도 네발의 동작 틀을 쓰고, 동작은 그 몸으로 옮겨진다 (M12d 검토 1-6)', () => {
+    const plan = readBodyPlan({ ...quadruped, id: 'own-mouse', version: 1, label: '생쥐 몸', from: { id: 'quadruped', version: 1 } }, '생쥐 몸')
+    registerBodyPlans([plan])
+    const fit = { ...initialFit({ template: 'own-mouse', templateVersion: 1 }, { azimuth: 90, elevation: 0 }, blankImage(64, 64)), scale: 48 }
+    expect(templatesFor(fit).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run'])
+    const template = templateById('quadruped-walk')!
+    const moved = motionForBody(templateMotion(template, defaultValues(template), basisOf(fit)), fit)
+    expect(moved.template).toBe('own-mouse')
+    expect(Object.values(moved.keys).some(({ pose }) => Object.keys(pose).length > 0)).toBe(true)
   })
 
   it('기본값이면 앱의 기본 걷기와 같은 키와 이동 거리가 나온다', () => {

@@ -90,7 +90,15 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
 }
 
 export async function pickStatus(asset: AssetHandle, job: PickJob): Promise<PickJob & { steps: PickStep[] }> {
-  return { ...job, steps: await jobSteps(asset, job) }
+  const steps = await jobSteps(asset, job)
+  const stop = job.stop?.stageId && steps.some((step) => step.stageId === job.stop!.stageId && step.state === 'built') ? null : job.stop
+  return { ...job, stop, later: pendingDirections(asset, job), steps }
+}
+
+/** Include directions added after this job was started, without changing its pinned motion or built stages. */
+function pendingDirections(asset: AssetHandle, job: PickJob): Direction[] {
+  const existing = new Set(job.stages.map(({ dir }) => dir))
+  return [...new Set([...job.later, ...(asset.meta.directionParts ?? [])])].filter((dir) => !existing.has(dir))
 }
 
 /** The 「동작 고르기」 part of the motion list, or undefined for a character without a 모형. */
@@ -179,8 +187,9 @@ export async function resumePick(target: AssetTarget, name: string, options: Pyt
   const job = await readJob(asset, name)
   const base = baseStage(asset, name)
   if (!job || !base) throw new Error(`이어서 지을 동작이 없습니다: ${name}`)
-  if (!job.later.length) return { job, resumed: true }
-  const { added, later } = await addModelDirections(target, job.name, job.later, options)
+  const pending = pendingDirections(asset, job)
+  if (!pending.length) return { job, resumed: true }
+  const { added, later } = await addModelDirections(target, job.name, pending, options)
   const next: PickJob = { ...job, stages: [...job.stages, ...added], later }
   await writeJsonAtomic(pickPath(base), next)
   return { job: next, resumed: true }

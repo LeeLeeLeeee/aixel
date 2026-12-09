@@ -3,7 +3,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
 import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -540,6 +540,27 @@ function MotionDetail({
             <section className="motion-card">
               <h2>그림 검토</h2>
               {view.outlineRequired !== undefined && <p className="hint">외곽선 {view.outlineRequired ? '필수' : '선택'}</p>}
+              <div className="motion-actions">
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
+                  start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
+                )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
+                <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
+                  const next = await window.aixelMotions.confirm(target, view.draftHash!)
+                  setView(next)
+                  setStatus(motionConfirmedText(next.name, next.version))
+                  onSummaryChange()
+                })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
+              </div>
+              <div className="motion-issue-confirm">
+                <button type="button" className="btn" disabled={!canRun || !view.canConfirmWithIssues} onClick={() => void act(async () => {
+                  const next = await window.aixelMotions.confirm(target, view.draftHash!, true)
+                  setView(next)
+                  setStatus(motionConfirmedText(next.name, next.version))
+                  onSummaryChange()
+                })}>지적 남긴 채 확정</button>
+                <span className="hint">그림 검사 지적 {view.pictureIssueCount}건</span>
+              </div>
+              {confirmHelp}
               {view.review ? (
                 <>
                   <p className="hint">{RUN_TOOL_LABELS[view.review.tool]} 검토</p>
@@ -565,29 +586,17 @@ function MotionDetail({
               ) : null}
               {view.rigFailures?.some(({ notice }) => !notice) ? (
                 <div>
-                  <p className="hint hint-warn">편집기에서 지적을 고친 뒤 검토를 다시 요청해 주세요.
+                  <p className="hint hint-warn">그림 검사 지적은 남긴 채 확정할 수 있습니다. 계획 검사에서 막힌 곳은 고쳐 주세요.
                     {view.rigFailures.some(({ cell }) => cell) ? ' 칸을 누르면 해당 컷과 부위가 열립니다.' : null}</p>
                   <ul className="motion-rig-issues">
-                    {view.rigFailures.filter(({ notice }) => !notice).map(({ text, cell }, i) => (
-                      <li key={i}>{cell
-                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, cell)}>{text}</button>
-                        : text}</li>
+                    {view.rigFailures.filter(({ notice }) => !notice).map((issue, i) => (
+                      <li key={i}>{isPictureRigIssue(issue) ? '그림 검사' : '계획 검사'} · {issue.cell
+                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, issue.cell)}>{issue.text}</button>
+                        : issue.text}</li>
                     ))}
                   </ul>
                 </div>
               ) : null}
-              <div className="motion-actions">
-                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
-                  start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
-                )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
-                <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
-                  const next = await window.aixelMotions.confirm(target, view.draftHash!)
-                  setView(next)
-                  setStatus(motionConfirmedText(next.name, next.version))
-                  onSummaryChange()
-                })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
-              </div>
-              {confirmHelp}
             </section>
           ) : null}
           {view.poseOverrides?.length ? (

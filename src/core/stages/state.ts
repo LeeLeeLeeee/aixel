@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
@@ -29,7 +30,7 @@ import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direct
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { assetBodyPlan } from '../../shared/bodyPlan'
+import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
@@ -697,8 +698,10 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
+  const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
-    mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null }, stages }
+    mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
+    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}) }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
@@ -751,8 +754,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
     if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
     // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
-    // draft only, so undoing them before confirming leaves the character where it was).
-    const confirmed = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.bodyPlan ? mannequinLayer(draft.document)?.layer.mannequin : null
+    // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
+    // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
+    const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
+    const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
     if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
       ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
       await saveAssetMeta(ctx.asset)

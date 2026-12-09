@@ -104,7 +104,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
-  const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
+  const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.later.length || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
   const direction = pick.directions[Math.min(dirIndex, pick.directions.length - 1)] ?? null
   const parts = pick.ready.find(({ stageId }) => stageId === '06-parts')
   const dirReady = (dir: Direction | null): boolean => dir === null ? !!parts?.version : !!pick.ready.find(({ stageId }) => stageId === `08-parts-${dir}`)?.version
@@ -162,11 +162,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     finally { setBusy(null) }
   }
 
-  const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+  // M12d 이어서: a body with no 동작 틀 (게) gets its motions from the library's default motions; say where.
+  const none = '고를 동작이 없습니다. 라이브러리 「몸, 자세, 동작」에서 이 몸 틀의 기본 동작을 골라 「기본 동작에서 시작」을 누르고 판을 확정하면 여기에 나옵니다.'
+  const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
       : job?.running ? '이 동작을 짓는 중입니다.'
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
-  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 ${direction?.dir ? '08' : '06'} 부위를 확정하면 지어 볼 수 있습니다.` : null)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
@@ -291,7 +293,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {pick.jobs.map((j) => (
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
-              <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
+              <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
               {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (

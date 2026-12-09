@@ -248,10 +248,22 @@ export interface RigMotionIssue {
   text: string
   frameId?: string
   cell?: RigMotionIssueCell
+  /** Where the failure was found. Older saved results may not have this field. */
+  check?: 'plan' | 'drawn'
   /** The check's rule (`joint`, `cover`, …), saved since M11e: the 할 일 list puts one cut's items of a rule on one row. */
   rule?: string
   /** A model motion's 디딤·무게 rule: shown, but the pictures-only review judges it and it does not stop confirming. */
   notice?: boolean
+}
+
+const LEGACY_PICTURE_RULES = new Set(['outline', 'placement', 'height', 'shape', 'joints', 'rigid', 'turned', 'keep', 'clean', 'palette', 'jitter', 'mass', 'same'])
+
+/** Missing provenance in older results is classified conservatively, especially for the shared ground rule. */
+export function isPictureRigIssue(issue: RigMotionIssue): boolean {
+  if (issue.check !== undefined) return issue.check === 'drawn'
+  // Old drawn ground results have no air guidance; the plan result always adds it or describes a touch.
+  if (issue.rule === 'ground' && /^\d+번: 가장 낮은 칸이 (?:\d+|None)행 \(바닥 \d+행\)$/.test(issue.text)) return true
+  return issue.rule ? LEGACY_PICTURE_RULES.has(issue.rule) : !!issue.cell
 }
 
 /** A rig run's pose review that said no (the run stopped before building). */
@@ -286,6 +298,8 @@ export interface MotionView extends MotionSummary {
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
   canConfirm: boolean
+  pictureIssueCount: number
+  canConfirmWithIssues: boolean
   /** A rig pose review that said no to building this plan from this draft state: 「그래도 짓기」 can pass it. */
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
@@ -327,7 +341,7 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
-  confirm(target: StageTarget, seenHash: string): Promise<MotionView>
+  confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean): Promise<MotionView>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */

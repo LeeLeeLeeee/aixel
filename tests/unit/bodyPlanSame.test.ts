@@ -4,7 +4,8 @@
  * with motion and cut notes compared by count so that changes to their display text do not affect the hashes.
  * `AIXEL_WRITE_BASELINE=1` rewrites the fixture (only when the result is meant to change). M12b rewrote it for the
  * new default walks (worked out from foot paths), the drawn-leg scale of model motions and the new 손 흔들어 인사: only
- * the default-motion list and the walk plans changed, and the wave's plans were added.
+ * the default-motion list and the walk plans changed, and the wave's plans were added. M12d added the motion plans on a
+ * fit with a rest pose (`/keys/plan/`), written on 40fce76, before D6 filled the rest pose in same-plan motions.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -106,7 +107,7 @@ function cases(): Record<string, string> {
           out[`${name}/skeleton`] = hash(skeleton)
           const old = oldRig(skeleton)
           out[`${name}/oldMap`] = hash(modelBoneMap(old, fit))
-          if (poseName !== 'rest') continue
+          // M12d 리뷰 높음 1: a motion on a fit with a rest pose (the walk leaves the head and tail keys out) too.
           for (const motion of defaultMotions(template)) {
             for (const [rigName, rig] of [['model', skeleton], ['old', old]] as const) {
               try {
