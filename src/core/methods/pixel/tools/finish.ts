@@ -16,7 +16,6 @@ interface FinishScope {
 }
 
 const CARDINAL: readonly [number, number][] = [[0, -1], [-1, 0], [1, 0], [0, 1]]
-const DIAGONAL: readonly [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
 
 function intermediateColor(fill: string, ink: string, palette: readonly string[]): string | null {
   const mid = `#${[1, 3, 5].map((at) => Math.round((parseInt(fill.slice(at, at + 2), 16) + parseInt(ink.slice(at, at + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')}`
@@ -25,44 +24,21 @@ function intermediateColor(fill: string, ink: string, palette: readonly string[]
   return color
 }
 
-/** AA cells can hide the fill used to recognize an existing outline. */
-function aaRim(grid: Grid, palette: readonly string[], otherParts?: readonly boolean[]): Set<number> {
-  const found = new Set<number>()
-  const colorAt = (x: number, y: number) => inBounds(grid, x, y) && !otherParts?.[y * grid.width + x] ? grid.cells[y * grid.width + x] : null
-  const darker = new Map<string, string | null>()
-  const isEdge = (x: number, y: number) => CARDINAL.some(([dx, dy]) => colorAt(x + dx, y + dy) === null)
-  for (let at = 0; at < grid.cells.length; at++) {
-    const ink = grid.cells[at]
-    if (ink === null || otherParts?.[at]) continue
-    const x = at % grid.width, y = Math.floor(at / grid.width)
-    if (!isEdge(x, y)) continue
-    for (const [dx, dy] of CARDINAL) {
-      const middle = colorAt(x + dx, y + dy)
-      if (!middle || middle === ink) continue
-      let distance = 2
-      while (colorAt(x + distance * dx, y + distance * dy) === middle) distance++
-      const fill = colorAt(x + distance * dx, y + distance * dy)
-      if (!fill) continue
-      if (!darker.has(fill)) darker.set(fill, outlineDarker(fill, palette))
-      if (darker.get(fill) !== ink) continue
-      if (intermediateColor(fill, ink, palette) === middle) found.add(at)
-    }
-  }
-  // Adjacent parts of the same rim can have more than one smoothed cell behind them at a corner.
-  for (const at of found) {
-    const x = at % grid.width, y = Math.floor(at / grid.width)
-    for (const [dx, dy] of CARDINAL) {
-      const nx = x + dx, ny = y + dy
-      if (colorAt(nx, ny) === grid.cells[at] && isEdge(nx, ny)) found.add(ny * grid.width + nx)
-    }
-  }
-  return found
-}
-
 /** Three finishing effects, returned as one original-to-final change for each cell. */
 export function finishEdits(grid: Grid, palette: readonly string[], settings: FinishSettings, scope: FinishScope = {}): CellEdit[] {
   if (!palette.length || grid.width <= 0 || grid.height <= 0) return []
   let current = grid
+  let effects = settings
+  let firstOutline = new Set<number>()
+  const stableOutline = settings.antialias && settings.outline
+  if (stableOutline) {
+    // Fix the outline before changing its colors: AA can otherwise make the next
+    // pass mistake its own intermediate colors for a new, unoutlined edge.
+    const outline = finishEdits(grid, palette, { ...settings, shade: false, antialias: false }, scope)
+    firstOutline = new Set(outline.map(({ x, y }) => y * grid.width + x))
+    current = withEdits(grid, outline)
+    effects = { ...settings, outline: false }
+  }
   const seen = new Map<string, number>()
   const states: { key: string; grid: Grid }[] = []
   // Settle changes to rim recognition within this application, including any color cycle.
@@ -75,7 +51,8 @@ export function finishEdits(grid: Grid, palette: readonly string[], settings: Fi
     }
     seen.set(key, states.length)
     states.push({ key, grid: current })
-    const edits = finishPass(current, palette, settings, scope)
+    const edits = finishPass(current, palette, effects, scope, stableOutline, firstOutline)
+    firstOutline = new Set()
     if (!edits.length) return finishDifference(grid, current)
     current = withEdits(current, edits)
   }
@@ -87,17 +64,12 @@ function finishDifference(original: Grid, result: Grid): CellEdit[] {
   return original.cells.flatMap((before, at) => before === result.cells[at] ? [] : [{ x: at % original.width, y: Math.floor(at / original.width), before, after: result.cells[at] }])
 }
 
-function finishPass(grid: Grid, palette: readonly string[], settings: FinishSettings, scope: FinishScope): CellEdit[] {
+function finishPass(grid: Grid, palette: readonly string[], settings: FinishSettings, scope: FinishScope, stableOutline: FinishSettings['outline'], firstOutline: ReadonlySet<number>): CellEdit[] {
   const { width, height } = grid
   const { rect, otherParts } = scope
   const selected = (x: number, y: number) => inBounds(grid, x, y) && (!rect || inRect(rect, x, y)) && !otherParts?.[y * width + x]
-  const aaOutline = settings.outline && settings.antialias ? aaRim(grid, palette, otherParts) : new Set<number>()
-  const outlineOffsets = settings.outline && settings.outline.neighbors === 8 ? [...CARDINAL, ...DIAGONAL] : CARDINAL
   const outline = settings.outline ? outlineEdits(grid, {
     ...scope, palette, neighbors: settings.outline.neighbors, color: settings.outline.color === 'auto' ? null : settings.outline.color
-  }).filter(({ x, y, before }) => {
-    if (before !== null) return true
-    return !outlineOffsets.some(([dx, dy]) => inBounds(grid, x + dx, y + dy) && aaOutline.has((y + dy) * width + x + dx))
   }) : []
   if (!settings.shade && !settings.antialias) return outline
   let current = withEdits(grid, outline)
@@ -126,7 +98,7 @@ function finishPass(grid: Grid, palette: readonly string[], settings: FinishSett
   }
 
   // Remember the outlines before shading, so AA can still find a rim after its colour has changed.
-  const newOutline = new Set(outline.map(({ x, y }) => y * width + x))
+  const newOutline = new Set([...firstOutline, ...outline.map(({ x, y }) => y * width + x)])
   const rim = current.cells.map((color, at) => {
     if (color === null || otherParts?.[at]) return false
     const x = at % width, y = Math.floor(at / width)
@@ -164,7 +136,7 @@ function finishPass(grid: Grid, palette: readonly string[], settings: FinishSett
         break
       }
     }
-    current = withEdits(current, edits)
+    current = withEdits(current, stableOutline ? keepOutlineStable(current, edits, palette, stableOutline, scope) : edits)
   }
 
   if (settings.antialias) {
@@ -198,8 +170,26 @@ function finishPass(grid: Grid, palette: readonly string[], settings: FinishSett
         }
       }
     }
-    current = withEdits(current, [...wanted.values()])
+    const edits = [...wanted.values()]
+    current = withEdits(current, stableOutline ? keepOutlineStable(current, edits, palette, stableOutline, scope) : edits)
   }
 
   return finishDifference(grid, current)
+}
+
+/** Do not change colors that would alter the established outline on reapplication. */
+function keepOutlineStable(grid: Grid, edits: CellEdit[], palette: readonly string[], outline: Exclude<FinishSettings['outline'], false>, scope: FinishScope): CellEdit[] {
+  let kept = edits
+  while (kept.length) {
+    const changed = withEdits(grid, kept)
+    const changedOutline = outlineEdits(changed, {
+      ...scope, palette, neighbors: outline.neighbors, color: outline.color === 'auto' ? null : outline.color
+    })
+    if (!changedOutline.length) return kept
+    // An outline or seam decision depends on colors at most two cells away.
+    const safe = kept.filter((edit) => !changedOutline.some(({ x, y }) => Math.abs(x - edit.x) <= 2 && Math.abs(y - edit.y) <= 2))
+    if (safe.length === kept.length) return []
+    kept = safe
+  }
+  return []
 }
