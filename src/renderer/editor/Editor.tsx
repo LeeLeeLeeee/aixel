@@ -1,5 +1,5 @@
 import type { RigMotionIssueCell } from '../../shared/motions'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
   floodFill,
@@ -43,6 +43,7 @@ import { useAreaSelection } from './useAreaSelection'
 import './editor.css'
 
 type Tool = DrawingTool | RigTool
+type CellHandler = ComponentProps<typeof Canvas>['onCell']
 type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
 
@@ -522,90 +523,6 @@ export function Editor({
     setDither({ layerId: active.id, partId: rigActive ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
-  const pick = (cell: Point): void => {
-    if (!view) return
-    const seen = colorSeenAt(view, layers, cell.x, cell.y)
-    if (seen === null) {
-      setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
-      return
-    }
-    if (view.palette.includes(seen)) {
-      setColor(seen)
-      setPalNote({ kind: 'none' })
-      return
-    }
-    const from = [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
-    setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
-  }
-
-  const onCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point): void => {
-    if (!view) return
-    // A press on the playing picture stops the play; the whole press, up to the pointer coming up, does nothing else
-    // with any tool, since the cut shown is not the one edited.
-    if (kind === 'down') stopPress.current = playAt !== null
-    if (stopPress.current) {
-      if (kind === 'down') setPlayAt(null)
-      if (kind === 'up') stopPress.current = false
-      return
-    }
-    if (finishOpen || dither) {
-      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true })
-      return
-    }
-    if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) {
-      setActiveId(rig.layerId)
-      return onRigCell(kind, cell, pointer, tool)
-    }
-    if (tool === 'picker') {
-      if (kind !== 'move') pick(cell)
-      return
-    }
-    if (tool === 'select') return onSelectCell(kind, cell)
-    if (tool === 'pencil' || tool === 'eraser') {
-      if (kind === 'down') {
-        if (tool === 'pencil' && !requirePaint()) return
-        const colors = new Map<string, string | null | undefined>()
-        if (tool === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
-        stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, colors, paint: tool === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: tool, frameId: view.frameId }
-      } else if (stroke.current && stroke.current.frameId === view.frameId) {
-        const previous = stroke.current.samples.at(-1)
-        if (previous && (previous.x !== cell.x || previous.y !== cell.y)) {
-          for (const point of linePoints(previous, cell).slice(1)) {
-            stroke.current.colors?.set(cellKey(point), colorSource(point.x, point.y))
-          }
-          stroke.current.samples.push(cell)
-        }
-      }
-      const current = stroke.current
-      if (!current) return
-      // The stroke stays on the cut it started on, even if , or . shows another cut before the pointer lifts.
-      const { samples, layer: from, paint = null, draw, frameId } = current
-      const usable = from && !from.lockedWhy && (paint || draw === 'eraser') && frameId === view.frameId
-      if (kind !== 'up') {
-        setLive(usable ? { layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) } : null)
-        return
-      }
-      stroke.current = null
-      setLive(null)
-      if (!from) return void drawable()
-      if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
-      if (draw === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-      if (from.kind === 'rig-part') return frameId === view.frameId ? paintPart(samples, paint) : undefined
-      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
-    }
-    if (kind !== 'down') return
-    const layer = drawable()
-    if (!layer) return
-    if (!requirePaint()) return
-    const g = gridOf(view, layer)
-    if (tool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
-    const from = cellAt(g, cell.x, cell.y)
-    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
-    const edits = replaceColor(g, from, colorSource, selection ?? undefined)
-    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
-    applyCells(layer, edits)
-  }
-
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
   /**
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
@@ -762,6 +679,105 @@ export function Editor({
         <p className="note ed-open-note">{openError ? `편집기를 열지 못했습니다: ${openError}` : '작업본을 읽는 중입니다…'}</p>
       </div>
     )
+  }
+
+  const pickCell: CellHandler = (kind, cell) => {
+    if (kind === 'move') return
+    const seen = colorSeenAt(view, layers, cell.x, cell.y)
+    if (seen === null) {
+      setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
+      return
+    }
+    if (view.palette.includes(seen)) {
+      setColor(seen)
+      setPalNote({ kind: 'none' })
+      return
+    }
+    const from = [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
+    setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
+  }
+
+  const brushCell = (brush: 'pencil' | 'eraser'): CellHandler => (kind, cell) => {
+    if (kind === 'down') {
+      if (brush === 'pencil' && !requirePaint()) return
+      const colors = new Map<string, string | null | undefined>()
+      if (brush === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
+      stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, colors, paint: brush === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: brush, frameId: view.frameId }
+    } else if (stroke.current && stroke.current.frameId === view.frameId) {
+      const previous = stroke.current.samples.at(-1)
+      if (previous && (previous.x !== cell.x || previous.y !== cell.y)) {
+        for (const point of linePoints(previous, cell).slice(1)) {
+          stroke.current.colors?.set(cellKey(point), colorSource(point.x, point.y))
+        }
+        stroke.current.samples.push(cell)
+      }
+    }
+    const current = stroke.current
+    if (!current) return
+    // The stroke stays on the cut it started on, even if , or . shows another cut before the pointer lifts.
+    const { samples, layer: from, paint = null, draw, frameId } = current
+    const usable = from && !from.lockedWhy && (paint || draw === 'eraser') && frameId === view.frameId
+    if (kind !== 'up') {
+      setLive(usable ? { layerId: from.id, cells: strokeEdits(gridOf(view, from), samples, paint) } : null)
+      return
+    }
+    stroke.current = null
+    setLive(null)
+    if (!from) return void drawable()
+    if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
+    if (draw === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
+    if (from.kind === 'rig-part') return frameId === view.frameId ? paintPart(samples, paint) : undefined
+    return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
+  }
+
+  const recolorCell = (colorTool: 'fill' | 'swap'): CellHandler => (kind, cell) => {
+    if (kind !== 'down') return
+    const layer = drawable()
+    if (!layer) return
+    if (!requirePaint()) return
+    const g = gridOf(view, layer)
+    if (colorTool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
+    const from = cellAt(g, cell.x, cell.y)
+    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
+    const edits = replaceColor(g, from, colorSource, selection ?? undefined)
+    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
+    applyCells(layer, edits)
+  }
+
+  const swapCell = recolorCell('swap')
+  const rigCell = (rigTool: RigTool): CellHandler => (kind, cell, pointer) => {
+    if (!rig) return swapCell(kind, cell, pointer)
+    setActiveId(rig.layerId)
+    onRigCell(kind, cell, pointer, rigTool)
+  }
+  const pointerHandlers: Record<Tool, CellHandler> = {
+    pencil: brushCell('pencil'),
+    eraser: brushCell('eraser'),
+    picker: pickCell,
+    fill: recolorCell('fill'),
+    swap: swapCell,
+    select: onSelectCell,
+    part: rigCell('part'),
+    anchor: rigCell('anchor'),
+    pivot: rigCell('pivot'),
+    move: rigCell('move'),
+    joint: rigCell('joint')
+  }
+
+  const onCell: CellHandler = (kind, cell, pointer) => {
+    // A press on the playing picture stops the play; the whole press, up to the pointer coming up, does nothing else
+    // with any tool, since the cut shown is not the one edited.
+    if (kind === 'down') stopPress.current = playAt !== null
+    if (stopPress.current) {
+      if (kind === 'down') setPlayAt(null)
+      if (kind === 'up') stopPress.current = false
+      return
+    }
+    if (finishOpen || dither) {
+      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true })
+      return
+    }
+    pointerHandlers[tool](kind, cell, pointer)
   }
 
   const at = cutIndexOf(view)
