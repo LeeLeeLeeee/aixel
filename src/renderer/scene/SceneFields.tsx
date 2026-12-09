@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { StepChips } from '../common/StepChips'
 
 /** A draggable value for coordinates and angles; the number is a readout, not an input. */
 export function DragField(o: {
@@ -101,4 +102,21 @@ export function OnOff(o: { label: string; on: boolean; set: (on: boolean) => voi
       {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{o.on ? '켬' : '끔'}</span>
     </button>
   )
+}
+
+export function SizeChoices({ presets, ...field }: Parameters<typeof NumberField>[0] & {
+  presets: readonly number[]
+}): React.JSX.Element {
+  return <div className="sc-size-choices">
+    <StepChips stacked label={field.label} value={field.value} disabledWhy={field.disabledWhy} onPick={(value) => {
+      field.onProblem(null)
+      field.onPreview(null)
+      field.onCommit(value)
+    }} steps={presets.filter((value) => value >= field.min && value <= field.max).map((value) => ({ value, text: String(value) }))}
+      format={(value) => `${value}${field.unit ?? ''}`} />
+    <details>
+      <summary>직접 적기</summary>
+      <NumberField {...field} />
+    </details>
+  </div>
 }

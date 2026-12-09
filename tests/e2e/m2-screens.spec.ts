@@ -131,6 +131,11 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     // 02 픽셀: the Python script, then accept and confirm; 03 is queued by itself.
     await box(page, '02 픽셀').click()
     await expect(page.locator('.card', { hasText: '02 픽셀 실행' })).toBeVisible()
+    // M15c: the size is picked from chips (자동 first); typing waits behind 「직접 적기」.
+    const size = page.getByRole('group', { name: '그림 칸 크기' })
+    await expect(size.getByRole('button', { name: '자동', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '시안 격자 검사' }).click()
+    await expect(page.locator('.pixel-grid-options .hint')).not.toHaveText('시안의 픽셀 격자를 검사합니다…')
     await shot(page, '2-x-pixel-start')
     await page.getByRole('button', { name: '실행', exact: true }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })

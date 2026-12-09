@@ -10,6 +10,8 @@ import { cellsCanvas } from './paint'
 
 const THUMB_W = 64
 const THUMB_H = 52
+/** M15c: dragging a cut's right end by one pixel changes its time by this much, before the 10ms step. */
+const DRAG_MS_PER_PX = 5
 
 function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (string | null)[], boxW: number, boxH: number): void {
   const ctx = canvas?.getContext('2d')
@@ -201,6 +203,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
                 if (!Number.isInteger(ms) || ms < 1 || ms > 60000) return onNote('컷 시간은 1–60000ms 정수로 적어 주세요', true)
                 if (ms !== frame.durationMs) act({ type: 'setDuration', frameId: frame.id, ms })
               }}
+              onNote={(text) => onNote(text, false)}
             />
           ))}
         </div>
@@ -284,11 +287,25 @@ function Cut(props: {
   onSelect: () => void
   onCheck: () => void
   onDuration: (ms: number) => void
+  onNote: (text: string) => void
 }): React.JSX.Element {
   const { view, frame, n, editing } = props
   const ref = useRef<HTMLCanvasElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(String(frame.durationMs))
+  // M15c: the time is set by dragging the cut's right end (10ms steps, one undo per drag); typing waits behind a click.
+  const [typing, setTyping] = useState(false)
+  const [drag, setDrag] = useState<{ x: number; ms: number; now: number } | null>(null)
+  const shownMs = drag?.now ?? frame.durationMs
+  // Only the drag moves the time, in 10ms steps: back at the start it is the time it was (137ms stays 137ms), and at a
+  // limit it stops without going the other way (a 7ms cut dragged left stays 7ms). M15c 리뷰 4.
+  const stepBy = (from: number, delta: number): number => {
+    const want = from + delta
+    const ms = Math.max(Math.min(10, from), Math.min(Math.max(60000, from), want))
+    if (ms !== want) props.onNote('끌어서 바꾸는 컷 시간은 10–60000ms에서 멈춥니다')
+    return ms
+  }
+  const dragTo = (from: number, dx: number): number => stepBy(from, Math.round(dx * DRAG_MS_PER_PX / 10) * 10)
   /** Set by Escape before the box loses focus, so the blur that follows saves nothing. */
   const cancelled = useRef(false)
   useEffect(() => {
@@ -299,9 +316,11 @@ function Cut(props: {
   const done = (): void => {
     if (cancelled.current) {
       cancelled.current = false
+      setTyping(false)
       return setText(String(frame.durationMs))
     }
     const ms = Number(text.trim())
+    setTyping(false)
     if (String(ms) === String(frame.durationMs)) return
     props.onDuration(ms)
     setText(String(frame.durationMs))
@@ -324,21 +343,53 @@ function Cut(props: {
         <canvas ref={ref} />
       </button>
       <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      <span
+        role="slider"
+        tabIndex={0}
+        className="ed-tl-end"
+        aria-label={`컷 ${n} 시간 끌기`}
+        aria-valuemin={10}
+        aria-valuemax={60000}
+        aria-valuenow={shownMs}
+        aria-valuetext={`${shownMs}ms`}
+        title="끌어서 컷 시간 늘이기·줄이기 (10ms 단위)"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setDrag({ x: e.clientX, ms: frame.durationMs, now: frame.durationMs })
+        }}
+        onPointerMove={(e) => { if (drag) setDrag({ ...drag, now: dragTo(drag.ms, e.clientX - drag.x) }) }}
+        onPointerUp={() => {
+          if (drag && drag.now !== frame.durationMs) props.onDuration(drag.now)
+          setDrag(null)
+        }}
+        onPointerCancel={() => setDrag(null)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          e.preventDefault()
+          const ms = stepBy(frame.durationMs, e.key === 'ArrowRight' ? 10 : -10)
+          if (ms !== frame.durationMs) props.onDuration(ms)
+        }}
+      />
       <label className="ed-tl-ms">
-        <input
-          aria-label={`컷 ${n} 시간(ms)`}
-          value={text}
-          inputMode="numeric"
-          onChange={(e) => setText(e.target.value)}
-          onBlur={done}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') {
-              cancelled.current = true
-              e.currentTarget.blur()
-            }
-          }}
-        />
+        {typing ? (
+          <input
+            aria-label={`컷 ${n} 시간(ms)`}
+            value={text}
+            inputMode="numeric"
+            autoFocus
+            onChange={(e) => setText(e.target.value)}
+            onBlur={done}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                cancelled.current = true
+                e.currentTarget.blur()
+              }
+            }}
+          />
+        ) : (
+          <button type="button" className="ed-tl-ms-btn" aria-label={`컷 ${n} 시간 직접 적기`} title="눌러서 직접 적기" onClick={() => setTyping(true)}>{shownMs}</button>
+        )}
         <span>ms</span>
       </label>
     </div>

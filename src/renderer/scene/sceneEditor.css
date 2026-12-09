@@ -31,7 +31,7 @@
 .sc-status { display: flex; align-items: center; padding-inline: 12px; border-top: 1px solid #262626; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .sc-status > span { overflow: hidden; text-overflow: ellipsis; }
 /* Every item's fields fit in one fixed height, so switching items never moves the sections below. */
-.sc-props { height: 400px; gap: 4px; overflow: hidden; }
+.ed-side-sec.sc-props { height: 400px; gap: 4px; overflow-y: auto; }
 .sc-field { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 12px; }
 .sc-field input[type='number'], .sc-field select { min-width: 0; width: 100%; }
 .sc-field input[type='color'] { width: 44px; height: 24px; padding: 0; }
@@ -90,3 +90,52 @@
 .sc-drag-vec .sc-drag-field { grid-template-columns: auto minmax(0, 1fr); gap: 2px; }
 .sc-drag-vec .sc-drag-field input[type='range'] { grid-row: 2; grid-column: 1 / -1; margin: 0; }
 .sc-drag-vec .sc-drag-field output { grid-row: 1; grid-column: 2; min-width: 0; font-size: 11px; }
+
+.sc-size-choices { display: grid; gap: 3px; }
+.sc-size-choices .step-chips-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sc-size-choices .step-chips-options button { padding-inline: 4px; }
+.sc-size-choices details { font-size: 11px; color: #a3a3a3; }
+.sc-size-choices summary { width: fit-content; cursor: pointer; }
+.sc-size-choices .sc-field { grid-template-columns: auto minmax(0, 1fr) auto; }
+
+.sc-handle {
+  position: absolute; z-index: 1; width: 22px; height: 22px; padding: 0; transform: translate(-50%, -50%);
+  border: 1px solid currentColor; border-radius: 4px; color: #f5f5f5; background: #181c25eb;
+  font: 600 12px/1 system-ui, sans-serif; cursor: grab; touch-action: none;
+}
+.sc-handle:active { cursor: grabbing; }
+.sc-handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; z-index: 3; }
+.sc-handle:disabled { cursor: default; }
+
+.sc-world-point, .sc-png-image, .sc-time-track { position: relative; }
+.sc-world-point { position: absolute; z-index: 1; }
+.sc-world-cross {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  color: #ffb65f; font-size: 21px; text-shadow: 0 1px 3px #000;
+}
+.sc-world-point .sc-handle { transform: none; }
+.sc-world-x { left: 11px; top: -10px; color: #ffabaa; }
+.sc-world-y { left: -11px; top: -31px; color: #b9ec89; }
+.sc-world-z { left: -28px; top: 6px; color: #a9d8ff; }
+.sc-orbit-handle { position: absolute; inset: 0; background: transparent; border: 0; color: inherit; touch-action: none; cursor: grab; }
+.sc-orbit-handle:active { cursor: grabbing; }
+.sc-orbit-handle:focus-visible { outline: 2px solid #d2e5ff; outline-offset: -3px; }
+.sc-overlay-handle { position: absolute; transform: translate(-50%, -50%); z-index: 1; }
+.sc-model-bounds { position: absolute; border: 1px solid #8fc5ff; pointer-events: none; }
+.sc-margin-line { position: absolute; pointer-events: none; border-color: #fff9; border-style: dashed; border-width: 0; }
+.sc-margin-line.horizontal { width: 100%; border-top-width: 1px; }
+.sc-margin-line.vertical { height: 100%; border-left-width: 1px; }
+.sc-anchor-grip { color: #ffb65f; }
+.sc-sun-control { display: flex; align-items: center; gap: 10px; }
+.sc-sun-sphere {
+  position: relative; width: 90px; height: 90px; flex: 0 0 90px; border: 1px solid #667186; border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #637797, #192334 68%);
+}
+.sc-sun-sphere::before { content: ''; position: absolute; inset: 32% 0; border-block: 1px solid #ffffff38; border-radius: 50%; }
+.sc-sun { position: absolute; transform: translate(-50%, -50%); color: #ffe589; }
+.sc-time { display: grid; gap: 5px; color: #d0d0d0; font-size: 12px; }
+.sc-time-track { height: 14px; margin: 4px 12px 6px; border-radius: 3px; background: #343c48; }
+.sc-time-fill { display: block; height: 100%; background: #5691bc; border-radius: inherit; }
+.sc-time-grip { position: absolute; top: 50%; transform: translate(-50%, -50%); cursor: ew-resize; }
+.sc-cut-list { display: flex; flex-wrap: wrap; gap: 3px; max-height: 75px; overflow-y: auto; }
+.sc-cut-list [aria-pressed="true"] { background: #365578; color: #fff; }

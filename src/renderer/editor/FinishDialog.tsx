@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { finishEdits, type CellEdit, type FinishSettings, type Grid, type Rect } from '../../core/methods/pixel/tools'
+import { StepChips } from '../common/StepChips'
 
 export function FinishDialog({ grid, options, paint, target, onApply, onClose }: {
   grid: Grid
@@ -17,7 +18,7 @@ export function FinishDialog({ grid, options, paint, target, onApply, onClose }:
   const [neighbors, setNeighbors] = useState<4 | 8>(4)
   const [includeBoundaries, setIncludeBoundaries] = useState(false)
   const [light, setLight] = useState<'top-left' | 'top-right'>('top-left')
-  const [minRun, setMinRun] = useState('2')
+  const [minRun, setMinRun] = useState(2)
   useEffect(() => {
     const node = dialog.current
     node?.showModal()
@@ -26,7 +27,7 @@ export function FinishDialog({ grid, options, paint, target, onApply, onClose }:
   const settings: FinishSettings = {
     outline: outline && { color: auto ? 'auto' : paint ?? 'auto', neighbors },
     shade: shade && { light },
-    antialias: antialias && { minRun: Math.max(1, Math.floor(Number(minRun) || 2)) }
+    antialias: antialias && { minRun }
   }
   const { palette, ...scope } = options
   const edits = finishEdits(grid, palette, settings, { ...scope, includeBoundaries })
@@ -73,10 +74,8 @@ export function FinishDialog({ grid, options, paint, target, onApply, onClose }:
       </fieldset>
       <label className="ed-finish-toggle"><input type="checkbox" checked={antialias} onChange={(e) => setAntialias(e.target.checked)} />안티에일리어싱</label>
       <fieldset disabled={!antialias}>
-        <label>
-          <span id="ed-finish-run">최소 길이</span>
-          <input aria-labelledby="ed-finish-run" type="number" min="1" step="1" value={minRun} onChange={(e) => setMinRun(e.target.value)} />
-        </label>
+        <StepChips label="최소 길이" value={minRun} onPick={setMinRun} disabled={!antialias}
+          steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}칸 이상` }))} now={`${minRun}칸 이상 이어진 꺾임만`} />
       </fieldset>
       <p aria-live="polite">{edits.length ? `바뀔 칸 ${edits.length}개` : '지금 설정으로 바뀔 칸이 없습니다'}</p>
       <div className="ed-outline-actions">

@@ -20,8 +20,8 @@ export const SCENE_GENERATOR_WHY = 'GLB 파일을 가져와 주세요.'
 
 export interface SceneModelSummary {
   scenes: { name: string; triangles: number }[]
-  /** `baseColor`: the GLB's own base colour factor (linear RGBA), shown until a colour is set. */
-  materials: { name: string; unlit: boolean; baseColor: [number, number, number, number] }[]
+  /** The GLB's original material factors, with base colour in linear RGBA. */
+  materials: { name: string; unlit: boolean; baseColor: [number, number, number, number]; roughness: number; metalness: number }[]
   clips: { name: string; durationMs: number }[]
 }
 

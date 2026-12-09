@@ -3,6 +3,7 @@ import type { PaintRunAcceptRequest, PaintRunDetail, PaintRunResult } from '../.
 import type { PaintEditorTarget } from '../../shared/paintEditor'
 import type { RunView } from '../../shared/runs'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { StepChips } from '../common/StepChips'
 
 export function useRedrawResult(runId: string | null, hash: string | null) {
   const [read, setRead] = useState<{ key: string; result?: PaintRunResult; error?: string } | null>(null)
@@ -45,8 +46,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
   const going = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const why = busy ? '작업본을 저장하는 중입니다.' : blocked ?? pick.why ??
-    (!reason.trim() ? '다시 그릴 이유를 써 주세요.' :
-      !Number.isInteger(featherPx) || featherPx < 0 || featherPx > 32 ? '경계를 섞을 범위를 0–32px로 넣어 주세요.' : null)
+    (!reason.trim() ? '다시 그릴 이유를 써 주세요.' : null)
 
   return <section className="pe-run">
     {going || waiting ? <>
@@ -73,8 +73,8 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
       <p className="hint pe-reason">{busy ? '작업본 저장 중' : blocked ?? run?.failure?.reason ?? ''}</p>
       {open && <div className="pe-fields">
         <label>수정 이유 <textarea rows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} /></label>
-        <label>가장자리 섞기 <input type="number" min={0} max={32} value={Number.isNaN(featherPx) ? '' : featherPx}
-          onChange={(e) => setFeather(e.currentTarget.valueAsNumber)} /> px</label>
+        <StepChips stacked label="가장자리 섞기" value={featherPx} onPick={setFeather}
+          steps={[{ value: 0, text: '섞지 않기' }, { value: 4, text: '좁게' }, { value: 12, text: '보통' }, { value: 32, text: '넓게' }]} />
         <RunChoiceFields pick={pick} />
         <button className="btn-primary" type="button" disabled={!!why} onClick={() => void perform(async () => {
           if (why || !hash) return

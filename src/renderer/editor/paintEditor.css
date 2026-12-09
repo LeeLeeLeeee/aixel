@@ -21,13 +21,12 @@
 .pe-footer button { font-size: 11px; }
 .pe-status { overflow: auto; }
 /* Every tool's settings fit in one fixed height, so switching tools never moves the sections below. */
-.pe-props { height: 264px; overflow: hidden; }
+.ed-side-sec.pe-props { height: 264px; gap: 6px; overflow: auto; }
 .pe-footer > .pe-history-why { width: 190px; flex: none; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pe-line { margin: 0; min-height: calc(2 * 1.45em); }
-.pe-fields, .pe-layers { display: grid; gap: 6px; }
+.pe-fields, .pe-layers { display: grid; gap: 5px; }
 .pe-fields label, .pe-check { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
 .pe-fields input { min-width: 0; max-width: 120px; flex: 1; }
-.pe-fields .sc-drag-field { display: grid; grid-template-columns: 66px minmax(0, 1fr) 42px; }
 .pe-fields input[type="color"], .pe-fields input[type="checkbox"] { flex: none; }
 .pe-fields > .ed-btn-sm { justify-self: start; }
 .pe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -49,3 +48,9 @@
 .pe-run .run-choice { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pe-run textarea, .pe-run select { min-width: 0; max-width: 100%; }
 .pe-reason { min-height: 1.3em; margin: 0; }
+.pe-transform-box { position: absolute; outline: 1px dashed #a8e3ff; pointer-events: none; }
+.pe-zoom { display: flex; align-items: center; gap: 5px; }
+.pe-zoom output { width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+.pe-brush-sample { height: 34px; display: grid; place-items: center; border: 1px solid #404040; border-radius: 4px; background: #232323; }
+.pe-brush-sample > span { border-radius: 50%; }

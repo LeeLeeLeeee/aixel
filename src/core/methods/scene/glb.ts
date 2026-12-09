@@ -1,5 +1,6 @@
 import { Box3, Matrix4, Quaternion, Vector3 } from 'three'
 import type { SceneVec3 } from '../../../shared/scene'
+import type { SceneModelSummary } from '../../../shared/sceneEditor'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import { decodePng } from '../../png'
 
@@ -16,8 +17,7 @@ export interface SceneBounds { min: SceneVec3; max: SceneVec3 }
 export interface SceneModelInfo {
   defaultScene: number
   scenes: { name: string; triangles: number; bounds: SceneBounds | null }[]
-  /** `baseColor` is the glTF base colour factor (linear RGBA), the value a colour override starts from. */
-  materials: { name: string; unlit: boolean; baseColor: [number, number, number, number] }[]
+  materials: SceneModelSummary['materials']
   clips: { name: string; durationMs: number }[]
 }
 
@@ -121,7 +121,11 @@ export function inspectGlb(bytes: Buffer, options: { decodeTextures?: boolean } 
     const extensions = row.extensions === undefined ? {} : asRecord(row.extensions, '재질 확장')
     const factor = Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor.length === 4 && pbr.baseColorFactor.every((v) => typeof v === 'number' && Number.isFinite(v))
       ? pbr.baseColorFactor as [number, number, number, number] : [1, 1, 1, 1] as [number, number, number, number]
-    return { name: name(row, '재질', i), unlit: extensions.KHR_materials_unlit !== undefined, baseColor: factor }
+    return {
+      name: name(row, '재질', i), unlit: extensions.KHR_materials_unlit !== undefined, baseColor: factor,
+      roughness: typeof pbr.roughnessFactor === 'number' && Number.isFinite(pbr.roughnessFactor) ? pbr.roughnessFactor : 1,
+      metalness: typeof pbr.metallicFactor === 'number' && Number.isFinite(pbr.metallicFactor) ? pbr.metallicFactor : 1
+    }
   })
 
   const positionBounds = new Map<number, Box3>()

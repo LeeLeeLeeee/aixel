@@ -8,7 +8,6 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { setDragField } from './dragField'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -75,15 +74,63 @@ printf '%s\\n' '${reviewResult}'
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByLabel('새 동작 이름').fill('가볍게 뛰기')
       await page.getByLabel('어떻게 움직이나요?').fill('한 칸씩 올라갔다 제자리로 내려옵니다.')
-      await page.getByLabel('컷 수').fill('3')
+      // M15c: 컷 수 is picked from chips; 3 is typed after 「직접 적기」.
+      const cuts = page.getByRole('group', { name: '컷 수' })
+      await cuts.getByRole('button', { name: '직접 적기' }).click()
+      await cuts.getByLabel('컷 수 직접 적기').fill('3')
+      await cuts.getByLabel('컷 수 직접 적기').press('Enter')
+      await expect(cuts).toContainText('3컷')
       if (shots) await page.screenshot({ path: join(shots, '1-motion-request.png') })
       await page.getByRole('button', { name: '계획 작성' }).click()
       await page.getByLabel('만드는 방법').selectOption('hold')
       await page.getByLabel('컷 1 자세').fill('발을 바닥에 댑니다')
       await page.getByLabel('컷 2 자세').fill('몸을 위로 올립니다')
-      await setDragField(page.getByLabel('컷 2 아래 이동'), -2)
-      await page.getByLabel('컷 2 자세').locator('xpath=../..').getByRole('button', { name: '0행부터 조절' }).click()
-      await setDragField(page.getByLabel('컷 2 아래 행'), 16)
+      // M15c: cut 2 is moved on the base picture: two cells up with the arrow keys, then the 아래 행 line dragged to 16.
+      const hold = page.getByRole('group', { name: '컷 옮기기' })
+      await hold.getByRole('group', { name: '맞출 컷' }).getByRole('button', { name: '컷 2' }).click()
+      const pad = hold.getByLabel('컷 2 옮기기 그림')
+      await pad.focus()
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('ArrowUp')
+      const padBox = await pad.boundingBox()
+      if (!padBox) throw new Error('no pad')
+      const zoom = Number(await pad.getAttribute('data-zoom'))
+      const last = Number(await pad.getAttribute('data-last'))
+      const lineX = padBox.x + padBox.width / 2
+      await page.mouse.move(lineX, padBox.y + (last + 1) * zoom)
+      await page.mouse.down()
+      await page.mouse.move(lineX, padBox.y + 17 * zoom, { steps: 4 })
+      await page.mouse.up()
+      await expect(page.locator('.motion-plan tbody tr').nth(1)).toContainText('위 2칸 · 0행부터 16행까지')
+      // M15c 리뷰 2: with cut 3 moved down, the 아래 행 line stops before the moved rows would cover the floor, and one
+      // press takes the whole drag back.
+      await hold.getByRole('group', { name: '맞출 컷' }).getByRole('button', { name: '컷 3' }).click()
+      const pad3 = hold.getByLabel('컷 3 옮기기 그림')
+      await pad3.focus()
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('ArrowDown')
+      const floor = Number(await pad3.getAttribute('data-floor'))
+      const last3 = Number(await pad3.getAttribute('data-last'))
+      await page.mouse.move(lineX, padBox.y + (last3 + 1) * zoom)
+      await page.mouse.down()
+      await page.mouse.move(lineX, padBox.y + floor * zoom, { steps: 6 })
+      await page.mouse.up()
+      await expect(hold.locator('.why-slot')).toHaveText('이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다')
+      const stopped = Number(await pad3.getAttribute('data-last'))
+      expect(stopped).toBeGreaterThan(last3)
+      expect(stopped).toBeLessThan(floor - 1)
+      // An arrow move after the drag is not taken back with it: the button waits until the cut is as the drag left it.
+      const undoDrag = hold.getByRole('button', { name: '방금 끌기 되돌리기' })
+      await expect(undoDrag).toBeEnabled()
+      await pad3.focus()
+      await page.keyboard.press('ArrowLeft')
+      await expect(undoDrag).toBeDisabled()
+      await page.keyboard.press('ArrowRight')
+      await expect(undoDrag).toBeEnabled()
+      await undoDrag.click()
+      await expect(page.locator('.motion-plan tbody tr').nth(2)).toContainText('아래 2칸 · 0행부터 허리까지(기본)')
+      await hold.getByRole('button', { name: '제자리로' }).click()
+      await expect(page.locator('.motion-plan tbody tr').nth(2)).toContainText('그대로 · 0행부터 허리까지(기본)')
       await page.getByLabel('컷 3 자세').fill('원래 높이로 돌아옵니다')
       if (shots) await page.screenshot({ path: join(shots, '2-motion-plan.png') })
       await page.getByRole('button', { name: '계획 승인하고 컷 만들기' }).click()

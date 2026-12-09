@@ -196,13 +196,16 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
     sameSource(used, settings.source) &&
     (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
+  const referenceUrl = async (ref: typeof used): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, (await readPinned(asset, ref)).document)))
+  const reference = await referenceUrl(used)
   return {
     ...(model && { model }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
-    reference: pngUrl(encodePng(await motionReferenceImage(asset, (await readPinned(asset, used)).document))),
+    reference,
+    planReference: sameSource(used, settings.source) ? reference : await referenceUrl(settings.source),
     draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&

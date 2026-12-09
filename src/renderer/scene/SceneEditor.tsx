@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3 } from '../../shared/scene'
+import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3, type SceneProjection } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
 import type { EditorTarget } from '../../shared/editor'
 import type { StageView } from '../../shared/stages'
 import { createSceneViewer } from '../sceneRender/viewer'
-import { sceneCamera } from '../sceneRender/camera'
+import { pixelPoint, radial, sceneCamera, vec } from '../sceneRender/camera'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
+import { StepChips } from '../common/StepChips'
 import { useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
-import { DragField, NumberField, OnOff } from './SceneFields'
+import { OnOff, SizeChoices } from './SceneFields'
+import { clamp, DragHandle } from './DragHandle'
 import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
 import './sceneEditor.css'
@@ -30,6 +32,21 @@ const ITEM_ICONS: Record<Item, string> = {
 }
 const STAGE_WORDS: Record<string, string> = { [SCENE_STAGES.model]: '01 모델', [SCENE_STAGES.materials]: '02 재질', [SCENE_STAGES.camera]: '03 조명과 카메라' }
 const PNG_BOX = 288
+const AXES = ['x', 'y', 'z'] as const
+const EDGES = ['top', 'right', 'bottom', 'left'] as const
+const EDGE_WORDS = { top: '위', right: '오른쪽', bottom: '아래', left: '왼쪽' }
+const SIZES = [32, 48, 64, 96, 128, 192, 256]
+const ALPHA = [
+  { value: 0, text: '투명' }, { value: 0.25, text: '옅게' }, { value: 0.5, text: '반투명' },
+  { value: 0.75, text: '진하게' }, { value: 1, text: '불투명' }
+]
+const LIGHT = [
+  { value: 0, text: '끄기' }, { value: 0.5, text: '은은하게' }, { value: 1, text: '보통' },
+  { value: 2, text: '밝게' }, { value: 4, text: '아주 밝게' }
+]
+const percent = (n: number) => `${Math.round(n * 100)}%`
+const rounded = (n: number) => Number(n.toPrecision(6))
+const xyz = (p: SceneVec3) => AXES.map((axis) => `${axis.toUpperCase()} ${rounded(p[axis])}`).join(' · ')
 
 type Pending = { field: SceneEditField; after: SceneDocument[SceneEditField] } | null
 type PreviewState = { hash: string; state: 'reading' | 'drawing' | 'stored' | 'failed'; error?: string }
@@ -79,7 +96,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const [modelState, setModelState] = useState<{ hash: string; error: string | null } | null>(null)
   const [liveSize, setLiveSize] = useState({ width: 1, height: 1 })
   const [replaced, setReplaced] = useState<string | null>(null)
-  const [capture, setCapture] = useState<{ width: number; height: number; bounds: string } | null>(null)
+  const [capture, setCapture] = useState<{ width: number; height: number; bounds: SceneProjection['bounds']; anchor: SceneProjection['anchor'] } | null>(null)
   // Why the PNG pane could not draw the chosen direction and cut; the picture left there is the previous one.
   const [captureError, setCaptureError] = useState<string | null>(null)
   const live = useRef<HTMLCanvasElement>(null)
@@ -217,20 +234,22 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   }, [doc, orbit])
 
   const ready = modelState?.hash === modelHash && modelState?.error === null
+  const camera = useMemo(() => {
+    if (!shown || !dir || !orbit) return null
+    const zoom = mode === 'render' ? 0.5 : orbit.zoom
+    const projection = shown.camera.projection.kind === 'orthographic'
+      ? { kind: 'orthographic' as const, span: shown.camera.projection.span / zoom }
+      : { ...shown.camera.projection, distance: shown.camera.projection.distance / zoom }
+    return sceneCamera({ ...shown.camera, projection },
+      mode === 'render' ? dir : { id: dir.id, azimuthDeg: orbit.azimuth, elevationDeg: orbit.elevation },
+      liveSize.width / liveSize.height)
+  }, [shown?.camera, dir, orbit, mode, liveSize])
   useEffect(() => {
     const pair = viewers.current
-    if (!ready || !pair || !shown || !take || !dir || !orbit) return
+    if (!ready || !pair || !shown || !take || !dir || !camera) return
     try {
       pair.live.update(shown)
       pair.png.update(shown)
-      const aspect = liveSize.width / liveSize.height
-      // The live view is wider than the PNG canvas: both views show twice the render camera's range by default.
-      const zoom = mode === 'render' ? 0.5 : orbit.zoom
-      const projection = shown.camera.projection.kind === 'orthographic'
-        ? { kind: 'orthographic' as const, span: shown.camera.projection.span / zoom }
-        : { ...shown.camera.projection, distance: shown.camera.projection.distance / zoom }
-      const camera = sceneCamera({ ...shown.camera, projection },
-        mode === 'render' ? dir : { id: dir.id, azimuthDeg: orbit.azimuth, elevationDeg: orbit.elevation }, aspect)
       pair.live.drawLive(take, cut, camera, liveSize.width, liveSize.height)
       const shot = pair.png.capture(take, { direction: dir.id, frame: cut })
       const canvas = png.current
@@ -254,12 +273,12 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         if (check.cut && (check.cut.direction !== dir.id || check.cut.frame !== cut)) continue
         for (const mark of check.marks) ctx.strokeRect(mark.x + 0.5, mark.y + 0.5, mark.width - 1, mark.height - 1)
       }
-      setCapture({ width: shot.width, height: shot.height, bounds: `${Math.round(bounds.left)},${Math.round(bounds.top)}–${Math.round(bounds.right)},${Math.round(bounds.bottom)}` })
+      setCapture({ width: shot.width, height: shot.height, bounds, anchor: point })
       setCaptureError(null)
     } catch (e) {
       setCaptureError(message(e))
     }
-  }, [ready, shown, take, cut, dir, mode, orbit, liveSize, ground, anchor, checks])
+  }, [ready, shown, take, cut, dir, camera, liveSize, ground, anchor, checks])
 
   // 재생: steps through the plan's cuts at each cut's own time.
   useEffect(() => {
@@ -365,25 +384,139 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const scale = actual ? 1 : capture && Math.max(capture.width, capture.height) > PNG_BOX ? PNG_BOX / Math.max(capture.width, capture.height) : fit
   const fieldProps = { onProblem: setProblem }
 
+  const cancelDrag = () => { setPending(null); setProblem(null) }
+  function bounded(value: number, min: number, max: number, label: string) {
+    const result = clamp(value, min, max)
+    if (value <= min || value >= max) setProblem(`${label}은 ${min}–${max} 범위에서 멈춥니다.`)
+    return result
+  }
+  function sceneDrag<K extends SceneEditField>(
+    field: K, reason: string, adjust: (dx: number, dy: number, keyboard: boolean) => SceneDocument[K]
+  ) {
+    return () => {
+      if (!doc || editWhy || busyRef.current) return null
+      setPlaying(false)
+      return (dx: number, dy: number, commit: boolean, keyboard: boolean) => {
+        setProblem(null)
+        if (dx === 0 && dy === 0) { setPending(null); return }
+        const value = adjust(dx, dy, keyboard)
+        if (JSON.stringify(doc[field]) === JSON.stringify(value)) { setPending(null); return }
+        if (commit) save(field, value, reason)
+        else previewValue(field, value)
+      }
+    }
+  }
+  function zoomCamera(factor: number) {
+    if (!doc || editWhy || busyRef.current) return
+    setProblem(null)
+    const p = doc.camera.projection
+    const projection = p.kind === 'orthographic'
+      ? { ...p, span: bounded(rounded(p.span * factor), 0.01, 1000, '세로 범위') }
+      : { ...p, distance: bounded(rounded(p.distance * factor), 0.01, 10000, '카메라 거리') }
+    if (JSON.stringify(p) !== JSON.stringify(projection)) save('camera', { ...doc.camera, projection }, '카메라 거리 조절')
+  }
+  const project = (point: SceneVec3) => camera ? pixelPoint(vec(point).project(camera), liveSize) : { x: 0, y: 0 }
+  const cameraDrag = doc && dir ? sceneDrag('camera', `${DIRECTION_WORDS[dir.id]} 카메라 구도`, (dx, dy) => ({
+    ...doc.camera,
+    directions: doc.camera.directions.map((d) => d.id !== dir.id ? d : { ...d,
+      azimuthDeg: bounded(d.azimuthDeg - Math.round(dx / 2), -360, 360, '카메라 방위각'),
+      elevationDeg: bounded(d.elevationDeg + Math.round(dy / 2), -90, 90, '카메라 높이각')
+    })
+  })) : null
+  const worldControls = (() => {
+    if (!doc || !shown || !ready || !camera || (item !== 'model' && (item !== 'camera' || mode !== 'render'))) return null
+    const model = item === 'model'
+    const label = model ? '바닥 기준점' : '바라보는 점'
+    const original = model ? doc.model.ground : doc.camera.target
+    const point = project(model ? shown.model.ground : shown.camera.target)
+    const editPoint = (axis: typeof AXES[number], dx: number, dy: number, keyboard: boolean) => {
+      const center = project(original)
+      const unit = project({ ...original, [axis]: original[axis] + 1 })
+      const x = unit.x - center.x
+      const y = unit.y - center.y
+      const squared = x * x + y * y
+      const movement = keyboard ? (dx || -dy) * 0.01
+        : squared > 0.01 ? (dx * x + dy * y) / squared : (dx - dy) / Math.max(1, liveSize.height) * 10
+      return { ...original, [axis]: bounded(Math.round((original[axis] + movement) * 100) / 100, -1000, 1000, label) }
+    }
+    return <div className="sc-world-point" style={{ left: clamp(point.x, 32, liveSize.width - 32), top: clamp(point.y, 42, liveSize.height - 36) }}>
+      <span className="sc-world-cross" aria-hidden="true">✛</span>
+      {AXES.map((axis) => <DragHandle key={axis} className={`sc-handle sc-world-${axis}`}
+        aria-label={`${label} ${axis.toUpperCase()}`} title={`${label} ${axis.toUpperCase()}`} disabled={!!editWhy} cancel={cancelDrag}
+        start={model ? sceneDrag('model', label, (dx, dy, keyboard) => ({ ...doc.model, ground: editPoint(axis, dx, dy, keyboard) }))
+          : sceneDrag('camera', label, (dx, dy, keyboard) => ({ ...doc.camera, target: editPoint(axis, dx, dy, keyboard) }))}>{axis.toUpperCase()}</DragHandle>)}
+    </div>
+  })()
+  const pngControls = (() => {
+    if (!doc || !shown || !capture || (captureError && !pending) || (item !== 'model' && item !== 'canvas')) return null
+    const w = capture.width * scale
+    const h = capture.height * scale
+    const inset = (value: number, size: number) => clamp(value, Math.max(0, (size - PNG_BOX) / 2), Math.min(size, (size + PNG_BOX) / 2))
+    const position = (x: number, y: number) => ({ left: inset(x, w), top: inset(y, h) })
+    if (item === 'model') {
+      const b = capture.bounds
+      if (!Number.isFinite(b.left) || !Number.isFinite(b.right)) return null
+      const left = clamp(b.left * scale, 0, w)
+      const right = clamp(b.right * scale, left, w)
+      const top = clamp(b.top * scale, 0, h)
+      const bottom = clamp(b.bottom * scale, top, h)
+      const diagonal = Math.max(24, Math.hypot(right - left, bottom - top))
+      return <>
+        <div className="sc-model-bounds" style={{ left, top, width: right - left, height: bottom - top }} />
+        <DragHandle className="sc-handle sc-overlay-handle" aria-label="모델 배율 모서리" title="모델 배율 모서리"
+          style={position(right, bottom)} disabled={!!editWhy} cancel={cancelDrag}
+          start={sceneDrag('model', '모델 배율', (dx, dy, keyboard) => ({ ...doc.model,
+            scale: bounded(rounded(doc.model.scale * Math.exp((dx + dy) * (keyboard ? 0.01 : 1 / diagonal))), 0.0001, 10000, '모델 배율')
+          }))}>↘</DragHandle>
+        {AXES.map((axis, i) => <DragHandle key={axis} className="sc-handle sc-overlay-handle"
+          aria-label={`모델 ${axis.toUpperCase()}축 회전`} title={`모델 ${axis.toUpperCase()}축 회전`}
+          style={position(clamp((left + right) / 2, 24, w - 24) + (i - 1) * 24, top - 12)} disabled={!!editWhy} cancel={cancelDrag}
+          start={sceneDrag('model', `모델 ${axis.toUpperCase()}축 회전`, (dx, dy) => ({ ...doc.model, rotation: { ...doc.model.rotation,
+            [axis]: bounded(Math.round(doc.model.rotation[axis] + (Math.abs(dx) >= Math.abs(dy) ? dx : -dy)), -360, 360, '회전')
+          } }))}>{axis.toUpperCase()}↻</DragHandle>)}
+      </>
+    }
+    const saved = doc.renderSettings
+    const settings = shown.renderSettings
+    return <>
+      {EDGES.map((side) => {
+        const horizontal = side === 'top' || side === 'bottom'
+        const far = side === 'right' || side === 'bottom'
+        const size = horizontal ? h : w
+        const offset = clamp(far ? size - settings.margin[side] * scale : settings.margin[side] * scale, 0, size)
+        // Keep opposing grips reachable even if their lines meet or cross.
+        const at = horizontal ? position(w * (far ? 0.72 : 0.28), offset) : position(offset, h * (far ? 0.72 : 0.28))
+        const label = `${EDGE_WORDS[side]} 여백`
+        return <div key={side}>
+          <div className={`sc-margin-line ${horizontal ? 'horizontal' : 'vertical'}`} style={horizontal ? { top: offset } : { left: offset }} />
+          <DragHandle className="sc-handle sc-overlay-handle" aria-label={label} title={label} style={at} disabled={!!editWhy} cancel={cancelDrag}
+            start={sceneDrag('renderSettings', label, (dx, dy, keyboard) => {
+              const delta = (horizontal ? dy : dx) * (far ? -1 : 1) / (keyboard ? 1 : scale)
+              return { ...saved, margin: { ...saved.margin, [side]: bounded(saved.margin[side] + Math.round(delta), 0, 512, label) } }
+            })}>{horizontal ? '↕' : '↔'}</DragHandle>
+        </div>
+      })}
+      {anchor && <DragHandle className="sc-handle sc-overlay-handle sc-anchor-grip" aria-label="PNG 바닥 기준점" title="PNG 바닥 기준점"
+        style={position(capture.anchor.x * scale, capture.anchor.y * scale)} disabled={!!editWhy} cancel={cancelDrag}
+        start={sceneDrag('renderSettings', 'PNG 바닥 기준점', (dx, dy, keyboard) => {
+          const unit = keyboard ? 1 : scale
+          return { ...saved, anchor: {
+            x: bounded(Math.round(saved.anchor.x + dx / unit), 0, Math.max(saved.anchor.x, saved.canvas.width), '기준점 가로'),
+            y: bounded(Math.round(saved.anchor.y + dy / unit), 0, Math.max(saved.anchor.y, saved.canvas.height), '기준점 세로')
+          } }
+        })}>✛</DragHandle>}
+    </>
+  })()
+
   const panel = ((): React.JSX.Element | null => {
     if (!doc || !shown) return <p className="dim-text">작업본을 읽는 중입니다…</p>
     const lock = editWhy
     if (item === 'model') {
-      // Fields show the saved value; the live view shows what is being typed (`shown`).
-      const m = doc.model
-      const vec = (label: string, key: 'rotation' | 'ground', min: number, max: number, unit?: string) => (
-        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">{label}</span>{(['x', 'y', 'z'] as const).map((axis) => (
-          <DragField key={axis} label={axis.toUpperCase()} value={m[key][axis]} min={min} max={max} step={key === 'ground' ? 0.01 : 1} radius={key === 'ground' ? 10 : undefined} unit={unit} disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('model', n === null ? null : { ...doc.model, [key]: { ...doc.model[key], [axis]: n } as SceneVec3 })}
-            onCommit={(n) => save('model', { ...doc.model, [key]: { ...doc.model[key], [axis]: n } as SceneVec3 }, `${label} ${axis.toUpperCase()} ${n}`)} />
-        ))}</div>
-      )
+      const m = shown.model
       return <>
-        <NumberField label="배율" value={m.scale} min={0.0001} max={10000} disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('model', n === null ? null : { ...doc.model, scale: n })}
-          onCommit={(n) => save('model', { ...doc.model, scale: n }, `배율 ${n}`)} />
-        {vec('회전', 'rotation', -360, 360, '°')}
-        {vec('바닥 기준점', 'ground', -1000, 1000)}
+        <p className="dim-text">PNG의 모델 상자에서 배율과 회전을, 3D 보기의 십자에서 바닥 기준점을 조절합니다.</p>
+        <p className="dim-text">배율 {rounded(m.scale)} · 회전 {xyz(m.rotation)}°</p>
+        <p className="dim-text">바닥 기준점 · {xyz(m.ground)}</p>
         {(view?.model?.scenes.length ?? 0) > 1 ? <label className="sc-field"><span>장면</span>
           <select value={m.sceneIndex} disabled={!!lock} onChange={(e) => save('model', { ...doc.model, sceneIndex: Number(e.target.value) }, `장면 ${Number(e.target.value) + 1}`)}>
             {view!.model!.scenes.map((s, i) => <option key={i} value={i}>{s.name || `장면 ${i + 1}`} · 삼각형 {s.triangles.toLocaleString()}</option>)}
@@ -401,19 +534,19 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const list = view?.model?.materials ?? []
       const index = Math.min(materialIndex, Math.max(0, list.length - 1))
       const info = list[index]
+      if (!info) return <p className="dim-text">{view?.modelProblem ?? '이 모델에는 재질이 없습니다.'}</p>
       const saved = materialOf(doc, index)
-      const unlitWhy = info?.unlit ? '무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.' : null
+      const unlitWhy = info.unlit ? '무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.' : null
       const change = (next: { color?: [number, number, number, number]; roughness?: number; metalness?: number }, reason: string, commit: boolean) => {
         const merged = { ...(saved ?? {}), ...next }
         const after = withMaterial(doc, index, { ...(merged.color ? { color: merged.color } : {}), ...(merged.roughness !== undefined ? { roughness: merged.roughness } : {}), ...(merged.metalness !== undefined ? { metalness: merged.metalness } : {}) })
         if (commit) save('materials', after, reason)
         else previewValue('materials', after)
       }
-      if (!list.length) return <p className="dim-text">{view?.modelProblem ?? '이 모델에는 재질이 없습니다.'}</p>
       const color = saved?.color ?? null
       // What the colour field shows before any override: the GLB's own colour and alpha. Leaving the field without
       // picking another colour saves nothing.
-      const shownColor = color ?? info?.baseColor ?? [1, 1, 1, 1]
+      const shownColor = color ?? info.baseColor
       const shownHex = hexFromLinear(shownColor)
       return <>
         <div className="sc-list">
@@ -422,20 +555,23 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             {row.name || `재질 ${i + 1}`}{materialOf(doc, i) ? ' · 덮어씀' : ''}{row.unlit ? ' · 무조명' : ''}
           </button>)}
         </div>
-        <p className="dim-text">고른 재질: {info?.name || `재질 ${index + 1}`} · {saved ? '덮어쓴 값' : '가져온 값 그대로'}</p>
+        <p className="dim-text">고른 재질: {info.name || `재질 ${index + 1}`} · {saved ? '덮어쓴 값' : '가져온 값 그대로'}</p>
         <label className="sc-field"><span>기본색</span>
           <input type="color" aria-label="기본색" disabled={!!lock} key={`${index}/${shownHex}`} defaultValue={shownHex}
             onChange={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, '기본색', false)}
             onBlur={(e) => e.target.value === shownHex ? setPending(null) : change({ color: [...linearFromHex(e.target.value), shownColor[3]] }, `기본색 ${e.target.value}`, true)} />
           <span className="dim-text">{color ? hexFromLinear(color) : '원본 색'}</span>
         </label>
-        <NumberField label="불투명도" value={shownColor[3]} min={0} max={1} step={0.05} disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => n === null ? setPending(null) : change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, '', false)}
-          onCommit={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${n}`, true)} />
-        <NumberField label="거칠기" value={saved?.roughness ?? 1} min={0} max={1} step={0.05} disabledWhy={lock ?? unlitWhy} {...fieldProps}
-          onPreview={(n) => n === null ? setPending(null) : change({ roughness: n }, '', false)} onCommit={(n) => change({ roughness: n }, `거칠기 ${n}`, true)} />
-        <NumberField label="금속성" value={saved?.metalness ?? 0} min={0} max={1} step={0.05} disabledWhy={lock ?? unlitWhy} {...fieldProps}
-          onPreview={(n) => n === null ? setPending(null) : change({ metalness: n }, '', false)} onCommit={(n) => change({ metalness: n }, `금속성 ${n}`, true)} />
+        <StepChips stacked label="불투명도" value={shownColor[3]} steps={ALPHA} format={percent} disabledWhy={lock}
+          onPick={(n) => change({ color: [shownColor[0], shownColor[1], shownColor[2], n] }, `불투명도 ${percent(n)}`, true)} />
+        <StepChips stacked label="거칠기" value={saved?.roughness ?? info.roughness}
+          steps={[{ value: 0, text: '매끈하게' }, { value: 0.5, text: '보통' }, { value: 1, text: '거칠게' }]}
+          original={saved?.roughness === undefined} format={percent} disabledWhy={lock ?? unlitWhy}
+          onPick={(n) => change({ roughness: n }, `거칠기 ${percent(n)}`, true)} />
+        <StepChips stacked label="금속성" value={saved?.metalness ?? info.metalness}
+          steps={[{ value: 0, text: '없음' }, { value: 0.5, text: '중간' }, { value: 1, text: '금속' }]}
+          original={saved?.metalness === undefined} format={percent} disabledWhy={lock ?? unlitWhy}
+          onPick={(n) => change({ metalness: n }, `금속성 ${percent(n)}`, true)} />
         <div className="sc-actions">
           <button type="button" className="ed-btn-sm" disabled={!!lock || !saved} onClick={() => save('materials', withMaterial(doc, index, null), '가져온 재질 값으로')}>가져온 값으로</button>
           <span className="dim-text">{lock ?? (saved ? '' : '덮어쓴 값이 없습니다.')}</span>
@@ -447,26 +583,34 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       const l = doc.lighting
       const key = (patch: Partial<SceneDocument['lighting']['key']>) => ({ ...doc.lighting, key: { ...doc.lighting.key, ...patch } })
       return <>
-        <DragField label="주 조명 방위각" value={l.key.azimuthDeg} min={-360} max={360} unit="°" disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('lighting', n === null ? null : key({ azimuthDeg: n }))} onCommit={(n) => save('lighting', key({ azimuthDeg: n }), `조명 방위각 ${n}°`)} />
-        <DragField label="주 조명 높이각" value={l.key.elevationDeg} min={-90} max={90} unit="°" disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('lighting', n === null ? null : key({ elevationDeg: n }))} onCommit={(n) => save('lighting', key({ elevationDeg: n }), `조명 높이각 ${n}°`)} />
+        <div className="sc-sun-control">
+          <div className="sc-sun-sphere">
+            <DragHandle className="sc-handle sc-sun" aria-label="주 조명 방향" title="주 조명 방향" disabled={!!lock} cancel={cancelDrag}
+              style={{ left: `${50 + radial(shown.lighting.key.azimuthDeg, shown.lighting.key.elevationDeg).x * 38}%`,
+                top: `${50 - radial(shown.lighting.key.azimuthDeg, shown.lighting.key.elevationDeg).y * 38}%` }}
+              start={sceneDrag('lighting', '주 조명 방향', (dx, dy) => {
+                const a = l.key.azimuthDeg + Math.round(dx * 2)
+                return key({ azimuthDeg: a > 360 || a < -360 ? a % 360 : a,
+                  elevationDeg: bounded(l.key.elevationDeg - Math.round(dy * 2), -90, 90, '조명 높이각') })
+              })}>☀</DragHandle>
+          </div>
+          <p className="dim-text">해를 끌어 빛의 방향을 바꿉니다.<br />방위각 {shown.lighting.key.azimuthDeg}° · 높이각 {shown.lighting.key.elevationDeg}°</p>
+        </div>
         <label className="sc-field"><span>주 조명 색</span>
           <input type="color" disabled={!!lock} key={l.key.color} defaultValue={l.key.color} onChange={(e) => previewValue('lighting', key({ color: e.target.value }))}
             onBlur={(e) => { if (e.target.value !== doc.lighting.key.color) save('lighting', key({ color: e.target.value }), `조명 색 ${e.target.value}`); else setPending(null) }} />
           <span className="dim-text">{l.key.color}</span>
         </label>
-        <NumberField label="주 조명 세기" value={l.key.intensity} min={0} max={100} step={0.1} disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('lighting', n === null ? null : key({ intensity: n }))} onCommit={(n) => save('lighting', key({ intensity: n }), `조명 세기 ${n}`)} />
-        <NumberField label="전체 밝기" value={l.ambientIntensity} min={0} max={100} step={0.1} disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('lighting', n === null ? null : { ...doc.lighting, ambientIntensity: n })} onCommit={(n) => save('lighting', { ...doc.lighting, ambientIntensity: n }, `전체 밝기 ${n}`)} />
+        <StepChips stacked label="주 조명 세기" value={l.key.intensity} steps={LIGHT} disabledWhy={lock}
+          onPick={(n) => save('lighting', key({ intensity: n }), `조명 세기 ${n}`)} />
+        <StepChips stacked label="전체 밝기" value={l.ambientIntensity} steps={LIGHT} disabledWhy={lock}
+          onPick={(n) => save('lighting', { ...doc.lighting, ambientIntensity: n }, `전체 밝기 ${n}`)} />
         <p className="dim-text">조명은 장면에 고정되어, 방향을 바꿔도 같은 빛 아래에서 견줍니다.</p>
       </>
     }
     if (item === 'camera') {
       const c = doc.camera
       const at = c.directions.findIndex(({ id }) => id === dirId)
-      const withDirection = (patch: { azimuthDeg?: number; elevationDeg?: number }) => ({ ...doc.camera, directions: doc.camera.directions.map((d, i) => i === at ? { ...d, ...patch } : d) })
       const p = c.projection
       return <>
         <p className="dim-text">시점: {c.view === 'top-down' ? '탑다운' : c.view === 'quarter' ? '쿼터뷰' : '옆모습'} · {c.directions.length}방향 · {p.kind === 'orthographic' ? '정사영' : '원근'}</p>
@@ -480,50 +624,35 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             {c.directions.map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
           </select></label>
         <p className="dim-text">고친 방향: {dirId ? `${DIRECTION_WORDS[dirId]} (${dirId})` : '없음'} · 캔버스 아래 방향 단추로 고릅니다.</p>
-        <DragField label="방위각" value={c.directions[at]?.azimuthDeg ?? 0} min={-360} max={360} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
-          onPreview={(n) => previewValue('camera', n === null ? null : withDirection({ azimuthDeg: n }))} onCommit={(n) => save('camera', withDirection({ azimuthDeg: n }), `${dirId} 방위각 ${n}°`)} />
-        <DragField label="높이각" value={c.directions[at]?.elevationDeg ?? 0} min={-90} max={90} unit="°" disabledWhy={lock ?? (at < 0 ? '방향을 골라 주세요.' : null)} {...fieldProps}
-          onPreview={(n) => previewValue('camera', n === null ? null : withDirection({ elevationDeg: n }))} onCommit={(n) => save('camera', withDirection({ elevationDeg: n }), `${dirId} 높이각 ${n}°`)} />
-        {p.kind === 'orthographic' ? <NumberField label="세로 범위" value={p.span} min={0.01} max={1000} disabledWhy={lock} {...fieldProps}
-          onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { kind: 'orthographic', span: n } })}
-          onCommit={(n) => save('camera', { ...doc.camera, projection: { kind: 'orthographic', span: n } }, `세로 범위 ${n}`)} /> : <>
-          <DragField label="세로 시야각" value={p.fovDeg} min={1} max={170} unit="°" disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { ...p, fovDeg: n } })}
-            onCommit={(n) => save('camera', { ...doc.camera, projection: { ...p, fovDeg: n } }, `시야각 ${n}°`)} />
-          <NumberField label="거리" value={p.distance} min={0.01} max={10000} disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, projection: { ...p, distance: n } })}
-            onCommit={(n) => save('camera', { ...doc.camera, projection: { ...p, distance: n } }, `거리 ${n}`)} /></>}
-        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">바라보는 점</span>{(['x', 'y', 'z'] as const).map((axis) => (
-          <DragField key={axis} label={axis.toUpperCase()} value={c.target[axis]} min={-1000} max={1000} step={0.01} radius={10} disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('camera', n === null ? null : { ...doc.camera, target: { ...doc.camera.target, [axis]: n } })}
-            onCommit={(n) => save('camera', { ...doc.camera, target: { ...doc.camera.target, [axis]: n } }, `바라보는 점 ${axis.toUpperCase()} ${n}`)} />
-        ))}</div>
+        <p className="dim-text">3D 보기를 끌어 구도를 돌리고, 목표점의 축을 끌어 바라보는 점을 옮깁니다.</p>
+        <p className="dim-text">{dir ? `방위각 ${dir.azimuthDeg}° · 높이각 ${dir.elevationDeg}°` : ''}</p>
+        <p className="dim-text">바라보는 점 · {xyz(shown.camera.target)}</p>
+        <div className="sc-actions">
+          <button type="button" className="ed-btn-sm" disabled={!!lock} onClick={() => zoomCamera(1 / 1.1)}>카메라 확대</button>
+          <button type="button" className="ed-btn-sm" disabled={!!lock} onClick={() => zoomCamera(1.1)}>카메라 축소</button>
+          <span className="dim-text">{shown.camera.projection.kind === 'orthographic' ? `세로 범위 ${rounded(shown.camera.projection.span)}` : `거리 ${rounded(shown.camera.projection.distance)}`}</span>
+        </div>
+        {p.kind === 'perspective' && <StepChips stacked label="렌즈" value={p.fovDeg}
+          steps={[{ value: 25, text: '좁게' }, { value: 45, text: '표준' }, { value: 75, text: '넓게' }]}
+          format={(n) => `${n}°`} disabledWhy={lock}
+          onPick={(n) => save('camera', { ...c, projection: { ...p, fovDeg: n } }, `시야각 ${n}°`)} />}
       </>
     }
     if (item === 'canvas') {
       const r = doc.renderSettings
       const set = (patch: Partial<SceneDocument['renderSettings']>) => ({ ...doc.renderSettings, ...patch })
       return <>
-        <div className="sc-vec"><span className="sc-vec-label">캔버스</span>
-          {(['width', 'height'] as const).map((side) => <NumberField key={side} label={side === 'width' ? '가로' : '세로'} value={r.canvas[side]} min={16} max={1024} integer unit="px" disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ canvas: { ...doc.renderSettings.canvas, [side]: n } }))}
-            onCommit={(n) => save('renderSettings', set({ canvas: { ...doc.renderSettings.canvas, [side]: n } }), `캔버스 ${side === 'width' ? '가로' : '세로'} ${n}px`)} />)}
-        </div>
-        <div className="sc-vec"><span className="sc-vec-label">최소 여백</span>
-          {(['top', 'right', 'bottom', 'left'] as const).map((side) => <NumberField key={side} label={{ top: '위', right: '오른', bottom: '아래', left: '왼' }[side]} value={r.margin[side]} min={0} max={512} integer disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ margin: { ...doc.renderSettings.margin, [side]: n } }))}
-            onCommit={(n) => save('renderSettings', set({ margin: { ...doc.renderSettings.margin, [side]: n } }), `여백 ${side} ${n}px`)} />)}
-        </div>
-        <div className="sc-vec sc-drag-vec"><span className="sc-vec-label">바닥 기준점</span>
-          {(['x', 'y'] as const).map((axis) => <DragField key={axis} label={axis.toUpperCase()} value={r.anchor[axis]} min={0} max={1024} radius={64} disabledWhy={lock} {...fieldProps}
-            onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ anchor: { ...doc.renderSettings.anchor, [axis]: n } }))}
-            onCommit={(n) => save('renderSettings', set({ anchor: { ...doc.renderSettings.anchor, [axis]: n } }), `기준점 ${axis.toUpperCase()} ${n}px`)} />)}
-        </div>
+        {(['width', 'height'] as const).map((side) => <SizeChoices key={side} label={side === 'width' ? '가로' : '세로'}
+          value={r.canvas[side]} presets={SIZES} min={16} max={1024} integer unit="px" disabledWhy={lock} {...fieldProps}
+          onPreview={(n) => previewValue('renderSettings', n === null ? null : set({ canvas: { ...r.canvas, [side]: n } }))}
+          onCommit={(n) => save('renderSettings', set({ canvas: { ...r.canvas, [side]: n } }), `캔버스 ${side === 'width' ? '가로' : '세로'} ${n}px`)} />)}
+        <p className="dim-text">PNG에서 여백선과 바닥 기준점을 끕니다.</p>
+        <p className="dim-text">최소 여백 · {EDGES.map((side) => `${EDGE_WORDS[side]} ${shown.renderSettings.margin[side]}`).join(' · ')}px</p>
+        <p className="dim-text">바닥 기준점 · {shown.renderSettings.anchor.x}, {shown.renderSettings.anchor.y}px</p>
         <div className="sc-actions">
           <OnOff label="외곽선" on={r.outline} disabledWhy={lock} set={(on) => save('renderSettings', set({ outline: on }), `외곽선 ${on ? '켬' : '끔'}`)} />
           <OnOff label="툰 셰이딩" on={r.toon} disabledWhy={lock} set={(on) => save('renderSettings', set({ toon: on }), `툰 셰이딩 ${on ? '켬' : '끔'}`)} />
         </div>
-        <p className="dim-text">투명 배경으로 그립니다. 한 세트의 모든 컷이 같은 캔버스와 기준점을 씁니다.</p>
       </>
     }
     const clips = view?.model?.clips ?? []
@@ -534,6 +663,13 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     const removeWhy = lock ?? (t.kind === 'still' && stills < 2 ? '정지 계획은 04 렌더에 필요해 지울 수 없습니다.' : null)
     const addWhy = lock ?? (clips.length ? null : '동작 클립이 없는 모델입니다.')
     const clipValue = t.clip ? String(t.clip.clipIndex) : ''
+    const clipLimit = t.clip ? Math.max(0, (clips[t.clip.clipIndex]?.durationMs ?? 1) - 1) : 0
+    const time = take?.frames[cut]?.takenAtMs ?? 0
+    const duration = take?.frames[cut]?.durationMs ?? 100
+    const setDuration = (value: number) => replaceTake(t.kind === 'motion' ? { ...t, frames: t.frames.map((f, i) => i === cut ? { ...f, durationMs: value } : f) } : t)
+    const changeTime = (value: number) => replaceTake({ ...t, frames: [{ ...t.frames[0], takenAtMs: value }] })
+    const maxStripMs = Math.max(400, ...t.frames.map((f) => f.durationMs * 1.35))
+    const stripFraction = clamp(duration / maxStripMs, 0, 1)
     return <>
       <div className="sc-list">
         {doc.takes.map((row) => <button key={row.id} type="button" className="sc-row" aria-pressed={row.id === t.id}
@@ -551,17 +687,43 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
           {t.kind === 'still' ? <option value="">기본 자세</option> : null}
           {clips.map((clip, i) => <option key={i} value={i}>{clip.name || `클립 ${i + 1}`} · {clip.durationMs}ms</option>)}
         </select></label>
-      {t.kind === 'still' ? <NumberField label="찍을 시각" value={t.frames[0].takenAtMs ?? 0} min={0} max={t.clip ? Math.max(0, (clips[t.clip.clipIndex]?.durationMs ?? 1) - 1) : 0} integer unit="ms"
-        disabledWhy={lock ?? (t.clip ? null : '기본 자세는 찍을 시각이 없습니다.')} showWhy lockWhy={lock} {...fieldProps}
-        onPreview={(n) => previewValue('takes', n === null ? null : replaceTake({ ...t, frames: [{ ...t.frames[0], takenAtMs: n }] }))}
-        onCommit={(n) => save('takes', replaceTake({ ...t, frames: [{ ...t.frames[0], takenAtMs: n }] }), `${t.id} 시각 ${n}ms`)} /> : <>
-        <NumberField label="컷 수" value={t.frames.length} min={1} max={120} integer disabledWhy={lock} {...fieldProps}
-          onPreview={() => setPending(null)}
-          onCommit={(n) => save('takes', replaceTake({ ...t, frames: evenTimes(clips[t.clip.clipIndex]?.durationMs ?? 1, n).map((ms) => ({ takenAtMs: ms, durationMs: t.frames[0].durationMs })) }), `${t.id} 컷 ${n}개`)} />
-        <NumberField label="컷 시간" value={t.frames[0].durationMs} min={20} max={60000} integer unit="ms" disabledWhy={lock} {...fieldProps}
-          onPreview={() => setPending(null)}
-          onCommit={(n) => save('takes', replaceTake({ ...t, frames: t.frames.map((f) => ({ ...f, durationMs: n })) }), `${t.id} 컷 시간 ${n}ms`)} />
-        <p className="dim-text">찍을 시각: {t.frames.map((f) => f.takenAtMs).join(', ')}ms</p>
+      {t.kind === 'still' ? (t.clip ? <div className="sc-time">
+        <span>찍을 시각 · {time}ms</span>
+        <div className="sc-time-track">
+          <DragHandle className="sc-handle sc-time-grip" aria-label="클립 재생 위치" title="클립 재생 위치"
+            style={{ left: `${100 * time / Math.max(1, clipLimit)}%` }} disabled={!!lock || !clipLimit} cancel={cancelDrag}
+            start={(element) => {
+              const width = element.parentElement?.clientWidth ?? 1
+              return sceneDrag('takes', `${t.id} 찍을 시각`, (dx, _dy, keyboard) =>
+                changeTime(bounded((t.frames[0].takenAtMs ?? 0) + Math.round(dx * (keyboard ? 1 : clipLimit / Math.max(1, width))), 0, clipLimit, '찍을 시각')))()
+            }}>◆</DragHandle>
+        </div>
+      </div> : <p className="dim-text">기본 자세는 찍을 시각이 없습니다.</p>) : <>
+        <StepChips stacked label="컷 수" value={t.frames.length} steps={[4, 6, 8].map((n) => ({ value: n, text: String(n) }))}
+          format={(n) => `${n}개`} disabledWhy={lock}
+          onPick={(n) => save('takes', replaceTake({ ...t, frames: evenTimes(clips[t.clip.clipIndex]?.durationMs ?? 1, n).map((ms, i) =>
+            ({ takenAtMs: ms, durationMs: t.frames[i]?.durationMs ?? t.frames[0].durationMs })) }), `${t.id} 컷 ${n}개`)} />
+        <div className="sc-time">
+          <div className="sc-cut-list" role="group" aria-label="컷 고르기">
+            {t.frames.map((_, i) => <button key={i} type="button" className="ed-btn-sm" aria-pressed={cut === i} onClick={() => { setPlaying(false); setFrame(i) }}>{i + 1}</button>)}
+          </div>
+          <span>{cut + 1}번 컷 · {time}ms에 찍음 · {duration}ms 동안 재생</span>
+          <div className="sc-time-track">
+            <span className="sc-time-fill" style={{ width: `${100 * stripFraction}%` }} aria-hidden="true" />
+            <DragHandle className="sc-handle sc-time-grip" aria-label="컷 시간 끝" title="컷 시간 끝"
+              style={{ left: `${100 * stripFraction}%` }} disabled={!!lock} cancel={cancelDrag}
+              start={(element) => {
+                const width = element.parentElement?.clientWidth ?? 1
+                return sceneDrag('takes', `${t.id} ${cut + 1}번 컷 시간`, (dx, _dy, keyboard) =>
+                  setDuration(bounded(t.frames[cut].durationMs + Math.round(dx * (keyboard ? 1 : maxStripMs / Math.max(1, width))), 20, 60000, '컷 시간')))()
+              }}>↔</DragHandle>
+          </div>
+        </div>
+        <SizeChoices key={cut} label="컷 시간" value={t.frames[cut].durationMs} presets={[50, 80, 100, 150, 200, 300]} min={20} max={60000} integer unit="ms" disabledWhy={lock} {...fieldProps}
+          onPreview={(n) => previewValue('takes', n === null ? null : setDuration(n))}
+          onCommit={(n) => save('takes', setDuration(n), `${t.id} ${cut + 1}번 컷 시간 ${n}ms`)} />
+        <button type="button" className="ed-btn-sm" disabled={!!lock || t.frames.every((f) => f.durationMs === t.frames[cut].durationMs)}
+          onClick={() => save('takes', replaceTake({ ...t, frames: t.frames.map((f) => ({ ...f, durationMs: t.frames[cut].durationMs })) }), `${t.id} 모든 컷 시간 맞춤`)}>고른 시간으로 모든 컷 맞추기</button>
         <OnOff label="반복" on={t.loop} disabledWhy={lock} set={(on) => save('takes', replaceTake({ ...t, loop: on }), `${t.id} 반복 ${on ? '켬' : '끔'}`)} />
       </>}
       <div className="sc-actions">
@@ -599,7 +761,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         <nav className="ed-tools" aria-label="고칠 항목">
           <span className="ed-tools-label">항목</span>
           {items.map(([id, label]) => (
-            <button key={id} type="button" className="ed-tool" aria-pressed={item === id} onClick={() => { setPending(null); setProblem(null); setItem(id) }}
+            <button key={id} type="button" className="ed-tool" aria-pressed={item === id} onClick={() => { setPending(null); setProblem(null); setItem(id); if (id === 'camera') setMode('render') }}
               style={{ background: item === id ? '#262626' : 'transparent', color: item === id ? '#ffffff' : '#a3a3a3' }}>
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d={ITEM_ICONS[id]} /></svg>
               <span>{label}</span>
@@ -608,24 +770,36 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         </nav>
         <section className="sc-center">
           <div className="sc-views">
-            <div className="sc-live" ref={liveBox}>
+            <div className="sc-live" ref={liveBox} onWheel={(e) => {
+              const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
+              if (mode === 'free' && orbit) {
+                setProblem(null)
+                setOrbit({ ...orbit, zoom: bounded(orbit.zoom * factor, 0.1, 20, '자유 보기 확대') })
+              } else if (item === 'camera' && !pending) zoomCamera(1 / factor)
+            }}>
               <canvas ref={live} className="sc-live-canvas" aria-label="3D 보기"
                 style={{ cursor: mode === 'free' ? 'grab' : 'default' }}
                 onPointerDown={(e) => { if (mode !== 'free') return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY } }}
-                onPointerMove={turn} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}
-                onWheel={(e) => { if (mode === 'free' && orbit) setOrbit({ ...orbit, zoom: Math.max(0.1, Math.min(20, orbit.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))) }) }} />
+                onPointerMove={turn} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} />
+              {mode === 'render' && item === 'camera' && cameraDrag && ready &&
+                <DragHandle className="sc-orbit-handle" aria-label="렌더 카메라 구도" disabled={!!editWhy} start={cameraDrag} cancel={cancelDrag} keyboardStep={2} />}
+              {worldControls}
               <span className="sc-view-label">{viewWords}</span>
-              <span className="sc-view-note">{modelState?.error ?? (ready ? mode === 'free' ? '끌어서 돌리고 휠로 확대합니다.' : '오른쪽 칸의 방위각과 높이각으로 바꿉니다.' : '모델을 여는 중입니다…')}</span>
+              <span className="sc-view-note">{modelState?.error ?? (ready ? mode === 'free' ? '끌어서 돌리고 휠로 확대합니다.'
+                : item === 'camera' ? '끌어서 렌더 구도를 바꾸고 휠로 확대·축소합니다.' : '' : '모델을 여는 중입니다…')}</span>
             </div>
             <div className="sc-png">
               <div className="sc-png-box" style={{ width: PNG_BOX, height: PNG_BOX }}>
-                <canvas ref={png} className="sc-png-canvas" aria-label="렌더 PNG 미리보기"
-                  style={capture ? { width: capture.width * scale, height: capture.height * scale } : undefined} />
+                <div className="sc-png-image" style={capture ? { width: capture.width * scale, height: capture.height * scale } : undefined}>
+                  <canvas ref={png} className="sc-png-canvas" aria-label="렌더 PNG 미리보기"
+                    style={capture ? { width: capture.width * scale, height: capture.height * scale } : undefined} />
+                  {pngControls}
+                </div>
               </div>
               <p className="sc-png-label">창에서 그린 PNG · 저장 안 함</p>
               <p className="dim-text sc-png-facts">{captureError ? `${DIRECTION_WORDS[dirId ?? 'single']} · 컷 ${cut + 1}을 그리지 못했습니다. ${captureError}`
                 : capture && dirId ? `${DIRECTION_WORDS[dirId]} · 컷 ${cut + 1}/${take?.frames.length ?? 1} · ${capture.width}×${capture.height}px · ${actual ? '1배' : `${Math.round(scale * 100)}%`}` : '그리는 중…'}</p>
-              <p className="dim-text sc-png-facts">{captureError ? (capture ? '보이는 그림은 이전 설정의 그림입니다.' : '') : capture ? `모델 범위 ${capture.bounds}` : ''}</p>
+              <p className="dim-text sc-png-facts">{captureError ? (capture ? '보이는 그림은 이전 설정의 그림입니다.' : '') : capture ? `모델 범위 ${[capture.bounds.left, capture.bounds.top].map(Math.round).join(',')}–${[capture.bounds.right, capture.bounds.bottom].map(Math.round).join(',')}` : ''}</p>
             </div>
           </div>
           <footer className="sc-footer">
@@ -664,7 +838,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
             <span className="sc-preview-words">{previewWords}</span>
           </footer>
           <div className="sc-status" aria-live="polite">
-            <span>{error || (busy ? '작업본 저장 중…' : pending ? `${FIELD_WORDS[pending.field]} 값을 미리 보는 중 · Enter나 칸 밖을 누르면 저장, Esc는 되돌림` : '작업본')}</span>
+            <span>{error || (busy ? '작업본 저장 중…' : pending ? `${FIELD_WORDS[pending.field]} 미리 보는 중 · Esc로 되돌리기` : '작업본')}</span>
           </div>
         </section>
         <aside className="ed-side">

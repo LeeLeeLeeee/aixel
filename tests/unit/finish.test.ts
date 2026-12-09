@@ -61,6 +61,18 @@ describe('finishEdits', () => {
     expect(finishEdits(grid, palette, { ...none, antialias: { minRun: 20 } })).toEqual([])
   })
 
+  it('skips an intermediate palette color farther from the midpoint than an endpoint', () => {
+    const ink = '#974123', fill = '#ffb46a'
+    const colors: Record<string, string> = { '#': ink, f: fill }
+    const rows = ['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........']
+    const empty = blankGrid(rows[0].length, rows.length)
+    const grid = withEdits(empty, editsFor(empty, rows.flatMap((row, y) => [...row].flatMap((char, x) => colors[char] ? [{ x, y, color: colors[char] }] : []))))
+    const settings: FinishSettings = { ...none, antialias: { minRun: 2 } }
+    // The fill may no longer be in the current palette; gray is nearer than ink, but farther than fill.
+    expect(finishEdits(grid, [ink, '#919191'], settings)).toEqual([])
+    expect(byCell(finishEdits(grid, [ink, '#cb7b47'], settings))['3,2']).toBe('#cb7b47')
+  })
+
   it('handles mirrored and vertical stairs and respects the target scope', () => {
     const rows = ['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........']
     const aa: FinishSettings = { ...none, antialias: { minRun: 2 } }
@@ -157,5 +169,117 @@ describe('finishEdits', () => {
       expect(edits.length).toBeGreaterThan(0)
       expect(finishEdits(withEdits(original, edits), Object.values(colors), settings)).toEqual([])
     }
+  })
+
+  it('does not add spikes outside the outlined silhouette when smoothing a two-color circle', () => {
+    const colors = ['#000000', '#694c34', '#a46d42', '#999999', '#f0712a', '#ffb46a']
+    const empty = blankGrid(26, 26)
+    const fill = Array.from({ length: 26 * 26 }, (_, at) => {
+      const x = at % 26, y = Math.floor(at / 26)
+      return (x - 12.5) ** 2 + (y - 12) ** 2 <= 91.25
+        ? [{ x, y, color: y < 12 ? '#ffb46a' : '#f0712a' }] : []
+    }).flat()
+    const original = withEdits(empty, editsFor(empty, fill))
+    for (const neighbors of [4, 8] as const) for (const color of ['auto', '#000000'] as const) {
+      const outline = { neighbors, color }
+      const outlined = withEdits(original, finishEdits(original, colors, { ...none, outline }))
+      if (neighbors === 4 && color === 'auto') {
+        expect(outlined.cells.filter((pixel, at) => pixel !== null && original.cells[at] === null)).toHaveLength(58)
+      }
+      for (const shade of [false, { light: 'top-left' }] as const) for (const minRun of [2, 3]) {
+        const settings: FinishSettings = { outline, shade, antialias: { minRun } }
+        const finished = withEdits(original, finishEdits(original, colors, settings))
+        expect(finished.cells.map((pixel) => pixel !== null), JSON.stringify(settings)).toEqual(outlined.cells.map((pixel) => pixel !== null))
+        expect(finishEdits(finished, colors, settings), JSON.stringify(settings)).toEqual([])
+        if (!shade) {
+          expect(finished.cells.filter((_, at) => original.cells[at] === null), JSON.stringify(settings)).toEqual(outlined.cells.filter((_, at) => original.cells[at] === null))
+        }
+        if (!shade && minRun === 2) {
+          expect(finished.cells.some((pixel, at) => original.cells[at] !== null && pixel !== original.cells[at]), JSON.stringify(settings)).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('outlines a three-color painted edge before applying antialiasing', () => {
+    const colors = ['#000000', '#694c34', '#a46d42', '#999999', '#f0712a', '#ffb46a']
+    const empty = blankGrid(11, 10)
+    const pixels = Array.from({ length: 6 }, (_, row) =>
+      ['#a46d42', '#f0712a', '#ffb46a', '#ffb46a', '#ffb46a'].map((color, col) => ({ x: col + 3, y: row + 2, color }))
+    ).flat()
+    const original = withEdits(empty, editsFor(empty, pixels))
+    for (const color of ['auto', '#000000'] as const) {
+      const outline = { neighbors: 4 as const, color }
+      const outlined = withEdits(original, finishEdits(original, colors, { ...none, outline }))
+      const settings: FinishSettings = { ...none, outline, antialias: { minRun: 2 } }
+      const finished = withEdits(original, finishEdits(original, colors, settings))
+      expect(Array.from({ length: 6 }, (_, row) => outlined.cells[(row + 2) * 11 + 2])).not.toContain(null)
+      expect(finished.cells.map((pixel) => pixel !== null), color).toEqual(outlined.cells.map((pixel) => pixel !== null))
+      expect(finished.cells.filter((_, at) => original.cells[at] === null), color).toEqual(outlined.cells.filter((_, at) => original.cells[at] === null))
+      expect(finishEdits(finished, colors, settings), color).toEqual([])
+    }
+  })
+
+  it('keeps the outline silhouette around a concavity and adjoining part boundaries', () => {
+    const colors = ['#000000', '#694c34', '#a46d42', '#999999', '#f0712a', '#ffb46a']
+    const rows = [
+      '..................', '..................', '..................',
+      '.....ff....ff.....', '.....ff....ff.....', '.....fff..fff.....',
+      '.....fff..fff.....', '.....ffffffff.....', '.....ffffffff.....',
+      '......ffffff......', '..................', '..................', '..................'
+    ]
+    const empty = blankGrid(rows[0].length, rows.length)
+    const original = withEdits(empty, editsFor(empty, rows.flatMap((row, y) =>
+      [...row].flatMap((pixel, x) => pixel === 'f' ? [{ x, y, color: '#ffb46a' }] : [])
+    )))
+    const otherParts = original.cells.map((_, at) => {
+      const x = at % original.width, y = Math.floor(at / original.width)
+      return (x === 4 || x === 13) && y >= 3 && y <= 9
+    })
+    const scopes = [
+      {},
+      { otherParts, includeBoundaries: true },
+      { otherParts, includeBoundaries: true, rect: { x: 2, y: 1, width: 14, height: 11 } }
+    ]
+    for (const scope of scopes) for (const neighbors of [4, 8] as const) for (const color of ['auto', '#000000'] as const) {
+      const outline = { neighbors, color }
+      const outlineEdits = finishEdits(original, colors, { ...none, outline }, scope)
+      const outlined = withEdits(original, outlineEdits)
+      for (const shade of [false, { light: 'top-left' }] as const) for (const minRun of [2, 3]) {
+        const settings: FinishSettings = { outline, shade, antialias: { minRun } }
+        const edits = finishEdits(original, colors, settings, scope)
+        const finished = withEdits(original, edits)
+        const context = JSON.stringify({ settings, scope })
+        expect(finished.cells.map((pixel) => pixel !== null), context).toEqual(outlined.cells.map((pixel) => pixel !== null))
+        if (!shade) {
+          expect(finished.cells.filter((_, at) => original.cells[at] === null), context).toEqual(outlined.cells.filter((_, at) => original.cells[at] === null))
+          expect(outlineEdits.every(({ x, y }) => finished.cells[y * original.width + x] === outlined.cells[y * original.width + x]), context).toBe(true)
+        }
+        expect(finishEdits(finished, colors, settings, scope), context).toEqual([])
+        expect(edits.every(({ x, y }) => !scope.otherParts?.[y * original.width + x]), context).toBe(true)
+        if (scope.rect) {
+          expect(edits.every(({ x, y }) => x >= scope.rect.x && x < scope.rect.x + scope.rect.width && y >= scope.rect.y && y < scope.rect.y + scope.rect.height), context).toBe(true)
+        }
+      }
+    }
+    const outline = { neighbors: 4 as const, color: 'auto' as const }
+    const finished = withEdits(original, finishEdits(original, colors, { ...none, outline, antialias: { minRun: 2 } }))
+    expect(finished.cells[3 * original.width + 8]).toBeNull()
+    expect(finished.cells[3 * original.width + 9]).toBeNull()
+  })
+
+  it('does not change a part boundary when the effects are reapplied', () => {
+    const colors = ['#000000', '#694c34', '#a46d42', '#999999', '#f0712a', '#ffb46a']
+    const empty = blankGrid(10, 10)
+    const original = withEdits(empty, editsFor(empty, [
+      { x: 3, y: 1, color: '#ffb46a' }, { x: 6, y: 1, color: '#999999' },
+      { x: 5, y: 2, color: '#ffb46a' }, { x: 5, y: 3, color: '#ffb46a' }
+    ]))
+    const otherParts = original.cells.map((_, at) => at % 10 === 6 && Math.floor(at / 10) >= 2 && Math.floor(at / 10) <= 7)
+    const scope = { otherParts, includeBoundaries: true }
+    const settings: FinishSettings = { outline: { neighbors: 4, color: 'auto' }, shade: { light: 'top-left' }, antialias: { minRun: 2 } }
+    const first = finishEdits(original, colors, settings, scope)
+    expect(first.length).toBeGreaterThan(0)
+    expect(finishEdits(withEdits(original, first), colors, settings, scope)).toEqual([])
   })
 })
