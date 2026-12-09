@@ -74,13 +74,15 @@ function ChecksOffLine({ off }: { off: ChecksOff }): React.JSX.Element | null {
   )
 }
 
-export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, off = null }: {
+export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, inTodo = true, off = null }: {
   stage: StageView
   selected: string | null
   onSelect: (id: string) => void
   recheck: Recheck | null
   /** U2 (3, 12): a character's checks start as one or two lines; their findings are grouped in 「할 일」 above. */
   folded?: boolean
+  /** M20 4: 「할 일」 holds this stage's findings; after confirming it holds none, and the folded line says how many. */
+  inTodo?: boolean
   off?: ChecksOff | null
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -129,7 +131,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
         ) : (
           <div className="checks-fold-line">
             <h3>검사</h3>
-            <span>검사 {total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다</span>
+            <span>{inTodo ? `검사 ${total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다` : `지적 ${findings}개 · 펼쳐서 보기`}</span>
             {unfold}
           </div>
         )}
@@ -340,7 +342,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </button>
         </div>
       )}
-      {result?.canTakeUnderlay ? (
+      {result?.canTakeUnderlay && !buttonsAbove ? (
         <button type="button" className="btn" disabled={busy || !!error} onClick={onUnderlay}>밑바탕으로 받기</button>
       ) : null}
       <p className="hint">{acceptWhy ?? acceptText}</p>

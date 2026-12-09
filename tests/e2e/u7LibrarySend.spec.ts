@@ -121,7 +121,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     await expect(page.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
     await shot(page, 'U7-2-sent')
     if (!before) {
-      const card = page.locator('.confirm-card')
+      const card = page.locator('.todo-next')
       await expect(card).toContainText('v1을 게임에 보냈습니다 (1번째 보냄).')
       await expect(card).toContainText('게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 1번째 보냄')
@@ -138,7 +138,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     await effect.locator('summary').click()
     await shot(page, 'U7-2-sent-again')
     if (!before) {
-      await expect(page.locator('.confirm-card')).toContainText('v1을 게임에 보냈습니다 (2번째 보냄).')
+      await expect(page.locator('.todo-next')).toContainText('v1을 게임에 보냈습니다 (2번째 보냄).')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 2번째 보냄')
     }
 
