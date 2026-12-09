@@ -90,8 +90,10 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
 
     // The selected palette color outlines the new stroke as one undoable edit.
     await page.getByRole('button', { name: palette.includes(DARK) ? DARK : GREEN, exact: true }).click()
-    const outline = page.getByRole('button', { name: '외곽선 그리기' })
-    await outline.click()
+    await page.keyboard.press('t')
+    const tools = page.getByRole('group', { name: '마우스 옆 도구' })
+    await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
+    await expect(tools).toBeHidden()
     const outlineDialog = page.getByRole('dialog', { name: '외곽선 그리기' })
     await outlineDialog.getByLabel('색', { exact: true }).selectOption('paint')
     await expect(outlineDialog.getByText(/바뀔 칸 \d+개/)).toBeVisible()
@@ -205,6 +207,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '사각형 선택' }).click()
     await page.mouse.click(...at(0, 1))
     await page.keyboard.press('ControlOrMeta+c')
+    // Esc lets go of the area (and its action row, which may sit over the next cell) before picking a new one.
+    await page.keyboard.press('Escape')
     await page.mouse.click(...at(0, 2))
     const beforePaste = await page.locator('.ed-history-row').count()
     await page.keyboard.press('ControlOrMeta+v')
