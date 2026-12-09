@@ -46,7 +46,7 @@ const LIGHT = [
 ]
 const percent = (n: number) => `${Math.round(n * 100)}%`
 const rounded = (n: number) => Number(n.toPrecision(6))
-const xyz = (p: SceneVec3) => AXES.map((axis) => `${axis.toUpperCase()} ${rounded(p[axis])}`).join(' · ')
+const xyz = (p: SceneVec3) => AXES.map((axis) => `${axis.toUpperCase()} ${Number(p[axis].toFixed(2))}`).join(' · ')
 
 type Pending = { field: SceneEditField; after: SceneDocument[SceneEditField] } | null
 type PreviewState = { hash: string; state: 'reading' | 'drawing' | 'stored' | 'failed'; error?: string }
@@ -376,7 +376,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
   const playWhy = !take ? '컷 계획을 읽는 중입니다.' : take.frames.length < 2 ? '정지 계획은 컷이 하나입니다.' : null
   const editWhy = busy ? '작업본 저장 중입니다.' : !doc ? '작업본을 읽는 중입니다.' : doc.render ? '렌더 결과가 든 작업본은 고칠 수 없습니다.' : null
-  const viewWords = mode === 'free' ? '자유 보기 · 저장 안 함' : `렌더 카메라 ${dirId ? DIRECTION_WORDS[dirId] : ''}`
+  const viewWords = mode === 'free' ? '자유 보기 · 보기만 바뀜' : `렌더 카메라 ${dirId ? DIRECTION_WORDS[dirId] : ''}`
   const previewWords = !preview ? '저장 미리보기: 읽는 중' : preview.state === 'reading' ? '저장 미리보기: 확인 중' :
     preview.state === 'drawing' ? '저장 미리보기: 미리보기 그리는 중' : preview.state === 'stored' ? '저장 미리보기: 이 설정으로 그려 둠' :
       `저장 미리보기를 그리지 못했습니다. ${preview.error ?? ''}`
@@ -793,7 +793,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
                   {pngControls}
                 </div>
               </div>
-              <p className="sc-png-label">창에서 그린 PNG · 저장 안 함</p>
+              <p className="sc-png-label">창에서 그린 미리보기 PNG</p>
               <p className="dim-text sc-png-facts">{captureError ? `${DIRECTION_WORDS[dirId ?? 'single']} · 컷 ${cut + 1}을 그리지 못했습니다. ${captureError}`
                 : capture && dirId ? `${DIRECTION_WORDS[dirId]} · 컷 ${cut + 1}/${take?.frames.length ?? 1} · ${capture.width}×${capture.height}px · ${actual ? '1배' : `${Math.round(scale * 100)}%`}` : '그리는 중…'}</p>
               <p className="dim-text sc-png-facts">{captureError ? (capture ? '보이는 그림은 이전 설정의 그림입니다.' : '') : capture ? `모델 범위 ${[capture.bounds.left, capture.bounds.top].map(Math.round).join(',')}–${[capture.bounds.right, capture.bounds.bottom].map(Math.round).join(',')}` : ''}</p>
