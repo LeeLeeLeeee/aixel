@@ -16,22 +16,22 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
+import type { EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
 import { gridOf } from './paint'
+import { layerTarget, paintTarget, type PaintTarget } from './paintTarget'
 
 export function useAreaSelection({
-  view, active, part, stroke, act, setNote, setLive, setTool, drawable, applyCells, requirePaint, colorSource
+  view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource
 }: {
   view: EditorView | null
   active: EditorLayer | null
   part: EditorRigPart | null
   stroke: { current: { samples: Point[]; start: Point } | null }
-  act: (action: EditorAction) => void
   setNote: (note: { text: string; refused: boolean }) => void
   setLive: (preview: { layerId: string; cells: CellEdit[] } | null) => void
   setTool: (tool: 'select') => void
-  drawable: () => EditorLayer | null
-  applyCells: (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string, dither?: true) => void
+  /** Saves cell edits as one edit where they go (the editor's `paintCells`). */
+  paintCells: (to: PaintTarget, cells: CellEdit[], how?: { reason?: string; dither?: true }) => void
   requirePaint: () => boolean
   colorSource: ColorSource
 }) {
@@ -50,18 +50,13 @@ export function useAreaSelection({
    */
   const region = (): { grid: Grid; apply: (edits: CellEdit[], dither?: true) => boolean } | null => {
     if (!view) return null
-    if (active?.kind !== 'rig-part') {
-      const layer = drawable()
-      return layer ? { grid: gridOf(view, layer), apply: (edits, dither) => (applyCells(layer, edits, undefined, dither ? '섞기' : undefined, dither), true) } : null
-    }
-    const refuse = (text: string): null => {
-      setNote({ text, refused: true })
+    const to = paintTarget(active, part)
+    if (to.kind === 'refused') {
+      setNote({ text: to.why, refused: true })
       return null
     }
-    if (active.lockedWhy) return refuse(active.lockedWhy)
-    if (!part) return refuse('고칠 부위를 먼저 고르세요')
-    const placed = part.placed
-    if (!placed) return refuse(`이 컷에 ${part.name}가 없습니다`)
+    if (to.kind === 'layer') return { grid: gridOf(view, to.layer), apply: (edits, dither) => (paintCells(to, edits, { reason: dither ? '섞기' : undefined, dither }), true) }
+    const { placed } = to
     // 리뷰 중간 1: the shape's own picture (not its painted cells, which a cut empties) is what the part may hold. An
     // action reaching past it is refused whole: dropping those cells would erase what moved out.
     const x0 = Math.max(0, placed.x)
@@ -69,14 +64,14 @@ export function useAreaSelection({
     const x1 = Math.min(view.width, placed.x + placed.width) - 1
     const y1 = Math.min(view.height, placed.y + placed.height) - 1
     return {
-      grid: { width: view.width, height: view.height, cells: part.cells },
+      grid: { width: view.width, height: view.height, cells: to.part.cells },
       apply: (edits, dither) => {
         const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
         if (off > 0) {
-          setNote({ text: `${part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
+          setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
           return false
         }
-        act({ type: 'rigPaint', shapeId: placed.shapeId, dither, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+        paintCells(to, edits, { dither })
         return true
       }
     }
@@ -161,11 +156,12 @@ export function useAreaSelection({
       if (result.edits.length === 0 || r.apply(result.edits)) setSelection(result.rect)
       return
     }
-    const layer = drawable()
-    if (!layer) return
-    const result = moveRect(gridOf(view, layer), { x: 0, y: 0, width: view.width, height: view.height }, dx, dy)
+    // With no area chosen an arrow moves the whole layer, never a part's shape (the rig layer refuses it).
+    const to = layerTarget(active)
+    if (to.kind === 'refused') return setNote({ text: to.why, refused: true })
+    const result = moveRect(gridOf(view, to.layer), { x: 0, y: 0, width: view.width, height: view.height }, dx, dy)
     if (!result.ok) return setNote({ text: result.reason, refused: true })
-    applyCells(layer, result.edits)
+    paintCells(to, result.edits)
   }
 
   const copy = (): boolean => {

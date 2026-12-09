@@ -40,6 +40,7 @@ import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import { useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
+import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
 import './editor.css'
 
 type Tool = DrawingTool | RigTool
@@ -438,41 +439,28 @@ export function Editor({
     }
   }, [act, frameId, issueCell, view, setPartId])
 
-  /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string, dither?: true): void => {
+  /**
+   * Saves the cells as one edit bundle where they go. A layer's cells go on the given cut and change on screen at once
+   * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
+   */
+  const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
     if (!view || cells.length === 0) return
-    const cut = frameId ?? view.frameId
+    if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
+    const { layer } = to
+    const cut = how.frameId ?? view.frameId
     if (cut === view.frameId) {
       const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
       setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
     }
-    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason, dither })
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason: how.reason, dither: how.dither })
   }
 
-  const drawable = (): EditorLayer | null => {
-    if (!active) {
-      setNote({ text: '그릴 레이어가 없습니다. 레이어를 하나 만들어 주세요', refused: true })
-      return null
-    }
-    if (active.lockedWhy) {
-      setNote({ text: active.lockedWhy, refused: true })
-      return null
-    }
-    if (active.kind === 'rig-part') {
-      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다', refused: true })
-      return null
-    }
-    return active
-  }
-
-  /** Pencil or eraser on the rig layer: the cells go to the chosen part's shape in this cut, in shape coordinates. */
-  const paintPart = (samples: Point[], paint: PaintColor): void => {
-    if (!view || !part) return setNote({ text: '고칠 부위를 먼저 고르세요', refused: true })
-    const placed = part.placed
-    if (!placed) return setNote({ text: `이 컷에 ${part.name}가 없습니다`, refused: true })
-    const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint, { dither: part.dither })
-    if (edits.length === 0) return
-    act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+  /** The chosen layer for a layer-wide edit, or null with the reason shown. */
+  const drawable = (): LayerTarget | null => {
+    const to = layerTarget(active)
+    if (to.kind === 'layer') return to
+    setNote({ text: to.why, refused: true })
+    return null
   }
 
   const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
@@ -490,18 +478,16 @@ export function Editor({
   const applyFinish = (edits: CellEdit[]): void => {
     setFinishOpen(false)
     if (!view || !active || finishBlocker) return
-    const placed = rigActive ? part?.placed : null
-    if (placed) {
-      act({ type: 'rigPaint', finish: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
-      return
-    }
-    applyCells(active, edits, view.frameId, `외곽선 그리기 · ${edits.length}칸`)
+    // finishBlocker has already refused a rig layer with no part placed in this cut.
+    const to = rigActive ? partTarget(part) : { kind: 'layer' as const, layer: active }
+    if (to.kind === 'refused') return
+    paintCells(to, edits, { frameId: view.frameId, reason: `외곽선 그리기 · ${edits.length}칸`, finish: true })
   }
 
   const {
     selection, deselect, shownSel, selecting, draggingArea, hasClip, setPasteAt, cancelAreaDrag,
     region, onSelectCell, moveBy, copy, cut, paste, clearArea, clearOutsideArea, flipArea, fillArea
-  } = useAreaSelection({ view, active, part, stroke, act, setNote, setLive, setTool, drawable, applyCells, requirePaint, colorSource })
+  } = useAreaSelection({ view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource })
 
   /** U4-4: with 색 바꾸기 chosen, the cells a click under the mouse would change, shown before the click. */
   const swapView = (() => {
@@ -726,22 +712,26 @@ export function Editor({
     if (!from) return void drawable()
     if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
     if (draw === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-    if (from.kind === 'rig-part') return frameId === view.frameId ? paintPart(samples, paint) : undefined
-    return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
+    if (from.kind !== 'rig-part') return paintCells({ kind: 'layer', layer: from }, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), { frameId })
+    // On the rig layer the cells go to the chosen part's shape in this cut.
+    if (frameId !== view.frameId) return
+    const to = partTarget(part)
+    if (to.kind === 'refused') return setNote({ text: to.why, refused: true })
+    paintCells(to, strokeEdits({ width: view.width, height: view.height, cells: to.part.cells }, samples, paint, { dither: to.part.dither }))
   }
 
   const recolorCell = (colorTool: 'fill' | 'swap'): CellHandler => (kind, cell) => {
     if (kind !== 'down') return
-    const layer = drawable()
-    if (!layer) return
+    const to = drawable()
+    if (!to) return
     if (!requirePaint()) return
-    const g = gridOf(view, layer)
-    if (colorTool === 'fill') return applyCells(layer, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
+    const g = gridOf(view, to.layer)
+    if (colorTool === 'fill') return paintCells(to, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
     const from = cellAt(g, cell.x, cell.y)
     if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
     const edits = replaceColor(g, from, colorSource, selection ?? undefined)
     if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
-    applyCells(layer, edits)
+    paintCells(to, edits)
   }
 
   const swapCell = recolorCell('swap')
