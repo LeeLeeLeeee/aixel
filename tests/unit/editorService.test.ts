@@ -171,6 +171,19 @@ describe('editor session', () => {
     expect(view.history[0]).toMatchObject({ who: '사람', reason: '밑바탕 · 그림 가져오기 받기' })
   })
 
+  it('shows AI 결과 for a received underlay whose run record is missing and keeps its saved name', async () => {
+    const { session, ai } = await setup()
+    const { document } = await ai.readDraft()
+    const image = blankImage(document.width, document.height)
+    const runId = '20261209125232-1234abcd'
+    const source = '칠한 곳만 다시 · 3번'
+    await takeUnderlay({
+      stage: ai, ctx: { blobs: ai.asset.blobs }, png: encodePng(image), draftHash: documentHash(document), source, runId
+    })
+    expect((await session.view()).layers[0].name).toBe('AI 결과')
+    expect((await ai.readDraft()).document.layers[0].name).toBe(`밑바탕 · ${source} · 실행 ${runId}`)
+  })
+
   it('keeps a received underlay on its cut through moving, deleting and undoing the cut', async () => {
     const { session, ai } = await setup()
     await session.act({ type: 'duplicateFrame', frameId: 'f1' })

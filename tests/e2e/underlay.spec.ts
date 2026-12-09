@@ -27,6 +27,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const image = blankImage(24, 16)
     for (let x = 4; x < 12; x++) setPixel(image, x, 8, DARK)
+    setPixel(image, 5, 8, RED)
     setPixel(image, 12, 8, RED)
     const input = join(temp, 'source.png')
     await writeFile(input, encodePng(image))
@@ -39,7 +40,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     const bin = join(temp, 'bin')
     const plan = join(temp, 'plan.json')
     await mkdir(bin)
-    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: RED, after: DARK }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
@@ -66,7 +67,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await expect(preview(2)).toBeVisible()
     await button(RED).click()
     await page.mouse.click(...await at(4, 8))
-    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, DARK])
+    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, RED])
     await button('사각형 선택').click()
     await page.mouse.move(...await at(5, 8))
     await page.mouse.down()
@@ -75,7 +76,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await button('AI에게 다시 요청').click()
     const dialog = page.getByRole('dialog', { name: 'AI에게 다시 요청' })
     await expect(dialog.getByLabel('범위').locator('option:checked')).toHaveText('고른 곳만')
-    await dialog.getByLabel('고칠 이유').fill('컷 2에서 고른 칸을 붉게')
+    await dialog.getByLabel('고칠 이유').fill('컷 2에서 고른 칸을 어둡게')
     await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
     await dialog.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(dialog).toHaveCount(0)
@@ -91,6 +92,19 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await expect(highlight).toBeVisible()
     const shots = process.env.AIXEL_E2E_SHOTS
     if (shots) await page.screenshot({ path: join(shots, 'reopened-cut2.png'), scale: 'css' })
+    const runs = await page.evaluate(({ root, assetId }) => {
+      const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+      return aixelRuns.assetRuns(root, assetId)
+    }, { root: lib.root, assetId })
+    const accepted = runs.find((run) => run.decision === 'accepted')
+    expect(accepted).toBeDefined()
+    await expect(button(`AI 결과 · 실행 ${accepted?.number}`)).toBeVisible()
+    const pixels = await page.locator('canvas.ed-layer').evaluate((canvas: HTMLCanvasElement) => {
+      const zoom = canvas.width / 24
+      const ctx = canvas.getContext('2d')
+      return [1, Math.floor(zoom / 2)].map((offset) => Array.from(ctx?.getImageData(5 * zoom + offset, 8 * zoom + offset, 1, 1).data ?? []))
+    })
+    expect(pixels).toEqual([[115, 241, 255, 255], [192, 96, 46, 255]])
 
     await button('앞 컷').click()
     await expect(preview(1)).toBeVisible()
@@ -108,12 +122,12 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
 
     await button('다음 컷').click()
     await expect(preview(2)).toBeVisible()
-    await button(DARK).click()
+    await button(RED).click()
     await page.keyboard.down('u')
     await page.mouse.click(...await at(5, 8))
     await page.keyboard.up('u')
-    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, RED])
-    expect(await bodyCells('f1')).toEqual([DARK, DARK])
+    await expect.poll(() => bodyCells(copy.frameId)).toEqual([RED, DARK])
+    expect(await bodyCells('f1')).toEqual([DARK, RED])
     expect((await touch.readDraft()).document.layers.find((layer) => layer.kind === 'reference')).toMatchObject({ frameId: copy.frameId })
   } finally {
     await app?.close()
@@ -213,7 +227,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await expect(removeReference).toBeEnabled()
     await expect(page.getByRole('button', { name: '밑바탕 깔기' })).toBeVisible()
     await page.getByRole('button', { name: '몸', exact: true }).click()
-    const eyes = page.locator('button.ed-eye[aria-label^="밑바탕"]')
+    const eyes = page.locator('button.ed-eye').and(page.getByRole('button', { name: /^(밑바탕 · |AI 결과 · 실행 )/ }))
     await expect(eyes).toHaveCount(2)
     for (let i = 0; i < 2; i++) {
       await eyes.nth(i).click()

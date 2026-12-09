@@ -1,5 +1,5 @@
 import type { RigMotionIssueCell } from '../../shared/motions'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   cellAt,
   clearOutside,
@@ -106,10 +106,8 @@ function firstEditable(view: EditorView): string | null {
 
 const CANVAS_TOP = 44
 
-function fitZoom(view: EditorView, box: HTMLElement | null): number {
-  if (!box) return 8
-  // The top band of the canvas area holds the cut chip and the notes over the picture (U4), so the picture fits below it.
-  const z = Math.floor(Math.min((box.clientWidth - 48) / view.width, (box.clientHeight - CANVAS_TOP - 48) / view.height))
+function fitZoom(width: number, height: number, box: HTMLElement, inset: number): number {
+  const z = Math.floor(Math.min((box.clientWidth - 48) / width, (box.clientHeight - CANVAS_TOP - inset - 48) / height))
   return Math.max(1, Math.min(32, z))
 }
 
@@ -188,7 +186,10 @@ export function Editor({
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
-  const [zoom, setZoom] = useState(0)
+  const [fittedZoom, setFittedZoom] = useState(0)
+  const [manualZoom, setManualZoom] = useState<number | null>(null)
+  const autoFit = manualZoom === null
+  const zoom = manualZoom ?? fittedZoom
   const [selection, setSelection] = useState<Rect | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
   /** M13a: the palette or tool window open by the mouse, at the pointer's screen place when it opened. */
@@ -249,13 +250,15 @@ export function Editor({
       accept(result)
       const opened = result.view
       if (!opened) return
+      setTool(opened.rig?.stage === 'joints' ? 'joint' : opened.rig?.stage === 'parts' ? 'part' : 'pencil')
       if (!localStorage.getItem(POP_INTRO_KEY)) {
         localStorage.setItem(POP_INTRO_KEY, '1')
         setPopIntro(true)
       }
       const underlay = opened.layers.findLast((layer) =>
         layer.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === opened.frameId)
-        && layer.name.startsWith('밑바탕 · ') && layer.name.includes(' · 실행 '))
+        && (layer.name === 'AI 결과' || layer.name.startsWith('AI 결과 · 실행 ')
+          || (layer.name.startsWith('밑바탕 · ') && layer.name.includes(' · 실행 '))))
       if (!underlay || seenUnderlays.has(underlay.id)) return
       seenUnderlays.add(underlay.id)
       setHighlightedUnderlay({ layerId: underlay.id, frameId: opened.frameId })
@@ -270,22 +273,32 @@ export function Editor({
     }
   }, [target, accept])
 
-  useEffect(() => {
-    const node = drawerRef.current
-    if (!node) return
-    const watch = new ResizeObserver(() => setDrawerH(node.offsetHeight))
-    watch.observe(node)
+  const width = view?.width
+  const height = view?.height
+  useLayoutEffect(() => {
+    const area = stageRef.current
+    const panel = drawerRef.current
+    if (!area || !panel || !width || !height) return
+    const update = (): void => {
+      const inset = drawer ? panel.offsetHeight : 0
+      setDrawerH(inset)
+      if (autoFit) setFittedZoom(fitZoom(width, height, area, inset))
+    }
+    update()
+    if (!drawer && !autoFit) return
+    const watch = new ResizeObserver(update)
+    if (drawer) watch.observe(panel)
+    if (autoFit) watch.observe(area)
     return () => watch.disconnect()
-  }, [view !== null])
-  // First open: zoom to fit, pick the front-most layer that can be drawn and the first palette colour.
+  }, [width, height, drawer, autoFit])
+  // Pick the front-most layer that can be drawn and the first palette colour.
   useEffect(() => {
     if (!view) return
-    if (zoom === 0) setZoom(fitZoom(view, stageRef.current))
     // On the rig screen the rig layer comes first; plain and fx layers of the same picture may be chosen after.
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
     if (view.rig && !view.rig.parts.some((p) => p.id === partId)) setPartId(view.rig.parts[0]?.id ?? null)
     if (color === null) setColor(view.palette[0] ?? null)
-  }, [view, zoom, activeId, color, partId])
+  }, [view, activeId, color, partId])
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
     if (!view) return
@@ -863,7 +876,7 @@ export function Editor({
     const close = Math.max(1, Math.floor(Math.min(room.w / width, room.h / height)))
     // Larger up to 24 times, but never so large that the area no longer fits: a cell at the picture's edge would stay
     // off screen.
-    setZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
+    setManualZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
     setSpot({ checkId: id, area, key: Date.now() })
   }
   const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
@@ -1038,10 +1051,10 @@ export function Editor({
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
     { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
-  const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
-    { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
-    { label: '격자', on: grid, w: 60, set: () => setGrid(!grid) },
-    { label: '전후 비교', on: compare, w: 120, set: () => setCompare(!compare), disabledWhy: view.compare ? undefined : '확정한 판이 없어 견줄 것이 없습니다' }
+  const toggles = [
+    { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
+    { label: '격자', on: grid, set: () => setGrid(!grid) },
+    { label: '전후 비교', on: compare, set: () => setCompare(!compare), disabledWhy: view.compare ? undefined : '확정한 판이 없어 견줄 것이 없습니다' }
   ]
 
   const fxTarget = fxPart ? `${fxPart.name} 모양` : `${fxLayer?.name ?? ''} 레이어`
@@ -1070,6 +1083,7 @@ export function Editor({
       onClose={() => setFinishOpen(false)}
     />
   ) : null
+  const selectedTool = fxPanel ? null : tool
   const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })) } : null
   const cutAt = cutIndexOf(view)
   const drawerButton = (id: Exclude<Drawer, null>, title: string, text: string): React.JSX.Element => (
@@ -1120,11 +1134,11 @@ export function Editor({
             <button
               key={t.id}
               type="button"
-              aria-pressed={tool === t.id}
+              aria-pressed={selectedTool === t.id}
               className="ed-tool"
               aria-label={t.label}
               aria-keyshortcuts={t.key ? t.key.toUpperCase() : undefined}
-              style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
+              style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
               onClick={() => selectTool(t.id)}
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
@@ -1134,7 +1148,7 @@ export function Editor({
               {t.key ? <span aria-hidden="true" className="ed-tool-key">{t.key.toUpperCase()}</span> : null}
             </button>
           ))}
-          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={underlayToggle} onClick={() => {
+          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={!fxPanel && underlayToggle} onClick={() => {
             if (!underlayToggle && !underlaySource) return setNote({ text: missingUnderlay, refused: true })
             setUnderlayToggle(!underlayToggle)
           }}>
@@ -1149,9 +1163,9 @@ export function Editor({
                 <button
                   key={t.id}
                   type="button"
-                  aria-pressed={tool === t.id}
+                  aria-pressed={selectedTool === t.id}
                   className="ed-tool"
-                  style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
+                  style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
                   onClick={() => setTool(t.id)}
                 >
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
@@ -1188,28 +1202,32 @@ export function Editor({
             {toggles.map((o) => (
               <ToggleButton key={o.label} {...o} />
             ))}
-            <div aria-hidden="true" className="ed-divider" />
-            {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} w={108} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
-            <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
-            <ToggleButton label="밑바탕 보기" on={showUnderlay} w={106} set={() => setUnderlayView(!underlayView)}
+            <ToggleButton label="밑바탕 보기" shortLabel="밑바탕" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
               disabledWhy={!underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다' : compare ? '전후 비교를 끈 뒤 볼 수 있습니다' : undefined} offWord="끔" />
-            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} on={pointView && !rigHiddenWhy} w={96} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
+            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} shortLabel={rig.stage === 'joints' ? '관절' : '붙는 점'} on={pointView && !rigHiddenWhy} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
                 label="앞 컷 겹쳐 보기"
+                shortLabel="앞 컷 겹치기"
                 on={onion && onionCells !== null}
-                w={136}
                 set={() => setOnion(!onion)}
                 disabledWhy={onionCells === null ? '첫 컷이라 앞 컷이 없습니다' : undefined}
                 offWord="없음"
               />
             ) : null}
+            <details className="ed-view-more">
+              <summary className="ed-toggle">더 보기</summary>
+              <div className="ed-view-more-panel">
+                <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setHiddenView(!hiddenView)} />
+                {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
+              </div>
+            </details>
             <div className="ed-zoom">
-              <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom - 1))}>
+              <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
                 −
               </button>
               <span>{zoom}배</span>
-              <button type="button" aria-label="크게 보기" disabled={zoom >= 48} onClick={() => setZoom(Math.min(48, zoom + 1))}>
+              <button type="button" aria-label="크게 보기" disabled={zoom >= 48} onClick={() => setManualZoom(Math.min(48, zoom + 1))}>
                 +
               </button>
             </div>
@@ -1248,7 +1266,7 @@ export function Editor({
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}
                 onCell={onCell}
-                onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
+                onWheelZoom={(d) => setManualZoom((current) => Math.max(1, Math.min(48, (current ?? zoom) + d)))}
                 onHover={(cell) => {
                   hover.current = cell
                   if (tool === 'swap') setSwapAt((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
@@ -1327,8 +1345,8 @@ export function Editor({
                     stage={touch}
                     selected={checkId}
                     onShow={showCell}
-                    onOff={(key) => void turnCheckRow(key, false)}
-                    offBusy={checkBusy}
+                    onCheckSetting={(key, on) => void turnCheckRow(key, on)}
+                    checkBusy={checkBusy}
                     onSelect={(id) => {
                       const next = checkId === id ? null : id
                       setCheckId(next)
@@ -1482,19 +1500,21 @@ export function Editor({
   )
 }
 
-export function ToggleButton(o: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string; offWord?: string }): React.JSX.Element {
+export function ToggleButton(o: { label: string; shortLabel?: string; on: boolean; w?: number; set: () => void; disabledWhy?: string; offWord?: string }): React.JSX.Element {
   const disabled = o.disabledWhy !== undefined
+  const status = disabled ? (o.offWord ?? '판 없음') : o.on ? '켬' : '끔'
   return (
     <button
       type="button"
       aria-pressed={o.on}
+      aria-label={o.shortLabel ? `${o.label} ${status}` : undefined}
       disabled={disabled}
       title={o.disabledWhy}
       className="ed-toggle"
       style={{ width: o.w, background: o.on ? '#404040' : 'transparent', color: o.on ? '#ffffff' : disabled ? '#8f8f8f' : '#a3a3a3' }}
       onClick={o.set}
     >
-      {o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{disabled ? (o.offWord ?? '판 없음') : o.on ? '켬' : '끔'}</span>
+      {o.shortLabel ?? o.label} <span style={{ color: o.on ? '#ffffff' : '#8f8f8f' }}>{status}</span>
     </button>
   )
 }

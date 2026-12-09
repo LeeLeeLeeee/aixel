@@ -1,8 +1,9 @@
 import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, extname } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
 import type { EditChange, Author } from '../core/edits'
+import { readJson } from '../core/fsx'
 import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
@@ -25,6 +26,7 @@ import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
+import type { RunView } from '../shared/runs'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -53,6 +55,15 @@ function whoLabel(author: Author): string {
   if (author === 'human') return '사람'
   if (author.startsWith('run:')) return `실행 ${author.slice(4, 12)}`
   return `도구 · ${author.slice(5)}`
+}
+
+async function layerDisplayName(assetDir: string, layer: Layer): Promise<string> {
+  if (layer.kind !== 'reference' || layer.source !== 'user') return layer.name
+  const runId = /^밑바탕 · .+ · 실행 ([0-9]{14}-[a-f0-9]{8})$/.exec(layer.name)?.[1]
+  if (!runId) return layer.name
+  const record = await readJson(join(assetDir, 'runs', runId, 'run.json')).catch(() => null) as { view?: Pick<RunView, 'number'> } | null
+  const number = record?.view?.number
+  return typeof number === 'number' && Number.isSafeInteger(number) && number > 0 ? `AI 결과 · 실행 ${number}` : 'AI 결과'
 }
 
 function lockedWhy(layer: Layer, rigOn: boolean): string | null {
@@ -185,7 +196,7 @@ export class EditorSession {
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
       layers.push({
-        id: layer.id, name: layer.name, kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
+        id: layer.id, name: await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
         lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
         ...(layer.kind === 'reference' && layer.frameId !== undefined && { referenceFrameId: layer.frameId }),
         dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined
