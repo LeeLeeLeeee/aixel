@@ -12,6 +12,7 @@ import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pi
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
@@ -228,7 +229,7 @@ export class EditorSession {
       const ordered = rigDrawOrder(ids, placed)
       // A motion cut built with its plan's own depth order is unchanged while it still follows that order.
       const planOrder = planOrders[cut] ?? {}
-      const expected = Object.keys(planOrder).length > 0 ? rigDrawOrder(ids, plannedPlacements(ids, placed, planOrder)).map((p) => p.partId) : present
+      const expected = Object.keys(planOrder).length > 0 ? rigDrawOrder(ids, plannedPlacements(rigLayer ? rigSlotIds(rigLayer) : ids, placed, planOrder)).map((p) => p.partId) : present
       const rigOrderChanged = ordered.some((p, i) => p.partId !== expected[i])
       frames.push({ id: frame.id, durationMs: frame.durationMs, tags: tagsOf(doc, frame.id), cells, rigOrderChanged })
     }

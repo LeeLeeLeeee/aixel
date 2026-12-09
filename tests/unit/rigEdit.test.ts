@@ -59,7 +59,7 @@ const PARTS = {
 }
 
 /** An asset whose `stageId` draft holds only the rig layer; `partRig` goes into meta.json when given. */
-async function rigAsset(stageId: string, partRig: string | null) {
+async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()) {
   const lib = await tempLibrary()
   const png = await writeSamplePng(await tempDir())
   const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED, LIGHT] })
@@ -68,7 +68,7 @@ async function rigAsset(stageId: string, partRig: string | null) {
     await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), partRig }))
   }
   const asset = await openAsset(lib, assetId)
-  const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+  const { layer } = await readRigFolder({ rig, parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
   const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: 6, height: 6, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
   const stage = new StageStore<PixelDocument>(asset, stageId)
   await stage.createDraft(doc, 'tool:test')
@@ -425,10 +425,11 @@ describe('05 joints moved by hand (흠 17)', () => {
 
 describe('M21 W3 cut order reset follows the motion plan', () => {
   /** A motion-walk draft whose one cut was built with the arm behind the body, as its plan pose says. */
-  async function plannedMotion(planOrder: Record<string, number>, reconstructed: boolean) {
-    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+  async function plannedMotion(planOrder: Record<string, number>, reconstructed: boolean, rig = rigJson()) {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped', rig)
     const layer = await rigLayer(stage)
-    const ids = layer.parts.map((p) => p.id)
+    // The build counts every rig.json slot, a hidden one (no picture yet) too.
+    const ids = rig.slots.map((slot) => slot.name)
     // What the rig build writes: rank in the plan order minus the 06 position (python/rig_ops.py).
     const ranked = [...ids].sort((a, b) => (planOrder[a] ?? 0) - (planOrder[b] ?? 0) || ids.indexOf(a) - ids.indexOf(b))
     const built = reconstructed ? layer.frames.f1 : layer.frames.f1.map((p) => ({ ...p, z: ranked.indexOf(p.partId) - ids.indexOf(p.partId) }))
@@ -457,6 +458,28 @@ describe('M21 W3 cut order reset follows the motion plan', () => {
     const { stage, session, order, changed, built, pose } = await plannedMotion({ arm_near_up: 0, torso: 1 }, false)
     await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'arm_near_up', to: 1, scope: 'frame' })
     expect(await order()).toEqual(['torso', 'arm_near_up'])
+    expect(await changed()).toBe(true)
+    await session.act({ type: 'rigResetOrder', frameId: 'f1' })
+    expect(await order()).toEqual(['arm_near_up', 'torso'])
+    expect(await changed()).toBe(false)
+    const layer = await rigLayer(stage)
+    expect(layer.frames.f1).toEqual(built)
+    expect(layer.poses?.f1).toEqual(pose)
+  })
+
+  it('counts a hidden slot between the parts the way the build does (리뷰 중간 1)', async () => {
+    // Slots [body, hidden, arm], every plan order -1: the build gives the arm z -1, so the arm draws behind the body.
+    const base = rigJson()
+    const rig: RigFolderJson = {
+      ...base,
+      bones: [...base.bones, { name: 'tail', parent: 'root', pivot: [2, 4], radius: 1, part: 'tail' }],
+      slots: [base.slots[0], { name: 'tail', bone: 'tail', part: null, bones: ['tail'] }, base.slots[1]]
+    }
+    const { stage, session, order, changed, built, pose } = await plannedMotion({ torso: -1, arm_near_up: -1 }, false, rig)
+    expect(built.map((p) => [p.partId, p.z])).toEqual([['torso', 0], ['arm_near_up', -1]])
+    expect(await order()).toEqual(['arm_near_up', 'torso'])
+    expect(await changed()).toBe(false)
+    await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'arm_near_up', to: 1, scope: 'frame' })
     expect(await changed()).toBe(true)
     await session.act({ type: 'rigResetOrder', frameId: 'f1' })
     expect(await order()).toEqual(['arm_near_up', 'torso'])

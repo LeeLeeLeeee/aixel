@@ -16,7 +16,7 @@ import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPla
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
 import { solveSkeleton, solvedCell } from './rigSolve'
-import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
+import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, rigSlotIds, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
 const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b)
@@ -297,11 +297,12 @@ export function reorderParts(doc: PixelDocument, layerId: string, frameId: strin
 
 /**
  * A cut's placements with the z the rig build gives for an ordinary plan's absolute `order`
- * (python/rig_ops.py: rank by order then 06 position, minus the 06 position).
+ * (python/rig_ops.py: rank by order then slot position, minus the slot position; `slotIds` from `rigSlotIds`, so a
+ * hidden slot counts as it does there).
  */
-export function plannedPlacements<P extends { partId: string; z: number }>(partIds: string[], placements: P[], order: Record<string, number>): P[] {
-  const ranked = [...partIds].sort((a, b) => (order[a] ?? 0) - (order[b] ?? 0) || partIds.indexOf(a) - partIds.indexOf(b))
-  return placements.map((p) => ({ ...p, z: ranked.indexOf(p.partId) - partIds.indexOf(p.partId) }))
+export function plannedPlacements<P extends { partId: string; z: number }>(slotIds: string[], placements: P[], order: Record<string, number>): P[] {
+  const ranked = [...slotIds].sort((a, b) => (order[a] ?? 0) - (order[b] ?? 0) || slotIds.indexOf(a) - slotIds.indexOf(b))
+  return placements.map((p) => ({ ...p, z: ranked.indexOf(p.partId) - slotIds.indexOf(p.partId) }))
 }
 
 /**
@@ -313,7 +314,7 @@ export function resetFrameOrder(doc: PixelDocument, layerId: string, frameId: st
   if (!doc.frames.some((f) => f.id === frameId)) throw new Error(`없는 컷: ${frameId}`)
   const planned = !reconstructed && Object.keys(planOrder).length > 0
   const placements = layer.frames[frameId] ?? []
-  const frames = { ...layer.frames, [frameId]: planned ? plannedPlacements(layer.parts.map((p) => p.id), placements, planOrder) : placements.map((p) => ({ ...p, z: 0 })) }
+  const frames = { ...layer.frames, [frameId]: planned ? plannedPlacements(rigSlotIds(layer), placements, planOrder) : placements.map((p) => ({ ...p, z: 0 })) }
   // Ordinary plans use order as absolute priorities, not offsets. Preserve the current
   // default part order even when it differs from the original rig's layer numbers.
   const order = planned ? { ...planOrder } : reconstructed ? {} : Object.fromEntries(layer.parts.map((p, i) => [p.id, i]))

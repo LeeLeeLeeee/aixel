@@ -350,6 +350,11 @@ export async function writeRigFolder(
   return { rig, parts }
 }
 
+/** The `rig.json` slot names in order, hidden slots included: the ranks the rig build counts a plan's depth order in. */
+export function rigSlotIds(layer: RigPartLayer): string[] {
+  return folderSlots(layer, new Set()).map((slot) => slot.name)
+}
+
 /**
  * `rig.json` slots: the parts in their order, with the 05 slots that have no part yet (hidden) kept after the slot
  * they followed in 05.
