@@ -162,11 +162,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     finally { setBusy(null) }
   }
 
-  const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+  // M12d 이어서: a body with no 동작 틀 (게) gets its motions from the library's default motions; say where.
+  const none = '고를 동작이 없습니다. 라이브러리 「몸, 자세, 동작」에서 이 몸 틀의 기본 동작을 골라 「기본 동작에서 시작」을 누르고 판을 확정하면 여기에 나옵니다.'
+  const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
       : job?.running ? '이 동작을 짓는 중입니다.'
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
-  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? '고를 동작이 없습니다.'
+  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 ${direction?.dir ? '08' : '06'} 부위를 확정하면 지어 볼 수 있습니다.` : null)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
