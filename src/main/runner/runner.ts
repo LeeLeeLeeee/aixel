@@ -1101,7 +1101,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
       runId,
-      canTakeUnderlay: view.decision === 'waiting' && !!mineDraft?.document.layers.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') && canTakeUnderlay(l.record),
+      canTakeUnderlay: view.decision === 'waiting' && canTakeUnderlay(l.record) &&
+        (mineDraft?.document.layers?.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') ?? false),
       aiHash: '',
       draftHash: mineDraft ? documentHash(mineDraft.document) : '',
       aiCells: [],

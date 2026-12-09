@@ -57,6 +57,7 @@ test('renders real GLBs in the app, replacing only a selected motion cut', async
           if (ended?.state !== 'done') throw new Error(JSON.stringify(ended?.failure ?? ended))
           const reply = await page.evaluate((runId) => (globalThis as unknown as { aixelRuns: AixelRunsApi }).aixelRuns.runResult(runId), runId)
           if (!reply.ok || !reply.result) throw new Error(reply.ok ? 'no render result' : reply.error)
+          expect(reply.result.canTakeUnderlay).toBe(false)
           const { aiHash, draftHash } = reply.result
           const answer = await page.evaluate((request) => (globalThis as unknown as { aixelRuns: AixelRunsApi }).aixelRuns.acceptRun(request), { runId, aiHash, draftHash, picks: [] })
           if (!answer.ok) throw new Error(answer.error)
