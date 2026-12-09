@@ -255,6 +255,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const finish = { kind: 'effect', anchor: { x: 8, y: 8 }, loop: true } as const
     document.finish = finish
     const bundle = await kindExporter(asset)!(asset, { ...version, document })
+    expect(bundle.assetJson.palette).toEqual({ file: null, colors: [DARK, RED] })
     const exportedSheet = decodePng(bundle.files.find(({ path }) => path === 'sheet.png')!.bytes)
     expect([exportedSheet.width, exportedSheet.height]).toEqual([48, 16])
     expect(pixelAt(exportedSheet, 4, 8)).toBe(DARK)
