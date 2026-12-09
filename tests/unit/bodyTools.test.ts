@@ -5,14 +5,15 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, partsBodyStatus, startBodyPlan } from '../../src/core/bodyPlanLibrary'
-import { usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
+import { copyPlanForCharacter, planView, usePlanForCharacter } from '../../src/core/bodyPlanCharacter'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { confirmStage, openStage } from '../../src/core/stages'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { documentHash } from '../../src/core/stage'
 import { assetBodyPlan } from '../../src/shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { importPicture } from '../../src/core/importPicture'
-import type { Library } from '../../src/core/library'
+import { openLibrary, type Library } from '../../src/core/library'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderPart } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
@@ -170,6 +171,58 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     expect((await partsBodyStatus(await openAsset(lib, assetId))).why).toBe('06 부위를 확정하면 만들 수 있습니다')
     await expect(prepareStageRun({ target: { root: lib.root, assetId, stageId: PARTS }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
       .rejects.toThrow('06 부위를 확정하면 만들 수 있습니다')
+  })
+})
+
+describe('M13e 몸 틀 버튼: 06 카드와 모형 편집기 중 하나는 켜짐', () => {
+  const COPY_OFF = '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
+
+  /** The mouse with a confirmed 모형 on 네발; with `pinned`, 05 and 06 again with 05 jointed from that 모형. */
+  async function withModel(lib: Library, pinned: boolean): Promise<string> {
+    const assetId = await mouse(lib)
+    const meta = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), mannequin: true }))
+    const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
+    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    if (!pinned) return assetId
+    const asset = await openAsset(lib, assetId)
+    const model = (await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion())!
+    const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
+    // 05 v2 pins 04 and the 모형 as a run from the 모형 does; 06 v2 is cut by it.
+    const five = await new StageStore<PixelDocument>(asset, JOINTS).commitVersion('human', [versionRef(asset, touch), versionRef(asset, model)])
+    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human', [versionRef(asset, five)])
+    return assetId
+  }
+  const fitNow = async (lib: Library, assetId: string) =>
+    mannequinLayer((await new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
+
+  it('관절을 손으로 놓은 네발: 06 카드가 켜지고 모형 편집기는 06 카드를 가리킴', async () => {
+    const lib = await tempLibrary()
+    const assetId = await withModel(lib, false)
+    const asset = await openAsset(lib, assetId)
+    expect((await partsBodyStatus(asset)).why).toBeNull()
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBe(COPY_OFF)
+  })
+
+  it('관절을 모형에서 채운 네발: 06 카드는 모형 편집기를 가리키고, 「이 캐릭터용 몸 틀 만들기」가 켜져 캐릭터가 그 몸 틀을 씀', async () => {
+    // The window opens the library before the editor's buttons run; its plans are the ones read.
+    const lib = await openLibrary((await tempLibrary()).root)
+    const assetId = await withModel(lib, true)
+    let asset = await openAsset(lib, assetId)
+    expect((await partsBodyStatus(asset)).why).toBe('이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요')
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBeNull()
+
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const id = await copyPlanForCharacter(model, documentHash((await model.readDraft()).document))
+    expect([(await fitNow(lib, assetId)).template, (await fitNow(lib, assetId)).templateVersion]).toEqual([id, 1])
+    const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
+    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    asset = await openAsset(lib, assetId)
+    expect(asset.meta.bodyPlan).toEqual({ id, version: 1 })
+    expect(assetBodyPlan(asset.meta)).toEqual({ template: id, templateVersion: 1 })
+    // Its own plan now: 「몸 틀 열기」 shows next to the button (copyWhy null) and the library editor opens it.
+    expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBeNull()
+    expect((await openBodyPlan(lib, id)).version).toBe(1)
   })
 })
 
