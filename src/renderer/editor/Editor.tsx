@@ -360,18 +360,25 @@ export function Editor({
   }
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
-  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string): void => {
+  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string): void => {
     if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
     const r = region()
     if (!r) return
     const edits = make(r.grid, selection)
     if (edits.length === 0) return setNote({ text: empty, refused: false })
+    setNote({ text: done(edits.length), refused: false })
     r.apply(edits)
   }
 
+  const clearArea = (): void => onArea(clearRect, '영역에 지울 칸이 없습니다', (n) => `영역의 ${n}칸을 지웠습니다`)
+  const clearOutsideArea = (): void => onArea(clearOutside, '영역 밖에 지울 칸이 없습니다', (n) => `영역 밖 ${n}칸을 지웠습니다`)
+  const flipArea = (axis: 'x' | 'y'): void => {
+    const way = axis === 'x' ? '좌우' : '위아래'
+    onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 칸이 없습니다`, (n) => `영역을 ${way}로 뒤집었습니다 · ${n}칸 바뀜`)
+  }
   const fillArea = (): void => {
     if (!paintColor) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다')
+    onArea((g, rect) => fillRect(g, rect, paintColor), '영역이 이미 모두 그 색입니다', (n) => `영역의 ${n}칸을 ${paintColor}로 채웠습니다`)
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
@@ -513,7 +520,9 @@ export function Editor({
     const result = moveRect(r.grid, areaDrag.from, dx, dy)
     if (!result.ok) return setNote({ text: result.reason, refused: true })
     setSelection(moved)
-    if (result.edits.length > 0) r.apply(result.edits)
+    if (result.edits.length === 0) return
+    setNote({ text: `영역을 (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})칸 옮겼습니다`, refused: false })
+    r.apply(result.edits)
   }
 
   const moveBy = (dx: number, dy: number): void => {
@@ -620,8 +629,8 @@ export function Editor({
         return cut()
       }
       if (mod) return
-      if (shiftArea && key === 'h') return onArea((g, rect) => flipRect(g, rect, 'x'), '좌우가 같아 바뀔 칸이 없습니다')
-      if (shiftArea && key === 'v') return onArea((g, rect) => flipRect(g, rect, 'y'), '위아래가 같아 바뀔 칸이 없습니다')
+      if (shiftArea && key === 'h') return flipArea('x')
+      if (shiftArea && key === 'v') return flipArea('y')
       if (shiftArea && key === 'f') return fillArea()
       const arrow = ARROWS[key]
       if (arrow) {
@@ -636,8 +645,7 @@ export function Editor({
         return act({ type: 'selectFrame', frameId: next.id })
       }
       if ((key === 'delete' || key === 'backspace') && selection && view) {
-        if (e.shiftKey) return onArea(clearOutside, '영역 밖에 지울 칸이 없습니다')
-        return onArea(clearRect, '영역에 지울 칸이 없습니다')
+        return e.shiftKey ? clearOutsideArea() : clearArea()
       }
       const t = TOOLS.find((x) => x.key === key)
       if (t) setTool(t.id)
@@ -698,10 +706,10 @@ export function Editor({
     { id: 'copy', label: '복사', keys: '⌘C', why: null, run: () => void copy() },
     { id: 'cut', label: '잘라내기', keys: '⌘X', why: null, run: cut },
     { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: clip ? null : '복사한 것이 없습니다', run: () => paste(true) },
-    { id: 'clear', label: '지우기', keys: 'Delete', why: null, run: () => onArea(clearRect, '영역에 지울 칸이 없습니다') },
-    { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: () => onArea(clearOutside, '영역 밖에 지울 칸이 없습니다') },
-    { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => onArea((g, rect) => flipRect(g, rect, 'x'), '좌우가 같아 바뀔 칸이 없습니다') },
-    { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => onArea((g, rect) => flipRect(g, rect, 'y'), '위아래가 같아 바뀔 칸이 없습니다') },
+    { id: 'clear', label: '지우기', keys: 'Delete', why: null, run: clearArea },
+    { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
+    { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
+    { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea }
   ]
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
