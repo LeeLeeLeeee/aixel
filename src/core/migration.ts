@@ -21,10 +21,8 @@ import { libraryPaths, openLibrary, type Library } from './library'
 import { BASE_PICTURE } from './methods/pixel'
 import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
-import {
-  buildGameCharacter, compareCharacterBundle, countDifferentCells, findRegisteredDir, LOCK_FILE, MigrationDeferred as Deferred,
-  MissingMigrationProfile, readGameCharacter, type GameCharacterRead, type GameCharacterSource, type MigrationDifference
-} from './migrate'
+import { buildGameCharacter, compareCharacterBundle, findRegisteredDir, readGameCharacter, type GameCharacterRead, type GameCharacterSource } from './migrate'
+import { countDifferentCells, LOCK_FILE, MigrationDeferred as Deferred, MissingMigrationProfile, type MigrationDifference } from './migrateShared'
 import { buildGameKind, compareKindBundle, findLinked, isMigratedKind, readGameKind, type KindFinding, type KindLinks, type KindRead } from './migrateKinds'
 import { buildPartrig, comparePartrig, partrigFiles, type PartrigSource } from './migratePartrig'
 import { readHold, writeHold } from './migrationHold'

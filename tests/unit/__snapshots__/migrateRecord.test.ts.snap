@@ -1,0 +1,587 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`M22 R7 이전 결과 기록 > 게임 컷이 손질본과 한 칸 다르면 아무것도 쓰지 않고 보류합니다 > deferred 1`] = `
+{
+  "differences": [
+    {
+      "against": "assets/characters/hero/walk.aseprite",
+      "frame": 2,
+      "motion": "walk",
+      "text": "1칸이 다릅니다",
+    },
+  ],
+  "message": "옮긴 결과가 게임의 마지막 손수정본과 달라 이전을 미뤘습니다(차이 1곳). 게임 사본과 라이브러리는 바꾸지 않았습니다.
+- walk 2번째 컷 · assets/characters/hero/walk.aseprite: 1칸이 다릅니다",
+  "notes": [
+    "기준그림: 손수정 Aseprite 파일이 없어 게임 PNG와만 비교했습니다",
+    "게임에 표시하는 이름은 「나그네」입니다. 제작 이름은 「hero」으로 옮겼습니다",
+  ],
+}
+`;
+
+exports[`M22 R7 이전 결과 기록 > 게임 컷이 손질본과 한 칸 다르면 아무것도 쓰지 않고 보류합니다 > library untouched 1`] = `
+{
+  "library.json": {
+    "createdAt": "<time>",
+    "libraryId": "<id>",
+    "name": "시험",
+    "schemaVersion": 1,
+  },
+  "profiles/heroes.json": {
+    "camera": "side",
+    "characters": [],
+    "gameId": "heroes",
+    "items": [],
+    "palette": null,
+    "referenceHeight": null,
+    "schemaVersion": 1,
+    "style": null,
+    "tileSize": null,
+    "version": 1,
+    "view": "side",
+  },
+}
+`;
+
+exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라이브러리 파일과 게임의 잠금 파일 > game character folder 1`] = `
+{
+  "06-parts/rig.json": {
+    "body": "biped",
+    "slots": [
+      {
+        "name": "hand_near",
+        "part": "sword_blade",
+      },
+      {
+        "name": "torso",
+        "part": "torso",
+      },
+    ],
+  },
+  "asset.json": {
+    "directions": {
+      "base": "e",
+      "drawn": [
+        "e",
+      ],
+      "flip": {
+        "w": "e",
+      },
+      "set": "top-down",
+    },
+    "displayName": "나그네",
+    "kind": "character",
+    "motions": {
+      "walk": {
+        "durations": [
+          100,
+          100,
+        ],
+        "frameCount": 2,
+        "frameHeight": 2,
+        "frameWidth": 3,
+        "keyPoses": {
+          "columns": 2,
+          "file": "references/walk.png",
+          "frames": [
+            1,
+            2,
+          ],
+        },
+        "loop": true,
+      },
+      "기준그림": {
+        "frameCount": 1,
+        "frameHeight": 2,
+        "frameWidth": 3,
+      },
+    },
+    "role": "enemy",
+    "version": 1,
+  },
+  "references/walk.png": "1a1b35a0ba91b890",
+  "walk.aseprite": "c4536cfb7a51aed5",
+  "walk.png": "938def2c428fc4ed",
+  "기준그림.png": "9bc15ed3404a051a",
+}
+`;
+
+exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라이브러리 파일과 게임의 잠금 파일 > game make folder with the lock file 1`] = `
+{
+  "aixel-managed.json": {
+    "assetId": "<id>",
+    "bundleFiles": {
+      "asset.json": "cfb76c1bd2879561c2b3e71f8e9c8430baed882284201084476951475f60b623",
+      "references/walk.png": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
+      "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+    },
+    "exportVersion": 1,
+    "gameFiles": {
+      "06-parts/rig.json": "bfd1b8ddfea7ccbb8b59bdf1332e75db3f7876cbd1aa833acd041064e54b4c0e",
+      "asset.json": "20bfc39336236b99db4ff1e4de6904a254f70cb9b9e1cc49f9b55d12991fcf6d",
+      "references/walk.png": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      "walk.aseprite": "c4536cfb7a51aed53140a866f1fc2d9a2bdc6d981570a2098dfe854d58f766bb",
+      "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
+      "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+    },
+    "libraryId": "<id>",
+    "managedBy": "aixel",
+    "migratedAt": "<time>",
+    "motions": {
+      "walk": "<id>",
+      "기준그림": "<id>",
+    },
+    "name": "hero",
+    "registeredDir": "assets/characters/hero",
+    "version": 1,
+  },
+  "registered.json": {
+    "asset": "hero",
+    "dir": "assets/characters/hero",
+    "files": {},
+    "version": 1,
+  },
+}
+`;
+
+exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라이브러리 파일과 게임의 잠금 파일 > library 1`] = `
+{
+  "assets/<id>/blobs/1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc.png": "1a1b35a0ba91b890",
+  "assets/<id>/blobs/9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb.png": "9bc15ed3404a051a",
+  "assets/<id>/blobs/e81cd10e04d220b39123a64ab91296d649735f36d6a1d999199466c037bf6935.png": "e81cd10e04d220b3",
+  "assets/<id>/character-request.json": {
+    "defaults": {
+      "camera": "side",
+      "canvas": {
+        "height": 64,
+        "width": 64,
+      },
+      "characterHeight": 48,
+      "gameId": "heroes",
+      "maxColors": 32,
+      "palette": null,
+      "source": "profile",
+      "view": "side",
+    },
+    "keepColors": [],
+    "profile": {
+      "camera": "side",
+      "characters": [],
+      "gameId": "heroes",
+      "items": [],
+      "palette": null,
+      "referenceHeight": null,
+      "schemaVersion": 1,
+      "style": null,
+      "tileSize": null,
+      "version": 1,
+      "view": "side",
+    },
+    "references": [],
+    "request": "hero",
+  },
+  "assets/<id>/meta.json": {
+    "assetFields": {
+      "directions": {
+        "base": "e",
+        "drawn": [
+          "e",
+        ],
+        "flip": {
+          "w": "e",
+        },
+        "set": "top-down",
+      },
+    },
+    "assetId": "<id>",
+    "carriedFiles": {
+      "references/walk.png": {
+        "ext": "png",
+        "hash": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      },
+    },
+    "createdAt": "<time>",
+    "kind": "character",
+    "lastExportVersion": 1,
+    "method": "pixel",
+    "motionFields": {
+      "walk": {
+        "keyPoses": {
+          "columns": 2,
+          "file": "references/walk.png",
+          "frames": [
+            1,
+            2,
+          ],
+        },
+      },
+    },
+    "motions": {
+      "walk": "<id>",
+      "기준그림": "<id>",
+    },
+    "name": "hero",
+    "profile": {
+      "gameId": "heroes",
+      "version": 1,
+    },
+    "rigInGame": {
+      "body": "biped",
+      "hasPartRig": true,
+      "weaponPart": true,
+    },
+    "schemaVersion": 1,
+  },
+  "assets/<id>/stages/04-touch/draft.json": {
+    "createdAt": "<time>",
+    "createdBy": "tool:migrate",
+    "document": {
+      "frames": [
+        {
+          "durationMs": 83,
+          "id": "m1f1",
+        },
+        {
+          "durationMs": 100,
+          "id": "m2f1",
+        },
+        {
+          "durationMs": 100,
+          "id": "m2f2",
+        },
+      ],
+      "height": 2,
+      "layers": [
+        {
+          "cels": {
+            "m1f1": {
+              "image": {
+                "ext": "png",
+                "hash": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+            "m2f1": {
+              "image": {
+                "ext": "png",
+                "hash": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+            "m2f2": {
+              "image": {
+                "ext": "png",
+                "hash": "e81cd10e04d220b39123a64ab91296d649735f36d6a1d999199466c037bf6935",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+          },
+          "id": "body",
+          "kind": "pixel",
+          "name": "몸",
+          "visible": true,
+        },
+      ],
+      "palette": [
+        "#1464ff",
+        "#28c846",
+        "#e61428",
+      ],
+      "schemaVersion": 3,
+      "tags": [
+        {
+          "direction": "forward",
+          "from": "m1f1",
+          "name": "기준그림",
+          "repeat": 1,
+          "to": "m1f1",
+        },
+        {
+          "direction": "forward",
+          "from": "m2f1",
+          "name": "walk",
+          "repeat": 0,
+          "to": "m2f2",
+        },
+      ],
+      "width": 3,
+    },
+    "history": {
+      "done": [],
+      "undone": [],
+    },
+    "method": "pixel",
+    "origin": {
+      "inputs": [],
+      "startedFrom": null,
+    },
+    "schemaVersion": 1,
+    "stageId": "04-touch",
+  },
+  "assets/<id>/stages/04-touch/exported/v1.json": {
+    "documentHash": "6199b78aa9fe63d628b07d7a29abeda535a33407355fe176630f638e9212244c",
+    "exportVersion": 1,
+  },
+  "assets/<id>/stages/04-touch/versions/v1.json": {
+    "committedAt": "<time>",
+    "committedBy": "human",
+    "document": {
+      "frames": [
+        {
+          "durationMs": 83,
+          "id": "m1f1",
+        },
+        {
+          "durationMs": 100,
+          "id": "m2f1",
+        },
+        {
+          "durationMs": 100,
+          "id": "m2f2",
+        },
+      ],
+      "height": 2,
+      "layers": [
+        {
+          "cels": {
+            "m1f1": {
+              "image": {
+                "ext": "png",
+                "hash": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+            "m2f1": {
+              "image": {
+                "ext": "png",
+                "hash": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+            "m2f2": {
+              "image": {
+                "ext": "png",
+                "hash": "e81cd10e04d220b39123a64ab91296d649735f36d6a1d999199466c037bf6935",
+              },
+              "x": 0,
+              "y": 0,
+              "z": 0,
+            },
+          },
+          "id": "body",
+          "kind": "pixel",
+          "name": "몸",
+          "visible": true,
+        },
+      ],
+      "palette": [
+        "#1464ff",
+        "#28c846",
+        "#e61428",
+      ],
+      "schemaVersion": 3,
+      "tags": [
+        {
+          "direction": "forward",
+          "from": "m1f1",
+          "name": "기준그림",
+          "repeat": 1,
+          "to": "m1f1",
+        },
+        {
+          "direction": "forward",
+          "from": "m2f1",
+          "name": "walk",
+          "repeat": 0,
+          "to": "m2f2",
+        },
+      ],
+      "width": 3,
+    },
+    "documentHash": "6199b78aa9fe63d628b07d7a29abeda535a33407355fe176630f638e9212244c",
+    "inputs": [],
+    "method": "pixel",
+    "schemaVersion": 1,
+    "stageId": "04-touch",
+    "version": 1,
+  },
+  "exports/<id>/asset.json": {
+    "directions": {
+      "base": "e",
+      "drawn": [
+        "e",
+      ],
+      "flip": {
+        "w": "e",
+      },
+      "set": "top-down",
+    },
+    "kind": "character",
+    "motions": {
+      "walk": {
+        "durations": [
+          100,
+          100,
+        ],
+        "frameCount": 2,
+        "frameHeight": 2,
+        "frameWidth": 3,
+        "keyPoses": {
+          "columns": 2,
+          "file": "references/walk.png",
+          "frames": [
+            1,
+            2,
+          ],
+        },
+        "loop": true,
+      },
+      "기준그림": {
+        "frameCount": 1,
+        "frameHeight": 2,
+        "frameWidth": 3,
+      },
+    },
+    "palette": {
+      "colors": [
+        "#1464ff",
+        "#28c846",
+        "#e61428",
+      ],
+      "file": null,
+    },
+    "version": 1,
+  },
+  "exports/<id>/export.json": {
+    "assetId": "<id>",
+    "exportVersion": 1,
+    "exportedAt": "<time>",
+    "files": {
+      "asset.json": "cfb76c1bd2879561c2b3e71f8e9c8430baed882284201084476951475f60b623",
+      "references/walk.png": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
+      "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+    },
+    "kind": "character",
+    "libraryId": "<id>",
+    "motions": {
+      "walk": {
+        "cutIds": [
+          "m2f1",
+          "m2f2",
+        ],
+        "motionId": "<id>",
+      },
+      "기준그림": {
+        "cutIds": [
+          "m1f1",
+        ],
+        "motionId": "<id>",
+      },
+    },
+    "name": "hero",
+    "profile": {
+      "gameId": "heroes",
+      "version": 1,
+    },
+    "rig": {
+      "body": "biped",
+      "hasPartRig": true,
+      "weaponPart": true,
+    },
+    "version": 2,
+  },
+  "exports/<id>/references/walk.png": "1a1b35a0ba91b890",
+  "exports/<id>/walk.png": "938def2c428fc4ed",
+  "exports/<id>/기준그림.png": "9bc15ed3404a051a",
+  "library.json": {
+    "createdAt": "<time>",
+    "libraryId": "<id>",
+    "name": "시험",
+    "schemaVersion": 1,
+  },
+  "profiles/heroes.json": {
+    "camera": "side",
+    "characters": [],
+    "gameId": "heroes",
+    "items": [],
+    "palette": null,
+    "referenceHeight": null,
+    "schemaVersion": 1,
+    "style": null,
+    "tileSize": null,
+    "version": 1,
+    "view": "side",
+  },
+}
+`;
+
+exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라이브러리 파일과 게임의 잠금 파일 > result 1`] = `
+{
+  "assetId": "<id>",
+  "exportVersion": 1,
+  "lock": {
+    "assetId": "<id>",
+    "bundleFiles": {
+      "asset.json": "cfb76c1bd2879561c2b3e71f8e9c8430baed882284201084476951475f60b623",
+      "references/walk.png": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
+      "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+    },
+    "exportVersion": 1,
+    "gameFiles": {
+      "06-parts/rig.json": "bfd1b8ddfea7ccbb8b59bdf1332e75db3f7876cbd1aa833acd041064e54b4c0e",
+      "asset.json": "20bfc39336236b99db4ff1e4de6904a254f70cb9b9e1cc49f9b55d12991fcf6d",
+      "references/walk.png": "1a1b35a0ba91b8901c7b7f049cad05041b55e06a7c3163cf9964835fca8cf8bc",
+      "walk.aseprite": "c4536cfb7a51aed53140a866f1fc2d9a2bdc6d981570a2098dfe854d58f766bb",
+      "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
+      "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
+    },
+    "libraryId": "<id>",
+    "managedBy": "aixel",
+    "migratedAt": "<time>",
+    "motions": {
+      "walk": "<id>",
+      "기준그림": "<id>",
+    },
+    "name": "hero",
+    "registeredDir": "assets/characters/hero",
+    "version": 1,
+  },
+  "lockPath": "/private<root1>/art/make/hero/aixel-managed.json",
+  "motions": [
+    {
+      "checkedAgainst": [
+        "assets/characters/hero/기준그림.png",
+      ],
+      "frames": 1,
+      "name": "기준그림",
+    },
+    {
+      "checkedAgainst": [
+        "assets/characters/hero/walk.png",
+        "assets/characters/hero/walk.aseprite",
+      ],
+      "frames": 2,
+      "name": "walk",
+    },
+  ],
+  "notes": [
+    "기준그림: 손수정 Aseprite 파일이 없어 게임 PNG와만 비교했습니다",
+    "게임에 표시하는 이름은 「나그네」입니다. 제작 이름은 「hero」으로 옮겼습니다",
+  ],
+  "stageId": "04-touch",
+  "version": 1,
+}
+`;
