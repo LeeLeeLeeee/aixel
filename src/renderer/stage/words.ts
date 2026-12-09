@@ -7,6 +7,7 @@ import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamC
 import { josa, wordJosa } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
+import { SCENE_STAGES } from '../../shared/scene'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -148,6 +149,16 @@ export interface AssetStatus {
   openStageId: string
 }
 
+/**
+ * 3D 05 동작 stays in the library only: with the render confirmed and no motion work, the asset has nothing left to do.
+ * Any motion run counts as work, a failed or canceled one too: the person goes back to 05 동작 to see why.
+ */
+function sceneMotionLeft(stage: StageView, stages: StageView[], runs: RunView[]): boolean {
+  if (stage.def.id !== SCENE_STAGES.motion || stage.state !== 'empty') return false
+  if (runs.some((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check')) return false
+  return stages.some(({ def, state }) => def.id === SCENE_STAGES.render && state === 'confirmed')
+}
+
 /** The library row of a staged asset: the first stage not confirmed yet is the one to work on. */
 export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus | null {
   if (stages.length === 0) return null
@@ -155,7 +166,7 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const current = stages.find((stage) => stage.state !== 'confirmed' && !stageWasSkipped(stage, stages))
+  const current = stages.find((stage) => stage.state !== 'confirmed' && !stageWasSkipped(stage, stages) && !sceneMotionLeft(stage, stages, runs))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
