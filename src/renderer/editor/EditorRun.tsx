@@ -1,29 +1,53 @@
-import { useEffect, useRef, useState } from 'react'
-import type { EditorTarget } from '../../shared/editor'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Rect } from '../../core/methods/pixel/tools'
+import type { EditorLayer, EditorTarget, EditorView } from '../../shared/editor'
 import { RIG_CUTS_TEXT, type MotionView } from '../../shared/motions'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { RunTask, RunView, RunWorker } from '../../shared/runs'
-import type { StageView } from '../../shared/stages'
+import type { CellPoint, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
-export function EditorRun({ target, stage, run, docHash, onStarted }: {
+export function EditorRun({ target, stage, run, docHash, canvas, layer, selection, onStarted }: {
   target: EditorTarget
   stage: StageView | null
   run: RunView | null
   docHash: string
+  canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
+  layer: EditorLayer | null
+  selection: Rect | null
   onStarted: (message: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [pickedOnly, setPickedOnly] = useState(true)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const pick = useRunChoice()
   const worker: RunWorker = { type: 'cli', choice: pick.choice }
-  const task: RunTask = { kind: 'redo', redo: { kind: 'reason', reason: reason.trim() } }
+  const { width, height, frameId } = canvas
+  const canPick = stage && !stage.def.candidates && stage.kindPanel?.firstCut !== frameId &&
+    stage.def.id !== '05-item' && stage.def.id !== '06-poses' && stage.def.id !== DIRECTIONS_STAGE &&
+    layer?.visible && (layer.kind === 'pixel' || layer.kind === 'fx')
+  const cells = useMemo(() => {
+    if (!open || !canPick || !selection) return []
+    const cells: CellPoint[] = []
+    for (let y = Math.max(0, selection.y); y < Math.min(height, selection.y + selection.height); y++) {
+      for (let x = Math.max(0, selection.x); x < Math.min(width, selection.x + selection.width); x++) cells.push({ x, y })
+    }
+    return cells
+  }, [open, canPick, selection, width, height])
+  const selectedLayer = pickedOnly && cells.length ? layer : null
+  const task: RunTask = {
+    kind: 'redo',
+    redo: selectedLayer ? { kind: 'painted', reason: reason.trim(), cells } : { kind: 'reason', reason: reason.trim() },
+    ...(stage?.def.id === '05-tileset' ? { tileCut: frameId } : {})
+  }
+  const tool = workerLabel(worker)
   const why = stage
-    ? redoBlock(stage, { kind: 'reason', reason, painted: [], count: 1, inputVersion: null, cuts: [] }, run) ?? pick.why
+    ? redoBlock(stage, { kind: task.redo.kind, reason, painted: cells, count: 1, inputVersion: null, cuts: [] }, run) ?? pick.why
     : '단계를 읽는 중입니다…'
 
   const send = async (): Promise<void> => {
@@ -37,7 +61,8 @@ export function EditorRun({ target, stage, run, docHash, onStarted }: {
         target: { ...target, stageId: stage.def.id },
         task,
         worker,
-        seenDraftHash: docHash
+        seenDraftHash: docHash,
+        ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
       if (!started.ok) return setError(started.error)
       setReason('')
@@ -53,14 +78,28 @@ export function EditorRun({ target, stage, run, docHash, onStarted }: {
 
   return (
     <>
-      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => {
+        if (!open) setPickedOnly(true)
+        setOpen(!open)
+      }}>
         AI에게 다시 요청
       </button>
       {open ? (
         <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">
           <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
           <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
-          {stage ? <p className="strong scope-line">범위: {scopeText(stage, task, null, workerLabel(worker))}</p> : null}
+          {cells.length ? (
+            <label className="field-label ed-run-scope">
+              범위
+              <select className="input input-sm" value={pickedOnly ? 'painted' : 'reason'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
+                <option value="painted">고른 곳만</option>
+                <option value="reason">그림 전체</option>
+              </select>
+            </label>
+          ) : null}
+          {stage ? <p className="strong scope-line">
+            {selectedLayer ? `고른 곳 ${cells.length}칸 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
+          </p> : null}
           <RunChoiceFields pick={pick} />
           <div className="run-actions">
             <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>

@@ -91,10 +91,14 @@ async function applyCells(
   cells: CellEdit[],
   scale: number | undefined
 ): Promise<ToolOutput> {
+  const selectedLayer = ctx.key.scope?.layerId
+  if (selectedLayer && args.layer !== selectedLayer) throw new Error('이 실행은 고른 레이어만 고칠 수 있습니다.')
   if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   if (ctx.key.scope?.painted) {
     const allowed = new Set(ctx.key.scope.painted.map(({ x, y }) => x + ',' + y))
-    if (cells.some(({ x, y }) => !allowed.has(x + ',' + y))) throw new Error('이 실행은 칠한 칸만 고칠 수 있습니다.')
+    if (cells.some(({ x, y }) => !allowed.has(x + ',' + y))) {
+      throw new Error(selectedLayer ? '이 실행은 고른 칸만 고칠 수 있습니다.' : '이 실행은 칠한 칸만 고칠 수 있습니다.')
+    }
   }
   const change: CellsChange = { type: 'cells', layerId: args.layer, frameId: args.frameId, cells }
   const saved = await save(ctx, () => t.stage.saveEdit({ author: author(ctx.key), reason: args.reason, baseHash: args.baseHash, changes: [change], guard: () => assertLive(ctx) }))
@@ -439,6 +443,7 @@ export const AI_TOOLS: readonly AiTool[] = [readTool, setCellsTool, replaceColor
 
 /** M10c: the 모형 stage edits the model by name only; its picture is the confirmed 04, so no cell or rig tools. */
 const MANNEQUIN_STAGE_TOOLS = new Set<string>(['pixel_read', 'pixel_preview', 'pixel_undo', ...MANNEQUIN_TOOLS])
+const SELECTED_CELL_TOOLS = new Set(['pixel_set_cells', 'pixel_replace_color', 'pixel_fill', 'pixel_copy_region', 'pixel_undo'])
 
 /** The tools a key may see: a read key gets only the reading ones. */
 export function toolsFor(key: RunKey): AiTool[] {
@@ -450,6 +455,7 @@ export function toolsFor(key: RunKey): AiTool[] {
   }
   return AI_TOOLS.filter((t) => {
     if (key.stageId === MANNEQUIN_STAGE ? !MANNEQUIN_STAGE_TOOLS.has(t.name) : t.name.startsWith('mannequin_')) return false
+    if (key.scope?.layerId && !t.readOnly && !SELECTED_CELL_TOOLS.has(t.name)) return false
     if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
     if (t.name === 'finish_read') return key.stageId === '05-item' || key.stageId === '06-poses'
     if (t.name === 'finish_set') return key.permission === 'edit' && !!key.aiDraft && !!key.scope?.finish

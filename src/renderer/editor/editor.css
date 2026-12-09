@@ -111,6 +111,20 @@
   line-height: 14px;
   white-space: nowrap;
 }
+.ed-underlay-color {
+  padding: 0;
+  background: #171717;
+  color: #e5e5e5;
+}
+.ed-underlay-color[aria-pressed="true"] {
+  background: #404040;
+  color: #fff;
+}
+.ed-underlay-color .ed-underlay-help {
+  color: #d4d4d4;
+  font-size: 10px;
+  line-height: 12px;
+}
 .ed-center {
   min-width: 0;
   min-height: 0;
@@ -1157,13 +1171,22 @@
 .ed-run-form .field-label {
   margin-top: 0;
 }
+.ed-run-form .ed-run-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ed-run-scope select {
+  width: auto;
+}
 .ed-run-form .run-choice,
 .ed-run-form .run-actions {
   margin-top: 8px;
 }
 
-/* M5: part rig. */
-.ed-focus-tag {
+.ed-focus-tag,
+.ed-underlay-tag {
   position: absolute;
   left: 8px;
   top: 8px;
@@ -1177,6 +1200,12 @@
   line-height: 22px;
   pointer-events: none;
 }
+.ed-underlay-tag {
+  left: auto;
+  right: 8px;
+  color: #fed7aa;
+}
+/* M5: part rig. */
 .ed-point {
   position: absolute;
   border-radius: 50%;

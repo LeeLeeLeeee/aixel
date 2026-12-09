@@ -48,6 +48,7 @@ import './editor.css'
 
 type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select' | RigTool
 type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
+const seenUnderlays = new Set<string>()
 
 /** Part tools, shown only for an asset that moves by parts; which ones depends on the stage. */
 const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
@@ -131,6 +132,8 @@ export function Editor({
   const [color, setColor] = useState<string | null>(null)
   const [underlayHeld, setUnderlayHeld] = useState(false)
   const [underlayToggle, setUnderlayToggle] = useState(false)
+  const [underlayView, setUnderlayView] = useState(false)
+  const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
@@ -188,12 +191,26 @@ export function Editor({
   }, [])
 
   useEffect(() => {
+    let closed = false
+    let highlightTimer: number | undefined
     void window.aixelEditor.openEditor(target).then((result) => {
+      if (closed) return
       if (!result.ok && !result.view) setOpenError(result.error)
       accept(result)
+      const opened = result.view
+      if (!opened) return
+      const underlay = opened.layers.findLast((layer) =>
+        layer.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === opened.frameId)
+        && layer.name.startsWith('밑바탕 · ') && layer.name.includes(' · 실행 '))
+      if (!underlay || seenUnderlays.has(underlay.id)) return
+      seenUnderlays.add(underlay.id)
+      setHighlightedUnderlay({ layerId: underlay.id, frameId: opened.frameId })
+      highlightTimer = window.setTimeout(() => setHighlightedUnderlay(null), 5000)
     })
     const off = window.aixelEditor.onEditorChanged(accept)
     return () => {
+      closed = true
+      window.clearTimeout(highlightTimer)
       off()
       void window.aixelEditor.editorClose()
     }
@@ -223,6 +240,16 @@ export function Editor({
     return next
   }, [view, layers, live])
   const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
+  const shownFrameId = view?.frameId
+  const underlayDiff = useMemo(() => {
+    const underlay = highlightedUnderlay && highlightedUnderlay.frameId === shownFrameId ? layers.get(highlightedUnderlay.layerId) : null
+    if (!underlay?.visible) return []
+    const changed: number[] = []
+    underlay.cells.forEach((cell, i) => {
+      if (cell !== composite[i]) changed.push(i)
+    })
+    return changed
+  }, [highlightedUnderlay, shownFrameId, layers, composite])
   const ground = useMemo(() => {
     if (!view) return null
     for (let y = view.height - 1; y >= 0; y--) {
@@ -266,14 +293,22 @@ export function Editor({
   const paintColor = view && color && view.palette.includes(color) ? color : null
   const references = view ? view.drawOrder.flatMap((id) => {
     const layer = layers.get(id)
-    return layer?.kind === 'reference' && layer.visible ? [gridOf(view, layer)] : []
+    return layer?.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === view.frameId)
+      ? [gridOf(view, layer)] : []
   }) : []
   const useUnderlay = underlayHeld || underlayToggle
   const underlaySource = view && references.length ? underlayColors(references, view.palette) : null
+  const otherUnderlay = underlaySource ? undefined : view?.layers.findLast((layer) =>
+    layer.kind === 'reference' && layer.visible && layer.referenceFrameId !== undefined && layer.referenceFrameId !== view.frameId)
+  const otherCut = view?.frames.findIndex(({ id }) => id === otherUnderlay?.referenceFrameId) ?? -1
+  const scopeNote = !otherUnderlay ? null : otherCut === -1 ? '밑바탕을 받은 컷이 지워졌습니다' : `컷 ${otherCut + 1}의 밑바탕입니다`
+  const missingUnderlay = scopeNote ?? '밑바탕이 없습니다'
+  const underlayHelp = underlaySource ? '켜고 따라 칠하기' : scopeNote
+  const showUnderlay = underlayView && !!underlaySource && !compare
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
-      setNote({ text: '밑바탕이 없습니다', refused: true })
+      setNote({ text: missingUnderlay, refused: true })
       return false
     }
     if (!useUnderlay && !paintColor) {
@@ -534,7 +569,7 @@ export function Editor({
         const colors = new Map<string, string | null | undefined>()
         if (tool === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
         stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, colors, paint: tool === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: tool, frameId: view.frameId }
-      } else if (stroke.current) {
+      } else if (stroke.current && stroke.current.frameId === view.frameId) {
         const previous = stroke.current.samples.at(-1)
         if (previous && (previous.x !== cell.x || previous.y !== cell.y)) {
           for (const point of linePoints(previous, cell).slice(1)) {
@@ -557,7 +592,7 @@ export function Editor({
       if (!from) return void drawable()
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
       if (draw === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
-      if (from.kind === 'rig-part') return paintPart(samples, paint)
+      if (from.kind === 'rig-part') return frameId === view.frameId ? paintPart(samples, paint) : undefined
       return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
     }
     if (kind !== 'down') return
@@ -672,7 +707,7 @@ export function Editor({
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
       if (key === 'u' && !mod && !e.altKey && !e.shiftKey) {
-        if (!e.repeat && !underlaySource) setNote({ text: '밑바탕이 없습니다', refused: true })
+        if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
         setUnderlayHeld(true)
         return
       }
@@ -815,7 +850,7 @@ export function Editor({
     { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
-    { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : '밑바탕이 없습니다') : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
+    { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
     { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
@@ -856,7 +891,8 @@ export function Editor({
             {target.stageId?.startsWith('motion-') ? (
               <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} checked={checked} onStarted={(text) => setNote({ text, refused: false })} />
             ) : (
-              <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} onStarted={(text) => setNote({ text, refused: false })} />
+              <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
+                onStarted={(text) => setNote({ text, refused: false })} />
             )}
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <button type="button" className="ed-commit" onClick={onStage}>
@@ -890,10 +926,13 @@ export function Editor({
               <span>{t.label}</span>
             </button>
           ))}
-          <button type="button" className="ed-tool" aria-pressed={underlayToggle} onClick={() => {
-            if (!underlayToggle && !underlaySource) return setNote({ text: '밑바탕이 없습니다', refused: true })
+          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={underlayToggle} onClick={() => {
+            if (!underlayToggle && !underlaySource) return setNote({ text: missingUnderlay, refused: true })
             setUnderlayToggle(!underlayToggle)
-          }}>밑바탕 색 (U)</button>
+          }}>
+            <span>밑바탕 색 (U)</span>
+            {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
+          </button>
           {rigTools.length > 0 ? (
             <>
               <div aria-hidden="true" className="ed-tools-sep" />
@@ -944,6 +983,8 @@ export function Editor({
             <div aria-hidden="true" className="ed-divider" />
             {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} w={108} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             <ToggleButton label="가려진 곳 보기" on={hiddenView} w={116} set={() => setHiddenView(!hiddenView)} />
+            <ToggleButton label="밑바탕 보기" on={showUnderlay} w={106} set={() => setUnderlayView(!underlayView)}
+              disabledWhy={!underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다' : compare ? '전후 비교를 끈 뒤 볼 수 있습니다' : undefined} offWord="끔" />
             {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '앵커 보기'} on={pointView && !rigHiddenWhy} w={96} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
@@ -975,14 +1016,16 @@ export function Editor({
                 grid={grid}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
-                focus={focus}
+                focus={showUnderlay ? null : focus}
                 points={points}
                 compare={compare}
+                underlayView={showUnderlay}
+                underlayDiff={compare || showUnderlay ? undefined : underlayDiff}
                 selection={shownSel}
                 marks={compare ? [] : marks}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
-                onion={onion ? onionCells : null}
+                onion={onion && !showUnderlay ? onionCells : null}
                 overlay={<>
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !areaDrag && !selecting ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}

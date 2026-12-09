@@ -354,6 +354,8 @@ export interface RunScope {
   cells: boolean
   durations?: boolean
   painted?: { x: number; y: number }[]
+  /** A selection made in the editor can change only this layer. */
+  layerId?: string
   /**
    * What `finish_set` may change: the item's grip (05), the grip and tip of these poses (06), or nothing. The cut a pose
    * is bound to (`frameId`) is never changed by `finish_set`.

@@ -13,13 +13,15 @@ export interface EditorLayer {
   id: string
   name: string
   kind: EditorLayerKind
-  /** Word shown in the layer chip: 그림, 이펙트, 밑그림, 부위. */
+  /** Word shown in the layer chip: 그림, 이펙트, 밑바탕, 부위. */
   kindLabel: string
   visible: boolean
   /** Why the drawing tools cannot change this layer, or null when they can. */
   lockedWhy: string | null
   /** Why this reference cannot be deleted, or null when it can. */
   referenceDeleteWhy: string | null
+  /** Present for a reference that belongs to one cut. */
+  referenceFrameId?: string
   /** Canvas-sized `#rrggbb` or null cells, row-major, for the frame shown. */
   cells: (string | null)[]
   dither?: number[]

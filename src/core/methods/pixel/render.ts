@@ -104,6 +104,7 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
     if (!layer.visible || !kinds.includes(layer.kind)) continue
     const slot = index + (layer.orderOffset ?? 0)
     if (layer.kind === 'reference') {
+      if (layer.frameId !== undefined && layer.frameId !== frameId) continue
       drawables.push({ order: celDrawOrder(slot, 0), image: layer.image, x: layer.x, y: layer.y })
       continue
     }

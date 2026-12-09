@@ -125,7 +125,7 @@ describe('editor session', () => {
     view = await session.view()
     expect(view.layers.map((l) => l.name)).toEqual(['옛 손질본', 'fx.불똥', '몸'])
     expect(view.layers[2].visible).toBe(false)
-    expect(view.layers[0].lockedWhy).toContain('밑그림')
+    expect(view.layers[0].lockedWhy).toContain('밑바탕')
     expect(view.layers[0].cells[0]).toBe('#96a662')
   })
 
@@ -156,7 +156,7 @@ describe('editor session', () => {
     await session.undo()
     view = await session.view()
     expect(view.layers[1]).toMatchObject({ id: top.id, visible: false })
-    await expect(session.act({ type: 'deleteReference', layerId: 'body' })).rejects.toThrow('밑그림만')
+    await expect(session.act({ type: 'deleteReference', layerId: 'body' })).rejects.toThrow('밑바탕만')
   })
 
   it('receives an ordinary PNG without inventing an AI run', async () => {
@@ -169,6 +169,35 @@ describe('editor session', () => {
     expect(view.layers[0]).toMatchObject({ kind: 'reference', name: '밑바탕 · 그림 가져오기' })
     expect(view.layers[0].cells[0]).toBe('#96a662')
     expect(view.history[0]).toMatchObject({ who: '사람', reason: '밑바탕 · 그림 가져오기 받기' })
+  })
+
+  it('keeps a received underlay on its cut through moving, deleting and undoing the cut', async () => {
+    const { session, ai } = await setup()
+    await session.act({ type: 'duplicateFrame', frameId: 'f1' })
+    const cut = await session.view()
+    const image = blankImage(cut.width, cut.height)
+    const ctx = { blobs: ai.asset.blobs }
+    const readHash = async () => documentHash((await ai.readDraft()).document)
+    setPixel(image, 0, 0, GREEN)
+    await takeUnderlay({ stage: ai, ctx, png: encodePng(image), draftHash: await readHash(), source: '이전 밑바탕' })
+    const reopen = () => EditorSession.open(session.root, session.asset.meta.assetId)
+    const legacy = await reopen()
+    expect((await legacy.view()).frameId).toBe('f1')
+    setPixel(image, 0, 0, RED)
+    await takeUnderlay({ stage: ai, ctx, png: encodePng(image), draftHash: await readHash(), source: '두 번째 컷', frameId: cut.frameId })
+    const editor = await reopen()
+    const referenceCells = async () => (await editor.view()).layers.filter((l) => l.kind === 'reference').map((l) => l.cells[0])
+    expect((await editor.view()).frameId).toBe(cut.frameId)
+    expect(await referenceCells()).toEqual([GREEN, RED])
+    await editor.act({ type: 'moveFrame', frameId: 'f1', toIndex: 1 })
+    expect(await referenceCells()).toEqual([GREEN, null])
+    await editor.act({ type: 'selectFrame', frameId: cut.frameId })
+    expect(await referenceCells()).toEqual([GREEN, RED])
+    await editor.act({ type: 'deleteFrame', frameId: cut.frameId })
+    expect(await referenceCells()).toEqual([GREEN, null])
+    await editor.undo()
+    await editor.act({ type: 'selectFrame', frameId: cut.frameId })
+    expect(await referenceCells()).toEqual([GREEN, RED])
   })
 
   it('protects stage references while letting people delete new and legacy user references', async () => {

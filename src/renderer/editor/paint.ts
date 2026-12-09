@@ -34,11 +34,22 @@ export interface CompositeOptions {
   references: boolean
   /** "가려진 곳 보기": layers drawn after this one are faded so what they cover shows. */
   fadeAbove: string | null
+  underlayView: boolean
 }
 
 /** Draws the visible layers of the shown frame in drawing order. */
 export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, layers: Map<string, EditorLayer>, opts: CompositeOptions): void {
   ctx.clearRect(0, 0, view.width, view.height)
+  if (opts.underlayView) {
+    for (const id of view.drawOrder) {
+      const layer = layers.get(id)
+      if (layer?.kind === 'reference' && layer.visible) ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0)
+    }
+    ctx.globalAlpha = 0.18
+    ctx.drawImage(cellsCanvas(view.width, view.height, compositeCells(view, layers)), 0, 0)
+    ctx.globalAlpha = 1
+    return
+  }
   let above = false
   for (const id of view.drawOrder) {
     const layer = layers.get(id)

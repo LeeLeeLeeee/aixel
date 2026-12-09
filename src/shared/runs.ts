@@ -89,6 +89,8 @@ export interface RunStartRequest {
   /** The stage draft hash the person was looking at; the AI draft is copied from it (a later edit is not lost:
    * it shows up as an overlap or a plain human change when the result comes back). */
   seenDraftHash: string | null
+  /** Editor rectangle: the painted cells are in this single cut and layer. */
+  editorSelection?: { frameId: string; layerId: string }
   /** 01 디자인 「Codex와 agy 둘 다」: the runner starts an agy run beside this one (`RunView.companionOf`). */
   withAgy?: boolean
 }

@@ -6,7 +6,7 @@ import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { KeyRing } from '../../src/core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
-import { callTool } from '../../src/core/ai/tools'
+import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
@@ -99,6 +99,35 @@ describe('AI draft: copy, compare, take in (plan 4-6)', () => {
     expect(await cell(openAiDraft(s.stage.asset, '04-touch', 'r2'), 0, 0)).toBe(RED)
     const read = await callTool({ key, isLive: () => true }, 'pixel_read', { layer: 'body' })
     expect(read.text).toContain('이 실행의 AI 작업본(사본)')
+  })
+
+  it('allows editor selection edits only within the requested cut, layer and cells', async () => {
+    const s = await setup()
+    const original = (await s.stage.readDraft()).document
+    const doc: PixelDocument = {
+      ...original,
+      frames: [...original.frames, { id: 'f2', durationMs: 100 }],
+      layers: [...original.layers, { id: 'detail', name: '장식', kind: 'pixel', visible: true, cels: {} }]
+    }
+    const baseHash = await createAiDraft(s.stage.asset, '04-touch', 'r2', doc)
+    const keys = new KeyRing()
+    const key = keys.issue({
+      runId: 'r2', libraryRoot: s.lib.root, assets: [s.assetId], stageId: '04-touch', permission: 'edit',
+      aiDraft: openAiDraft(s.stage.asset, '04-touch', 'r2').stageId,
+      cuts: ['f2'], scope: { cells: true, finish: null, durations: false, painted: [{ x: 0, y: 0 }], layerId: 'detail' }
+    })
+    const set = (frameId: string, layer: string, x: number) => callTool(
+      { key, isLive: () => keys.isLive(key.token) },
+      'pixel_set_cells',
+      { frame: frameId, layer, baseHash, reason: 'AI', cells: [{ x, y: 0, before: null, after: RED }] }
+    )
+    expect(toolsFor(key).filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
+      'pixel_set_cells', 'pixel_replace_color', 'pixel_fill', 'pixel_copy_region', 'pixel_undo'
+    ])
+    await expect(set('f1', 'detail', 0)).rejects.toThrow('잠겨 있습니다')
+    await expect(set('f2', 'body', 0)).rejects.toThrow('고른 레이어만')
+    await expect(set('f2', 'detail', 1)).rejects.toThrow('고른 칸만')
+    await expect(set('f2', 'detail', 0)).resolves.toMatchObject({ text: expect.stringContaining('고쳤습니다') })
   })
 })
 
