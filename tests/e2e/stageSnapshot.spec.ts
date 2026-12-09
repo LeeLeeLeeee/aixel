@@ -29,6 +29,7 @@ import type { AixelStagesApi } from '../../src/shared/stages'
 const DARK = '#14121a'
 const RED = '#c0602e'
 const RECORD = resolve('tests/e2e/stageSnapshot.json')
+const ACTIONS_RECORD = resolve('tests/e2e/stageActions.json')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 interface Shot { title: string | null; message: string | null; summary: string | null; side: string; buttons: string[] }
@@ -339,6 +340,127 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
 
     if (process.env.AIXEL_SNAPSHOT_WRITE) await writeFile(RECORD, `${JSON.stringify(shots, null, 2)}\n`)
     const saved = JSON.parse(await readFile(RECORD, 'utf8')) as Record<string, Shot>
+    for (const name of Object.keys(saved)) expect(shots[name], name).toEqual(saved[name])
+    expect(Object.keys(shots)).toEqual(Object.keys(saved))
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+/** A character whose 01 design is confirmed, so its 02 offers the grid check before the first run. */
+async function designedCharacter(lib: Library): Promise<void> {
+  const { asset } = await createCharacter(lib.root, { name: '격자 기사', request: '작은 기사', gameId: null })
+  const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const [candidate] = await appendDesignCandidates(target, [{ bytes: crate(96), runId: 'design-grid', tool: 'codex' }])
+  const picked = (await pickCandidate(target, candidate.id)).draft
+  if (!picked) throw new Error('시안을 고르지 못했습니다')
+  await confirmStage(target, picked.documentHash)
+}
+
+/** A pixel prop made up to its 05 draft by the app's scripts (05 not confirmed). */
+async function propAtFinish(lib: Library, temp: string): Promise<void> {
+  const { asset } = await createKindAsset({
+    root: lib.root, name: '나무 통', request: '나무 통', gameId: null, settings: { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false
+    } }
+  })
+  const id = asset.meta.assetId
+  const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(96), runId: 'design-prop', tool: 'codex' }])
+  const picked = (await pickCandidate({ root: lib.root, assetId: id, stageId: '01-design' }, candidate.id)).draft
+  if (!picked) throw new Error('시안을 고르지 못했습니다')
+  await confirmStage({ root: lib.root, assetId: id, stageId: '01-design' }, picked.documentHash)
+  for (const stageId of ['02-pixel', '03-clean', '04-touch']) {
+    if (stageId !== '04-touch') await scriptRun(lib.root, id, stageId, join(temp, `prop-${stageId}`))
+    await confirmDraft(lib.root, id, stageId)
+  }
+  await scriptRun(lib.root, id, '05-prop', join(temp, 'prop-05-prop'))
+}
+
+// M22 R5 pin: the parts R5 moves out of StageBody that the R1 record leaves alone: 02's grid check and its sizes, and
+// 05's finishing values picked on the picture, saved and undone. Recorded before R5.
+test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 기록과 같다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the grid check and the prop are the app\'s scripts')
+  test.setTimeout(300_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-stage-actions-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await designedCharacter(lib)
+    await propAtFinish(lib, temp)
+    const userData = join(temp, 'user-data')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
+    app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const side = page.locator('.stage-side')
+    const open = async (asset: string, stage: string): Promise<void> => {
+      if (await page.locator('.stage-title').count()) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await page.locator('tr.asset-row', { hasText: asset }).getByRole('button', { name: asset, exact: true }).click()
+      await page.locator(`.strip-box[title="${stage}"]`).click()
+      await expect(page.locator('.stage-title h1')).toHaveText(stage)
+    }
+    const shots: Record<string, Shot & { fields: string[]; picture: string }> = {}
+    // Typed values and the picture's labels too: picking a point changes a field's value and the picture's label only.
+    const record = async (name: string): Promise<void> => {
+      await page.waitForTimeout(1500)
+      const more = await page.evaluate(() => ({
+        fields: Array.from(document.querySelectorAll<HTMLInputElement>('.stage-side input, .stage-side textarea, .stage-side select')).map((field) => field.value),
+        picture: (document.querySelector('.pic-area')?.textContent ?? '').replace(/\s+/g, ' ').trim()
+      }))
+      shots[name] = { ...await shot(page), ...more }
+    }
+    const button = (name: string) => side.getByRole('button', { name, exact: true })
+
+    // ── 02 격자 ──
+    await open('격자 기사', '02 픽셀')
+    await expect(button('시안 격자 검사')).toBeEnabled()
+    await record('격자 · 첫 실행 전')
+    await button('시안 격자 검사').click()
+    await expect(page.locator('.pixel-grid-options .hint')).not.toContainText('검사합니다', { timeout: 30_000 })
+    await record('격자 · 검사 뒤')
+    await page.locator('.pixel-grid-options button', { hasText: /^32×/ }).first().click()
+    await record('격자 · 크기 칩 고름')
+    await button('직접 적기').click()
+    await page.getByLabel('가로', { exact: true }).fill('0')
+    await record('격자 · 직접 적기 틀린 값')
+    await page.getByLabel('가로', { exact: true }).fill('24')
+    await page.getByLabel('세로', { exact: true }).fill('24')
+    await record('격자 · 직접 적기 맞는 값')
+    await button('크기 칩으로').click()
+    await record('격자 · 크기 칩으로')
+
+    // ── 05 마무리 값 ──
+    await open('나무 통', '05 마무리')
+    await record('마무리 · 작업본')
+    const pick = side.getByRole('button', { name: '그림에서 찍기' })
+    await pick.first().click()
+    await record('마무리 · 점 찍는 중')
+    const paint = page.locator('.pic-paint')
+    const area = await paint.boundingBox()
+    if (!area) throw new Error('찍을 그림이 없습니다')
+    await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.75)
+    await record('마무리 · 점 찍음')
+    await button('다 찍음').click()
+    // The box field (충돌 영역): a drag from one cell to another.
+    await pick.last().click()
+    await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.4)
+    await page.mouse.down()
+    await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.7, { steps: 6 })
+    await page.mouse.up()
+    await record('마무리 · 영역 끌어 찍음')
+    await button('다 찍음').click()
+    await button('마무리 값 저장').click()
+    await expect(button('되돌리기')).toBeEnabled({ timeout: 20_000 })
+    await record('마무리 · 저장 뒤')
+    await button('되돌리기').click()
+    await expect(button('되돌리기')).toBeDisabled({ timeout: 20_000 })
+    await record('마무리 · 되돌리기 뒤')
+
+    if (process.env.AIXEL_SNAPSHOT_WRITE) await writeFile(ACTIONS_RECORD, `${JSON.stringify(shots, null, 2)}\n`)
+    const saved = JSON.parse(await readFile(ACTIONS_RECORD, 'utf8')) as typeof shots
     for (const name of Object.keys(saved)) expect(shots[name], name).toEqual(saved[name])
     expect(Object.keys(shots)).toEqual(Object.keys(saved))
   } finally {
