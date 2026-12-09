@@ -161,3 +161,57 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
       .rejects.toThrow('06 부위를 확정하면 만들 수 있습니다')
   })
 })
+
+describe('M12d 이어서: 틀 부위 놓기, 실행 한 단계', () => {
+  it('AI가 틀 부위를 돌리고 옮기고 깊게 하며, 한 실행의 편집은 되돌리기 한 단계', async () => {
+    const lib = await tempLibrary()
+    const assetId = await mouse(lib)
+    const id = await startBodyPlan(lib, { parts: assetId }, '')
+    const start = await openBodyPlan(lib, id)
+    const ring = new KeyRing()
+    const key = ring.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })
+    const ctx = { key, isLive: () => ring.isLive(key.token) }
+    const hash = async (): Promise<string> => (await openBodyPlan(lib, id)).hash
+    type Part = { id: string; joint: Record<string, unknown>; tip: Record<string, unknown> }
+    const part = async (pid: string): Promise<Part> => ((await openBodyPlan(lib, id)).document.parts as Part[]).find((p) => p.id === pid)!
+
+    const read = await callTool(ctx, 'body_read_parts', {})
+    expect(read.text).toMatch(/지금 뻗는 쪽.*tail_1 \(0,0\.25,-0\.97\)/)
+
+    // The tail turns down and back, the parts below it with it.
+    const turned = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'tail_1', way: { x: 0, y: -1, z: -1 } } })
+    expect(turned.text).toContain('부위 놓기: 꼬리')
+    expect(turned.text).toMatch(/tail_1 \(0,-0\.71,-0\.71\)/)
+    expect(turned.text).toMatch(/tail_3 \(0,-0\.71,-0\.71\)/)
+    // A right part of a pair is written as the left one; words are per side.
+    await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'fl_r_foot', way: 'down' } })
+    const foot = (await part('fl_l_foot')).tip
+    expect([foot.x, foot.z]).toEqual([0, 0])
+    expect((foot.y as { leg: number }).leg).toBeLessThan(0)
+    const moved = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'fl_l_up', attach: 0.5 } })
+    expect(moved.text).toMatch(/fl_l_up \([^)]*\) 붙는 자리 0\.5/)
+    const deeper = await callTool(ctx, 'body_edit', { baseHash: await hash(), edit: { type: 'place', part: 'spine', depth: 0.7 } })
+    expect(deeper.text).toContain('깊이 ×0.7')
+
+    // Out of range or wrong: refused, nothing changes.
+    const before = await hash()
+    for (const edit of [
+      { type: 'place', part: 'spine', depth: 5 }, { type: 'place', part: 'fl_l_up', attach: 2 }, { type: 'place', part: 'wing', way: 'up' },
+      { type: 'place', part: 'tail_1', depth: 0.5 }, { type: 'place', part: 'spine', attach: 0.5 }, { type: 'place', part: 'tail_1' },
+      { type: 'place', part: 'tail_1', way: { x: 0, y: 0, z: 0 } }
+    ]) await expect(callTool(ctx, 'body_edit', { baseHash: await hash(), edit })).rejects.toThrow('부위를 놓을 수 없습니다')
+    expect(await hash()).toBe(before)
+
+    // The run's five changes are one step back to before the run; another run starts its own step.
+    const view = await openBodyPlan(lib, id)
+    expect(view.undoReason).toBe('AI 실행 묶음: 부위 놓기: 허리 깊이 ×0.7')
+    const back = await actBodyPlan(lib, id, { type: 'undo', hash: view.hash })
+    expect(back.hash).toBe(start.hash)
+    const again = await actBodyPlan(lib, id, { type: 'redo', hash: back.hash })
+    expect(again.hash).toBe(view.hash)
+    const key2 = ring.issue({ runId: 'r2', libraryRoot: lib.root, assets: [assetId], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })
+    await callTool({ key: key2, isLive: () => true }, 'body_edit', { baseHash: again.hash, edit: { type: 'size', part: 'head', length: 1.2, thick: 1 } })
+    const second = await actBodyPlan(lib, id, { type: 'undo', hash: await hash() })
+    expect(second.hash).toBe(view.hash)
+  })
+})

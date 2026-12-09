@@ -104,7 +104,7 @@ const choicesArg = z.object({
 /** The edit is saved by now: a failure drawing the answer must not read as a failed edit. */
 async function answer(root: string, id: string, source: PartsSource, head: string[]): Promise<ToolOutput> {
   const view = await openBodyPlan(await openLibrary(root), id)
-  const text = [...head, `새 문서 해시(다음 편집의 baseHash): ${view.hash}`, '되돌리려면 사람이 몸 틀 편집기의 되돌리기를 누릅니다.']
+  const text = [...head, `새 문서 해시(다음 편집의 baseHash): ${view.hash}`, '이 실행의 편집은 되돌리기 한 단계로 묶입니다. 사람이 몸 틀 편집기의 되돌리기를 누르면 실행 전으로 돌아갑니다.']
   try {
     const plan = draftPlan(view)
     const fit = partsFit(plan, source)
@@ -134,7 +134,7 @@ const proposeTool = defineTool({
   name: 'body_propose',
   title: '몸 틀 초안 짓기',
   description:
-    '고른 값으로 규칙이 몸 틀 문서 전체를 짓고 작업본을 그 문서로 바꿉니다(되돌리기 한 단계 「AI 초안: 이유」). ' +
+    '고른 값으로 규칙이 몸 틀 문서 전체를 짓고 작업본을 그 문서로 바꿉니다. 다시 부르면 처음부터 다시 짓습니다(앞 편집이 지워짐). ' +
     '이름 없는 부위, 범위를 넓히는 값, 맞지 않는 짝은 이유를 적어 아무것도 바꾸지 않습니다. 답에 04 위 모형 그림과 검사 결과가 있습니다.',
   readOnly: false,
   input: { baseHash: baseHashArg, choices: choicesArg, reason: reasonArg },
@@ -145,7 +145,7 @@ const proposeTool = defineTool({
     // zod checked every enum; the rule types are the same words.
     const choices = args.choices as BodyChoices
     const document = { ...buildBodyPlan(source.input, choices, source.start, view.id), id: view.id }
-    await save(ctx, async () => actBodyPlan(await openLibrary(root), view.id, { type: 'replace', hash: args.baseHash, document, reason: `AI 초안: ${args.reason}` }))
+    await save(ctx, async () => actBodyPlan(await openLibrary(root), view.id, { type: 'replace', hash: args.baseHash, document, reason: `AI 초안: ${args.reason}`, run: ctx.key.runId }))
     return answer(root, view.id, source, [`초안을 지었습니다: ${choices.label}`])
   }
 })
@@ -154,12 +154,15 @@ const editTool = defineTool({
   name: 'body_edit',
   title: '몸 틀 고치기',
   description:
-    '몸 틀 편집기의 편집 하나를 그대로 보냅니다(되돌리기 한 단계). 예: {"type":"size","part":"head","length":1.2,"thick":1}, ' +
-    '{"type":"contact","part":"tail_1","way":null}, {"type":"addPart",...}, {"type":"chain",...}. 편집기와 같은 검사로 거절합니다.',
+    '몸 틀 편집기의 편집 하나를 그대로 보냅니다. 예: {"type":"size","part":"head","length":1.2,"thick":1}, ' +
+    '{"type":"contact","part":"tail_1","way":null}, {"type":"addPart",...}, {"type":"chain",...}. ' +
+    '틀 부위 놓기: {"type":"place","part":"tail_1","way":{"x":0,"y":-0.7,"z":-0.7}}는 그 부위와 아래 부위를 함께 돌려 끝이 그쪽(x 옆, y 위, z 앞)으로 뻗게 합니다. ' +
+    'way는 down, forward, back, out, up으로도 적습니다. "attach":0.8은 부모 관절(0)에서 끝(1) 사이 붙는 자리, "depth":0.7은 상자 모양의 몸을 가로지르는 깊이 배수(0.3–3)입니다. ' +
+    '좌우 짝은 한쪽을 고치면 다른 쪽도 거울로 따라갑니다. 편집기와 같은 검사로 거절합니다.',
   readOnly: false,
   input: {
     baseHash: baseHashArg,
-    edit: z.object({ type: z.enum(['label', 'body', 'size', 'addPart', 'removePart', 'chain', 'removeChain', 'contact', 'control', 'removeControl']) })
+    edit: z.object({ type: z.enum(['label', 'body', 'size', 'addPart', 'removePart', 'chain', 'removeChain', 'contact', 'control', 'removeControl', 'place']) })
       .passthrough().describe('BodyPlanEdit 하나')
   },
   async run(ctx, args) {
@@ -168,7 +171,7 @@ const editTool = defineTool({
     checkBase(view, args.baseHash)
     // The library's own edit checks (`edited`, `editStructure`) read every field; a wrong one is refused there.
     const edit = args.edit as unknown as BodyPlanEdit
-    const after = await save(ctx, async () => actBodyPlan(await openLibrary(root), view.id, { type: 'edit', hash: args.baseHash, edit }))
+    const after = await save(ctx, async () => actBodyPlan(await openLibrary(root), view.id, { type: 'edit', hash: args.baseHash, edit, run: ctx.key.runId }))
     return answer(root, view.id, source, [`고쳤습니다: ${after.undoReason ?? edit.type}`])
   }
 })
@@ -195,5 +198,5 @@ export const BODY_TOOLS: readonly AiTool[] = [readPartsTool, proposeTool, editTo
 /** The words the 몸 틀 run's MCP server starts with. */
 export const BODY_INSTRUCTIONS =
   '이 실행은 캐릭터의 06 부위로 몸 틀 초안을 짓습니다. body_read_parts로 부위를 읽고, 그림에서 알 수 없는 값(굽는 쪽, 깊이, 한쪽만 그려짐, 사슬, 닿는 곳)을 골라 ' +
-  'body_propose로 초안을 지은 뒤, body_preview의 검사가 모두 맞음이 되도록 body_edit로 고칩니다. 몸 틀 확정은 사람이 앱에서 합니다.'
+  'body_propose로 초안을 지은 뒤, body_preview의 검사가 모두 맞음이 되도록 body_edit로 고칩니다. 틀 부위가 그림과 다른 쪽으로 뻗거나 다른 자리에 붙으면 body_edit place로 돌리고 옮깁니다. 몸 틀 확정은 사람이 앱에서 합니다.'
 

@@ -61,6 +61,8 @@ export type BodyPlanStructureEdit =
   | { type: 'contact'; part: string; way: ContactWay | null }
   | { type: 'control'; id: string; label: string; pair: boolean; pose: MannequinPose }
   | { type: 'removeControl'; id: string }
+  /** M12d: a part already in the plan turned to reach `way` (its children with it), set on its parent at `attach`, or made deeper. */
+  | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; depth?: number }
 
 export interface Edited {
   document: Raw
@@ -404,10 +406,130 @@ function removeControl(document: Raw, id: string): Edited {
   return { document: out, reason: `조절값 빼기: ${String(found.label)}` }
 }
 
+// ── 부위 놓기 (M12d) ────────────────────────────────────────
+
+type Mat3 = [number, number, number, number, number, number, number, number, number]
+
+const turnVec = (m: Mat3, e: Vec3Expr): Vec3Expr => ({
+  x: addExpr(addExpr(scaleExpr(e.x, m[0]), scaleExpr(e.y, m[1])), scaleExpr(e.z, m[2])),
+  y: addExpr(addExpr(scaleExpr(e.x, m[3]), scaleExpr(e.y, m[4])), scaleExpr(e.z, m[5])),
+  z: addExpr(addExpr(scaleExpr(e.x, m[6]), scaleExpr(e.y, m[7])), scaleExpr(e.z, m[8]))
+})
+
+/** The rotation taking unit `a` to unit `b` (Rodrigues; a half turn about an axis across `a` when they are opposite). */
+function turnBetween(a: number[], b: number[]): Mat3 {
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  let k = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  let s = Math.hypot(...k)
+  if (s < 1e-9) {
+    if (dot > 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    k = Math.abs(a[0]) < 0.9 ? [0, -a[2], a[1]] : [a[2], 0, -a[0]]
+    s = 0
+  }
+  const n = Math.hypot(...k)
+  const [x, y, z] = k.map((c) => c / n)
+  const sin = s
+  const c = dot
+  const t = 1 - c
+  return [
+    t * x * x + c, t * x * y - sin * z, t * x * z + sin * y,
+    t * x * y + sin * z, t * y * y + c, t * y * z - sin * x,
+    t * x * z - sin * y, t * y * z + sin * x, t * z * z + c
+  ].map((v) => round(v)) as Mat3
+}
+
+/**
+ * A shape turned with its part. A box stays square to the body, so its sides are shared out by how much each axis
+ * turns into each (exact for a quarter turn, between for others); round sizes and a flat's thickness do not change.
+ */
+function turnShape(m: Mat3, shape: Raw): Raw {
+  const vec = (key: string): Raw => ({ [key]: turnVec(m, shape[key] as Vec3Expr) })
+  switch (shape.kind) {
+    case 'capsule': case 'cylinder': return { ...shape, ...vec('a'), ...vec('b') }
+    case 'sphere': return { ...shape, ...vec('center') }
+    case 'flat': return { ...shape, points: (shape.points as Vec3Expr[]).map((p) => turnVec(m, p)) }
+    case 'box': {
+      const size = shape.size as Vec3Expr
+      const share = (row: number): Expr => addExpr(addExpr(scaleExpr(size.x, round(m[row] ** 2)), scaleExpr(size.y, round(m[row + 1] ** 2))), scaleExpr(size.z, round(m[row + 2] ** 2)))
+      return { ...shape, ...vec('center'), size: { x: share(0), y: share(3), z: share(6) } }
+    }
+    default: return shape
+  }
+}
+
+/** A shape `k` times as deep across the body (x), for a box or 납작 모양. */
+function deeperShape(shape: Raw, k: number): Raw | null {
+  const deep = (e: Vec3Expr): Vec3Expr => ({ ...e, x: scaleExpr(e.x, k) })
+  switch (shape.kind) {
+    case 'box': return { ...shape, center: deep(shape.center as Vec3Expr), size: deep(shape.size as Vec3Expr) }
+    case 'flat': return { ...shape, points: (shape.points as Vec3Expr[]).map(deep) }
+    default: return null
+  }
+}
+
+function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: 'place' }>): Edited {
+  const out = toParts(clone(document))
+  const parts = out.parts as Raw[]
+  const id = writtenId(parts, edit.part)
+  const part = parts.find((p) => p.id === id)
+  if (!part) throw new Error(`부위가 없습니다: ${edit.part}`)
+  if (edit.way === undefined && edit.attach === undefined && edit.depth === undefined) throw new Error('뻗는 쪽(way), 붙는 자리(attach), 깊이(depth) 중 하나는 적어 주세요')
+  // A right part of a pair is written as its left twin, mirrored across x: a {x,y,z} for it is mirrored too (the words are per side).
+  const mirror = id !== edit.part && typeof edit.way !== 'string' ? -1 : 1
+  const values = Object.fromEntries((out.body as Raw[]).map((b) => [String(b.id), Number(b.value)]))
+  const at = (e: Vec3Expr): number[] => [exprValue(e.x, values), exprValue(e.y, values), exprValue(e.z, values)]
+  const unit = (v: number[]): number[] | null => {
+    const n = Math.hypot(...v)
+    return n > 1e-9 && v.every(Number.isFinite) ? v.map((c) => c / n) : null
+  }
+  const words: string[] = []
+  if (edit.way !== undefined) {
+    const raw = typeof edit.way === 'string' ? WAY[edit.way] : [edit.way.x, edit.way.y, edit.way.z]
+    if (!raw) throw new Error(`뻗는 쪽은 ${Object.keys(WAY).join(', ')}이나 {x,y,z}입니다`)
+    const to = unit([raw[0] * mirror, raw[1], raw[2]])
+    if (!to) throw new Error('뻗는 쪽 {x,y,z}는 0이 아닌 수입니다')
+    const from = unit(at(part.tip as Vec3Expr))
+    if (!from) throw new Error(`${String(part.label)}은 길이가 없어 돌릴 수 없습니다`)
+    const m = turnBetween(from, to)
+    // The part's tip and shapes turn about its joint; every part below turns with it.
+    const below = new Set([id, ...writtenChildren(out, id)])
+    for (const p of parts) {
+      if (!below.has(String(p.id))) continue
+      if (p.id !== id) p.joint = turnVec(m, p.joint as Vec3Expr)
+      p.tip = turnVec(m, p.tip as Vec3Expr)
+      p.shapes = (p.shapes as Raw[]).map((s) => turnShape(m, s))
+    }
+    words.push(`뻗는 쪽 ${typeof edit.way === 'string' ? REACH_WORDS[edit.way] : to.map((c) => round(c).toFixed(2)).join(', ')}`)
+  }
+  if (edit.attach !== undefined) {
+    if (!(edit.attach >= 0 && edit.attach <= 1)) throw new Error('붙는 자리는 부모 길이의 0–1입니다')
+    const parent = parts.find((p) => p.id === part.parent)
+    if (!parent) throw new Error('맨 위 부위는 붙는 자리가 없습니다')
+    const d = unit(at(parent.tip as Vec3Expr))
+    if (!d) throw new Error(`부모 ${String(parent.label)}은 길이가 없어 붙는 자리를 옮길 수 없습니다`)
+    // Only the place along the parent changes; the side and front offsets stay.
+    const joint = part.joint as Vec3Expr
+    const dot = addExpr(addExpr(scaleExpr(joint.x, d[0]), scaleExpr(joint.y, d[1])), scaleExpr(joint.z, d[2]))
+    part.joint = addVec(addVec(joint, scaleVec(along(d as [number, number, number], dot), -1)), scaleVec(parent.tip as Vec3Expr, edit.attach))
+    words.push(`붙는 자리 ${round(edit.attach)}`)
+  }
+  if (edit.depth !== undefined) {
+    if (!(edit.depth >= 0.3 && edit.depth <= 3)) throw new Error('깊이는 지금의 0.3–3배입니다')
+    const shapes = (part.shapes as Raw[]).map((s) => deeperShape(s, edit.depth!) ?? s)
+    if (!(part.shapes as Raw[]).some((s) => deeperShape(s, 1))) throw new Error(`${String(part.label)}에는 상자나 납작 모양이 없어 깊이를 바꿀 수 없습니다(둥근 모양은 굵기로 바꿉니다)`)
+    part.shapes = shapes
+    // A 좌우 짝 on this part keeps to its side.
+    for (const p of parts) if (p.parent === id && p.pair === true && part.pair !== true) p.joint = { ...(p.joint as Vec3Expr), x: scaleExpr((p.joint as Vec3Expr).x, edit.depth) }
+    words.push(`깊이 ×${round(edit.depth)}`)
+  }
+  return { document: out, reason: `부위 놓기: ${String(part.label)}${part.pair === true ? ' (좌우)' : ''} ${words.join(' · ')}` }
+}
+
 /** What each edit is called when it is refused: 「사슬을 만들 수 없습니다: …」. */
 const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
   addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
-  contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다'
+  contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다',
+  place: '부위를 놓을 수 없습니다'
 }
 
 /** One structural edit, the result read as a plan (so a chain that breaks the kind's rule is refused in words). */
@@ -423,6 +545,7 @@ export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edite
         case 'contact': return setContact(document, edit.part, edit.way)
         case 'control': return addControl(document, plan, edit.id, edit.label, edit.pair, edit.pose)
         case 'removeControl': return removeControl(document, edit.id)
+        case 'place': return placePart(document, edit)
       }
     })()
     readBodyPlan(result.document, '고친 몸 틀')

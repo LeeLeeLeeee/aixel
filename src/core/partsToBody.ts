@@ -7,6 +7,8 @@ import {
   BEND_WORDS, defaultChains, detachedParts, fitFromParts, lowestParts, measureParts, partDefaults, partTargets, type BodyStart, type PartsInput, type PartsPart
 } from '../shared/partsToBody'
 import { readBodyPlan, registerBodyPlans } from '../shared/bodyPlan'
+import { exprValue } from '../shared/mannequinModel'
+import type { Vec3Expr } from '../shared/mannequin'
 import type { BodyPlanView } from '../shared/mannequinLibrary'
 import type { AssetHandle } from './asset'
 import type { BlobStore } from './blobs'
@@ -180,17 +182,39 @@ export function partsText(view: Pick<BodyPlanView, 'id' | 'hash' | 'document'>, 
     const template = readBodyPlan(view.document, '작업본')
     const own = new Set(template.parts.map((p) => p.id))
     lines.push(`틀에 없어 더할 부위: ${measured.order.filter((id) => !own.has(id)).join(', ') || '없음'}`)
-    lines.push('틀에서 시작: body_propose의 parts는 틀에 없어 더할 부위만 고릅니다. 틀 부위의 치수, 사슬, 닿는 곳은 body_edit로 고칩니다.')
+    lines.push('틀에서 시작: body_propose의 parts는 틀에 없어 더할 부위만 고릅니다. 틀 부위의 치수, 사슬, 닿는 곳, 뻗는 쪽, 붙는 자리, 깊이는 body_edit로 고칩니다.')
   }
   lines.push(sizeLine(view.document))
   return lines
 }
 
-/** The draft's size multipliers as written (D5: the AI could not tell what the rules had set before changing one). */
+/**
+ * The draft's size multipliers as written (D5: the AI could not tell what the rules had set before changing one), and
+ * where each part reaches and sits now (body_edit `place` turns and moves them).
+ */
 export function sizeLine(document: Record<string, unknown>): string {
   const parts = Array.isArray(document.parts) ? document.parts as { id?: unknown; size?: { length?: unknown; thick?: unknown } }[] : []
   const sized = parts.filter((p) => p.size).map((p) => `${String(p.id)} 길이 ${n3(Number(p.size!.length ?? 1))} 굵기 ${n3(Number(p.size!.thick ?? 1))}`)
-  return `지금 치수 배율(적지 않은 부위는 1): ${sized.join(', ') || '모두 1'}`
+  return [`지금 치수 배율(적지 않은 부위는 1): ${sized.join(', ') || '모두 1'}`, placeLine(document)].filter(Boolean).join('\n')
+}
+
+/** Each written part's tip direction (x 옆, y 위, z 앞; a 좌우 짝은 왼쪽) and its joint along its parent (0 관절 – 1 끝). */
+function placeLine(document: Record<string, unknown>): string {
+  if (document.geometry !== 'parts' || !Array.isArray(document.parts)) return ''
+  const parts = document.parts as { id: string; parent?: string | null; tip: Vec3Expr; joint: Vec3Expr }[]
+  const values = Object.fromEntries((Array.isArray(document.body) ? document.body as { id: string; value: number }[] : []).map((b) => [b.id, b.value]))
+  const at = (e: Vec3Expr): number[] => [exprValue(e.x, values), exprValue(e.y, values), exprValue(e.z, values)]
+  const r2 = (n: number): string => String(Math.round(n * 100) / 100)
+  const lines = parts.map((p) => {
+    const tip = at(p.tip)
+    const n = Math.hypot(...tip) || 1
+    const parent = parts.find((q) => q.id === p.parent)
+    const pt = parent ? at(parent.tip) : null
+    const len2 = pt ? pt.reduce((a, c) => a + c * c, 0) : 0
+    const along = pt && len2 > 1e-12 ? at(p.joint).reduce((a, c, i) => a + c * pt[i], 0) / len2 : null
+    return `${p.id} (${tip.map((c) => r2(c / n)).join(',')})${along === null ? '' : ` 붙는 자리 ${r2(along)}`}`
+  })
+  return `지금 뻗는 쪽(x 옆, y 위, z 앞, 좌우 짝은 왼쪽)과 붙는 자리(부모 관절 0 – 끝 1): ${lines.join(', ')}`
 }
 
 

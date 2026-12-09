@@ -31,6 +31,8 @@ type Raw = Record<string, unknown>
 interface Step {
   document: Raw
   reason: string
+  /** M12d: the AI run that made it; that run's later changes join this step instead of adding more. */
+  run?: string
 }
 
 interface DraftFile {
@@ -86,7 +88,8 @@ async function readDraft(lib: Library, id: string): Promise<DraftFile> {
   const file = asRecord(await readJson(path), path)
   const steps = (value: unknown): Step[] => (Array.isArray(value) ? value : []).flatMap((s) => {
     const step = s && typeof s === 'object' ? s as Raw : null
-    return step && step.document && typeof step.document === 'object' && typeof step.reason === 'string' ? [{ document: step.document as Raw, reason: step.reason }] : []
+    if (!step || !step.document || typeof step.document !== 'object' || typeof step.reason !== 'string') return []
+    return [{ document: step.document as Raw, reason: step.reason, ...(typeof step.run === 'string' ? { run: step.run } : {}) }]
   })
   const owner = file.forAsset && typeof file.forAsset === 'object' ? (file.forAsset as Raw).assetId : undefined
   return {
@@ -239,7 +242,7 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
     if (!step) throw new Error(action.type === 'undo' ? '되돌릴 편집이 없습니다.' : '다시 할 편집이 없습니다.')
     // The version number stays the draft's: a step from before 확정 does not take the plan back to an older version.
     const document = { ...step.document, version: draft.document.version }
-    const back = [...to, { document: draft.document, reason: step.reason }].slice(-HISTORY)
+    const back = [...to, { ...step, document: draft.document }].slice(-HISTORY)
     await writeJsonAtomic(draftPath(lib, id), {
       schemaVersion: 1, document, ...(action.type === 'undo' ? { undo: from.slice(0, -1), redo: back } : { undo: back, redo: from.slice(0, -1) }), ...owner
     } satisfies DraftFile)
@@ -247,7 +250,13 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
   }
   const { document, reason } = action.type === 'replace' ? replaced(draft.document, action) : edited(draft.document, action.edit)
   readBodyPlan(document, '고친 몸 틀')
-  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: [...undo, { document: draft.document, reason }].slice(-HISTORY), redo: [], ...owner } satisfies DraftFile)
+  // An AI run's changes are one step back to before the run (design-m12d 이어서 3).
+  const run = action.run
+  const top = undo.at(-1)
+  const steps = run && top?.run === run
+    ? [...undo.slice(0, -1), { ...top, reason: `AI 실행 묶음: ${reason}` }]
+    : [...undo, { document: draft.document, reason, ...(run ? { run } : {}) }].slice(-HISTORY)
+  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, undo: steps, redo: [], ...owner } satisfies DraftFile)
   return openBodyPlan(lib, id)
 }
 

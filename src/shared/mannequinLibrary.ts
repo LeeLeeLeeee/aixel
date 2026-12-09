@@ -162,12 +162,13 @@ export type BodyPlanEdit =
   | BodyPlanStructureEdit
 
 export type BodyPlanAction =
-  | { type: 'edit'; hash: string; edit: BodyPlanEdit }
+  /** `run`: an AI run's change (M12d); the run's changes after its first join that one undo step. */
+  | { type: 'edit'; hash: string; edit: BodyPlanEdit; run?: string }
   | { type: 'confirm'; hash: string }
   | { type: 'undo'; hash: string }
   | { type: 'redo'; hash: string }
   /** M12d: the whole document at once (an AI draft from `body_propose`), one undo step with `reason`. */
-  | { type: 'replace'; hash: string; document: Record<string, unknown>; reason: string }
+  | { type: 'replace'; hash: string; document: Record<string, unknown>; reason: string; run?: string }
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string }
 
