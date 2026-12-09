@@ -11,7 +11,7 @@ import { actBodyPlan, openBodyPlan } from '../bodyPlanLibrary'
 import { openLibrary } from '../library'
 import { guideImage } from '../methods/pixel/mannequin'
 import { blankImage, type Rgba } from '../png'
-import { COLOURS, draftPlan, partsDraftReport, partsFit, partsText, readPartsSource, type PartsSource } from '../partsToBody'
+import { COLOURS, draftPlan, partsDraftReport, partsFit, partsText, readPartsSource, sizeLine, type PartsSource } from '../partsToBody'
 import { PART_SHAPES } from '../../shared/bodyPlanEdit'
 import { CHAIN_KINDS, JOINT_KINDS, type MannequinFit, type MannequinTemplate } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanView } from '../../shared/mannequinLibrary'
@@ -108,7 +108,7 @@ async function answer(root: string, id: string, source: PartsSource, head: strin
   try {
     const plan = draftPlan(view)
     const fit = partsFit(plan, source)
-    return { text: [...text, ...checkLines(plan, fit, source)].join('\n'), images: overPicture(fit, source) }
+    return { text: [...text, ...checkLines(plan, fit, source), sizeLine(view.document)].join('\n'), images: overPicture(fit, source) }
   } catch (error) {
     return { text: [...text, `편집은 저장했지만 검사와 그림을 만들지 못했습니다(${error instanceof Error ? error.message : String(error)}). body_preview로 확인해 주세요.`].join('\n'), images: [] }
   }
@@ -184,7 +184,7 @@ const previewTool = defineTool({
     const plan = draftPlan(view)
     const fit = partsFit(plan, source)
     return {
-      text: [`몸 틀 「${String(view.document.label)}」(${view.id}) · 문서 해시(baseHash): ${view.hash}`, ...checkLines(plan, fit, source)].join('\n'),
+      text: [`몸 틀 「${String(view.document.label)}」(${view.id}) · 문서 해시(baseHash): ${view.hash}`, ...checkLines(plan, fit, source), sizeLine(view.document)].join('\n'),
       images: [...overPicture(fit, source), ...otherViews(plan, fit)]
     }
   }

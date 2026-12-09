@@ -64,6 +64,7 @@ describe('M12d 몸 틀 도구 (D2)', () => {
     const read = await callTool(ctx, 'body_read_parts', {})
     expect(read.text).toContain(`baseHash): ${start.hash}`)
     expect(read.text).toContain('hl_far_shin → hl_l_shin')
+    expect(read.text).toMatch(/지금 치수 배율\(적지 않은 부위는 1\): /)
     expect(read.images).toHaveLength(2)
 
     // Refused: nothing changes.

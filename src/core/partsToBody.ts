@@ -182,7 +182,15 @@ export function partsText(view: Pick<BodyPlanView, 'id' | 'hash' | 'document'>, 
     lines.push(`틀에 없어 더할 부위: ${measured.order.filter((id) => !own.has(id)).join(', ') || '없음'}`)
     lines.push('틀에서 시작: body_propose의 parts는 틀에 없어 더할 부위만 고릅니다. 틀 부위의 치수, 사슬, 닿는 곳은 body_edit로 고칩니다.')
   }
+  lines.push(sizeLine(view.document))
   return lines
+}
+
+/** The draft's size multipliers as written (D5: the AI could not tell what the rules had set before changing one). */
+export function sizeLine(document: Record<string, unknown>): string {
+  const parts = Array.isArray(document.parts) ? document.parts as { id?: unknown; size?: { length?: unknown; thick?: unknown } }[] : []
+  const sized = parts.filter((p) => p.size).map((p) => `${String(p.id)} 길이 ${n3(Number(p.size!.length ?? 1))} 굵기 ${n3(Number(p.size!.thick ?? 1))}`)
+  return `지금 치수 배율(적지 않은 부위는 1): ${sized.join(', ') || '모두 1'}`
 }
 
 
