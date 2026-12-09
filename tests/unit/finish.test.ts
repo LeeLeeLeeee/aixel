@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest'
+import { blankGrid, editsFor, finishEdits, outlineEdits, withEdits, type FinishSettings, type Grid } from '../../src/core/methods/pixel/tools'
+
+const INK = '#202020'
+const SHADE = '#808080'
+const FILL = '#cccccc'
+const palette = [INK, SHADE, FILL]
+const none: FinishSettings = { outline: false, shade: false, antialias: false }
+
+function picture(rows: string[]): Grid {
+  const grid = blankGrid(rows[0].length, rows.length)
+  const colors: Record<string, string> = { '#': INK, s: SHADE, f: FILL }
+  return withEdits(grid, editsFor(grid, rows.flatMap((row, y) => [...row].flatMap((char, x) => colors[char] ? [{ x, y, color: colors[char] }] : []))))
+}
+
+const byCell = (edits: ReturnType<typeof finishEdits>) => Object.fromEntries(edits.map(({ x, y, after }) => [`${x},${y}`, after]))
+
+describe('finishEdits', () => {
+  it('uses the existing outline rule, leaves the input intact and honors the selection', () => {
+    const grid = picture(['.......', '.......', '..ff...', '..ff...', '.......'])
+    const before = [...grid.cells]
+    const scope = { rect: { x: 1, y: 1, width: 4, height: 3 } }
+    const settings: FinishSettings = { ...none, outline: { neighbors: 8, color: 'auto' } }
+    expect(byCell(finishEdits(grid, palette, settings, scope))).toEqual(byCell(outlineEdits(grid, { ...scope, palette, neighbors: 8, color: null })))
+    expect(grid.cells).toEqual(before)
+    expect(finishEdits(grid, palette, none)).toEqual([])
+  })
+
+  it('shades lit silhouette edges from their inward fill and keeps the opposite side darkest', () => {
+    const grid = picture(['.....', '.###.', '.#f#.', '.###.', '.....'])
+    const left = byCell(finishEdits(grid, palette, { ...none, shade: { light: 'top-left' } }))
+    const right = byCell(finishEdits(grid, palette, { ...none, shade: { light: 'top-right' } }))
+    expect(left).toEqual({ '2,1': SHADE, '1,2': SHADE })
+    expect(right).toEqual({ '2,1': SHADE, '3,2': SHADE })
+  })
+
+  it('keeps a newly drawn automatic outline darkest on the side away from the light', () => {
+    const grid = picture(['.......', '.......', '..fff..', '..fff..', '..fff..', '.......', '.......'])
+    const settings: FinishSettings = { ...none, outline: { neighbors: 4, color: 'auto' }, shade: { light: 'top-left' } }
+    const result = byCell(finishEdits(grid, palette, settings))
+    expect(result['3,1']).toBe(SHADE)
+    expect(result['1,3']).toBe(SHADE)
+    expect(result['3,5']).toBe(INK)
+    expect(result['5,3']).toBe(INK)
+  })
+
+  it('preserves covered cells and limits changes to the selected rectangle', () => {
+    const grid = picture(['.....', '.###.', '.#f#.', '.###.', '.....'])
+    const otherParts = grid.cells.map((_, at) => at === 1 + 2 * grid.width)
+    const result = finishEdits(grid, palette, { ...none, shade: { light: 'top-left' } }, { otherParts, rect: { x: 0, y: 1, width: 3, height: 2 } })
+    expect(byCell(result)).toEqual({ '2,1': SHADE })
+    expect(result.every(({ x, y }) => !otherParts[y * grid.width + x])).toBe(true)
+  })
+
+  it('puts an intermediate palette color inside a one-cell stair, at the long end only', () => {
+    const grid = picture(['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........'])
+    const edits = finishEdits(grid, palette, { ...none, antialias: { minRun: 2 } })
+    expect(byCell(edits)['3,2']).toBe(SHADE)
+    expect(edits.every(({ before, after }) => before === FILL && after === SHADE)).toBe(true)
+    expect(finishEdits(grid, [INK, FILL], { ...none, antialias: { minRun: 2 } })).toEqual([])
+    expect(finishEdits(grid, palette, { ...none, antialias: { minRun: 20 } })).toEqual([])
+  })
+
+  it('handles mirrored and vertical stairs and respects the target scope', () => {
+    const rows = ['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........']
+    const aa: FinishSettings = { ...none, antialias: { minRun: 2 } }
+    const mirror = picture(rows.map((row) => [...row].reverse().join('')))
+    const vertical = picture([...rows[0]].map((_, x) => rows.map((row) => row[x]).join('')))
+    expect(byCell(finishEdits(mirror, palette, aa))['6,2']).toBe(SHADE)
+    expect(byCell(finishEdits(vertical, palette, aa))['2,3']).toBe(SHADE)
+    const grid = picture(rows)
+    const rect = { x: 3, y: 2, width: 1, height: 1 }
+    expect(byCell(finishEdits(grid, palette, aa, { rect }))).toEqual({ '3,2': SHADE })
+    const otherParts = grid.cells.map((_, at) => at === 3 + 2 * grid.width)
+    expect(finishEdits(grid, palette, aa, { rect, otherParts })).toEqual([])
+  })
+
+  it('blends against the shaded outline when both effects are enabled', () => {
+    const grid = picture(['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........'])
+    const colors = [INK, SHADE, '#a6a6a6', FILL]
+    const settings: FinishSettings = { ...none, shade: { light: 'top-right' }, antialias: { minRun: 2 } }
+    const edits = byCell(finishEdits(grid, colors, settings))
+    expect(edits['3,1']).toBe(SHADE)
+    expect(edits['3,2']).toBe('#a6a6a6')
+  })
+
+  it('keeps the existing option for outlining selected part seams', () => {
+    const grid = picture(['........', '.fff....', '.fff....', '.fff....', '.fff....', '.fff....', '........'])
+    const otherParts = grid.cells.map((_, at) => at % grid.width === 4 && at >= 8 && at < 48)
+    const scope = { otherParts, includeBoundaries: true }
+    const settings: FinishSettings = { ...none, outline: { neighbors: 4, color: 'auto' } }
+    const edits = finishEdits(grid, palette, settings, scope)
+    expect(edits.filter(({ before }) => before !== null).map(({ x, y }) => `${x},${y}`)).toEqual(['3,2', '3,3', '3,4'])
+    expect(edits.every(({ x, y }) => !otherParts[y * grid.width + x])).toBe(true)
+  })
+
+  it('runs the effects in order and consolidates every changed cell into one original-to-final edit', () => {
+    const grid = picture(['.......', '.......', '..fff..', '..fff..', '..fff..', '.......'])
+    const settings: FinishSettings = { outline: { neighbors: 4, color: INK }, shade: { light: 'top-left' }, antialias: { minRun: 2 } }
+    const edits = finishEdits(grid, palette, settings)
+    expect(byCell(edits)['3,1']).toBe(SHADE)
+    expect(new Set(edits.map(({ x, y }) => `${x},${y}`)).size).toBe(edits.length)
+    expect(edits.every(({ x, y, before, after }) => before === grid.cells[y * grid.width + x] && before !== after && after !== null && palette.includes(after))).toBe(true)
+    expect(finishEdits(grid, palette, settings)).toEqual(edits)
+  })
+})

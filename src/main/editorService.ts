@@ -462,10 +462,10 @@ export class EditorSession {
       }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
-        if (action.outline && kind !== 'motion') throw new Error('기준 그림의 외곽선은 04 손질에서 그려 주세요')
-        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.outline })
+        if (action.finish && kind !== 'motion') throw new Error('기준 그림은 04 손질에서 마무리해 주세요')
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish })
         const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
-        return { changes, reason: action.outline ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
+        return { changes, reason: action.finish ? `마무리 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
