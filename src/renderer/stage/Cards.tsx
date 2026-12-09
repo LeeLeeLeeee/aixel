@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
+import type { CheckOffRow } from '../../shared/checkSettings'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
@@ -48,25 +49,60 @@ export interface Recheck {
 
 export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
 
-export function ChecksCard({ stage, selected, onSelect, recheck, folded = false }: {
+/** M19: turning checks off from the list, and the line that says which are off. */
+export interface ChecksOff {
+  /** The key 「이 검사 끄기」 turns off for this row, or null when the row has none (blocks, checks that stay on). */
+  keyOf: (check: StageCheck) => string | null
+  onOff: (check: StageCheck, key: string) => void
+  /** Keys off on this stage (끝 줄). */
+  rows: CheckOffRow[]
+  /** The check just turned off from the list, for 되돌리기. */
+  undo: { label: string; onUndo: () => void } | null
+  onSettings: () => void
+  busy: boolean
+}
+
+function ChecksOffLine({ off }: { off: ChecksOff }): React.JSX.Element | null {
+  if (!off.undo && off.rows.length === 0) return null
+  const list = off.rows.length ? `꺼 둔 검사 ${off.rows.length}개 · ${off.rows.map(({ label }) => label).join(', ')}` : ''
+  return (
+    <div className="checks-off-line">
+      <span className="hint" role="status">{off.undo ? `${off.undo.label}${wordJosa(off.undo.label, '을', '를')} 껐습니다${list ? ' · ' : ''}` : ''}{list}</span>
+      {off.undo ? <button type="button" className="btn btn-sm" disabled={off.busy} onClick={off.undo.onUndo}>되돌리기</button> : null}
+      <button type="button" className="btn btn-sm" onClick={off.onSettings}>검사 설정</button>
+    </div>
+  )
+}
+
+export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, off = null }: {
   stage: StageView
   selected: string | null
   onSelect: (id: string) => void
   recheck: Recheck | null
   /** U2 (3, 12): a character's checks start as one or two lines; their findings are grouped in 「할 일」 above. */
   folded?: boolean
+  off?: ChecksOff | null
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const { failing, passing, notices } = numberChecks(stage.checks)
-  const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
-    <li key={checkKey(check)}>
-      <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
-        <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
-        <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
-        <span className="check-amount">{check.amount}</span>
-      </button>
-    </li>
-  )
+  const row = ({ n, check }: NumberedCheck): React.JSX.Element => {
+    const offKey = off?.keyOf(check) ?? null
+    return (
+      <li key={checkKey(check)} className="check-item">
+        <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
+          <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
+          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
+          <span className="check-amount">{check.amount}</span>
+        </button>
+        {off && offKey ? (
+          <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${check.label} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
+            이 검사 끄기
+          </button>
+        ) : null}
+      </li>
+    )
+  }
+  const offLine = off ? <ChecksOffLine off={off} /> : null
   const total = failing.length + passing.length
   const findings = failing.length + notices.filter(({ check }) => !check.ok).length
   const recheckRow = recheck ? (
@@ -97,6 +133,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false 
             {unfold}
           </div>
         )}
+        {offLine}
         {recheckRow}
       </section>
     )
@@ -122,6 +159,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false 
           <ul className="check-list">{notices.map(row)}</ul>
         </>
       ) : null}
+      {offLine}
       {recheckRow}
     </section>
   )

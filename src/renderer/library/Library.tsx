@@ -416,6 +416,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
   }, [root])
 
   const focus = useFocusCount()
+  // M19: the library's default check settings a new asset starts from (none: every check on, and no line).
+  const [checkDefaults, setCheckDefaults] = useState<string[] | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.aixelStages.libraryCheckDefaults(root).then((r) => live && r.ok && setCheckDefaults(r.off))
+    return () => {
+      live = false
+    }
+  }, [root, focus])
   useEffect(() => {
     void loadProfiles()
     let active = true
@@ -463,7 +472,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
     chosen ? `${chosen.gameId} 프로필` : '프로필 없음',
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
-    design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음'
+    design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
+    ...(checkDefaults?.length ? [`검사 ${checkDefaults.length}개 꺼 둠`] : [])
   ].join(' · ')
   const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
     : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
@@ -653,6 +663,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign }: {
             ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
             : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸이고, 팔레트는 픽셀 단계가 고른 시안에서 제안합니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
+      {checkDefaults?.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {checkDefaults.length}개 꺼 둠</p> : null}
       {kind === 'character' ? (
         <div className="kind-fields">
           <label className="field-label" htmlFor="new-directions">방향 세트</label>

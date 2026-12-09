@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
+import { rowOffKey } from '../../shared/checkSettings'
 
 const TOUCH = '04-touch'
 
-/** The stage the editor opened (04 손질 when none), with its checks, proposals and run, read again after every saved edit (docHash). */
-export function useTouchStage(target: EditorTarget, docHash: string | null): StageView | null {
+/**
+ * The stage the editor opened (04 손질 when none), with its checks, proposals and run, read again after every saved edit
+ * (docHash) and after a check is turned off or on (`revision`, M19).
+ */
+export function useTouchStage(target: EditorTarget, docHash: string | null, revision = 0): StageView | null {
   const [stage, setStage] = useState<StageView | null>(null)
   useEffect(() => {
     let live = true
@@ -14,7 +18,7 @@ export function useTouchStage(target: EditorTarget, docHash: string | null): Sta
     return () => {
       live = false
     }
-  }, [target, docHash])
+  }, [target, docHash, revision])
   useEffect(() => {
     let live = true
     const off = window.aixelStages.onStageChanged((s) => {
@@ -91,8 +95,13 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, selected, onSelect, onShow, proposal, cell, remaining, onProposal, onTake, onSkip }: {
+const offKeyOf = (stage: StageView, check: StageCheck): string | null => rowOffKey(stage.def.id, check)
+
+export function CheckPanel({ stage, selected, onSelect, onShow, onOff, offBusy, proposal, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
+  /** M19 「이 검사 끄기」 on a notice that may be turned off; the setting key and the row. */
+  onOff: (key: string, check: StageCheck) => void
+  offBusy: boolean
   selected: string | null
   onSelect: (id: string) => void
   /** M18b 「그 칸 보기」: picks the check and brings its cells up large, out from under this drawer. */
@@ -135,6 +144,12 @@ export function CheckPanel({ stage, selected, onSelect, onShow, proposal, cell, 
                 그 칸 보기
               </button>
             ) : null}
+            {stage && offKeyOf(stage, check) ? (
+              <button type="button" className="ed-btn-sm ed-check-show" disabled={offBusy} aria-label={`${check.label} 이 검사 끄기`}
+                onClick={() => onOff(offKeyOf(stage, check) ?? '', check)}>
+                이 검사 끄기
+              </button>
+            ) : null}
           </li>
         ))}
       </ol>
@@ -143,6 +158,11 @@ export function CheckPanel({ stage, selected, onSelect, onShow, proposal, cell, 
           <span className="dim-text">{all ? `통과한 검사 ${passed.length}개를 함께 보는 중` : `나머지 ${passed.length}개 통과`}</span>
           <button type="button" className="ed-btn-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : '펼치기'}</button>
         </div>
+      ) : null}
+      {stage?.checksOff?.length ? (
+        <p className="dim-text ed-check-off">
+          꺼 둔 검사 {stage.checksOff.length}개 · {stage.checksOff.map(({ label }) => label).join(', ')} · 단계 화면의 「검사」에서 다시 켭니다
+        </p>
       ) : null}
       <div className="ed-proposal">
         {proposal && cell ? (

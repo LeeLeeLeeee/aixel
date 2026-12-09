@@ -41,6 +41,9 @@ import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
+import { wordJosa } from '../../shared/korean'
+import { turnCheck } from '../stage/CheckSettings'
+import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
@@ -93,6 +96,8 @@ const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowrigh
 interface Note {
   text: string
   refused: boolean
+  /** M19: 되돌리기 beside the note (a check just turned off). */
+  undo?: () => void
 }
 
 function firstEditable(view: EditorView): string | null {
@@ -205,7 +210,10 @@ export function Editor({
    */
   const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: PaintColor; colors?: Map<string, string | null | undefined>; draw?: 'pencil' | 'eraser'; frameId?: string } | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const touch = useTouchStage(target, view?.docHash ?? null)
+  // M19: bumped after a check is turned off or back on, so the check list is read again.
+  const [checksRevision, setChecksRevision] = useState(0)
+  const [checkBusy, setCheckBusy] = useState(false)
+  const touch = useTouchStage(target, view?.docHash ?? null, checksRevision)
   const runs = useAssetRuns(target.root, target.assetId)
   const others = useOtherCharacters(target)
   const [checkId, setCheckId] = useState<string | null>(null)
@@ -814,6 +822,21 @@ export function Editor({
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
    */
+  /** M19 「이 검사 끄기」 in the check drawer; 되돌리기 beside the note turns it back on. */
+  const turnCheckRow = async (key: string, on: boolean): Promise<void> => {
+    setCheckBusy(true)
+    const r = await turnCheck({ root: target.root, assetId: target.assetId }, key, on).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+    setCheckBusy(false)
+    if (!r.ok) return setNote({ text: `검사 설정을 저장하지 못했습니다: ${r.error}`, refused: true })
+    const label = settingByKey(key)?.label ?? key
+    setChecksRevision((n) => n + 1)
+    if (on) return setNote({ text: `${label}${wordJosa(label, '을', '를')} 다시 켰습니다`, refused: false })
+    if (checkId && touch && rowOffKey(touch.def.id, { id: checkId, level: 'notice' }) === key) {
+      setCheckId(null)
+      setProposalId(null)
+    }
+    setNote({ text: `${label}${wordJosa(label, '을', '를')} 껐습니다`, refused: false, undo: () => void turnCheckRow(key, true) })
+  }
   const showCell = (id: string): void => {
     const found = checks.find((c) => c.check.id === id)?.check
     if (!view || !found || found.cells.length === 0) return
@@ -1304,6 +1327,8 @@ export function Editor({
                     stage={touch}
                     selected={checkId}
                     onShow={showCell}
+                    onOff={(key) => void turnCheckRow(key, false)}
+                    offBusy={checkBusy}
                     onSelect={(id) => {
                       const next = checkId === id ? null : id
                       setCheckId(next)
@@ -1339,6 +1364,7 @@ export function Editor({
             <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
+            {note?.undo ? <button type="button" className="ed-btn-sm" disabled={checkBusy} onClick={note.undo}>되돌리기</button> : null}
           </div>
           <div className="ed-bar">
             {view.timeline ? (

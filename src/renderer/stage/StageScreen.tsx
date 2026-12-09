@@ -51,6 +51,8 @@ import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
 import { useFocusCount } from '../useFocus'
 import { StepChips } from '../common/StepChips'
+import { CheckSettingsMenu, confirmOffWords, turnCheck, useCheckSettings } from './CheckSettings'
+import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 
 export interface StageScreenProps {
   root: string
@@ -226,7 +228,26 @@ interface BodyProps extends StageScreenProps {
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
-  const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, enabled: graph.kind === 'character' })
+  // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
+  const [checksOpen, setChecksOpen] = useState(false)
+  const [checksRevision, setChecksRevision] = useState(0)
+  const checkSettings = useCheckSettings({ root, assetId }, 0)
+  const [checkUndo, setCheckUndo] = useState<{ key: string; label: string } | null>(null)
+  const [checkBusy, setCheckBusy] = useState(false)
+  const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, revision: checksRevision, enabled: graph.kind === 'character' })
+  const checksChanged = (): void => {
+    setChecksRevision((n) => n + 1)
+    p.onGraphChanged()
+  }
+  const turnCheckRow = async (key: string, on: boolean): Promise<void> => {
+    setCheckBusy(true)
+    const r = await turnCheck({ root, assetId }, key, on).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+    setCheckBusy(false)
+    if (!r.ok) return p.setMessage(`검사 설정을 저장하지 못했습니다: ${r.error}`)
+    checkSettings.set(r.view)
+    setCheckUndo(on ? null : { key, label: settingByKey(key)?.label ?? key })
+    checksChanged()
+  }
   // M12e: a 시안 request to Codex and agy shows both runs; the run card follows the first still going.
   const batch = stage.def.candidates ? designBatch(stage, runs) : []
   const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
@@ -689,7 +710,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
   const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
-  const fixWhy = rigBusyWhy ?? pickedWorker.why
+  // M19 (review 5): the AI review is what 「다른 모델의 검토」 and 「방향 그림」 turn off; the app's own checks still run.
+  // Read from the asset's setting, not the stage's checksOff: that lists only rows the stage left out, none before a review.
+  const reviewKey = partsStage ? 'look' : directionStage ? 'directions' : null
+  const reviewOffWhy = reviewKey && checkSettings.view?.off.includes(reviewKey)
+    ? `${settingByKey(reviewKey)?.label ?? reviewKey} 검사를 꺼 두어 요청하지 않습니다. 위 「검사」에서 켜면 요청할 수 있습니다` : null
+  // Until the setting is read the review may be off: hold the button (M19b review 1).
+  const reviewReadWhy = reviewKey && !checkSettings.view
+    ? checkSettings.error ? `검사 설정을 읽지 못해 요청하지 않습니다: ${checkSettings.error}` : '검사 설정 읽는 중입니다…' : null
+  const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
+  const fixWhy = rigBusyWhy ?? reviewOffWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
   const partsBody = partsStage ? p.graph.partsBody ?? null : null
@@ -1227,11 +1257,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (scene) {
       const after = stage.def.id === SCENE_STAGES.render ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
         : stage.def.id === SCENE_STAGES.motion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
-      return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.`
+      return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${confirmOffWords(stage.checksOff)}`
     }
     const nextLabel = stage.def.autoNext ? p.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
-    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.`
-    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.`
+    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${confirmOffWords(stage.checksOff)}`
+    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${confirmOffWords(stage.checksOff)}`
   })()
   const zoom = (() => {
     if (chosen) {
@@ -1525,6 +1555,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
           byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish?.settings ? <FinishToggle /> : null}
+        <CheckSettingsMenu target={{ root, assetId }} settings={checkSettings} open={checksOpen} onOpen={setChecksOpen}
+          outline={graph.outline !== undefined} onSaved={() => {
+            setCheckUndo(null)
+            checksChanged()
+          }} setMessage={p.setMessage} />
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion) : '아직 안 보냄') : '읽는 중'}
           {graph.finish?.sent ? <span title={graph.finish.sent}> · 보낼 때 외곽선이 지난번과 다름</span> : null}
@@ -1632,7 +1667,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
             <ChecksCard stage={stage} folded={graph.kind === 'character'} selected={selectedCheck} onSelect={(id) => {
               setSelectedCheck(selectedCheck === id ? null : id)
               setPassReason('')
-            }} recheck={recheck} />
+            }} recheck={recheck} off={{
+              keyOf: (check) => rowOffKey(stage.def.id, check),
+              onOff: (_check, key) => void turnCheckRow(key, false),
+              rows: stage.checksOff ?? [],
+              undo: checkUndo ? { label: checkUndo.label, onUndo: () => void turnCheckRow(checkUndo.key, true) } : null,
+              onSettings: () => setChecksOpen(true),
+              busy: checkBusy
+            }} />
           </div>
           {stage.kindPanel?.tileSettings ? (
             <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []} selected={activeTile?.id} draftHash={stage.draft?.documentHash}
@@ -1663,10 +1705,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
-              <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void runCheck(true)}>
+              <button type="button" className="btn btn-sm" disabled={reviewWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p tabIndex={reviewFailed ? 0 : undefined} className={!rigBusyWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{rigBusyWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
               <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
             </div>
           ) : null}
@@ -2024,7 +2066,11 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
               </span>
               <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
               {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
-              <span className="ver-line">{v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}</span>
+              <span className="ver-line" title={v.checksOff?.length ? `확정할 때 꺼 둔 검사: ${v.checksOff.map(({ label }) => label).join(', ')}` : undefined}>
+                {v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}
+                {/* M19: the checks turned off when it was confirmed; the card keeps its height, so on the same line. */}
+                {v.checksOff?.length ? ` · 꺼 둔 검사 ${v.checksOff.slice(0, 2).map(({ label }) => label).join(', ')}${v.checksOff.length > 2 ? ` 외 ${v.checksOff.length - 2}개` : ''}` : ''}
+              </span>
             </span>
           </button>
         )
