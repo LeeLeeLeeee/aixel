@@ -150,21 +150,14 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     expect(row(floating, 'floor')).toMatchObject({ ok: false, level: 'block' })
     expect(floating.confirmWhy).not.toBeNull()
 
-    // 시험 모드가 아니면 꺼 둘 수 없고, 시험 모드에서 끄면 그 줄이 빠져 확정된다.
-    await setAssetCheckSettings(a.assetTarget, ['floor'])
-    expect(row(await openStage(a.target('04-touch')), 'floor')).toMatchObject({ ok: false })
-    process.env.AIXEL_CHECK_TRIAL = '1'
-    await setAssetCheckSettings(a.assetTarget, ['floor'])
-    const off = await openStage(a.target('04-touch'))
-    expect(row(off, 'floor')).toBeUndefined()
-    expect(off.confirmWhy).toBeNull()
-    const touch = await a.confirm('04-touch')
-    expect(touch.versions[0].checksOff?.map(({ key }) => key)).toEqual(['floor'])
+    // 시험 결과를 본 사용자가 「끌 수 없음」으로 정했다(게임에서 떠 보임). 끈 채 확정한 것과 같은 판으로 나머지 고비를 다시 본다.
+    await expectNotOffable(a, 'floor')
+    await confirmedAsIfOff(a, '04-touch')
 
-    // 다음 단계: 소품 마무리가 실패하지 않고 확정된다.
+    // 다음 단계: 소품 마무리는 돌지만 바닥 닿음이 다시 막는다. 그것도 끈 것처럼 확정해 보내고 가져온다.
     const finish = await a.run('05-prop')
-    expect(finish.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
-    const confirmed = await a.confirm('05-prop')
+    expect(finish.checks?.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id }) => id)).toEqual(['floor'])
+    const confirmed = await confirmedAsIfOff(a, '05-prop')
 
     const { installed, game } = await sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)
     expect(installed.status).toBe('installed')
@@ -187,10 +180,13 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     })
     const touching = await openStage(a.target('04-touch'))
     expect(row(touching, 'padding')).toMatchObject({ ok: false, level: 'block' })
-    process.env.AIXEL_CHECK_TRIAL = '1'
+    // 시험 모드 없이 끌 수 있고, 끄면 그 줄이 빠져 확정되며 판에 남는다.
     await setAssetCheckSettings(a.assetTarget, ['padding'])
-    expect(row(await openStage(a.target('04-touch')), 'padding')).toBeUndefined()
-    await a.confirm('04-touch')
+    const off = await openStage(a.target('04-touch'))
+    expect(row(off, 'padding')).toBeUndefined()
+    expect(off.confirmWhy).toBeNull()
+    const touch = await a.confirm('04-touch')
+    expect(touch.versions[0].checksOff?.map(({ key }) => key)).toEqual(['padding'])
 
     const finish = await a.run('05-item')
     expect(blocking(finish)).toEqual([])

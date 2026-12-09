@@ -123,9 +123,9 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.contact'], why: TESTED_WHY },
   { key: 'plan.weight', label: '몸 중심을 받칠 발', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.weight'], why: TESTED_WHY },
   // 시험 뒤 (D): blocks until a test run proves them safe.
-  { key: 'floor', label: '바닥 닿음', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['floor'], why: TESTED_WHY },
-  { key: 'padding', label: '투명 여백', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['padding', '*.padding'], why: TESTED_WHY },
-  // M19d: tried with AIXEL_CHECK_TRIAL=1 (tests/unit/checkTrial.test.ts). These three stay on, with the reason found.
+  { key: 'floor', label: '바닥 닿음', group: 'locked', offable: 'never', stages: [...PIXEL, ...KIND], ids: ['floor'], why: '게임은 그림 아래 끝을 바닥으로 보고 놓아, 바닥에서 뜬 그림은 떠 보입니다.' },
+  { key: 'padding', label: '투명 여백', group: 'picture', offable: 'now', stages: [...PIXEL, ...KIND], ids: ['padding', '*.padding'] },
+  // M19d: tried with AIXEL_CHECK_TRIAL=1 (tests/unit/checkTrial.test.ts); floor and padding by the user's call after the game captures.
   { key: 'alpha', label: '반투명 칸', group: 'locked', offable: 'never', stages: [...PIXEL, ...KIND, ...TILE], ids: ['alpha', '*.alpha', 'effect.alpha.*'], why: '재질과 타일셋은 변환 단계가 투명 칸 규칙을 스스로 지켜, 꺼 두어도 그림을 만들지 못합니다.' },
   { key: 'seams', label: '타일 이음새', group: 'locked', offable: 'never', stages: TILE, ids: ['seams', 'selfSeams', 'mixedSeams', 'neighbours'], why: '견본에서 만든 재질은 게임에 보낼 때 이음새를 다시 검사해 막습니다. 이음새는 까닭을 적고 확정할 수 있습니다.' },
   { key: 'tile-variants', label: '타일 변형·가장자리·비율', group: 'locked', offable: 'never', stages: TILE, ids: ['variants', 'edges', 'swatchVariants', 'weights', 'variants-upper', 'variants-lower'], why: '게임에 보낼 때 마무리 검사를 다시 돌려, 꺼 두어도 보내지 못합니다.' },
