@@ -69,8 +69,9 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.sc-props h2')).toHaveText('01 모델 · 모델')
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
       await expect(page.locator('.sc-view-label')).toHaveText('자유 보기 · 저장 안 함')
-      await expect(page.getByText('GLB 파일을 가져와 주세요.')).toBeVisible()
-      await expect(button('모델 생성기 · 아직 고르지 않음')).toBeDisabled()
+      // U6: the imported model is not asked for again; the generator place says it is not used.
+      await expect(page.getByText('GLB 파일을 가져와 주세요.')).toHaveCount(0)
+      await expect(page.getByText('가져온 GLB 모형을 쓰는 중 · 바꾸려면 「GLB 바꾸기」로 다시 가져옵니다. 모델 생성기는 쓰지 않습니다.')).toBeVisible()
       // Until M9-tools answers sceneRender:preview, the stored preview's failure is in words in its fixed place.
       await expect(page.locator('.sc-preview-words')).toContainText('저장 미리보기')
       await expect(page.locator('.sc-png-facts').first()).toContainText('동 · 컷 1/1 · 128×128px')
@@ -140,7 +141,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
 
       // 02 재질 and 03 조명과 카메라 open the same frame with their own items.
-      await button('단계 보기').click()
+      await button('단계 화면으로').click()
       await page.getByRole('button', { name: /02 재질/ }).first().click()
       await button('직접 고치기').click()
       await expect(page.locator('.sc-props h2')).toHaveText('02 재질 · 재질')
@@ -162,7 +163,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
 
-      await button('단계 보기').click()
+      await button('단계 화면으로').click()
       await page.getByRole('button', { name: /03 조명과 카메라/ }).first().click()
       await button('직접 고치기').click()
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
@@ -355,7 +356,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await page.setViewportSize({ width: 1280, height: 800 })
       await button('블록 캐릭터').click()
-      await button('단계 보기').click().catch(() => undefined)
+      await button('단계 화면으로').click().catch(() => undefined)
       await page.getByRole('button', { name: /04 렌더/ }).first().click()
 
       const render = async (version: string, take: RegExp, takeId?: string): Promise<void> => {

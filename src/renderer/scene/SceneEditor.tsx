@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3, type SceneProjection } from '../../shared/scene'
-import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
+import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_BROKEN, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
 import type { EditorTarget } from '../../shared/editor'
 import type { StageView } from '../../shared/stages'
 import { createSceneViewer } from '../sceneRender/viewer'
@@ -741,11 +741,8 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
 
   const generator = stageId === SCENE_STAGES.model ? (
     <section className="ed-side-sec">
-      <div className="ed-side-head"><h2>모델 생성기</h2><span className="dim-text">아직 고르지 않음</span></div>
-      <div className="sc-actions">
-        <button type="button" className="ed-btn-sm" disabled>모델 생성기 · 아직 고르지 않음</button>
-        <span className="dim-text">{SCENE_GENERATOR_WHY}</span>
-      </div>
+      <div className="ed-side-head"><h2>모델 생성기</h2><span className="dim-text">쓰지 않음</span></div>
+      <p className="dim-text">{view?.modelProblem ? SCENE_GENERATOR_BROKEN : SCENE_GENERATOR_WHY}</p>
     </section>
   ) : null
 
@@ -753,7 +750,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     <div className="app ed-app sc-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? '3D'} stage={STAGE_WORDS[stageId]} onBack={onBack}>
         <span className="ed-run-text">{runWords}</span>
-        {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 보기</button>}
+        {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 화면으로</button>}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
       </EditorHeader>

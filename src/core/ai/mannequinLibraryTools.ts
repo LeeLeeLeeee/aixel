@@ -247,7 +247,7 @@ const cutAction = z.discriminatedUnion('op', [
   z.object({ op: z.literal('label'), cut: z.string(), before: z.string(), after: z.string() }).strict().describe('컷 이름 바꾸기'),
   z.object({ op: z.literal('key'), cut: z.string() }).strict().describe('계산 컷을 지금 계산된 자세 그대로 키로 만들기'),
   z.object({ op: z.literal('unkey'), cut: z.string() }).strict().describe('키를 풀어 계산 컷으로(첫 컷은 안 됨)'),
-  z.object({ op: z.literal('ease'), cut: z.string(), before: easeArg, after: easeArg }).strict().describe('키에서 다음 키까지의 보간(step 끊김, linear 고르게, smooth 부드럽게)'),
+  z.object({ op: z.literal('ease'), cut: z.string(), before: easeArg, after: easeArg }).strict().describe('키에서 다음 키까지의 보간(step 바로 바뀜, linear 고르게, smooth 부드럽게)'),
   z.object({ op: z.literal('loop'), before: z.boolean(), after: z.boolean() }).strict().describe('반복 켜고 끄기')
 ])
 

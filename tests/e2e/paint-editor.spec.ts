@@ -225,7 +225,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       if (shots) await page.screenshot({ path: join(shots, 'paint-compare-2560.png') })
 
       await page.setViewportSize({ width: 1280, height: 800 })
-      await button('단계 보기').click()
+      await button('단계 화면으로').click()
       await page.getByRole('button', { name: /04 크기 맞춤/ }).click()
       await expect(page.getByRole('group', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
       const readout = page.locator('.paint-fit-readout')
