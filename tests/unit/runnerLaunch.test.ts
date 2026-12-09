@@ -1,0 +1,209 @@
+import { ChildProcess, spawn } from 'node:child_process'
+import { join, resolve } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { KeyRing } from '../../src/core/ai/keys'
+import { importPicture } from '../../src/core/importPicture'
+import { createRunner } from '../../src/main/runner/runner'
+import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
+import type { RunStartRequest, RunTool } from '../../src/shared/runs'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+const FAKE = resolve(__dirname, '../fixtures/fake-cli.mjs')
+const MCP_URL = 'http://127.0.0.1:9876/mcp'
+const TOKEN = '42'.repeat(32)
+const STOP_GRACE_MS = 257
+
+vi.mock('node:child_process', async (original) => ({
+  ...await original<typeof import('node:child_process')>(),
+  spawn: vi.fn()
+}))
+
+vi.mock('node:crypto', async (original) => {
+  const real = await original<typeof import('node:crypto')>()
+  return { ...real, randomBytes: (size: number) => size === 32 ? Buffer.alloc(size, 0x42) : real.randomBytes(size) }
+})
+
+vi.mock('../../src/main/runner/executable', async (original) => ({
+  ...await original<typeof import('../../src/main/runner/executable')>(),
+  toolEnv: async () => ({
+    PATH: '/fake/bin',
+    CLAUDE_CONFIG_DIR: '/fake/inherited-claude',
+    CODEX_HOME: '/fake/inherited-codex',
+    AIXEL_AGY_BRAIN: '/fake/agy-brain'
+  })
+}))
+
+class FakeChild extends ChildProcess {
+  override readonly stdout = new PassThrough()
+  override readonly stderr = new PassThrough()
+  override exitCode: number | null = null
+
+  constructor(override readonly pid: number) {
+    super()
+  }
+
+  line(event: unknown): void {
+    this.stdout.write(`${JSON.stringify(event)}\n`)
+  }
+
+  end(code = 0): void {
+    this.exitCode = code
+    this.stdout.end()
+    this.stderr.end()
+    this.emit('exit', code, null)
+    this.emit('close', code, null)
+  }
+}
+
+const spawned = vi.mocked(spawn)
+const children: FakeChild[] = []
+
+beforeEach(() => {
+  children.length = 0
+  spawned.mockReset().mockImplementation(() => {
+    const child = new FakeChild(1200 + children.length)
+    children.push(child)
+    return child
+  })
+  vi.spyOn(process, 'kill').mockReturnValue(true)
+})
+afterEach(() => vi.restoreAllMocks())
+
+async function processAt(index: number): Promise<FakeChild> {
+  await vi.waitFor(() => expect(children).toHaveLength(index + 1))
+  return children[index]
+}
+
+async function start(tool: RunTool, task: RunStartRequest['task'], stageId: string, overrides: Partial<StageBridge>) {
+  const lib = await tempLibrary()
+  const png = await writeSamplePng(await tempDir())
+  const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const keys = new KeyRing()
+  const runner = createRunner({
+    bridge: {
+      ...defaultBridge,
+      prepare: async (request) => ({
+        ...await defaultBridge.prepare({ ...request, task: { kind: 'check', question: '시험' } }),
+        task: request.task
+      }),
+      ...overrides
+    },
+    keys,
+    mcpUrl: async () => MCP_URL,
+    toolPaths: { [tool]: FAKE },
+    stopGraceMs: STOP_GRACE_MS
+  })
+  const result = await runner.start({
+    target: { root: lib.root, assetId, stageId },
+    worker: { type: 'cli', choice: { tool, account: tool === 'agy' ? null : `/fake/selected-${tool}`, model: tool === 'agy' ? null : 'fixture-model', effort: 'low' } },
+    seenDraftHash: null,
+    task
+  })
+  if (!result.ok) throw new Error(result.error)
+  const { runId } = result.run
+  return { runner, runId, keys, cwd: join(asset.dir, 'runs', runId, 'work') }
+}
+
+describe('runner CLI launch contract', () => {
+  it.each(['claude', 'codex', 'agy'] as const)('passes the %s command, arguments, environment and time limits to spawn', async (tool) => {
+    const { runner, runId, keys, cwd } = await start(tool, { kind: 'stage' }, '01-design', {
+      prepareDesignRun: async () => ({ prompt: '시안 요청', count: 2, command: ['/fake/gen.sh', 'draw', '2'] })
+    })
+    const child = await processAt(0)
+    const [command, args, options] = spawned.mock.calls[0]
+    expect(command).toBe(FAKE)
+    expect(options?.cwd).toBe(cwd)
+    expect(keys.isLive(TOKEN)).toBe(true)
+    expect({ args: args.map((arg) => arg.replaceAll(cwd, '/work')), ...options, cwd: '/work' }).toMatchSnapshot()
+    if (tool === 'agy') {
+      child.stderr.write(' Authentication required to continue \n')
+      expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+      child.line({ event: 'result', result: { status: 'SUCCESS', response: '늦은 답' } })
+    }
+    if (tool === 'claude') child.line({ type: 'result', subtype: 'success', result: '작업 끝' })
+    if (tool === 'codex') child.line({ type: 'turn.completed' })
+    child.end()
+    const ended = await runner.settled(runId)
+    expect(keys.isLive(TOKEN)).toBe(false)
+    if (tool === 'agy') {
+      expect(ended).toMatchObject({ state: 'failed', failure: { detail: 'agy 로그인이 필요합니다 (Authentication required).' } })
+    } else {
+      expect(ended).toMatchObject({ state: 'done', failure: null, accountOverride: `/fake/selected-${tool}` })
+    }
+  })
+
+  it.each(['claude', 'agy'] as const)('refuses an unsupported %s launch before spawning', async (tool) => {
+    const { runner, runId, keys } = await start(tool, { kind: 'stage' }, '01-design', {
+      prepareDesignRun: tool === 'claude' ? async () => ({ prompt: '시안 요청', count: 1, command: ['/fake/gen.sh', '*'] }) : undefined
+    })
+    const expected = tool === 'claude'
+      ? '명령에 Claude Code 권한 규칙으로 정확히 지정할 수 없는 글자가 있습니다: *'
+      : 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다.'
+    expect(await runner.settled(runId)).toMatchObject({ state: 'failed', failure: { reason: expect.stringContaining(expected) } })
+    expect(spawned).not.toHaveBeenCalled()
+    expect(keys.isLive(TOKEN)).toBe(false)
+  })
+})
+
+describe('runner picture review groups', () => {
+  const groups = [
+    { prompt: '첫째 부위 검토', images: ['one.png'] },
+    { prompt: '둘째 부위 검토', images: ['two.png'] }
+  ]
+  const answers = ['첫째 1', '첫째 2', '둘째 1', '둘째 2']
+  const reply = (child: FakeChild, answer: string): void => {
+    child.line({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
+    child.line({ type: 'turn.completed' })
+  }
+
+  it.each(['finish', 'fail', 'cancel'])('runs groups twice in order and handles %s in the second group', async (outcome) => {
+    const completeStageCli = vi.fn<NonNullable<StageBridge['completeStageCli']>>(async () => null)
+    const { runner, runId, cwd } = await start('codex', { kind: 'check', question: '부위 검토' }, '06-parts', {
+      prepareStageCli: async () => ({ prompt: groups[0].prompt, imagesOnly: true, reviewGroups: groups }),
+      completeStageCli
+    })
+    const steps = outcome === 'finish' ? 4 : 3
+    for (let index = 0; index < steps; index++) {
+      const child = await processAt(index)
+      const [, args, options] = spawned.mock.calls[index]
+      const group = groups[Math.floor(index / 2)]
+      expect(options?.cwd).toBe(cwd)
+      expect(args.slice(-4)).toEqual(['-i', group.images[0], '--', expect.stringContaining(`\n\n${group.prompt}`)])
+      expect(runner.get(runId)?.progress).toMatchObject({ done: index, total: 4 })
+      expect(completeStageCli).not.toHaveBeenCalled()
+      if (index === 2 && outcome === 'fail') {
+        child.line({ type: 'turn.failed', error: { message: '둘째 그룹 실패' } })
+        child.end(7)
+        break
+      }
+      if (index === 2 && outcome === 'cancel') {
+        const timer = vi.spyOn(globalThis, 'setTimeout')
+        const canceling = runner.cancel(runId)
+        await vi.waitFor(() => expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM'))
+        expect(timer).toHaveBeenCalledWith(expect.any(Function), STOP_GRACE_MS)
+        reply(child, answers[index])
+        child.end()
+        expect(await canceling).toMatchObject({ ok: true })
+        break
+      }
+      reply(child, answers[index])
+      expect(children).toHaveLength(index + 1)
+      child.end()
+    }
+    const ended = await runner.settled(runId)
+    expect(spawned).toHaveBeenCalledTimes(steps)
+    if (outcome === 'finish') {
+      expect(ended).toMatchObject({ state: 'done', decision: 'accepted', message: '부위마다 그림을 따로 두 번 검토했습니다.', progress: { done: 4, total: 4 } })
+      expect(completeStageCli).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(), cwd, answers[3], expect.any(Function), JSON.stringify(answers.slice(0, 3)), runId, expect.any(Function)
+      )
+    } else {
+      expect(completeStageCli).not.toHaveBeenCalled()
+      if (outcome === 'fail') expect(ended).toMatchObject({ state: 'failed', failure: { detail: '둘째 그룹 실패' } })
+      if (outcome === 'cancel') expect(ended).toMatchObject({ state: 'canceled', lateResultRefused: true })
+    }
+  })
+})

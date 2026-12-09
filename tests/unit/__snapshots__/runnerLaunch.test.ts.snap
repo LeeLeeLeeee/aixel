@@ -1,0 +1,128 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`runner CLI launch contract > passes the agy command, arguments, environment and time limits to spawn 1`] = `
+{
+  "args": [
+    "-p",
+    "aixel 앱이 비대화형으로 띄운 01 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.
+
+시안 요청",
+    "--output-format",
+    "stream-json",
+    "--mode",
+    "accept-edits",
+    "--disable-slash-commands",
+    "--print-timeout",
+    "900s",
+    "--model",
+    "gemini-4-neon-high",
+    "--effort",
+    "low",
+  ],
+  "cwd": "/work",
+  "detached": true,
+  "env": {
+    "AIXEL_AGY_BRAIN": "/fake/agy-brain",
+    "CLAUDE_CONFIG_DIR": "/fake/inherited-claude",
+    "CODEX_HOME": "/fake/inherited-codex",
+    "PATH": "/fake/bin",
+  },
+  "stdio": [
+    "ignore",
+    "pipe",
+    "pipe",
+  ],
+}
+`;
+
+exports[`runner CLI launch contract > passes the claude command, arguments, environment and time limits to spawn 1`] = `
+{
+  "args": [
+    "-p",
+    "시안 요청",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--model",
+    "fixture-model",
+    "--effort",
+    "low",
+    "--mcp-config",
+    "{"mcpServers":{"aixel":{"type":"http","url":"http://127.0.0.1:9876/mcp","headers":{"Authorization":"Bearer 4242424242424242424242424242424242424242424242424242424242424242"}}}}",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk",
+    "--append-system-prompt",
+    "aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 셸 명령은 지시에 적힌 명령 하나만 그대로 실행됩니다. 다른 명령은 거절되며 우회하지 않습니다. 판 확정은 사람이 앱에서 합니다.",
+    "--add-dir",
+    "/work",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "mcp__aixel",
+    "Write(//work/**)",
+    "Edit(//work/**)",
+    "Bash(/fake/gen.sh draw 2)",
+    "Bash("/fake/gen.sh" "draw" 2)",
+  ],
+  "cwd": "/work",
+  "detached": true,
+  "env": {
+    "AIXEL_AGY_BRAIN": "/fake/agy-brain",
+    "BASH_DEFAULT_TIMEOUT_MS": "1200000",
+    "BASH_MAX_TIMEOUT_MS": "1200000",
+    "CLAUDE_CONFIG_DIR": "/fake/selected-claude",
+    "CODEX_HOME": "/fake/inherited-codex",
+    "PATH": "/fake/bin",
+  },
+  "stdio": [
+    "ignore",
+    "pipe",
+    "pipe",
+  ],
+}
+`;
+
+exports[`runner CLI launch contract > passes the codex command, arguments, environment and time limits to spawn 1`] = `
+{
+  "args": [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--enable",
+    "image_generation",
+    "-m",
+    "fixture-model",
+    "-c",
+    "model_reasoning_effort="low"",
+    "-c",
+    "mcp_servers.aixel.url="http://127.0.0.1:9876/mcp"",
+    "-c",
+    "mcp_servers.aixel.bearer_token_env_var="AIXEL_RUN_KEY"",
+    "-c",
+    "mcp_servers.aixel.default_tools_approval_mode="approve"",
+    "-s",
+    "workspace-write",
+    "-C",
+    "/work",
+    "--",
+    "aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 01 디자인 실행입니다. 내장 이미지 생성 도구 image_gen으로 시안을 그립니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다. 판 확정은 사람이 앱에서 합니다.
+
+시안 요청",
+  ],
+  "cwd": "/work",
+  "detached": true,
+  "env": {
+    "AIXEL_AGY_BRAIN": "/fake/agy-brain",
+    "AIXEL_RUN_KEY": "4242424242424242424242424242424242424242424242424242424242424242",
+    "CLAUDE_CONFIG_DIR": "/fake/inherited-claude",
+    "CODEX_HOME": "/fake/selected-codex",
+    "PATH": "/fake/bin",
+  },
+  "stdio": [
+    "ignore",
+    "pipe",
+    "pipe",
+  ],
+}
+`;
