@@ -7,7 +7,7 @@ import { writeExportBundle, type ExportJson } from './exportBundle'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { sha256 } from './hash'
 import { asArray, asInt, asRecord } from './json'
-import { listProfiles, readProfile, type Library } from './library'
+import type { Library } from './library'
 import { BASE_PICTURE, PIXEL_EXPORT_STAGE } from './methods/pixel'
 import { parseAsepriteForComparison } from './methods/pixel/aseprite'
 import { PIXEL_SCHEMA_VERSION, type Frame, type FrameTag, type PixelDocument } from './methods/pixel/document'
@@ -19,7 +19,7 @@ import { JOINTS, PARTS, defaultsFor, keepColorsFromRequest, writeCharacterSpec }
 import { reference } from './stages/pictures'
 import { rigFileName } from './stages/rigPython'
 import { versionRef } from './stages/state'
-import { StageStore, type InputRef, type VersionFile } from './stage'
+import type { VersionFile } from './stage'
 import { confirmMigrationStage, countDifferentCells, crop, LOCK_FILE, MigrationDeferred, migrationProfile, type MigrationDifference } from './migrateShared'
 
 interface AixelLock {
