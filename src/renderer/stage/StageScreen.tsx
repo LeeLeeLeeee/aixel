@@ -1294,7 +1294,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === MANNEQUIN_STAGE) && p.graph.partRigAddable ? (
-          <AddPartRig root={root} assetId={assetId} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
+          <AddPartRig root={root} assetId={assetId} custom={!!p.graph.mannequinAddable} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
@@ -1608,20 +1608,25 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
   )
 }
 
-/** 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. */
-function AddPartRig(p: { root: string; assetId: string; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+/**
+ * 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. M12d: without a
+ * 모형 (`custom`), a 직접 구성 rig whose 05 the AI joints, for a body no plan fits (게).
+ */
+function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const add = async (): Promise<void> => {
     setAdding(true)
     const r = await window.aixelStages.addPartRig({ root: p.root, assetId: p.assetId })
     setAdding(false)
     if (!r.ok) return p.setMessage(`부위 리그를 더하지 못했습니다: ${r.error}`)
-    p.setMessage('부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
+    p.setMessage(p.custom
+      ? '직접 구성 부위 리그를 더했습니다. 05 관절에서 AI로 관절을 놓고, 06 부위를 확정하면 06 카드에서 이 그림에 맞춘 몸 틀을 만들 수 있습니다. 지금 동작은 04를 그대로 씁니다.'
+      : '부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
     p.onAdded()
   }
   return (
     <span className="hint">
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>부위 리그 더하기</button>
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>{p.custom ? '부위 리그 더하기 · 직접 구성' : '부위 리그 더하기'}</button>
       {adding ? ' 더하는 중…' : null}
     </span>
   )

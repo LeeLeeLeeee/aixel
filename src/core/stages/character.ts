@@ -147,17 +147,18 @@ export async function addMannequin(target: StageAssetTarget, body?: { id: string
   await saveAssetMeta(asset)
 }
 
-/** M12c: why the asset cannot take a part rig (05, 06) now, or null: a pixel character without one whose 모형 named its body. */
+/** M12c: why the asset cannot take a part rig (05, 06) now, or null: a pixel character without one whose 모형 named its body, or (M12d) without a 모형. */
 export function partRigProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRig' | 'mannequin' | 'bodyPlan'>): string | null {
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 부위 리그를 넣습니다'
   if (meta.partRig) return '이미 부위 리그가 있습니다'
-  if (!meta.mannequin || !meta.bodyPlan) return '모형 단계에서 몸 구조를 먼저 고르면 부위 리그를 더할 수 있습니다'
+  // M12d 이어서: without a 모형 the rig is 직접 구성 (a body the app has no plan of, 게), its 05 jointed by AI.
+  if (meta.mannequin && !meta.bodyPlan) return '모형 단계에서 몸 구조를 먼저 고르면 부위 리그를 더할 수 있습니다'
   return null
 }
 
 /**
  * 「부위 리그 더하기」 (M12c): 05 and 06 join after the 모형, on the 모형's body as a new character takes it (사람형 두발,
- * 네발, else 직접 구성 with the plan). The motions drawn from 04 keep 04 (each motion reads the source of its own plan
+ * 네발, else 직접 구성 with the plan); without a 모형, 직접 구성 with no plan (M12d 이어서, 게). The motions drawn from 04 keep 04 (each motion reads the source of its own plan
  * kind); new motions are built from 06, and the bundle goes out from 04 until the first 06 is confirmed (`bundleStage`).
  */
 export async function addPartRig(target: StageAssetTarget): Promise<void> {
@@ -165,8 +166,7 @@ export async function addPartRig(target: StageAssetTarget): Promise<void> {
   const problem = partRigProblem(asset.meta)
   if (problem) throw new Error(problem)
   const plan = asset.meta.bodyPlan
-  if (!plan) throw new Error('모형 단계에서 몸 구조를 먼저 골라 주세요')
-  const rig = rigForPlan(plan.id)
+  const rig = plan ? rigForPlan(plan.id) : 'custom'
   asset.meta.partRig = rig
   asset.meta.partRigAdded = true
   if (rig !== 'custom') delete asset.meta.bodyPlan
