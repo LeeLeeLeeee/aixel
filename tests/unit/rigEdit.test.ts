@@ -18,7 +18,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
-import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -419,5 +420,61 @@ describe('05 joints moved by hand (흠 17)', () => {
     expect(row).toMatchObject({ level: 'block', ok: false, amount: '다시 검사 필요', label: '관절 검사' })
     await saveStageArtifacts(await stageContext(target), (await stage.readDraft()).document, { checks: [], proposals: [] })
     expect((await openStage(target)).checks?.checks.some(({ id }) => id === 'jointsChecked')).toBe(false)
+  })
+})
+
+describe('M21 W3 cut order reset follows the motion plan', () => {
+  /** A motion-walk draft whose one cut was built with the arm behind the body, as its plan pose says. */
+  async function plannedMotion(planOrder: Record<string, number>, reconstructed: boolean) {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const layer = await rigLayer(stage)
+    const ids = layer.parts.map((p) => p.id)
+    // What the rig build writes: rank in the plan order minus the 06 position (python/rig_ops.py).
+    const ranked = [...ids].sort((a, b) => (planOrder[a] ?? 0) - (planOrder[b] ?? 0) || ids.indexOf(a) - ids.indexOf(b))
+    const built = reconstructed ? layer.frames.f1 : layer.frames.f1.map((p) => ({ ...p, z: ranked.indexOf(p.partId) - ids.indexOf(p.partId) }))
+    const pose = { ...POSE, order: planOrder }
+    await edit(stage, () => [
+      { type: 'value', path: ['layers', 0, 'frames', 'f1'], before: layer.frames.f1, after: built },
+      { type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: pose } }
+    ])
+    await writeJsonAtomic(settingsPath(stage), { plan: { rig: { poses: [pose], cuts: [{}], ...(reconstructed ? { reconstructed: true } : {}) } } })
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    const order = async () => {
+      const now = await rigLayer(stage)
+      return rigDrawOrder(now.parts.map((p) => p.id), now.frames.f1).map((p) => p.partId)
+    }
+    const changed = async () => (await session.view()).frames[0].rigOrderChanged
+    return { stage, session, order, changed, built, pose }
+  }
+
+  it('marks an untouched model cut as unchanged even when its plan puts the arm behind the body', async () => {
+    const { order, changed } = await plannedMotion({ arm_near_up: 0, torso: 1 }, false)
+    expect(await order()).toEqual(['arm_near_up', 'torso'])
+    expect(await changed()).toBe(false)
+  })
+
+  it('puts the arm back behind the body, as planned, after it was moved to the front', async () => {
+    const { stage, session, order, changed, built, pose } = await plannedMotion({ arm_near_up: 0, torso: 1 }, false)
+    await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'arm_near_up', to: 1, scope: 'frame' })
+    expect(await order()).toEqual(['torso', 'arm_near_up'])
+    expect(await changed()).toBe(true)
+    await session.act({ type: 'rigResetOrder', frameId: 'f1' })
+    expect(await order()).toEqual(['arm_near_up', 'torso'])
+    expect(await changed()).toBe(false)
+    const layer = await rigLayer(stage)
+    expect(layer.frames.f1).toEqual(built)
+    expect(layer.poses?.f1).toEqual(pose)
+  })
+
+  it('still resets to the 06 order for a reconstructed motion and a planned cut without its own order', async () => {
+    for (const reconstructed of [true, false]) {
+      const { session, order, changed } = await plannedMotion({}, reconstructed)
+      await session.act({ type: 'rigReorder', frameId: 'f1', partId: 'torso', to: 1, scope: 'frame' })
+      expect(await order()).toEqual(['arm_near_up', 'torso'])
+      expect(await changed()).toBe(true)
+      await session.act({ type: 'rigResetOrder', frameId: 'f1' })
+      expect(await order()).toEqual(['torso', 'arm_near_up'])
+      expect(await changed()).toBe(false)
+    }
   })
 })
