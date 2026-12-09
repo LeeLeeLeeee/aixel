@@ -38,7 +38,9 @@ import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newe
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
-import { drawsCuts, PAINTED_REFUSED, stageRunFamily } from './stageRunRules'
+import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
+import type { KindRequestFile } from '../kinds/registry'
+import type { TileKindRequestFile } from '../kinds/tileRegistry'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -131,28 +133,82 @@ async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Promise<I
 
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
   const { task } = request
+  // Before the target is read: a request for a missing asset is refused with this, not a missing file.
   if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
-  let { worker } = request
   const ctx = await stageContext(request.target)
-  if ((task.kind === 'stage' || task.kind === 'redo') && task.logicalSize !== undefined) {
-    const size = task.logicalSize
-    if (!isCharacterPixelStage(ctx) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
-      throw new Error('픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
-    }
-    if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
-      throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
-    }
-  }
+  refuseLogicalSize(ctx, task)
   await refuseHeld(ctx.asset.dir, 'edit')
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
+  const run = await refuseRequest(ctx, request, options)
+  await ensureDesign(ctx)
+  await ensureTouch(ctx)
+  const modelWhy = task.kind === 'check' ? null : await directionsModelWhy(ctx)
+  if (modelWhy) throw new Error(modelWhy)
+  const resourceRoot = options.resourceRoot ?? process.cwd()
+  const spec = await readCharacterSpec(ctx.asset)
+  const { tile, kindRequest } = run
+  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
+  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
+  // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
+  return graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    const { inputs, latestAtStart } = await pickInputs(ctx, request, options, draft, run)
+    const redo = task.kind === 'redo' ? task.redo : null
+    const reason = redo?.reason?.trim() ?? ''
+    if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
+    if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
+      throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
+    }
+    const rigScope = await rigJobScope(ctx, request, draft)
+    const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
+    const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
+    const prompt = stagePrompt(ctx, { guide, spec, tile, design: start.design, task, reason, rigScope })
+    return {
+      asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
+      inputs: start.inputs, latestAtStart, spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
+      workerOverride: run.workerOverride
+    }
+  })
+}
+
+function refuseLogicalSize(ctx: StageContext, task: RunTask): void {
+  if ((task.kind !== 'stage' && task.kind !== 'redo') || task.logicalSize === undefined) return
+  const size = task.logicalSize
+  if (!isCharacterPixelStage(ctx) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
+    throw new Error('픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
+  }
+  if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
+    throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
+  }
+}
+
+/** What refuseRequest found out about the request and the asset; the steps under the lock read it. */
+interface RunPlan {
+  family: StageRunFamily
+  /** The worker that runs: the request's, or the app script that `workerOverride` names. */
+  worker: RunStartRequest['worker']
+  workerOverride: PreparedStageRun['workerOverride']
+  tile: TileKindRequestFile | null
+  /** This stage finishes the asset's tile kind (재질, 타일셋, 벽). */
+  tileFinish: boolean
+  kindRequest: KindRequestFile | null
+}
+
+/**
+ * Refuses a request this stage does not take, before the lock. The checks run in this order, so a request wrong in
+ * two ways shows the first one. A one-cut effect and a turned-off direction review go to an app script instead of the
+ * AI; the checks after that look at the worker that runs.
+ */
+async function refuseRequest(ctx: StageContext, request: RunStartRequest, options: PrepareStageOptions): Promise<RunPlan> {
+  const { task } = request
   const family = stageRunFamily(ctx.id)
   // M10c: the 모형 stage takes an AI request on its draft only, as 「이유만 적고 다시」; the AI uses the mannequin tools.
-  if (family === 'mannequin' && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
+  if (family === 'mannequin' && (request.worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'reason')) {
     throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
   }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
-  if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
-  const aiCheck = worker.type === 'cli' && task.kind === 'check'
+  if (rigJob && (ctx.id !== PARTS || request.worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
+  const aiCheck = request.worker.type === 'cli' && task.kind === 'check'
   if (ctx.id === PARTS && (aiCheck || rigJob?.job === 'fix-look') &&
       checkIsOff(ctx.id, { id: 'look', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())) {
     throw new Error('다른 모델의 검토 꺼 둠')
@@ -175,7 +231,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
     ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
     : nativeDirectionCheck ? { type: 'app', job: 'script', name: '방향 그림 검사' } : undefined
-  worker = workerOverride ?? worker
+  const worker = workerOverride ?? request.worker
   // The app's Python makes 02, 03 and a judged kind stage that has no AI redo; the AI only checks them.
   const pythonMakes = family === 'convert' || (judged && ctx.def.runner === 'script' && !aiTileRedo)
   // The app's script also runs the rig stages, and on 04 only the checks again (다시 검사: no new picture, no version).
@@ -191,154 +247,186 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) {
     throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
   }
-  await ensureDesign(ctx)
-  await ensureTouch(ctx)
-  const modelWhy = task.kind === 'check' ? null : await directionsModelWhy(ctx)
-  if (modelWhy) throw new Error(modelWhy)
-  const resourceRoot = options.resourceRoot ?? process.cwd()
-  const spec = await readCharacterSpec(ctx.asset)
-  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
-  return graphLock(ctx.asset, async () => {
-    const draft = await readDraft(ctx)
-    const old = draft?.origin
-    const latestAtStart = await newestInputs(ctx)
-    const redo = task.kind === 'redo' ? task.redo : null
-    const upstreamStage = ctx.def.inputs[0]
-    const startsFromNewest = family === 'convert' || (tileFinish && !draft?.origin) || ((family === 'rig' || family === 'directions') && !draft)
-    const freshInput = (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
-    const inputVersion = request.inputVersion ?? options.inputVersion
-    let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
-    if (inputVersion !== undefined) {
-      if (!freshInput || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
-        throw new Error('새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요')
-      }
-      const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
-      if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
-      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+  return { family, worker, workerOverride, tile, tileFinish, kindRequest }
+}
+
+/**
+ * The confirmed inputs the run starts from (`inputs`) and the newest ones (`latestAtStart`). A fresh start takes the
+ * newest inputs or the version the person picked; a run that goes on with the draft keeps the draft's inputs and is
+ * refused when one of them has moved on and the person has not chosen yet.
+ */
+async function pickInputs(ctx: StageContext, request: RunStartRequest, options: PrepareStageOptions, draft: PixelDraft | null, run: RunPlan) {
+  const { task } = request
+  const old = draft?.origin
+  const latestAtStart = await newestInputs(ctx)
+  const redo = task.kind === 'redo' ? task.redo : null
+  const upstreamStage = ctx.def.inputs[0]
+  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !draft?.origin) || ((run.family === 'rig' || run.family === 'directions') && !draft)
+  const freshInput = (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
+  const inputVersion = request.inputVersion ?? options.inputVersion
+  let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
+  if (inputVersion !== undefined) {
+    if (!freshInput || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
+      throw new Error('새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요')
     }
-    if (ctx.id === JOINTS && freshInput) inputs = await withFittedModel(ctx, inputs)
-    if (!freshInput && ctx.id !== DESIGN) {
-      const restart = await selectedRestartInput(ctx, old, latestAtStart)
-      if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')
-      const direction = partsStageDirection(ctx.id)
-      for (const input of restart ? [] : old?.inputs ?? []) {
-        const latest = latestAtStart.find((latest) => inputKey(latest) === inputKey(input))
-        if (!latest || latest.version <= input.version || old?.kept?.some((kept) => hashJson(kept) === hashJson(latest))) continue
-        // M10f: a new 07 that left this 08's direction as it was does not hold the 08 up.
-        if (direction && input.stageId === DIRECTIONS_STAGE && (await directionInputChange(ctx.asset, direction, input, latest)).same) continue
-        throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
-      }
+    const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
+    if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+    inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+  }
+  if (ctx.id === JOINTS && freshInput) inputs = await withFittedModel(ctx, inputs)
+  if (!freshInput && ctx.id !== DESIGN) {
+    const restart = await selectedRestartInput(ctx, old, latestAtStart)
+    if (restart && task.kind !== 'check') throw new Error('새 앞 판에서 다시 실행해 주세요')
+    const direction = partsStageDirection(ctx.id)
+    for (const input of restart ? [] : old?.inputs ?? []) {
+      const latest = latestAtStart.find((latest) => inputKey(latest) === inputKey(input))
+      if (!latest || latest.version <= input.version || old?.kept?.some((kept) => hashJson(kept) === hashJson(latest))) continue
+      // M10f: a new 07 that left this 08's direction as it was does not hold the 08 up.
+      if (direction && input.stageId === DIRECTIONS_STAGE && (await directionInputChange(ctx.asset, direction, input, latest)).same) continue
+      throw new Error('바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요')
     }
-    const reason = redo?.reason?.trim() ?? ''
-    if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
-    if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
-      throw new Error('실행하려던 사이 작업본이 바뀌었습니다. 작업본을 다시 읽어 주세요')
+  }
+  return { inputs, latestAtStart }
+}
+
+/** 06 부위 「가려진 곳 그리기」 and 「지적 고치기」: the parts the run may change, as a prompt section; empty for other runs. */
+async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: PixelDraft | null): Promise<string> {
+  const rigJob = request.task.kind === 'stage' ? request.task.rig : undefined
+  if (!rigJob) return ''
+  const layer = draft && !draft.origin?.pending && rigLayer(draft.document)
+  if (!layer || request.seenDraftHash === null) throw new Error('06 부위 작업본을 먼저 열어 주세요')
+  const { job, parts } = rigJob
+  if (!Array.isArray(parts) || parts.length < 1 || new Set(parts).size !== parts.length ||
+      parts.some((id) => !layer.parts.some((part) => part.id === id && part.role !== 'fx'))) {
+    throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
+  }
+  const scope = `고칠 부위 ID · ${parts.join(', ')}`
+  if (job === 'fix-look') {
+    const look = await readRigLook(store(ctx).dir)
+    const findings = look?.problems.filter(({ part }) => parts.includes(part)) ?? []
+    if (!look || look.rigHash !== hashJson(layer) || parts.some((id) => !findings.some(({ part }) => part === id))) {
+      throw new Error('지금 작업본의 부위 검토에서 지적받은 부위를 골라 주세요')
     }
-    let rigScope = ''
-    if (rigJob) {
-      const layer = draft && !draft.origin?.pending && rigLayer(draft.document)
-      if (!layer || request.seenDraftHash === null) throw new Error('06 부위 작업본을 먼저 열어 주세요')
-      const { job, parts } = rigJob
-      if (!Array.isArray(parts) || parts.length < 1 || new Set(parts).size !== parts.length ||
-          parts.some((id) => !layer.parts.some((part) => part.id === id && part.role !== 'fx'))) {
-        throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
-      }
-      rigScope = `고칠 부위 ID · ${parts.join(', ')}`
-      if (job === 'fix-look') {
-        const look = await readRigLook(store(ctx).dir)
-        const findings = look?.problems.filter(({ part }) => parts.includes(part)) ?? []
-        if (!look || look.rigHash !== hashJson(layer) || parts.some((id) => !findings.some(({ part }) => part === id))) {
-          throw new Error('지금 작업본의 부위 검토에서 지적받은 부위를 골라 주세요')
-        }
-        rigScope += `\n지적\n${findings.map(({ part, pose, kind, note }) => `${part} · ${pose} · ${kind} · ${note}`).join('\n')}\n지적받은 부위만 손질하고, 기준 자세에서 합친 그림을 보존하세요. 고치기 전후를 확인하세요.`
-      } else if (job !== 'draw-hidden' || parts.length > 9) {
-        throw new Error('가려진 곳은 한 번에 부위 1개부터 9개까지 그릴 수 있습니다')
-      }
+    return `${scope}\n지적\n${findings.map(({ part, pose, kind, note }) => `${part} · ${pose} · ${kind} · ${note}`).join('\n')}\n지적받은 부위만 손질하고, 기준 자세에서 합친 그림을 보존하세요. 고치기 전후를 확인하세요.`
+  }
+  if (job !== 'draw-hidden' || parts.length > 9) throw new Error('가려진 곳은 한 번에 부위 1개부터 9개까지 그릴 수 있습니다')
+  return scope
+}
+
+/** The document the run starts from: new 시안 (`design`), the draft a check reads, the draft a redo goes on with, or a new document from the inputs. */
+interface RunStart {
+  /** The inputs after a 시안 run picked them again. */
+  inputs: InputRef[]
+  design: PreparedStageRun['design']
+  baseDocument: PixelDocument | null
+  aiDraft: AiDraftSource
+}
+
+async function startDocument(ctx: StageContext, request: RunStartRequest, draft: PixelDraft | null, picked: InputRef[], latestAtStart: InputRef[], run: RunPlan): Promise<RunStart> {
+  const { task } = request
+  const redo = task.kind === 'redo' ? task.redo : null
+  const old = draft?.origin
+  let inputs = picked
+  let design: PreparedStageRun['design'] = null
+  let baseDocument: PixelDocument | null = null
+  let aiDraft: AiDraftSource = null
+  if (run.family === 'design' && task.kind !== 'check') {
+    // The legacy stage bridge receives only stage, redo and check tasks.
+    const count = (task as Extract<RunTask, { kind: 'stage' | 'redo' }>).design?.count ?? 3
+    const fromDraft = redo?.kind === 'reason' || redo?.kind === 'painted'
+    const fromCandidate = task.kind === 'redo' ? task.design?.fromCandidate ?? (fromDraft ? old?.candidateId ?? null : null) : null
+    if (!Number.isInteger(count) || count < 1 || count > 9) throw new Error('새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다')
+    const candidate = fromCandidate ? (await readCandidates(ctx.asset)).find(({ id }) => id === fromCandidate) : null
+    if (fromCandidate && !candidate) throw new Error('다시 그릴 시안을 찾을 수 없습니다')
+    if (redo?.kind === 'painted') {
+      if (!candidate) throw new Error('고칠 곳을 칠할 시안을 골라 주세요')
+      validatePainted(redo.cells, candidate)
     }
-    let design: PreparedStageRun['design'] = null
-    let baseDocument: PixelDocument | null = null
-    let aiDraft: AiDraftSource = null
-    if (family === 'design' && task.kind !== 'check') {
-      // The legacy stage bridge receives only stage, redo and check tasks.
-      const count = (task as Extract<RunTask, { kind: 'stage' | 'redo' }>).design?.count ?? 3
-      const fromDraft = redo?.kind === 'reason' || redo?.kind === 'painted'
-      const fromCandidate = task.kind === 'redo' ? task.design?.fromCandidate ?? (fromDraft ? old?.candidateId ?? null : null) : null
-      if (!Number.isInteger(count) || count < 1 || count > 9) throw new Error('새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다')
-      const candidate = fromCandidate ? (await readCandidates(ctx.asset)).find(({ id }) => id === fromCandidate) : null
-      if (fromCandidate && !candidate) throw new Error('다시 그릴 시안을 찾을 수 없습니다')
-      if (redo?.kind === 'painted') {
-        if (!candidate) throw new Error('고칠 곳을 칠할 시안을 골라 주세요')
-        validatePainted(redo.cells, candidate)
-      }
-      inputs = await designRunInputs(ctx, candidate?.inputs ?? old?.inputs, latestAtStart)
-      design = { count, fromCandidate }
-    } else if (task.kind === 'check') {
-      if (!task.question.trim()) throw new Error('확인할 내용을 적어 주세요')
-      if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
+    inputs = await designRunInputs(ctx, candidate?.inputs ?? old?.inputs, latestAtStart)
+    design = { count, fromCandidate }
+  } else if (task.kind === 'check') {
+    if (!task.question.trim()) throw new Error('확인할 내용을 적어 주세요')
+    if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
+    baseDocument = draft.document
+  } else {
+    const continuesDraft = run.family === 'touch' || run.family === 'mannequin' || (!!draft &&
+      (run.family === 'grip' || run.family === 'poses' || ((run.family === 'rig' || run.family === 'directions') && !draft.origin?.pending)))
+    const usesDraft = !(run.tileFinish && run.worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
+      (redo?.kind !== 'restart' && continuesDraft))
+    if (usesDraft) {
+      if (!draft || draft.origin?.pending) throw new Error('다시 요청할 작업본이 없습니다')
+      if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
+      if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
       baseDocument = draft.document
+      aiDraft = run.family === 'directions' ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
     } else {
-      const continuesDraft = family === 'touch' || family === 'mannequin' || (!!draft &&
-        (family === 'grip' || family === 'poses' || ((family === 'rig' || family === 'directions') && !draft.origin?.pending)))
-      const usesDraft = !(tileFinish && worker.type === 'app') && (redo?.kind === 'reason' || redo?.kind === 'painted' || redo?.kind === 'cuts' ||
-        (redo?.kind !== 'restart' && continuesDraft))
-      if (usesDraft) {
-        if (!draft || draft.origin?.pending) throw new Error('다시 요청할 작업본이 없습니다')
-        if (request.seenDraftHash === null) throw new Error('다시 요청할 작업본을 먼저 열어 주세요')
-        if (redo?.kind === 'painted') validatePainted(redo.cells, draft.document)
-        baseDocument = draft.document
-        aiDraft = family === 'directions' ? { from: 'document', document: baseDocument, inputs } : { from: 'draft' }
-      } else {
-        baseDocument = await inputDraft(ctx, inputs)
-        aiDraft = { from: 'document', document: baseDocument, inputs }
-      }
+      baseDocument = await inputDraft(ctx, inputs)
+      aiDraft = { from: 'document', document: baseDocument, inputs }
     }
-    await assertPinned(ctx.asset, inputs)
-    // 06 자세 and 04 프레임 hand the AI a document laid out for drawing the cuts.
-    if (drawsCuts(family) && task.kind !== 'check' && baseDocument && kindRequest) {
-      const drawingBase = family === 'frames' ? await inputDraft(ctx, inputs) : baseDocument
-      const drawing = prepareKindDraft(ctx.id, kindRequest.settings, drawingBase, draft?.document ?? null, task)
-      if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
+  }
+  await assertPinned(ctx.asset, inputs)
+  // 06 자세 and 04 프레임 hand the AI a document laid out for drawing the cuts.
+  if (drawsCuts(run.family) && task.kind !== 'check' && baseDocument && run.kindRequest) {
+    const drawingBase = run.family === 'frames' ? await inputDraft(ctx, inputs) : baseDocument
+    const drawing = prepareKindDraft(ctx.id, run.kindRequest.settings, drawingBase, draft?.document ?? null, task)
+    if (drawing) aiDraft = { from: 'document', document: drawing, inputs }
+  }
+  return { inputs, design, baseDocument, aiDraft }
+}
+
+/** What the run may change (`scope`) and the cuts it may draw, for the stages that limit them. */
+function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: RunPlan): { scope?: RunScope; editableCuts?: string[] } {
+  const { baseDocument, aiDraft } = start
+  const redo = task.kind === 'redo' ? task.redo : null
+  if (run.family === 'grip') return { scope: { cells: false, finish: { kind: 'grip' } } }
+  if (run.family === 'poses') {
+    if (!baseDocument) return {}
+    const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
+    const scope = {
+      cells: aiDraft?.from === 'document' || !!cuts,
+      finish: aiDraft?.from === 'draft' || cuts ? { kind: 'poses' as const, poses: posesForFrames(baseDocument, cuts) } : null
     }
-    let runScope: RunScope | undefined
-    let editableCuts: string[] | undefined
-    if (family === 'grip') runScope = { cells: false, finish: { kind: 'grip' } }
-    if (family === 'poses' && baseDocument) {
-      const cuts = redo?.kind === 'cuts' ? redo.frameIds : undefined
-      runScope = {
-        cells: aiDraft?.from === 'document' || !!cuts,
-        finish: aiDraft?.from === 'draft' || cuts ? { kind: 'poses', poses: posesForFrames(baseDocument, cuts) } : null
-      }
-      if (cuts) editableCuts = cuts
-    }
-    if (family === 'frames') {
-      runScope = { cells: true, finish: null }
-      if (aiDraft?.from === 'draft' && baseDocument) {
-        editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
-        if (!editableCuts.length) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
-      }
-    }
-    if (tileFinish && worker.type === 'cli' && task.kind === 'redo') {
-      if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
-      runScope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
-      if (ctx.id === '05-tileset') {
-        if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
-        editableCuts = [task.tileCut]
-      } else if (task.tileCut) {
-        throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
-      }
-    }
-    const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
-    const scope = redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
-    const { width, height } = spec.defaults.canvas
-    // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
-    const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
-    const prompt = [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-      `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}${designSize}`,
-      ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
-        spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
-    return { asset: ctx.asset, ctx, target: request.target, task, worker, draft, baseDocument, aiDraft, inputs, latestAtStart, spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope: runScope, editableCuts, workerOverride }
-  })
+    return { scope, editableCuts: cuts }
+  }
+  if (run.family === 'frames') {
+    const scope = { cells: true, finish: null }
+    if (aiDraft?.from !== 'draft' || !baseDocument) return { scope }
+    const editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
+    if (!editableCuts.length) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
+    return { scope, editableCuts }
+  }
+  if (!run.tileFinish || run.worker.type !== 'cli' || task.kind !== 'redo') return {}
+  if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
+  const scope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
+  if (ctx.id === '05-tileset') {
+    if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
+    return { scope, editableCuts: [task.tileCut] }
+  }
+  if (task.tileCut) throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
+  return { scope }
+}
+
+interface PromptParts {
+  guide: string
+  spec: CharacterSpec
+  tile: TileKindRequestFile | null
+  design: PreparedStageRun['design']
+  task: RunTask
+  /** The trimmed 「다시 요청한 이유」, or empty. */
+  reason: string
+  rigScope: string
+}
+
+function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
+  const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
+  const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
+  const { width, height } = spec.defaults.canvas
+  // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
+  const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
+  return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
+    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}${designSize}`,
+    ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
+      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
 }
 
 /**
