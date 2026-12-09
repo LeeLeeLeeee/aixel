@@ -149,6 +149,37 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved + 4.5)
       await button('되돌리기').click()
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved)
+      // U6 리뷰 1: a held key is one edit saved after the keyup, and the handle keeps the focus through the save.
+      await button('크기').focus()
+      await page.keyboard.down('ArrowUp')
+      await page.waitForTimeout(700)
+      expect((await savedFit(lib, assetId)).scale).toBe(first.scale)
+      await page.keyboard.up('ArrowUp')
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(first.scale)
+      await expect(button('되돌리기')).toBeEnabled()
+      await expect(button('크기')).toBeFocused()
+      await shot(page, 'm12c-02c-key-saved-focus')
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBe(first.scale)
+      // 리뷰 2: Esc throws the unsaved key value away; nothing is saved later.
+      await button('크기').focus()
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(700)
+      expect((await savedFit(lib, assetId)).scale).toBe(first.scale)
+      // 리뷰 4: 되돌리기 before the save drops only the unsaved value; the saved ground move stays.
+      await button('바닥 기준점').focus()
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
+      await expect(button('되돌리기')).toBeEnabled()
+      await button('크기').focus()
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('ControlOrMeta+z')
+      await page.waitForTimeout(700)
+      expect((await savedFit(lib, assetId)).scale).toBe(first.scale)
+      expect((await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved)
       // With the head above the picture the ↕ waits at the top edge; a small pull up grows the model a little, never shrinks it.
       await pullBy('바닥 기준점', 0, -(first.ground.y - 4) * zoom)
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.y).toBeLessThan(5)
@@ -163,6 +194,15 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await page.locator('.mq-elevation', { hasText: '40°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(40)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
+
+      // 리뷰 3: leaving right after an arrow key saves the value first.
+      await button('바닥 기준점').focus()
+      await page.keyboard.press('ArrowRight')
+      await button('단계 화면으로').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
+      await button('모형 맞추기').click()
+      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
 
       // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at.
       await button('손질 그림에 맞추기').click()

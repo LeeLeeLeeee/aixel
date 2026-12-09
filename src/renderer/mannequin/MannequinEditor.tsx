@@ -199,17 +199,17 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }, [])
 
   /** Saves the difference between the saved fit and `next` as one edit (one undo step). */
-  const commit = useCallback((next: MannequinFit): void => {
-    if (!view) return
+  const commit = useCallback((next: MannequinFit): Promise<void> => {
+    if (!view) return Promise.resolve()
     // Every edit is built on the wheel's unsaved scale (see `base`), so it saves that too.
     window.clearTimeout(wheelTimer.current)
     wheelFit.current = null
     const edits = fitEdits(view.fit, next)
     if (!edits.length) {
       setPreview(null)
-      return
+      return Promise.resolve()
     }
-    void perform(async () => {
+    return perform(async () => {
       const result = await window.aixelMannequin.act(target, { type: 'edit', hash: view.hash, reason: editWords(view.fit, edits), edits })
       setPreview(null)
       if (!result.ok) throw new Error(result.error)
@@ -219,7 +219,23 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const commitRef = useRef(commit)
   commitRef.current = commit
 
+  /** Throws away the wheel or arrow-key value not saved yet (Esc, or 되돌리기 before it is saved). */
+  const dropPending = (): void => {
+    window.clearTimeout(wheelTimer.current)
+    wheelFit.current = null
+    setPreview(null)
+    setProblem(null)
+  }
+  /** Saves the value not saved yet before leaving the screen, then leaves. */
+  const leave = (go: () => void) => (): void => {
+    const last = wheelFit.current
+    if (!last) return go()
+    void commit(last).then(go)
+  }
+
   const history = (type: 'undo' | 'redo'): void => {
+    // A value not saved yet is the newest change: 되돌리기 drops it and keeps the saved edits before it.
+    if (type === 'undo' && wheelFit.current) return dropPending()
     const id = type === 'undo' ? view?.undoId : view?.redoId
     if (!view || !id) return
     window.clearTimeout(wheelTimer.current)
@@ -433,21 +449,29 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     if (!pull.current) return
     pull.current = null
     const now = latest.current
-    if (now) commit(now)
+    if (now) void commit(now)
   }
-  /** A run of wheel turns or arrow keys is one edit: it is kept apart from hover previews and saved once they rest. */
-  const nudge = (next: MannequinFit): void => {
-    wheelFit.current = next
-    setPreview(next)
+  /** Saves the value not saved yet once the wheel or the arrow keys have rested a moment. */
+  const saveSoon = (): void => {
     window.clearTimeout(wheelTimer.current)
     wheelTimer.current = window.setTimeout(() => {
       const last = wheelFit.current
-      if (last) commit(last)
+      if (last) void commit(last)
     }, 450)
+  }
+  /**
+   * A run of wheel turns or arrow keys is one edit: it is kept apart from hover previews and saved once they rest.
+   * An arrow key held down repeats without a keyup, so its wait starts on the keyup (`keyRest`), not here.
+   */
+  const nudge = (next: MannequinFit, rest: boolean): void => {
+    wheelFit.current = next
+    setPreview(next)
+    window.clearTimeout(wheelTimer.current)
+    if (rest) saveSoon()
   }
   const wheelScale = (event: React.WheelEvent): void => {
     if (editWhy || !base || !model || top === null || pull.current) return
-    nudge(scaleTo(base, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05))
+    nudge(scaleTo(base, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05), true)
   }
   /** U6: a focused handle moves with the arrow keys: ↕ by the wheel's step, the ground point by half a cell (Shift 5 cells). */
   const keyHandle = (kind: 'ground' | 'scale', event: React.KeyboardEvent): void => {
@@ -456,11 +480,19 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     if (kind === 'scale' ? !dy : !dx && !dy) return
     event.preventDefault()
     if (editWhy || !base || !model || top === null || pull.current) return
-    if (kind === 'scale') return nudge(scaleTo(base, 1, dy < 0 ? 1.05 : 1 / 1.05))
+    if (kind === 'scale') return nudge(scaleTo(base, 1, dy < 0 ? 1.05 : 1 / 1.05), false)
     const step = event.shiftKey ? 5 : 0.5
-    nudge({ ...base, ground: groundTo({ x: base.ground.x + dx * step, y: base.ground.y + dy * step }) })
+    nudge({ ...base, ground: groundTo({ x: base.ground.x + dx * step, y: base.ground.y + dy * step }) }, false)
   }
-  useEffect(() => () => window.clearTimeout(wheelTimer.current), [])
+  const keyRest = (event: React.KeyboardEvent): void => {
+    if (event.key.startsWith('Arrow') && wheelFit.current) saveSoon()
+  }
+  // Leaving by a way other than this screen's buttons still saves the value not saved yet.
+  useEffect(() => () => {
+    window.clearTimeout(wheelTimer.current)
+    const last = wheelFit.current
+    if (last) void commitRef.current(last)
+  }, [])
 
   // ── 값 칸 ──
 
@@ -584,7 +616,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       onPlansChanged?.()
     })
   }
-  const undoWhy = busy ? '저장 중입니다.' : !view?.undoId ? '되돌릴 편집이 없습니다.' : null
+  const undoWhy = busy ? '저장 중입니다.' : !view?.undoId && !wheelFit.current ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
   const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}는 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
     : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
@@ -601,11 +633,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
-    if (event.key === 'Escape' && !typing && preview) {
-      setPreview(null)
-      setProblem(null)
-      return
-    }
+    if (event.key === 'Escape' && !typing && preview) return dropPending()
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || typing) return
     event.preventDefault()
     history(event.shiftKey ? 'redo' : 'undo')
@@ -615,8 +643,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   return (
     <div className="app ed-app sc-app mq-app" onKeyDown={key}>
-      <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={onBack}>
-        {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 화면으로</button>}
+      <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={leave(onBack)}>
+        {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">손질 그림에 맞추기</button>
         <MoreMenu>
           <section className="mq-more-sec">
@@ -636,12 +664,12 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <div className="sc-actions">
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} title={plan.newer ? undefined : '받을 새 판이 없습니다.'} onClick={() => planAct('takePlan')}>새 판 받기</button>
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !!plan.copyWhy} title={plan.copyWhy ?? undefined} onClick={() => planAct('copyPlan')}>이 캐릭터용 몸 틀 만들기</button>
-              {onOpenBody && !plan.copyWhy ? <button type="button" className="ed-btn-sm" onClick={() => onOpenBody(plan.id)}>몸 틀 열기</button> : null}
+              {onOpenBody && !plan.copyWhy ? <button type="button" className="ed-btn-sm" onClick={leave(() => onOpenBody(plan.id))}>몸 틀 열기</button> : null}
             </div>
             <p className="dim-text pm-why">{planNote ?? (plan.copyWhy ? plan.copyWhy : '몸 틀은 라이브러리에서 고칩니다. 새 판은 「새 판 받기」를 눌러야 이 캐릭터에 들어옵니다.')}</p>
           </section> : null}
         </MoreMenu>
-        {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={onNextStage} onMotions={onMotions} />}
+        {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} />}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
       </EditorHeader>
@@ -702,14 +730,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                 <div ref={handleBox} className="mq-handles" style={{ width: (view?.canvas.width ?? 64) * zoom, height: (view?.canvas.height ?? 64) * zoom }}>
                   <canvas ref={zoomed} className="mq-pixel" aria-label={`손질 그림과 모형 ${zoom}배`} />
                   {fit && top !== null && view ? <>
-                    <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점" disabled={!!editWhy}
+                    <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
                       title="끌거나 방향키로 바닥 기준점을 옮깁니다 (반 칸씩, Shift는 5칸씩)"
                       style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(fit.ground.y * zoom, view.canvas.height * zoom) }}
-                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('ground', e)} />
-                    <button type="button" className="mq-handle mq-handle-scale" aria-label="크기" disabled={!!editWhy}
+                      onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
+                    <button type="button" className="mq-handle mq-handle-scale" aria-label="크기"
                       title="위아래로 끌거나, 휠을 굴리거나, ↑↓를 눌러 크기를 바꿉니다 (바닥 기준점은 그대로)"
                       style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(top * zoom, view.canvas.height * zoom) }}
-                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('scale', e)}>↕</button>
+                      onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
                 </div>
               </div>
