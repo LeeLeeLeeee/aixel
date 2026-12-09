@@ -10,6 +10,7 @@ import type { TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionPicture, DirectionSetName } from './rig'
+import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -128,6 +129,8 @@ export interface StageVersionRow {
   preview: string | null
   /** 07 방향: this version's pictures per direction, base first (판 비교 shows them in a row). */
   directionPictures?: DirectionPicture[] | null
+  /** M19: setting keys turned off when it was confirmed (`VersionFile.checksOff`); absent when none or confirmed before M19. */
+  checksOff?: CheckOffRow[]
 }
 
 // ── 단계 상태 ──────────────────────────────────────────────
@@ -401,6 +404,8 @@ export interface StageView {
   frameSheet?: FrameSheet | null
   /** 06 부위 only: the parts of the draft (else the latest version), by id, for 「가려진 곳 그리기」 to pick by name. */
   partIds?: string[]
+  /** M19: keys turned off that apply to this stage (검사 목록 끝 줄, 확정 안내). Empty when none. */
+  checksOff?: CheckOffRow[]
 }
 
 export interface StageTarget {
@@ -448,6 +453,14 @@ export interface AixelStagesApi {
   addMannequin(target: { root: string; assetId: string }, body?: { id: string; version: number }): Promise<{ ok: true } | { ok: false; error: string }>
   /** M12c: gives a character drawn without a part rig 05 and 06 on its 모형's body. */
   addPartRig(target: { root: string; assetId: string }): Promise<{ ok: true } | { ok: false; error: string }>
+  /** M19: the asset's check settings for the settings list. */
+  checkSettings(target: { root: string; assetId: string }): Promise<{ ok: true; view: CheckSettingsView } | { ok: false; error: string }>
+  /** M19: replaces the asset's keys turned off (unknown keys already in the file stay). Stages change after it. */
+  setCheckSettings(target: { root: string; assetId: string }, off: string[]): Promise<{ ok: true; view: CheckSettingsView } | { ok: false; error: string }>
+  /** M19: the library default new assets start from (keys off in effect), or null when the library has none. */
+  libraryCheckDefaults(root: string): Promise<{ ok: true; off: string[] | null } | { ok: false; error: string }>
+  /** M19: the library default new assets start from; null removes it. */
+  setLibraryCheckDefaults(root: string, off: string[] | null): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export type PixelGridResult =
@@ -483,6 +496,10 @@ export const STAGE_IPC = {
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   undoFinish: 'stages:undo-finish',
+  checkSettings: 'stages:check-settings',
+  setCheckSettings: 'stages:set-check-settings',
+  libraryCheckDefaults: 'stages:library-check-defaults',
+  setLibraryCheckDefaults: 'stages:set-library-check-defaults',
   changed: 'stages:changed'
 } as const
 

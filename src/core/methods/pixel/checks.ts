@@ -16,7 +16,9 @@ export interface CheckFinding extends CheckMark {
  * colours outside the palette (blocking) and lone cells with no opaque neighbour (tell only).
  * The stage checks still in Python move here one by one later (plan 4-7).
  */
-export async function checkPixelDocument(doc: PixelDocument, ctx: MethodContext, frameIds?: string[]): Promise<CheckFinding[]> {
+export async function checkPixelDocument(doc: PixelDocument, ctx: MethodContext, frameIds?: string[], options: { stray?: boolean } = {}): Promise<CheckFinding[]> {
+  // M19: `stray` is off when the asset turned 떨어진 점 off, or the caller wants the blocking checks only.
+  const stray = options.stray !== false
   const findings: CheckFinding[] = []
   const palette = new Set(doc.palette)
   for (const frameId of frameIds ?? doc.frames.map((f) => f.id)) {
@@ -29,7 +31,7 @@ export async function checkPixelDocument(doc: PixelDocument, ctx: MethodContext,
         const color = pixelAt(image, x, y)
         if (color === null) continue
         if (!palette.has(color)) findings.push({ check: 'palette', frameId, blocking: true, x, y, width: 1, height: 1, label: `팔레트 밖 색 ${color}` })
-        if (dither.has(y * image.width + x)) continue
+        if (!stray || dither.has(y * image.width + x)) continue
         let neighbours = 0
         for (const [dx, dy] of NEIGHBOURS) if (opaque(x + dx, y + dy)) neighbours++
         if (neighbours === 0) findings.push({ check: 'stray', frameId, blocking: false, x, y, width: 1, height: 1, label: '외톨이 점(둘레 8칸이 모두 투명)' })

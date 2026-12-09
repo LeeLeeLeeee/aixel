@@ -33,7 +33,9 @@ import { prepareKindDraft } from '../kinds/draw'
 import { body, pixelDocument, reference } from './pictures'
 import { readRigLook } from './rigLook'
 import { rigLayer, runRigStage } from './rigStages'
-import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft } from './state'
+import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft, type SkippedCheck } from './state'
+import { checkTrial, readCheckSettings } from '../checkSettings'
+import { skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
@@ -402,6 +404,8 @@ export interface PixelStageResult {
   checks: StageCheck[]
   proposals: Proposal[]
   kind?: KindArtifacts
+  /** M19: checks the script skipped because the asset turned them off. */
+  skipped?: SkippedCheck[]
 }
 
 export function parseScriptResult(raw: unknown): PixelStageResult {
@@ -410,7 +414,8 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
     document: parsePixelDocument(data.document),
     checks: asArray(data.checks, '저장한 픽셀 실행의 검사') as StageCheck[],
     proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
-    ...(data.kind ? { kind: data.kind as KindArtifacts } : {})
+    ...(data.kind ? { kind: data.kind as KindArtifacts } : {}),
+    ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {})
   }
 }
 
@@ -573,6 +578,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
+    skip: skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial()),
     ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })
   })
   const failurePath = join(runDir, 'failure.json')
@@ -591,15 +597,16 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   const report = await readJson(join(runDir, 'checks.json')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[] }
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[] }
+  const skipped = Array.isArray(report?.skipped) ? report.skipped : []
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
       !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
   }
   if (check) {
     // 다시 검사: the checks of the draft as it was sent, kept under its hash; the draft itself is not touched.
-    await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals }))
-    return { document: baseDocument, checks: report.checks, proposals: report.proposals }
+    await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals, skipped }))
+    return { document: baseDocument, checks: report.checks, proposals: report.proposals, skipped }
   }
   const bytes = await readFile(join(runDir, 'result.png')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
@@ -645,7 +652,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
     }
   }
-  return { document, checks: report.checks, proposals: report.proposals }
+  return { document, checks: report.checks, proposals: report.proposals, skipped }
 }
 
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {
@@ -653,7 +660,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     guard?.()
     await assertStageInputs(prepared)
     const { ctx } = prepared
-    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind })
+    await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind, skipped: result.skipped })
     await replaceRunDraft(prepared, result.document, runId, guard)
     if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document' && !(await readKindRequest(ctx.asset)) && !(await readTileRequest(ctx.asset))) await recordCanvas(ctx, result.document)
   })

@@ -23,6 +23,7 @@ import { withStageLock } from '../../src/core/stageLock'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { KindFinish } from '../../src/shared/kinds'
+import { writeCheckSettings } from '../../src/core/checkSettings'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const BLUE = '#2a5a7a'
@@ -308,6 +309,11 @@ describe('AI tools: colour change, fill, checks, preview', () => {
     const checks = await callTool(s.ctx, 'pixel_checks', {})
     expect(checks.text).toContain('알림 stray f1 (4,2)')
     expect(checks.blocking).toBe(false)
+    // M19a 리뷰 중간 2: with the stray check off the answer says it was not run, not only 「문제 없음」.
+    await writeCheckSettings(s.stage.asset, ['stray'])
+    const off = await callTool(s.ctx, 'pixel_checks', {})
+    expect(off.text).toBe('찾은 문제가 없습니다\n꺼 둔 검사: 외톨이 점(사용자가 꺼 두어 검사하지 않았습니다)')
+    await writeCheckSettings(s.stage.asset, [])
     const base = await hash(s.stage)
     const preview = await callTool(s.ctx, 'pixel_preview', { flip: true, scale: 1, background: 'transparent' })
     const image = decodePng(preview.images[1].png)

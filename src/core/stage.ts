@@ -67,6 +67,8 @@ export interface VersionFile<D> {
   pictureIssueOverride?: { accepted: true; count: number }
   outputChange?: UpstreamChange['outputChange']
   runId?: string
+  /** M19: setting keys turned off on this stage when it was confirmed. Absent when none (and on older versions). */
+  checksOff?: string[]
 }
 
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
@@ -409,7 +411,8 @@ export class StageStore<D = unknown> {
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
-      ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {})
+      ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}),
+      ...(Array.isArray(raw.checksOff) && raw.checksOff.length ? { checksOff: raw.checksOff.filter((key): key is string => typeof key === 'string') } : {})
     }
   }
 
@@ -424,7 +427,8 @@ export class StageStore<D = unknown> {
    * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
   async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void,
-    candidateCount?: number, confirmNote?: ConfirmNote, pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']): Promise<VersionFile<D>> {
+    candidateCount?: number, confirmNote?: ConfirmNote, pictureIssueOverride?: VersionFile<D>['pictureIssueOverride'],
+    checksOff?: readonly string[]): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
@@ -467,7 +471,8 @@ export class StageStore<D = unknown> {
         ...(confirmNote && { confirmNote }),
         ...(pictureIssueOverride && { pictureIssueOverride }),
         ...(outputChange && { outputChange }),
-        ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
+        ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
+        ...(checksOff?.length ? { checksOff: [...checksOff] } : {})
       }
       await writeJsonAtomic(this.versionPath(n), version)
       return version

@@ -1,6 +1,7 @@
 """Run one character stage with PNG and JSON files in the supplied working directory."""
 import json
 import math
+from fnmatch import fnmatchcase
 import sys
 from collections import Counter
 from pathlib import Path
@@ -35,6 +36,25 @@ def check(check_id, label, ok, text, amount, *, level="notice", mask=None):
         "cellCount": int(mask.sum()) if mask is not None else 0,
         "frameId": "f1", "candidateId": None, "proposalId": None,
     }
+
+
+class Skips:
+    """M19: checks the asset turned off (`input.json` `skip`, patterns with `*`). A skipped check is not worked out;
+    its id, name and level are kept so the app can say it has no result once it is turned back on."""
+
+    def __init__(self, spec=None):
+        self.patterns = list((spec or {}).get("skip") or [])
+        self.skipped = []
+
+    def wants(self, check_id, label, level="notice"):
+        if not any(fnmatchcase(check_id, pattern) for pattern in self.patterns):
+            return True
+        if not any(row["id"] == check_id for row in self.skipped):
+            self.skipped.append({"id": check_id, "label": label, "level": level})
+        return False
+
+    def keep(self, rows):
+        return [row for row in rows if self.wants(row["id"], row["label"], row["level"])]
 
 
 def suggested_palette(image, limit):
@@ -193,7 +213,8 @@ def pixelize(image, spec, run_dir):
     )
 
 
-def inspect(image, spec, colors, recovered=None, grid=None):
+def inspect(image, spec, colors, recovered=None, grid=None, skips=None):
+    skips = skips or Skips()
     width, height = spec["width"], spec["height"]
     widened = spec.get("widenedFrom")
     alpha = image[..., 3]
@@ -219,31 +240,34 @@ def inspect(image, spec, colors, recovered=None, grid=None):
     ]
     if fit in ("object", "floor"):
         checks.pop()  # Only a standing character is measured against a height.
-    if fit == "floor":
+    checks = skips.keep(checks)
+    if fit == "floor" and skips.wants("floor", "바닥 닿음", "block"):
         checks.append(check("floor", "바닥 닿음", opaque[-1].any(),
                             "그림의 가장 낮은 칸이 캔버스 바닥에 닿아야 합니다.",
                             "닿음" if opaque[-1].any() else "떨어짐", level="block"))
-    if widened:
+    if widened and skips.wants("canvasWidened", "캔버스 넓힘"):
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
                             f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
                             f"{widened['width']}×{widened['height']} → {width}×{height}"))
     dither = quality.pattern_mask(image.shape[:2], spec.get("dither"))
-    clusters = quality.clusters(image, dither)
-    checks.append(check("clusters", "색 덩어리", not clusters["warning"],
-                        f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
-    if recovered is not None:
+    if skips.wants("clusters", "색 덩어리"):
+        clusters = quality.clusters(image, dither)
+        checks.append(check("clusters", "색 덩어리", not clusters["warning"],
+                            f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
+    if recovered is not None and skips.wants("density", "원본 격자"):
         density = quality.density(want, recovered)
         checks.append(check("density", "원본 격자", not density["warning"],
                             f"변환 전 그림의 키는 {recovered}칸입니다.", f"{density['ratio']:.0%}"))
     if spec["stageId"] == "03-clean" and colors and count:
         line = pixel.darkest(colors) if spec.get("outline", "darkest") == "darkest" else None
-        if line is not None:
+        if line is not None and skips.wants("outlineClumps", "외곽선 뭉침"):
             clumps = quality.clump_cells(image, line)
             checks.append(check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
                                 "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps))
-        strays = quality.stray_cells(image, line, dither)
-        checks.append(check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
-                            "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays))
+        if skips.wants("strayPixels", "둘레와 색이 다른 칸"):
+            strays = quality.stray_cells(image, line, dither)
+            checks.append(check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
+                                "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays))
     return checks
 
 
@@ -392,19 +416,23 @@ def near_merge(image, protected):
     return merged, pairs
 
 
-def inspect_proposals(image, colors, checks, outline="darkest", dither=None):
+def inspect_proposals(image, colors, checks, outline="darkest", dither=None, skips=None):
     """정리 제안 the person takes or skips cell by cell in the editor; the check rows they belong to point at them."""
     if len(colors) < 2:
         return []
     line = pixel.darkest(colors) if outline == "darkest" else None
     used = Counter(clean.key(px) for px in image[image[..., 3] > 0])
     protected = {c for c, k in used.items() if k <= clean.ACCENT_SHARE * sum(used.values())}
-    thinned, recoloured = tidy(image, line, protected, dither)
-    merged, pairs = near_merge(image, protected)
-    near = quality.near_colours(image)
-    checks.append(check("nearColours", "거의 같은 색", not near,
-                        "눈으로 거의 구별되지 않는 색 쌍이 있습니다." if near else "거의 같은 색 쌍이 없습니다.",
-                        f"{len(near)}쌍", mask=(merged != image).any(-1)))
+    # 외곽선 뭉침 and 둘레와 색이 다른 칸 share one tidy pass; with both rows gone (turned off) it is not run.
+    wanted = {row["id"] for row in checks}
+    thinned, recoloured = tidy(image, line, protected, dither) if {"outlineClumps", "strayPixels"} & wanted else (image, image)
+    merged = image
+    if (skips or Skips()).wants("nearColours", "거의 같은 색"):
+        merged, pairs = near_merge(image, protected)
+        near = quality.near_colours(image)
+        checks.append(check("nearColours", "거의 같은 색", not near,
+                            "눈으로 거의 구별되지 않는 색 쌍이 있습니다." if near else "거의 같은 색 쌍이 없습니다.",
+                            f"{len(near)}쌍", mask=(merged != image).any(-1)))
     proposals = []
     for proposal_id, check_id, label, reason, after in (
         ("clean-clumps", "outlineClumps", "외곽선 뭉침", "2×2로 뭉친 외곽선의 안쪽 칸을 몸 색으로 바꿉니다.", thinned),
@@ -412,9 +440,10 @@ def inspect_proposals(image, colors, checks, outline="darkest", dither=None):
         ("clean-near", "nearColours", "거의 같은 색", "드문 쪽 색을 많이 쓴 쪽 색으로 합칩니다.", merged),
     ):
         cells = proposal_cells(image, after)
-        if not cells:
-            continue
-        next(row for row in checks if row["id"] == check_id)["proposalId"] = proposal_id
+        row = next((row for row in checks if row["id"] == check_id), None)
+        if not cells or row is None:
+            continue  # A check turned off (M19) makes no proposal either.
+        row["proposalId"] = proposal_id
         proposals.append({"id": proposal_id, "label": label, "reason": reason, "layerId": "body", "frameId": "f1", "cells": cells})
     return proposals
 
@@ -426,18 +455,19 @@ def main(run_dir):
     colors, recovered, grid, counts = spec["palette"], None, None, None
     tile = spec.get("fit") in TILE_FITS
     dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
+    skips = Skips(spec)
     if spec.get("check") and tile:
-        checks = tile_inspect(source, spec, colors)
-        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": []},
+        checks = skips.keep(tile_inspect(source, spec, colors))
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": [], "skipped": skips.skipped},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
     if spec.get("check"):
         # 다시 검사 on an edited 04 draft: the 03 checks and proposals on the picture as it is, nothing changed.
         print("지금 작업본을 검사합니다", flush=True)
         judged = {**spec, "stageId": "03-clean"}
-        checks = inspect(source, judged, colors)
-        proposals = inspect_proposals(source, colors, checks, spec.get("outline", "darkest"), dither) if source[..., 3].any() else []
-        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
+        checks = inspect(source, judged, colors, skips=skips)
+        proposals = inspect_proposals(source, colors, checks, spec.get("outline", "darkest"), dither, skips) if source[..., 3].any() else []
+        (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
     notes = []
@@ -469,13 +499,13 @@ def main(run_dir):
         if protected is not None:
             image[protected] = source[protected]
     if tile:
-        checks, proposals = [*tile_inspect(image, spec, colors), *notes], []
+        checks, proposals = skips.keep([*tile_inspect(image, spec, colors), *notes]), []
     else:
-        checks = inspect(image, spec, colors, recovered, grid)
-        proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
+        checks = inspect(image, spec, colors, recovered, grid, skips)
+        proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither, skips) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
-        "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,
+        "palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped, "grid": grid, "cleaned": counts,
         "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
