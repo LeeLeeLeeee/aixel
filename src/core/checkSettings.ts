@@ -91,8 +91,8 @@ export function offRowsOf(keys: readonly string[]): CheckOffRow[] {
 }
 
 /** The settings list for an asset whose graph has stages `stageIds`: only checks that can show on one of them. */
-export function checkSettingsView(off: readonly string[], stageIds: readonly string[], defaultsOff: string[] | null, trial = checkTrial()): CheckSettingsView {
-  const present = CHECK_SETTINGS.filter((def) => stageIds.some((id) => settingAppliesTo(def, id)))
+export function checkSettingsView(off: readonly string[], stageIds: readonly string[], defaultsOff: string[] | null, trial = checkTrial(), kind?: string): CheckSettingsView {
+  const present = CHECK_SETTINGS.filter((def) => stageIds.some((id) => settingAppliesTo(def, id)) && (!def.kinds || !kind || def.kinds.includes(kind)))
   const groups = CHECK_GROUPS.flatMap(({ id, label }) => {
     const rows = present.filter((def) => def.group === id && keyMayBeOff(def.key, trial))
     return rows.length ? [{ id, label, rows: rows.map(({ key, label, offable, note }) => ({ key, label, offable, ...(note ? { note } : {}) })) }] : []

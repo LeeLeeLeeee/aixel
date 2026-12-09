@@ -9,9 +9,10 @@ import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
   prepareStageRun, runPixelStage, setAssetCheckSettings
 } from '../../src/core/stages'
-import { checkIsOff, checkKeyOf, rowOffKey, skipPatterns } from '../../src/shared/checkSettings'
+import { checkIsOff, checkKeyOf, rowOffKey, settingByKey, skipPatterns } from '../../src/shared/checkSettings'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -39,7 +40,8 @@ describe('검사 목록표', () => {
     expect(checkKeyOf('07-directions', 'palette')).toBe('locked.palette')
     expect(checkKeyOf('mannequin', 'mannequin-canvas')).toBe('locked.clipped')
     expect(checkKeyOf('04-fit', 'paint-edge')).toBe('paint-edge-fit')
-    expect(checkKeyOf('02-refine', 'paint-edge')).toBe('paint-edge')
+    expect(checkKeyOf('03-remove-background', 'paint-edge')).toBe('paint-edge')
+    expect(checkKeyOf('02-refine', 'paint-edge')).toBeNull()
     expect(checkKeyOf(CLEAN, 'future-check')).toBeNull()
     expect(checkIsOff('motion:walk', { id: 'plan.weight', level: 'notice' }, ['plan.weight'])).toBe(true)
     expect(checkIsOff('motion:walk', { id: 'plan.weight', level: 'block' }, ['plan.weight'])).toBe(false)
@@ -62,6 +64,33 @@ describe('검사 설정 파일', () => {
     delete process.env.AIXEL_CHECK_TRIAL
     expect(await writeCheckSettings({ dir }, ['density', 'locked.palette', 'floor'])).toEqual(['density'])
     expect(JSON.parse(await readFile(checkSettingsPath(dir), 'utf8'))).toEqual({ schemaVersion: 1, off: ['palette', 'future-x', 'density'] })
+  })
+
+  it('설정 창은 그 에셋 종류에 나오는 검사만 보이고, 확정 판에는 그 단계에서 실제로 건너뛴 키만 적는다', async () => {
+    process.env.AIXEL_CHECK_TRIAL = '1'
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '바람 정령', request: '빨간 정령', gameId: null })
+    const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
+    const view = await setAssetCheckSettings(assetTarget, ['stray', 'paint-edge', 'padding'])
+    const shown = [...view.groups.flatMap(({ rows }) => rows), ...view.locked].map(({ key }) => key)
+    expect(shown).not.toContain('wallWidth')
+    expect(shown).not.toContain('paint-edge')
+    expect(shown).not.toContain('material-unlit')
+    expect(settingByKey('look')?.note).toBe('끄면 「부위 검토 요청」을 막습니다')
+
+    // M19a 리뷰 중간 1: 시안에는 검사가 없으니 아무것도 적지 않는다. 손질 작업본은 외톨이 점만 건너뛰었다.
+    const design: StageTarget = { ...assetTarget, stageId: DESIGN }
+    const [candidate] = await appendDesignCandidates(design, [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+    const picked = await pickCandidate(design, candidate.id)
+    expect(picked.checksOff).toEqual([])
+    const confirmed = await confirmStage(design, hash(picked))
+    expect(confirmed.versions[0].checksOff).toBeUndefined()
+    expect((await new StageStore(asset, DESIGN).readVersion(1)).checksOff).toBeUndefined()
+    const touch = new StageStore(asset, TOUCH)
+    const image = blankImage(8, 8)
+    setPixel(image, 1, 1, RED)
+    await touch.createDraft(pixelDocument(8, 8, [RED, DARK], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
+    expect((await openStage({ ...assetTarget, stageId: TOUCH })).checksOff?.map(({ key }) => key)).toEqual(['stray'])
   })
 
   it('라이브러리 기본을 새 에셋에 복사하고, 지우면 새 에셋은 모두 켜진 채 시작한다', async () => {
@@ -139,7 +168,8 @@ describe('끈 검사는 돌리지 않는다', () => {
     await setAssetCheckSettings(assetTarget, ['strayPixels', 'density'])
     expect(JSON.parse(await readFile(path, 'utf8')).off).toEqual(['palette', 'future-x', 'strayPixels', 'density'])
     const confirmed = await confirmStage(target(TOUCH), hash(rechecked))
-    expect(confirmed.versions[0].checksOff?.map(({ key }) => key)).toEqual(['density', 'strayPixels'])
+    // density는 꺼 두었지만 손질 단계에는 그 줄이 없어 건너뛴 것이 아니다(M19a 리뷰 중간 1).
+    expect(confirmed.versions[0].checksOff?.map(({ key }) => key)).toEqual(['strayPixels'])
     expect((await new StageStore(asset, PIXEL).readVersion(1)).checksOff).toBeUndefined()
   }, 30_000)
 })

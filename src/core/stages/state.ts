@@ -39,7 +39,7 @@ import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
-import { checkIsOff, type CheckSettingsView } from '../../shared/checkSettings'
+import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -62,6 +62,8 @@ interface StageArtifacts {
   kind?: KindArtifacts
   /** M19: checks skipped when these were worked out. */
   skipped?: SkippedCheck[]
+  /** M19: the keys whose rows were actually left out or not worked out here (the view's and the version's `checksOff`). */
+  offRows?: CheckOffRow[]
 }
 
 export function store(ctx: StageContext): StageStore<PixelDocument> {
@@ -398,6 +400,8 @@ export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs:
 function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: readonly string[]): StageArtifacts {
   const trial = checkTrial()
   const checks = artifacts.checks.filter((check) => !checkIsOff(ctx.id, check, off, trial))
+  const skippedHere = [...artifacts.checks, ...artifacts.skipped ?? []].filter((check) => checkIsOff(ctx.id, check, off, trial))
+  const offRows = offRowsFor(ctx.id, skippedHere.flatMap(({ id }) => checkKeyOf(ctx.id, id) ?? []))
   const shown = new Set(checks.map(({ proposalId }) => proposalId))
   const dropped = new Set(artifacts.checks.flatMap(({ proposalId }) => proposalId && !shown.has(proposalId) ? [proposalId] : []))
   const recheck = ctx.def.editable || KIND_JUDGED_STAGES.includes(ctx.id)
@@ -406,7 +410,7 @@ function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: rea
     ...rigCheck(id, false, recheck ? '꺼져 있을 때 검사해 아직 결과가 없습니다. 다시 검사해 주세요.' : '꺼져 있을 때 실행해 아직 결과가 없습니다. 다음 실행 때 검사합니다.', level),
     label, amount: recheck ? '다시 검사 필요' : '다음 실행 때 검사'
   })))
-  return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)) }
+  return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)), offRows }
 }
 
 async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
@@ -433,9 +437,8 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
     }
   }
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
-  const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, {
-    stray: !checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
-  })
+  const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
+  const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff })
   const checks: StageCheck[] = []
   const frameIndices = new Map(doc.frames.map(({ id }, index) => [id, index]))
   const frameLabels = doc.frames.map((_, index) => {
@@ -541,7 +544,8 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
-  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, skipped: saved.skipped }
+  const skipped = [...saved.skipped ?? [], ...strayOff ? [{ id: 'stray', label: '떨어진 점', level: 'notice' as const }] : []]
+  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, ...skipped.length ? { skipped } : {} }
 }
 
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */
@@ -670,7 +674,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
-    checksOff: ctx.id === DESIGN ? [] : offRowsFor(ctx.id, await readCheckSettings(ctx.asset)),
+    checksOff: artifacts.offRows ?? [],
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
@@ -787,7 +791,7 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
       const view = await viewMethodStage(asset, def)
       if (view.confirmWhy) throw new Error(view.confirmWhy)
       const checked = confirmNote(view, note)
-      const off = offRowsFor(def.id, await readCheckSettings(asset)).map(({ key }) => key)
+      const off = (view.checksOff ?? []).map(({ key }) => key)
       await store.commitVersion('human', undefined, seenHash, (current) => {
         if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
       }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
@@ -803,8 +807,8 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const view = await viewStage(ctx)
     if (view.confirmWhy) throw new Error(view.confirmWhy)
     const checked = confirmNote(view, note)
-    // M19: the same settings the view above judged with (both read under the graph lock).
-    const off = offRowsFor(ctx.id, await readCheckSettings(ctx.asset)).map(({ key }) => key)
+    // M19: the keys the view above actually left out (judged under the graph lock).
+    const off = (view.checksOff ?? []).map(({ key }) => key)
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
     }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
@@ -948,7 +952,7 @@ async function checkStageIds(asset: AssetHandle): Promise<string[]> {
 /** M19: the asset's check settings for the settings list. */
 export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<CheckSettingsView> {
   const asset = await stageAsset(target)
-  return checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root))
+  return checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
 }
 
 /** M19: replaces the asset's keys turned off. Under the graph lock, so a confirm judges and records one setting. */

@@ -391,12 +391,15 @@ const checksTool = defineTool({
     const doc = args.version === undefined ? (await t.stage.readDraft()).document : await versionDoc(t, args.version)
     const frames = args.frame === undefined ? undefined : [frameOf(doc, args.frame)]
     const off = await readCheckSettings(t.asset)
-    const findings = await checkPixelDocument(doc, t.ctx, frames, { stray: !checkIsOff(t.versions.stageId, { id: 'stray', level: 'notice' }, off, checkTrial()) })
-    if (findings.length === 0) return { text: '찾은 문제가 없습니다', images: [] }
+    const strayOff = checkIsOff(t.versions.stageId, { id: 'stray', level: 'notice' }, off, checkTrial())
+    const findings = await checkPixelDocument(doc, t.ctx, frames, { stray: !strayOff })
+    // M19a 리뷰 중간 2: say which check was not run, so 「문제 없음」 is not read as 「외톨이 점도 없음」.
+    const skipped = strayOff ? ['꺼 둔 검사: 외톨이 점(사용자가 꺼 두어 검사하지 않았습니다)'] : []
+    if (findings.length === 0) return { text: ['찾은 문제가 없습니다', ...skipped].join('\n'), images: [] }
     const blocking = findings.filter((f) => f.blocking).length
     const lines = findings.slice(0, 200).map((f) => `${f.blocking ? '막음' : '알림'} ${f.check} ${f.frameId} (${f.x},${f.y}) ${f.label}`)
     return {
-      text: [`문제 ${findings.length}개(확정을 막는 것 ${blocking}개)`, ...lines, ...(findings.length > 200 ? [`외 ${findings.length - 200}개`] : [])].join('\n'),
+      text: [`문제 ${findings.length}개(확정을 막는 것 ${blocking}개)`, ...lines, ...(findings.length > 200 ? [`외 ${findings.length - 200}개`] : []), ...skipped].join('\n'),
       images: [],
       blocking: blocking > 0
     }
