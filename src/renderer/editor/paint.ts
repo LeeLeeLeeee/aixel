@@ -1,5 +1,5 @@
-import type { Grid } from '../../core/methods/pixel/tools'
-import type { EditorLayer, EditorView } from '../../shared/editor'
+import { withEdits, type CellEdit, type Grid } from '../../core/methods/pixel/tools'
+import type { EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
 
 /** Drawing the document's cells onto canvases at 1×. The window scales them up with smoothing off. */
 
@@ -91,4 +91,17 @@ export function compositeCells(view: EditorView, layers: Map<string, EditorLayer
 
 export function gridOf(view: EditorView, layer: EditorLayer): Grid {
   return { width: view.width, height: view.height, cells: layer.cells }
+}
+
+/** Effects can add or recolor a rig part's pixels. The flattened layer already has the parts drawn above it. */
+export function effectLayerCells(view: EditorView, layer: EditorLayer, part: EditorRigPart | null, edits: readonly CellEdit[]): EditorLayer['cells'] {
+  if (!part || !view.rig) return withEdits(gridOf(view, layer), edits).cells
+  const { owners } = view.rig
+  const cells = layer.cells.slice()
+  for (const { x, y, after } of edits) {
+    const at = y * view.width + x
+    if (owners[at] !== null && owners[at] !== part.id) continue
+    cells[at] = after === null ? null : part.placed?.swap?.[after] ?? after
+  }
+  return cells
 }

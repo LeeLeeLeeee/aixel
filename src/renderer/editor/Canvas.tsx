@@ -38,7 +38,7 @@ interface Props {
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
   onHover?: (cell: Point | null) => void
   paintSource?: ColorSource | null
-  /** U4: cells an effect or 색 바꾸기 would change, drawn before anything changes; `dim` darkens the rest of the picture. */
+  /** Cells highlighted over the darkened picture. Effect results are drawn as part of their layer. */
   preview?: CanvasPreview | null
   /** U4: px at the bottom covered by an open drawer; the picture centres in the space above it. */
   inset?: number
@@ -46,7 +46,6 @@ interface Props {
 
 export interface CanvasPreview {
   cells: { x: number; y: number; color: string | null }[]
-  dim: boolean
 }
 
 /**
@@ -96,10 +95,8 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
     } else ctx.drawImage(one, 0, 0, width, height)
     if (props.preview) {
-      if (props.preview.dim) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
-        ctx.fillRect(0, 0, width, height)
-      }
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.fillRect(0, 0, width, height)
       for (const c of props.preview.cells) {
         if (c.color === null) {
           ctx.clearRect(c.x * zoom, c.y * zoom, zoom, zoom)

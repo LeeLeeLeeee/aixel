@@ -7,13 +7,17 @@ import type { CanvasPreview } from './Canvas'
 export const PREVIEW_LIT = '#5ef2ff'
 
 export type PreviewMode = 'lit' | 'result'
+export type EffectPreview =
+  | { mode: 'lit'; overlay: CanvasPreview }
+  | { mode: 'result'; edits: CellEdit[] }
 
 /** The cells an effect changes, as the canvas preview draws them in the chosen mode. */
-export function previewOf(edits: readonly CellEdit[], mode: PreviewMode): CanvasPreview {
+export function previewOf(edits: readonly CellEdit[], mode: PreviewMode): EffectPreview | null {
   const changed = edits.filter((c) => c.before !== c.after)
+  if (!changed.length) return null
   return mode === 'lit'
-    ? { cells: changed.map((c) => ({ x: c.x, y: c.y, color: PREVIEW_LIT })), dim: changed.length > 0 }
-    : { cells: changed.map((c) => ({ x: c.x, y: c.y, color: c.after })), dim: false }
+    ? { mode, overlay: { cells: changed.map((c) => ({ x: c.x, y: c.y, color: PREVIEW_LIT })) } }
+    : { mode, edits: changed }
 }
 
 /** Buttons that pick one of a few values, in a group named by its label. */
@@ -95,7 +99,7 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
   onPaint: (hex: string) => void
   target: string
   onWhole: () => void
-  onPreview: (preview: CanvasPreview | null) => void
+  onPreview: (preview: EffectPreview | null) => void
   onApply: (edits: CellEdit[]) => void
   onClose: () => void
 }): React.JSX.Element {

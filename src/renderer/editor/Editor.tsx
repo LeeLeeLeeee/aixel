@@ -29,7 +29,7 @@ import {
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { DitherPanel } from './DitherDialog'
-import { FinishPanel } from './FinishDialog'
+import { FinishPanel, type EffectPreview } from './FinishDialog'
 import { RigPanel } from './RigPanel'
 import { RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
@@ -37,7 +37,7 @@ import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { EditorRun, MotionEditorRun } from './EditorRun'
-import { compositeCells, colorSeenAt, gridOf } from './paint'
+import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
@@ -133,10 +133,18 @@ export function Editor({
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [tool, setTool] = useState<Tool>('pencil')
-  const [dither, setDither] = useState<{ grid: Grid; rect: Rect; editable?: (x: number, y: number) => boolean; apply: (edits: CellEdit[]) => boolean } | null>(null)
+  const [dither, setDither] = useState<{
+    layerId: string
+    partId: string | null
+    grid: Grid
+    rect: Rect
+    editable?: (x: number, y: number) => boolean
+    apply: (edits: CellEdit[]) => boolean
+  } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
-  const [fxPreview, setFxPreview] = useState<CanvasPreview | null>(null)
+  const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
+  const currentFrameId = useRef<string | null>(null)
   /** U4-1: the one drawer open over the bottom of the canvas; all folded when the editor opens. */
   const [drawer, setDrawer] = useState<Drawer>(null)
   const [drawerH, setDrawerH] = useState(0)
@@ -200,11 +208,21 @@ export function Editor({
   const touchHash = touch?.draft?.documentHash ?? null
   useEffect(() => setTaken(new Set()), [touchHash])
 
+  const closeEffects = useCallback(() => {
+    setDither(null)
+    setFinishOpen(false)
+    setFxPreview(null)
+  }, [])
+
   const accept = useCallback((result: EditorResult) => {
-    if (result.view) setView(result.view)
+    if (result.view) {
+      if (currentFrameId.current !== result.view.frameId) closeEffects()
+      currentFrameId.current = result.view.frameId
+      setView(result.view)
+    }
     if (!result.ok) setNote({ text: result.error, refused: true })
     else if (result.message) setNote({ text: result.message, refused: false })
-  }, [])
+  }, [closeEffects])
 
   useEffect(() => {
     let closed = false
@@ -256,13 +274,6 @@ export function Editor({
   }, [view])
 
   const layers = useMemo(() => new Map((view?.layers ?? []).map((l) => [l.id, l])), [view])
-  const shown = useMemo(() => {
-    const layer = live ? layers.get(live.layerId) : undefined
-    if (!view || !live || !layer) return layers
-    const next = new Map(layers)
-    next.set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
-    return next
-  }, [view, layers, live])
   const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
   const shownFrameId = view?.frameId
   const underlayDiff = useMemo(() => {
@@ -313,6 +324,40 @@ export function Editor({
   const part = rig?.parts.find((p) => p.id === partId) ?? null
   /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
   const rigActive = rig !== null && activeId === rig.layerId
+  const finishInput = useMemo(() => {
+    if (!finishOpen || !view || !active) return null
+    const grid = rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)
+    const otherParts = rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined
+    return { grid, otherParts }
+  }, [view, active, part, rig, rigActive, finishOpen])
+  const fxLayer = dither ? layers.get(dither.layerId) ?? null : active
+  const fxPart = dither ? rig?.parts.find((p) => p.id === dither.partId) ?? null : rigActive ? part : null
+  const preview = dither || finishOpen ? fxPreview : null
+  const resultEdits = preview?.mode === 'result' ? preview.edits : null
+  const shown = useMemo(() => {
+    if (!view) return layers
+    if (resultEdits && fxLayer) {
+      const cells = effectLayerCells(view, fxLayer, fxPart, resultEdits)
+      return new Map(layers).set(fxLayer.id, { ...fxLayer, cells })
+    }
+    const layer = live ? layers.get(live.layerId) : undefined
+    if (!live || !layer) return layers
+    return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
+  }, [view, layers, live, fxLayer, fxPart, resultEdits])
+  /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
+  const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
+  const focus = useMemo(() => {
+    if (!view || !rig || !part || !rigActive || rigHiddenWhy || (!hiddenView && !ownerView)) return null
+    const partCells = resultEdits && fxPart === part
+      ? withEdits({ width: view.width, height: view.height, cells: part.cells }, resultEdits).cells
+      : part.cells
+    if (hiddenView) return { cells: partCells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
+    const cells = resultEdits ? compositeCells(view, shown) : composite
+    return {
+      cells: cells.map((c, i) => (rig.owners[i] === part.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null)),
+      label: `부위 칸 보기 · ${part.name}의 칸만 진하게`
+    }
+  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, ownerView, resultEdits, fxPart, shown, composite])
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
@@ -352,7 +397,11 @@ export function Editor({
     },
     [accept]
   )
-  const act = useCallback((action: EditorAction) => send(() => window.aixelEditor.editorAct(target, action)), [send, target])
+  const act = useCallback((action: EditorAction) => {
+    if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
+        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
+    send(() => window.aixelEditor.editorAct(target, action))
+  }, [send, target, closeEffects])
 
   const openedIssue = useRef(false)
   const selectingIssueFrame = useRef(false)
@@ -477,11 +526,11 @@ export function Editor({
     if (compare || !selection) return
     if (active && !active.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
     const r = region()
-    if (!r) return
+    if (!r || !active) return
     const editable = rigActive && rig?.stage === 'parts'
       ? (x: number, y: number) => rig.owners[y * r.grid.width + x] !== part?.id
       : undefined
-    setDither({ grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
+    setDither({ layerId: active.id, partId: rigActive ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
@@ -852,14 +901,6 @@ export function Editor({
     : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${POP_HINT}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
-  /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
-  const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
-  const focus = (() => {
-    if (!rig || !part || !rigActive || rigHiddenWhy) return null
-    if (hiddenView) return { cells: part.cells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
-    if (!ownerView) return null
-    return { cells: composite.map((c, i) => (rig.owners[i] === part.id ? c : null)), label: `부위 칸 보기 · ${part.name}의 칸만 진하게` }
-  })()
   const points = (() => {
     if (!rig || !pointView || !pointsFit || compare || rigHiddenWhy) return []
     if (rig.stage === 'joints') {
@@ -893,7 +934,7 @@ export function Editor({
     { label: '전후 비교', on: compare, w: 120, set: () => setCompare(!compare), disabledWhy: view.compare ? undefined : '확정한 판이 없어 견줄 것이 없습니다' }
   ]
 
-  const fxTarget = rigActive && part ? `${part.name} 모양` : `${active?.name ?? ''} 레이어`
+  const fxTarget = fxPart ? `${fxPart.name} 모양` : `${fxLayer?.name ?? ''} 레이어`
   const fxPanel = dither ? (
     <DitherPanel grid={dither.grid} rect={dither.rect} palette={view.palette} editable={dither.editable} target={fxTarget}
       onWhole={dither.rect.width === view.width && dither.rect.height === view.height ? null : () => {
@@ -906,10 +947,10 @@ export function Editor({
         setDither(null)
         if (dither.apply(edits)) setNote({ text: `${edits.filter((c) => c.before !== c.after).length}칸을 섞었습니다`, refused: false })
       }} />
-  ) : finishOpen && active && !finishBlocker ? (
+  ) : finishInput && !finishBlocker ? (
     <FinishPanel
-      grid={rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)}
-      options={{ palette: view.palette, rect: selection ?? undefined, otherParts: rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined }}
+      grid={finishInput.grid}
+      options={{ palette: view.palette, rect: selection ?? undefined, otherParts: finishInput.otherParts }}
       paint={paintColor}
       onPaint={setColor}
       target={fxTarget}
@@ -919,7 +960,7 @@ export function Editor({
       onClose={() => setFinishOpen(false)}
     />
   ) : null
-  const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })), dim: true } : null
+  const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })) } : null
   const cutAt = cutIndexOf(view)
   const drawerButton = (id: Exclude<Drawer, null>, title: string, text: string): React.JSX.Element => (
     <button type="button" className="ed-bar-btn" aria-expanded={drawer === id} aria-pressed={drawer === id} onClick={() => setDrawer(drawer === id ? null : id)}>
@@ -1082,7 +1123,7 @@ export function Editor({
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
                 onion={onion && !showUnderlay ? onionCells : null}
-                preview={fxPreview ?? swapPreview}
+                preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={<>
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
@@ -1106,8 +1147,8 @@ export function Editor({
               </span>
             ) : null}
             {fxPanel ? (
-              <span className={fxPreview?.cells.length ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
-                {fxPreview?.cells.length ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
+              <span className={preview ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
+                {preview ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
               </span>
             ) : tool === 'swap' && !compare ? (
               <span className="ed-swap-chip" role="status">

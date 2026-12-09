@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ditherEdits, ditherPairEdges, type DitherPattern } from '../../core/methods/pixel/tools/dither'
 import type { CellEdit, Grid, Rect } from '../../core/methods/pixel/tools'
-import type { CanvasPreview } from './Canvas'
-import { EffectFoot, EffectHead, previewOf, Seg, type PreviewMode } from './FinishDialog'
+import { EffectFoot, EffectHead, previewOf, Seg, type EffectPreview, type PreviewMode } from './FinishDialog'
 
 const SHOWN = 4
 
@@ -18,7 +17,7 @@ export function DitherPanel({ grid, rect, palette, target, editable, onWhole, on
   editable?: (x: number, y: number) => boolean
   /** Set when the area is a part of the picture: widens it to the whole picture. */
   onWhole: (() => void) | null
-  onPreview: (preview: CanvasPreview | null) => void
+  onPreview: (preview: EffectPreview | null) => void
   onApply: (edits: CellEdit[]) => void
   onClose: () => void
 }): React.JSX.Element {

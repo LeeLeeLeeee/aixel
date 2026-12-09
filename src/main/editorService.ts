@@ -333,7 +333,7 @@ export class EditorSession {
             disabledWhy: bone.id in pose.world ? '화면 기준 각도가 정해져 있어 돌릴 수 없습니다'
               : Object.entries(layer.skeleton?.ik ?? {}).some(([id, chain]) => id in pose.ik && chain.bones.includes(bone.id)) ? '이 관절은 IK가 움직이고 있습니다' : null
           })),
-          placed: placed && shown ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z, ...shown } : null,
+          placed: placed && shown ? { shapeId: placed.shapeId, x: placed.x, y: placed.y, z: placed.z, swap: placed.swap, ...shown } : null,
           cells: cellsOf.get(part.id) ?? new Array<string | null>(doc.width * doc.height).fill(null),
           dither: placed && shape ? placeDither(shape.dither, placed.x, placed.y, doc.width, doc.height) : undefined,
           shapes: layer.shapes
