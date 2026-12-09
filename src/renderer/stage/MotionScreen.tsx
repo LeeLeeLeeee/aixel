@@ -496,7 +496,7 @@ function MotionDetail({
                     <ul className="motion-rig-issues" aria-label="계획 검사에서 막힌 곳">{view.model.blocks.map((text) => <li key={text}>{text}</li>)}</ul>
                   </div>
                 ) : null}
-                {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.reference} onChange={setPlan} />}
+                {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.planReference} onChange={setPlan} />}
                 {view.model ? <details><summary>리그 자세 값 보기</summary><pre className="motion-rig-json">{JSON.stringify(currentPlan.rig, null, 2)}</pre></details>
                   : currentPlan.kind === 'rig' ? <label>리그 자세
                   <textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} />
@@ -694,7 +694,9 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   const [picture, setPicture] = useState<Picture | null>(null)
   const [why, setWhy] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
-  const drag = useRef<{ kind: 'move' | 'top' | 'bottom'; cellX: number; cellY: number; x: number; y: number } | null>(null)
+  const drag = useRef<{ kind: 'move' | 'top' | 'bottom'; cellX: number; cellY: number; x: number; y: number; before: Partial<MotionPose> } | null>(null)
+  /** The cut's values before the last drag, for 「방금 끌기 되돌리기」 (one press takes the whole drag back). */
+  const [lastDrag, setLastDrag] = useState<{ index: number; before: Partial<MotionPose> } | null>(null)
   useEffect(() => {
     let live = true
     const image = new Image()
@@ -734,17 +736,18 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   })()
   const first = row?.topRow ?? 0
   const last = row?.bottomRow ?? shape?.defaultLast ?? 0
-  const band = (() => {
+  const bandOf = (from: number, to: number): { left: number; right: number; up: number; down: number } | null => {
     if (!picture) return null
     let left = Infinity, right = -Infinity, up = Infinity, down = -Infinity
-    for (let y = first; y <= last && y < picture.height; y++) {
+    for (let y = from; y <= to && y < picture.height; y++) {
       for (let x = 0; x < picture.width; x++) {
         if (!picture.alpha[y * picture.width + x]) continue
         left = Math.min(left, x); right = Math.max(right, x); up = Math.min(up, y); down = Math.max(down, y)
       }
     }
     return left === Infinity ? null : { left, right, up, down }
-  })()
+  }
+  const band = bandOf(first, last)
   useEffect(() => {
     const c = canvas.current
     const ctx = c?.getContext('2d')
@@ -770,6 +773,20 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
     setWhy(cx !== x ? '그림 칸 끝에서 멈춥니다' : cy !== y ? (y > cy ? '바닥 줄 위에서 멈춥니다' : '그림 칸 위 끝에서 멈춥니다') : '')
     return { x: cx, y: cy }
   }
+  // Rows taken in or out keep the cut's move: the moved rows must still land inside the picture and above the floor.
+  const misfit = (from: number, to: number): string => {
+    const b = bandOf(from, to)
+    if (!b || !picture || !shape) return ''
+    if (b.left + row.x < 0 || b.right + row.x > picture.width - 1 || b.up + row.y < 0) return '이 행까지 옮기면 그림 칸 밖으로 나가 여기서 멈춥니다'
+    if (b.down + row.y > shape.floor - 1) return '이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다'
+    return ''
+  }
+  /** From `from` toward `want` one row at a time, stopping at the last row whose band still fits. */
+  const walk = (from: number, want: number, fits: (n: number) => boolean): number => {
+    let n = from
+    while (n !== want && fits(n + Math.sign(want - n))) n += Math.sign(want - n)
+    return n
+  }
   const cellAt = (e: React.PointerEvent): { x: number; y: number } => {
     const r = e.currentTarget.getBoundingClientRect()
     return { x: Math.floor((e.clientX - r.left) / zoom), y: Math.floor((e.clientY - r.top) / zoom) }
@@ -779,7 +796,7 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
     const at = cellAt(e)
     const near = (line: number): boolean => Math.abs((e.clientY - e.currentTarget.getBoundingClientRect().top) - line * zoom) <= Math.max(4, zoom / 2)
     const kind = near(first) ? 'top' : near(last + 1) ? 'bottom' : 'move'
-    drag.current = { kind, cellX: at.x, cellY: at.y, x: row.x, y: row.y }
+    drag.current = { kind, cellX: at.x, cellY: at.y, x: row.x, y: row.y, before: { x: row.x, y: row.y, topRow: row.topRow, bottomRow: row.bottomRow } }
     e.currentTarget.setPointerCapture(e.pointerId)
     e.currentTarget.focus()
   }
@@ -795,13 +812,15 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
     // Line positions are cell edges: 위 행 is the first row moved, 아래 행 the last.
     const edge = Math.round((e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom)
     if (d.kind === 'top') {
-      const topRow = Math.max(0, Math.min(last, edge))
-      setWhy(topRow !== edge ? (edge < 0 ? '그림 맨 위에서 멈춥니다' : '아래 행보다 아래로는 갈 수 없습니다') : '')
+      const want = Math.max(0, Math.min(last, edge))
+      const topRow = walk(first, want, (n) => !misfit(n, last))
+      setWhy(topRow !== want ? misfit(want, last) : want !== edge ? (edge < 0 ? '그림 맨 위에서 멈춥니다' : '아래 행보다 아래로는 갈 수 없습니다') : '')
       if (topRow !== first) onChange(index, { topRow })
       return
     }
-    const bottomRow = Math.max(first, Math.min(shape.floor - 1, edge - 1))
-    setWhy(bottomRow !== edge - 1 ? (edge - 1 < first ? '위 행보다 위로는 갈 수 없습니다' : '바닥 줄 위에서 멈춥니다') : '')
+    const want = Math.max(first, Math.min(shape.floor - 1, edge - 1))
+    const bottomRow = walk(last, want, (n) => !misfit(first, n))
+    setWhy(bottomRow !== want ? misfit(first, want) : want !== edge - 1 ? (edge - 1 < first ? '위 행보다 위로는 갈 수 없습니다' : '바닥 줄 위에서 멈춥니다') : '')
     if (bottomRow !== last || row.bottomRow === undefined) onChange(index, { bottomRow })
   }
   const key = (e: React.KeyboardEvent): void => {
@@ -816,13 +835,31 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
       <StepChips label="맞출 컷" value={index} steps={rows.map((_, i) => ({ value: i, text: `컷 ${i + 1}` }))} onPick={(i) => { setCut(i); setWhy('') }}
         now={`컷 ${index + 1} · ${holdText(row)}`} />
       <canvas ref={canvas} className="motion-hold-pad" tabIndex={0} width={(picture?.width ?? 1) * zoom} height={(picture?.height ?? 1) * zoom}
-        data-zoom={zoom} data-first={first} data-last={last} aria-label={`컷 ${index + 1} 옮기기 그림`}
+        data-zoom={zoom} data-first={first} data-last={last} data-floor={shape?.floor ?? ''} aria-label={`컷 ${index + 1} 옮기기 그림`}
         title="옮길 줄을 끌어 옮기기 · 흰 선을 끌어 옮길 행 바꾸기 · 화살표 키로 한 칸"
-        onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={key} />
+        onPointerDown={down} onPointerMove={move} onPointerUp={() => {
+          const d = drag.current
+          drag.current = null
+          if (d && (Object.keys(d.before) as (keyof MotionPose)[]).some((k) => d.before[k] !== row[k])) setLastDrag({ index, before: d.before })
+        }} onPointerCancel={() => { drag.current = null }} onKeyDown={key} />
       <div className="motion-actions">
         <button type="button" className="ed-btn-sm" disabled={row.x === 0 && row.y === 0} onClick={() => { setWhy(''); onChange(index, { x: 0, y: 0 }) }}>제자리로</button>
-        <button type="button" className="ed-btn-sm" disabled={row.topRow === undefined} onClick={() => onChange(index, { topRow: undefined })}>위 행 기본(0)</button>
-        <button type="button" className="ed-btn-sm" disabled={row.bottomRow === undefined} onClick={() => onChange(index, { bottomRow: undefined })}>아래 행 기본(허리)</button>
+        <button type="button" className="ed-btn-sm" disabled={row.topRow === undefined} onClick={() => {
+          const no = misfit(0, last)
+          setWhy(no)
+          if (!no) onChange(index, { topRow: undefined })
+        }}>위 행 기본(0)</button>
+        <button type="button" className="ed-btn-sm" disabled={row.bottomRow === undefined} onClick={() => {
+          const no = !shape ? '' : first > shape.defaultLast ? '위 행이 허리보다 아래라 기본으로 돌릴 수 없습니다' : misfit(first, shape.defaultLast)
+          setWhy(no)
+          if (!no) onChange(index, { bottomRow: undefined })
+        }}>아래 행 기본(허리)</button>
+        <button type="button" className="ed-btn-sm" disabled={lastDrag?.index !== index} onClick={() => {
+          if (!lastDrag) return
+          setWhy('')
+          onChange(index, lastDrag.before)
+          setLastDrag(null)
+        }}>방금 끌기 되돌리기</button>
       </div>
       <p className={why ? 'hint hint-warn why-slot' : 'hint why-slot'} aria-live="polite">{why || (picture ? '흰 선 사이가 옮길 줄, 회색 선이 바닥 줄입니다.' : '기준 그림을 읽는 중입니다…')}</p>
     </div>

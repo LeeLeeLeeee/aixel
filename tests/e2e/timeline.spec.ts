@@ -154,6 +154,47 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 200ms')
     expect(await edits(stage)).toBe(timed)
 
+    // M15c 리뷰 4: only the drag changes the time. A 137ms cut stays 137ms when the end moves up and down only or comes
+    // back to where it started (nothing saved); a 7ms cut dragged or keyed shorter stays 7ms and says why.
+    const setTime = async (value: string): Promise<void> => {
+      await typeTime.click()
+      await ms.fill(value)
+      await ms.press('Enter')
+      await expect(page.locator('.ed-cut-chip')).toHaveText(`컷 4 · ${value}ms`)
+    }
+    const grip = await end.boundingBox()
+    if (!grip) throw new Error('no cut end')
+    const [gx, gy] = [grip.x + grip.width / 2, grip.y + grip.height / 2]
+    await setTime('137')
+    const held = await edits(stage)
+    await page.mouse.move(gx, gy)
+    await page.mouse.down()
+    await page.mouse.move(gx, gy + 20, { steps: 4 })
+    await page.mouse.up()
+    await page.mouse.move(gx, gy)
+    await page.mouse.down()
+    await page.mouse.move(gx + 30, gy, { steps: 4 })
+    await page.mouse.move(gx, gy, { steps: 4 })
+    await expect(end).toHaveAttribute('aria-valuenow', '137')
+    await page.mouse.up()
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 137ms')
+    expect(await edits(stage)).toBe(held)
+    await setTime('7')
+    const short = await edits(stage)
+    await page.mouse.move(gx, gy)
+    await page.mouse.down()
+    await page.mouse.move(gx - 40, gy, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 7ms')
+    await expect(page.locator('.ed-msg')).toContainText('끌어서 바꾸는 컷 시간은 10–60000ms에서 멈춥니다')
+    await end.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 7ms')
+    expect(await edits(stage)).toBe(short)
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 17ms')
+    await setTime('200')
+
     // Duplicate: a 9th cut right after it, inside the walk; then move it to the front and delete it.
     const duplicate = page.getByRole('button', { name: '복제' })
     await duplicate.click()

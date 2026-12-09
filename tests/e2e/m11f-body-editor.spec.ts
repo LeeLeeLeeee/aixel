@@ -74,6 +74,43 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await expect(status).toHaveText('고침: 이름: 용')
       box = await preview.boundingBox()
 
+      // M15c 리뷰 3: 직접 적기 takes what saving takes (a 체형 값 just above 0, new parts up to 5), and 「기본과 같게」
+      // sends the value itself, not a rounded one. Six edits, then six undos put the value back.
+      const body = page.getByRole('group', { name: /^체형 값 / }).first()
+      const name = (await body.getAttribute('aria-label'))!.replace('체형 값 ', '')
+      const was = await body.locator('.hint').innerText()
+      const type = async (which: string, value: string): Promise<void> => {
+        const chips = body.getByRole('group', { name: `${name} ${which}`, exact: true })
+        await chips.getByRole('button', { name: '직접 적기' }).click()
+        await chips.getByLabel(`${name} ${which} 직접 적기`).fill(value)
+        await chips.getByLabel(`${name} ${which} 직접 적기`).press('Enter')
+        await expect(status).toContainText(`고침: 체형 값: ${name}`)
+      }
+      const same = async (which: string): Promise<void> =>
+        body.getByRole('group', { name: `${name} ${which}`, exact: true }).getByRole('button', { name: '기본과 같게' }).click()
+      await type('최소', '0.003')
+      await type('기본', '0.004')
+      await same('최대')
+      await expect(body.locator('.hint')).toHaveText(`${name} · 0.003–0.004 · 기본 0.004`)
+      await type('최대', '3')
+      await type('기본', '0.487')
+      await same('최소')
+      await expect(body.locator('.hint')).toHaveText(`${name} · 0.487–3 · 기본 0.487`)
+      for (let n = 0; n < 6; n++) {
+        await button('되돌리기').click()
+        await expect(status).toContainText('되돌림: 체형 값')
+      }
+      await expect(body.locator('.hint')).toHaveText(was)
+      const lengthChips = page.getByRole('group', { name: '새 부위 길이', exact: true })
+      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('4.5')
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
+      await expect(lengthChips).toContainText('몸 키의 4.5')
+      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('5.5')
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
+      await expect(lengthChips).toContainText('0보다 크고 5 이하인 값으로 적어 주세요')
+
       const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
         await tree(parent).click()
         await still()

@@ -216,6 +216,29 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     expect(pixelAt(frame, 5, 4)).toBeNull()
   })
 
+  it('plans a rebased hold motion on the new base picture while the draft still shows the old one (M15c 리뷰 1)', async () => {
+    const { base, target, prepare, temp } = await fixture('hold')
+    const first = await prepare({ kind: 'stage' }, appWorker)
+    await acceptMotion(first, (await runHoldMotion(first, temp, {})).document, 'hold-run')
+    // A new 04 whose figure is lower: the plan must be set against it, since the build uses it.
+    const original = (await base.readDraft()).document
+    const image = blankImage(16, 16)
+    for (let y = 6; y < 14; y++) for (let x = 5; x < 11; x++) setPixel(image, x, y, DARK)
+    const blob = await base.asset.blobs.put(encodePng(image), 'png')
+    const lowered = structuredClone(original)
+    const layer = lowered.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('no pixel layer')
+    layer.cels[lowered.frames[0].id] = { ...layer.cels[lowered.frames[0].id], image: blob }
+    await base.replaceDraft(lowered, 'human', { inputs: [], startedFrom: null }, await base.readDraft())
+    await base.commitVersion('human')
+    await rebaseMotion(target)
+    const view = await openMotion(target)
+    const picture = (url: string) => decodePng(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+    expect([view.sourceVersion, view.selectedSourceVersion]).toEqual([1, 2])
+    expect([pixelAt(picture(view.reference), 5, 4), pixelAt(picture(view.reference), 5, 13)]).toEqual([DARK, null])
+    expect([pixelAt(picture(view.planReference), 5, 4), pixelAt(picture(view.planReference), 5, 13)]).toEqual([null, DARK])
+  })
+
   it('rejects changes outside selected cuts and preserves hand edits before and during a redo', async () => {
     const { temp, stage, prepare } = await fixture('hold')
     const first = await prepare({ kind: 'stage' }, appWorker)

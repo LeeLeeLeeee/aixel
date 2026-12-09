@@ -50,7 +50,11 @@ function partLine(plan: MannequinTemplate, pose: MannequinPose, view: MannequinF
 const sizeSteps = (short: string, long: string): Step<number>[] =>
   [[0.5, `아주 ${short}`], [0.75, short], [1, '처음'], [1.25, long], [1.5, `아주 ${long}`]]
     .map(([value, word]) => ({ value: value as number, text: `${String(word)} ×${String(value)}` }))
-const round2 = (n: number): number => Math.round(n * 100) / 100
+/** A step's value in three digits when that stays inside lo–hi, else exactly (a small plan's values stay usable). */
+const nice = (n: number, lo: number, hi: number): number => {
+  const short = Number(n.toPrecision(3))
+  return short > lo && short <= hi ? short : n
+}
 
 function drawGuide(canvas: HTMLCanvasElement | null, plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): void {
   if (!canvas) return
@@ -202,10 +206,11 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
     ? '이 틀을 쓰는 캐릭터가 없습니다.'
     : `이 틀을 쓰는 캐릭터 ${view.users.length}개는 확정해도 지금 읽는 판 그대로입니다: ${view.users.map((u) => `${u.name} v${u.version}`).join(', ')}`
   // M15c: values are picked from named steps (each pick is one edit); 「직접 적기」 stays for an exact value.
-  const chips = (label: string, value: number, steps: Step<number>[], put: (n: number) => void, range: [number, number]): React.JSX.Element => (
+  // The typed range is what saving takes: 치수 SIZE_RANGE, 체형 값 above 0 (with 최소 ≤ 기본 ≤ 최대 checked on save).
+  const chips = (label: string, value: number, steps: Step<number>[], put: (n: number) => void, range: { min: number; max: number; open?: boolean }): React.JSX.Element => (
     <StepChips key={`${view.hash}-${label}`} label={label} value={value} steps={steps} disabled={busy}
       onPick={(n) => { if (n !== value) put(n) }} now={`지금 ${value}`}
-      typed={{ min: range[0], max: range[1], step: 0.01, onTyped: (n) => { if (n !== value) put(n) } }} />
+      typed={{ ...range, step: 0.01, onTyped: (n) => { if (n !== value) put(n) } }} />
   )
   const setPoseValue = (key: string, value: number | null): void => {
     if (value === null) return
@@ -318,8 +323,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
                 {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
               </p>
               <p className="hint">치수 배율 · ×1이 처음 크기 · 고르면 미리보기가 바로 바뀝니다</p>
-              {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }), [SIZE_RANGE[0], SIZE_RANGE[1]])}
-              {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }), [SIZE_RANGE[0], SIZE_RANGE[1]])}
+              {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
+              {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
               <label className="bp-line">닿는 곳
                 <select aria-label="닿는 곳" value={contactOf(String(chosen.id))} disabled={busy}
                   onChange={(e) => edit({ type: 'contact', part: String(chosen.id), way: (e.target.value || null) as ContactWay | null })}>
@@ -352,10 +357,10 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
             </div>
             <StepChips label="새 부위 길이" value={newPart.length} steps={[[0.15, '짧게'], [0.3, '보통'], [0.45, '길게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
               onPick={(length) => setNewPart({ ...newPart, length })} now={`몸 키의 ${newPart.length}`}
-              typed={{ min: 0.01, max: 3, step: 0.01, onTyped: (length) => setNewPart((old) => ({ ...old, length })) }} />
+              typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (length) => setNewPart((old) => ({ ...old, length })) }} />
             <StepChips label="새 부위 굵기" value={newPart.thick} steps={[[0.05, '가늘게'], [0.08, '보통'], [0.12, '굵게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
               onPick={(thick) => setNewPart({ ...newPart, thick })} now={`몸 키의 ${newPart.thick}`}
-              typed={{ min: 0.01, max: 1, step: 0.01, onTyped: (thick) => setNewPart((old) => ({ ...old, thick })) }} />
+              typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (thick) => setNewPart((old) => ({ ...old, thick })) }} />
             <p className="hint">붙는 자리 · 부모 길이의 {newPart.attach} · {chosen ? '4배 그림에서 부모를 따라 점을 끄세요' : '부모를 고르면 4배 그림에 점이 나옵니다'}</p>
             <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
               onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
@@ -421,12 +426,12 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed }: {
           {draft.body.map((b) => (
             <div key={b.id} className="bp-group" role="group" aria-label={`체형 값 ${b.label}`}>
               <p className="hint">{b.label} · {b.min}–{b.max} · 기본 {b.value}</p>
-              {chips(`${b.label} 최소`, b.min, [0.5, 0.75, 1].map((k) => ({ value: round2(b.value * k), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                (n) => edit({ type: 'body', id: b.id, min: n, max: b.max, value: b.value }), [0.01, 100])}
-              {chips(`${b.label} 기본`, b.value, [{ value: b.min, text: '최소' }, { value: round2((b.min + b.max) / 2), text: '가운데' }, { value: b.max, text: '최대' }],
-                (n) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value: n }), [0.01, 100])}
-              {chips(`${b.label} 최대`, b.max, [1, 1.5, 2].map((k) => ({ value: round2(b.value * k), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                (n) => edit({ type: 'body', id: b.id, min: b.min, max: n, value: b.value }), [0.01, 100])}
+              {chips(`${b.label} 최소`, b.min, [0.5, 0.75, 1].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, 0, b.value), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
+                (n) => edit({ type: 'body', id: b.id, min: n, max: b.max, value: b.value }), { min: 0, max: Infinity, open: true })}
+              {chips(`${b.label} 기본`, b.value, [{ value: b.min, text: '최소' }, { value: nice((b.min + b.max) / 2, b.min, b.max), text: '가운데' }, { value: b.max, text: '최대' }],
+                (n) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value: n }), { min: 0, max: Infinity, open: true })}
+              {chips(`${b.label} 최대`, b.max, [1, 1.5, 2].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, b.value, Infinity), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
+                (n) => edit({ type: 'body', id: b.id, min: b.min, max: n, value: b.value }), { min: 0, max: Infinity, open: true })}
             </div>
           ))}
         </section>

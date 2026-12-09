@@ -297,12 +297,15 @@ function Cut(props: {
   const [typing, setTyping] = useState(false)
   const [drag, setDrag] = useState<{ x: number; ms: number; now: number } | null>(null)
   const shownMs = drag?.now ?? frame.durationMs
-  const dragTo = (from: number, dx: number): number => {
-    const want = Math.round((from + dx * DRAG_MS_PER_PX) / 10) * 10
-    const ms = Math.max(10, Math.min(60000, want))
+  // Only the drag moves the time, in 10ms steps: back at the start it is the time it was (137ms stays 137ms), and at a
+  // limit it stops without going the other way (a 7ms cut dragged left stays 7ms). M15c 리뷰 4.
+  const stepBy = (from: number, delta: number): number => {
+    const want = from + delta
+    const ms = Math.max(Math.min(10, from), Math.min(Math.max(60000, from), want))
     if (ms !== want) props.onNote('끌어서 바꾸는 컷 시간은 10–60000ms에서 멈춥니다')
     return ms
   }
+  const dragTo = (from: number, dx: number): number => stepBy(from, Math.round(dx * DRAG_MS_PER_PX / 10) * 10)
   /** Set by Escape before the box loses focus, so the blur that follows saves nothing. */
   const cancelled = useRef(false)
   useEffect(() => {
@@ -363,7 +366,7 @@ function Cut(props: {
         onKeyDown={(e) => {
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
           e.preventDefault()
-          const ms = Math.max(10, Math.min(60000, Math.round(frame.durationMs / 10) * 10 + (e.key === 'ArrowRight' ? 10 : -10)))
+          const ms = stepBy(frame.durationMs, e.key === 'ArrowRight' ? 10 : -10)
           if (ms !== frame.durationMs) props.onDuration(ms)
         }}
       />

@@ -289,6 +289,11 @@ export interface MotionView extends MotionSummary {
   request: MotionRequest
   plan: MotionPlan
   reference: string
+  /**
+   * M15c: the base picture the plan builds from (the chosen source). After 「새 기준 고르기」 it is the new one while
+   * `reference` still shows the draft's; a 「한 장 움직이기」 cut is moved on this one.
+   */
+  planReference: string
   latestSourceVersion: number
   selectedSourceVersion: number
   draftHash: string | null
