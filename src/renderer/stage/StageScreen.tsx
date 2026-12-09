@@ -1644,7 +1644,9 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
  */
 function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState(false)
   const add = async (): Promise<void> => {
+    setAsking(false)
     setAdding(true)
     const r = await window.aixelStages.addPartRig({ root: p.root, assetId: p.assetId })
     setAdding(false)
@@ -1654,9 +1656,24 @@ function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMess
       : '부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
     p.onAdded()
   }
+  // The 직접 구성 rig takes the 모형 button away for good (its body has no plan until 06 makes one): ask first.
+  const ask = (): void => {
+    setAsking(true)
+    p.setMessage('직접 구성 부위 리그를 더하면 「모형 단계 더하기」가 사라지고 되돌릴 수 없습니다. 모형은 05 관절과 06 부위를 확정하고 06에서 몸 틀을 만든 뒤에야 생깁니다. 사람형이나 네발이면 모형 단계를 먼저 더하세요. 게처럼 내장 몸 틀이 맞지 않는 몸에만 씁니다.')
+  }
+  const back = (): void => {
+    setAsking(false)
+    p.setMessage(null)
+  }
+  if (asking) return (
+    <span className="hint">
+      <button type="button" className="btn btn-sm" onClick={() => void add()}>직접 구성으로 더하기</button>
+      <button type="button" className="btn btn-sm" onClick={back}>그만두기</button>
+    </span>
+  )
   return (
     <span className="hint">
-      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => void add()}>{p.custom ? '부위 리그 더하기 · 직접 구성' : '부위 리그 더하기'}</button>
+      <button type="button" className="btn btn-sm" disabled={adding} onClick={() => (p.custom ? ask() : void add())}>{p.custom ? '부위 리그 더하기 · 직접 구성' : '부위 리그 더하기'}</button>
       {adding ? ' 더하는 중…' : null}
     </span>
   )

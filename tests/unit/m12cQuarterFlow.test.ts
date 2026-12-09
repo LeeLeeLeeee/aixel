@@ -129,6 +129,7 @@ describe('M12d 이어서: 모형 없이 직접 구성 부위 리그 (게)', () =
     expect(meta.mannequin).toBeUndefined()
     const { graph } = await listStages(target(TOUCH))
     expect(graph.stages.map(({ id }) => id)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', '05-joints', '06-parts'])
+    // The app asks before this: the 모형 button goes away until 06 makes a body plan (리뷰 중간 1).
     expect(graph).toMatchObject({ mannequinAddable: false, partRigAddable: false })
   })
 })
