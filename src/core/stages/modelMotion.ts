@@ -143,7 +143,7 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       })
       if (!moved) break
     }
-    // Last, only the floor row, in whole cells (as the document stores the pose): each ground cut moves whole until its
+    // Last, only the floor row, in whole cells: each ground cut moves whole until its
     // lowest row is the floor. Python rounds pivots half to even, so a move can jump a row past the floor and back:
     // a cut whose miss changed sign stays where it is, and the plan says it.
     rig.poses = rig.poses.map(roundPose)

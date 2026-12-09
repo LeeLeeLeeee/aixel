@@ -631,8 +631,8 @@ function parsePose(value: unknown, at: string): RigPose {
   return {
     rot: numbers(raw.rot, `${at}.rot`),
     world: numbers(raw.world, `${at}.world`),
-    move: pointRecord(raw.move, `${at}.move`),
-    ik: pointRecord(raw.ik, `${at}.ik`),
+    move: pointRecord(raw.move, `${at}.move`, asNumber),
+    ik: pointRecord(raw.ik, `${at}.ik`, asNumber),
     attach,
     order: numbers(raw.order, `${at}.order`),
     ...(raw.fixedParts === undefined ? {} : { fixedParts: asArray(raw.fixedParts, `${at}.fixedParts`).map((id) => asString(id, `${at}.fixedParts`)) })
@@ -644,8 +644,8 @@ function asNumber(value: unknown, what: string): number {
   return value
 }
 
-function pointRecord(value: unknown, what: string): Record<string, Point> {
-  return Object.fromEntries(Object.entries(asRecord(value, what)).map(([k, v]) => [k, point(v, `${what}.${k}`)]))
+function pointRecord(value: unknown, what: string, readCoordinate = asInt): Record<string, Point> {
+  return Object.fromEntries(Object.entries(asRecord(value, what)).map(([k, v]) => [k, point(v, `${what}.${k}`, readCoordinate)]))
 }
 
 function parseCels(value: unknown, what: string, frameIds: Set<string>): Record<string, Cel> {
@@ -664,7 +664,7 @@ function blob(value: unknown, what: string): BlobRef {
   return { hash: value.hash, ext: value.ext }
 }
 
-function point(value: unknown, what: string): Point {
+function point(value: unknown, what: string, readCoordinate = asInt): Point {
   const raw = asRecord(value, what)
-  return { x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`) }
+  return { x: readCoordinate(raw.x, `${what}.x`), y: readCoordinate(raw.y, `${what}.y`) }
 }

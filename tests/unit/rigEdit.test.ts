@@ -196,6 +196,19 @@ async function edit(stage: StageStore<PixelDocument>, build: (doc: PixelDocument
 }
 
 describe('M5 review fixes', () => {
+  it('reopens a rig draft with fractional move and IK coordinates and preserves its hash', async () => {
+    const { stage } = await rigAsset('motion-walk', 'biped')
+    const pose = { ...POSE, move: { root: { x: 0.25, y: -1.7 } }, ik: { leg: { x: 2.75, y: 3.5 } } }
+    const saved = await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: pose } }])
+    expect((await rigLayer(stage)).poses?.f1).toEqual(pose)
+    expect(await hashOf(stage)).toBe(documentHash(saved))
+
+    const anchor = (await rigLayer(stage)).parts[0].anchor
+    await expect(edit(stage, () => [{
+      type: 'value', path: ['layers', 0, 'parts', 0, 'anchor'], before: { ...anchor }, after: { ...anchor, x: 0.25 }
+    }])).rejects.toThrow(/anchor\.x.*정수/)
+  })
+
   it('counts a pose change for the parts it moves even when no cell changes', async () => {
     const { stage } = await rigAsset('motion-walk', 'biped')
     const doc = (await stage.readDraft()).document

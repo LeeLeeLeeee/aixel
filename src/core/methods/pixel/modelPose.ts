@@ -653,7 +653,7 @@ export function lowerChain(pose: RigPose, rigName: string, rows: number): RigPos
   return { ...pose, ik: { ...pose.ik, [rigName]: { x: target.x, y: target.y + rows } } }
 }
 
-/** Whole cells for the stored pose (the document keeps `move` and `ik` in cells, and the build draws what it checks). */
+/** Snap the pose to whole cells for the floor fit. The build draws the same pose that it checks. */
 export function roundPose(pose: RigPose): RigPose {
   const cells = (points: Record<string, Point>) => Object.fromEntries(Object.entries(points).map(([k, p]) => [k, { x: Math.round(p.x), y: Math.round(p.y) }]))
   return { ...pose, move: cells(pose.move), ik: cells(pose.ik) }
