@@ -166,7 +166,7 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
         todoFocus={screen.todoFocus}
         onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
-        onStage={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null })}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {

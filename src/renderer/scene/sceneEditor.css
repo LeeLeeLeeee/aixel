@@ -144,5 +144,5 @@
 .scene-player-make { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; border-radius: 8px; background: #1c1c1c; }
 .scene-player-make p { margin: 0; }
 .scene-player-make > div { flex: 1; min-width: 0; }
-.scene-player-make .btn-primary { flex: none; width: auto; padding-inline: 20px; }
+.scene-player-make button { flex: none; width: auto; padding-inline: 20px; }
 .scene-player-make { flex: none; }

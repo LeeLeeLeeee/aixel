@@ -336,13 +336,14 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
     const asset = await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
     const model = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
     const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    const secondStill = { ...model.takes.find((take) => take.kind === 'still')!, id: 'still-again' }
     const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
       frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
     const slowWalk = { ...walk, id: 'walk-slow', frames: walk.frames.map((frame) => ({ ...frame, durationMs: 180 })) }
     // 03 v1 draws the model at scale 1, which cuts the head (a margin check that names its cut); v2 keeps the fitted import scale.
     await camera.createDraft({ ...model, model: { ...model.model, scale: 1 }, takes: [...model.takes, walk] }, 'human')
     await camera.commitVersion('human')
-    await camera.replaceDraft({ ...model, takes: [...model.takes, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
+    await camera.replaceDraft({ ...model, takes: [...model.takes, secondStill, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
     await camera.commitVersion('human')
 
     const userData = join(temp, 'electron')
@@ -492,6 +493,30 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       }))
       expect(sizes).toEqual([[true, true], [true, true]])
       if (shots) await page.screenshot({ path: join(shots, 'scene-02-one-to-one-1280.png') })
+
+      // Start another pixel character from the previous 04 version's selected direction.
+      await button('라이브러리').click()
+      await button('블록 캐릭터').click()
+      await page.getByRole('button', { name: /04 렌더/ }).first().click()
+      await render('03 조명과 카메라 v2', /still-again · 정지/, 'still-again')
+      await confirmNow.click()
+      await expect(page.getByText('v2 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await page.locator('button.ver-card').filter({ has: page.getByText('v1', { exact: true }) }).click()
+      const comparedPlayers = page.locator('.scene-compare .scene-player')
+      await expect(comparedPlayers).toHaveCount(2)
+      const previousPlayer = comparedPlayers.first()
+      await previousPlayer.getByRole('button', { name: '서', exact: true }).click()
+      await expect(previousPlayer.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
+      const makeButton = '이 그림으로 픽셀 캐릭터 만들기'
+      await expect(comparedPlayers.last().getByRole('button', { name: makeButton })).toBeEnabled()
+      await previousPlayer.getByRole('button', { name: makeButton }).click()
+      await expect(page.locator('#new-design-source option:checked')).toHaveText('블록 캐릭터 · v1')
+      await expect(page.getByText('시작 그림 · w')).toBeVisible()
+      await page.getByLabel('요청 글', { exact: true }).fill('이전 렌더 판을 옮긴 블록 캐릭터')
+      await page.getByLabel(/^이름/).fill('이전 판 픽셀 블록')
+      await button('에셋 만들기').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 v1 · w · 1번째 컷', { timeout: 15_000 })
     } finally {
       await app.close()
     }

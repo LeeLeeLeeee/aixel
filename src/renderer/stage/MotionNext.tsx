@@ -46,7 +46,7 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
 }): { node: React.ReactNode; primary: boolean } | null {
   const mine = motionRuns(runs)
   const going = mine.find((run) => !isEnded(run)) ?? null
-  const last = going ? null : mine.find((run) => run.state === 'done') ?? null
+  const last = going ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
   const [now, setNow] = useState(Date.now())
   const [view, setView] = useState<MotionView | null>(null)
   const [busy, setBusy] = useState(false)
@@ -96,7 +96,7 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
       </NextAction>
     )
   }
-  if (!view || !view.canConfirm || !view.draftHash) return said ? { primary: false, node: <NextAction text={said} /> } : null
+  if (!view || view.stageId !== target.stageId || !view.canConfirm || !view.draftHash) return said ? { primary: false, node: <NextAction text={said} /> } : null
   const draftHash = view.draftHash
   const directions = list?.motions.some(({ direction }) => direction?.of === view.name) ?? false
   const next = (view.versions.at(-1) ?? 0) + 1
