@@ -23,7 +23,7 @@ export function drawOrder(doc: PixelDocument, frameId: string): string[] {
   const ordered = doc.layers
     .map((layer, index) => {
       const cel = layer.kind === 'pixel' || layer.kind === 'fx' ? layer.cels[frameId] : undefined
-      return { layer, order: celDrawOrder(index, cel?.z ?? 0) }
+      return { layer, order: celDrawOrder(index + (layer.orderOffset ?? 0), cel?.z ?? 0) }
     })
     .sort((a, b) => compareDrawOrder(a.order, b.order))
   const underlays = ordered.filter(({ layer }) => isUserReference(layer))

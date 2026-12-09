@@ -92,7 +92,8 @@ export interface RigComparison {
 
 /** The rig share of a document: what the rig tools change. */
 function rigState(doc: PixelDocument): string {
-  return canonicalJson({ rig: doc.layers.filter((l) => l.kind === 'rig-part'), ramps: doc.ramps ?? null, palette: doc.palette })
+  const rig = doc.layers.filter((layer) => layer.kind === 'rig-part').map(({ orderOffset: _offset, ...layer }) => layer)
+  return canonicalJson({ rig, ramps: doc.ramps ?? null, palette: doc.palette })
 }
 
 export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDocument): RigComparison {
@@ -276,8 +277,11 @@ function rigTakeChanges(mine: PixelDocument, ai: PixelDocument): EditChange[] {
     if (layer.kind !== 'rig-part') continue
     const index = mine.layers.findIndex((l) => l.id === layer.id)
     if (index < 0) throw new Error(`그사이 부위 레이어 ${layer.name}을(를) 지워 AI의 리그 편집을 넣을 곳이 없습니다`)
-    if (canonicalJson(mine.layers[index]) === canonicalJson(layer)) continue
-    out.push({ type: 'value', path: ['layers', index], before: json(mine.layers[index]), after: json(layer) })
+    const { orderOffset: _offset, ...rig } = layer
+    const orderOffset = mine.layers[index].orderOffset
+    const after = { ...rig, ...(orderOffset === undefined ? {} : { orderOffset }) }
+    if (canonicalJson(mine.layers[index]) === canonicalJson(after)) continue
+    out.push({ type: 'value', path: ['layers', index], before: json(mine.layers[index]), after: json(after) })
   }
   return out
 }

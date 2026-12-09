@@ -704,7 +704,8 @@ async function unverifiedRig(asset: AssetHandle, planned: MigrationPlannedCheck[
   const first = versions.includes(1) ? await store.readVersion(1) : null
   const checked = first?.document.layers.some((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
   const latest = checked && await store.latestVersion()
-  const rig = (doc: PixelDocument) => [doc.width, doc.height, doc.frames, doc.layers.filter(({ kind }) => kind === 'rig-part')]
+  const rig = (doc: PixelDocument) => [doc.width, doc.height, doc.frames,
+    doc.layers.filter(({ kind }) => kind === 'rig-part').map(({ orderOffset: _offset, ...layer }) => layer)]
   if (first && latest && hashJson(rig(first.document)) === hashJson(rig(latest.document))) return []
   const message = first
     ? '지금 확정한 06 부위가 이전 때 확인한 06 v1과 달라 원본과 같은지 확인하지 못했습니다.'

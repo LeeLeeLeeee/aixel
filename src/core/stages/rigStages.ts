@@ -263,7 +263,9 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     if (!check) {
       const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
       const original = reference('base-reference', '04 기준 그림', await asset.blobs.put(base, 'png'), false)
-      document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...(old ?? setup).layers.filter(({ kind }) => kind === 'fx')] }
+      // These effects get new slots in the rebuilt document, so old reference offsets no longer apply.
+      const effects = (old ?? setup).layers.filter(({ kind }) => kind === 'fx').map(({ orderOffset: _offset, ...layer }) => layer)
+      document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...effects] }
     }
   }
   if (check) await graphLock(asset, async () => {

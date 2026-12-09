@@ -27,6 +27,25 @@ function layersChange(doc: PixelDocument, after: Layer[]): ValueChange {
   return { type: 'value', path: ['layers'], before: json(doc.layers), after: json(after) }
 }
 
+function withOrderOffset(layer: Layer, offset: number): Layer {
+  if (offset === (layer.orderOffset ?? 0)) return layer
+  if (offset !== 0) return { ...layer, orderOffset: offset }
+  const { orderOffset: _offset, ...rest } = layer
+  return rest as Layer
+}
+
+/** Keep every other layer in the same relative compositing slot when user references move. */
+function keepDrawSlots(before: Layer[], after: Layer[]): Layer[] {
+  const oldIndexes = new Map(before.map((layer, index) => [layer.id, index]))
+  const anchor = after.findIndex((layer) => !isUserReference(layer) && oldIndexes.has(layer.id))
+  const shift = anchor < 0 ? 0 : anchor - oldIndexes.get(after[anchor].id)!
+  return after.map((layer, index) => {
+    const oldIndex = oldIndexes.get(layer.id)
+    if (oldIndex === undefined || isUserReference(layer)) return layer
+    return withOrderOffset(layer, oldIndex + (layer.orderOffset ?? 0) + shift - index)
+  })
+}
+
 export function addPaletteColor(doc: PixelDocument, color: string): EditChange[] {
   if (!isPaletteHex(color)) throw new Error(`색이 #rrggbb 꼴이 아닙니다: ${color}`)
   if (doc.palette.includes(color)) throw new Error(`${color}는 이미 팔레트에 있습니다`)
@@ -108,6 +127,9 @@ export function moveLayer(doc: PixelDocument, layerId: string, delta: 1 | -1): E
   if (j < 0 || j >= doc.layers.length) return []
   const after = [...doc.layers]
   ;[after[i], after[j]] = [after[j], after[i]]
+  if (isUserReference(after[i]) || isUserReference(after[j])) return [layersChange(doc, keepDrawSlots(doc.layers, after))]
+  after[i] = withOrderOffset(after[i], doc.layers[i].orderOffset ?? 0)
+  after[j] = withOrderOffset(after[j], doc.layers[j].orderOffset ?? 0)
   return [layersChange(doc, after)]
 }
 
@@ -116,7 +138,9 @@ export function addLayer(doc: PixelDocument, kind: 'pixel' | 'fx', name: string)
   const trimmed = name.trim() || (kind === 'fx' ? '이펙트' : '새 레이어')
   const layerName = kind === 'fx' && !trimmed.startsWith('fx.') ? `fx.${trimmed}` : trimmed
   const layerId = randomUUID()
-  const layer: Layer = { id: layerId, name: layerName, visible: true, kind, cels: {} }
+  const topSlot = Math.max(-1, ...doc.layers.map((layer, index) => index + (layer.orderOffset ?? 0)))
+  const offset = Math.max(0, topSlot + 1 - doc.layers.length)
+  const layer: Layer = { id: layerId, name: layerName, visible: true, kind, cels: {}, ...(offset ? { orderOffset: offset } : {}) }
   return { changes: [layersChange(doc, [...doc.layers, layer])], layerId }
 }
 
@@ -128,7 +152,7 @@ export function addReferenceLayer(doc: PixelDocument, image: BlobRef, name: stri
   const after = doc.layers.filter((existing) => !isUserReference(existing))
   const firstDrawing = after.findIndex((l) => l.kind !== 'reference')
   after.splice(firstDrawing === -1 ? after.length : firstDrawing, 0, ...underlays, layer)
-  return { changes: [layersChange(doc, after)], layerId }
+  return { changes: [layersChange(doc, keepDrawSlots(doc.layers, after))], layerId }
 }
 
 export function referenceDeleteWhy(layer: Layer): string | null {
@@ -141,5 +165,5 @@ export function deleteReferenceLayer(doc: PixelDocument, layerId: string): EditC
   const index = layerIndex(doc, layerId)
   const why = referenceDeleteWhy(doc.layers[index])
   if (why) throw new Error(why)
-  return [layersChange(doc, doc.layers.filter((layer) => layer.id !== layerId))]
+  return [layersChange(doc, keepDrawSlots(doc.layers, doc.layers.filter((layer) => layer.id !== layerId)))]
 }

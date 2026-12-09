@@ -11,11 +11,12 @@ import { writeExportBundle } from '../../src/core/exportBundle'
 import { exists, readJson, writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths, type Library } from '../../src/core/library'
 import { confirmMigrationStage } from '../../src/core/migrate'
+import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { compare, prepare, publish, release, survey } from '../../src/core/migration'
 import { readHold, writeHold } from '../../src/core/migrationHold'
 import { blankImage, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import type { MigrationCommandResult, MigrationPrepareRequest, MigrationSurveyResult } from '../../src/shared/migration'
 import { tempDir, tempLibrary, writeTestProfile } from './helpers'
 
@@ -264,6 +265,34 @@ it('06의 부위 순서만 바뀌었어도 다시 비교할 때 same을 쓰지 �
     { state: 'confirmed', stageId: '04-touch', version: 1 }, { state: 'confirmed', stageId: '06-parts', version: 2 }
   ] } }))
   expect(value(await compare({ ...req, prepared })).results).toContainEqual(expect.objectContaining({ check: 'rig-parts', result: 'unavailable' }))
+})
+
+it('밑바탕을 더해도 이전에 확인한 06 부위를 다시 확인할 필요가 없습니다', async () => {
+  const lib = await tempLibrary('g')
+  const game = await gameCopy()
+  const req = request(lib, game, await surveyed(lib, game), 'bat', ID)
+  req.source.basis.checks.push({ check: 'rig-parts', site: { originalPath: 'art/make/bat/06-parts/base.aseprite' } })
+  value(await prepare(req))
+  const asset = await openAsset(lib, ID)
+  value(await release({ ...req, outcome: 'deferred' }))
+  const doc = (await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)).document
+  const origin = { x: 0, y: 0 }
+  const image = await asset.blobs.put(encodePng(frame('#14121a', 1)), 'png')
+  const rig: RigPartLayer = {
+    id: 'rig', name: '부위', kind: 'rig-part', visible: true,
+    parts: [{ id: 'body', name: 'body', parent: null, anchor: origin, pivot: origin }], shapes: [], frames: {}
+  }
+  const legacy = { id: '00000000-0000-4000-8000-000000000001', name: '밑그림', kind: 'reference' as const, visible: true, image, x: 0, y: 0 }
+  await confirmMigrationStage(asset, '06-parts', { ...doc, layers: [...doc.layers, legacy, rig] })
+  const stage = new StageStore<PixelDocument>(asset, '06-parts')
+  const draft = await stage.readDraft()
+  await stage.saveEdit({ author: 'human', baseHash: documentHash(draft.document), changes: addReferenceLayer(draft.document, image, '새 밑바탕').changes })
+  expect((await stage.readDraft()).document.layers.find(({ id }) => id === 'rig')?.orderOffset).toBe(1)
+  await stage.commitVersion('human')
+  const prepared = value(await prepare({ ...req, recheck: { entryId: req.entryId, prepared: [
+    { state: 'confirmed', stageId: '04-touch', version: 1 }, { state: 'confirmed', stageId: '06-parts', version: 2 }
+  ] } }))
+  expect(value(await compare({ ...req, prepared })).results).toContainEqual(expect.objectContaining({ check: 'rig-parts', result: 'same' }))
 })
 
 it('비교용 파일 제거에 실패하면 잠금이 남고 재호출에서 둘 다 지웁니다', async () => {

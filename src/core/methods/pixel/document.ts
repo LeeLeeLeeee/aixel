@@ -21,6 +21,8 @@ export const PIXEL_MANNEQUIN_SCHEMA_VERSION = 4
  * plan). An older app refuses it before it can meet a plan id it does not know.
  */
 export const PIXEL_BODY_PLAN_SCHEMA_VERSION = 5
+/** Layer slots retained when a reference is moved must not be discarded by an older app. */
+export const PIXEL_LAYER_ORDER_SCHEMA_VERSION = 6
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -42,6 +44,8 @@ interface LayerBase {
   id: string
   name: string
   visible: boolean
+  /** Difference between the physical layer index and its compositing slot. */
+  orderOffset?: number
 }
 
 /** Frame-by-frame cel pictures. Still pictures and frame animation use this. */
@@ -264,7 +268,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -295,7 +299,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -310,7 +314,8 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: layers.some((l) => l.kind === 'rig-part' && l.mannequin && !FORMAT4_PLANS.includes(l.mannequin.template)) ? PIXEL_BODY_PLAN_SCHEMA_VERSION
+    schemaVersion: layers.some((l) => l.orderOffset) ? PIXEL_LAYER_ORDER_SCHEMA_VERSION
+      : layers.some((l) => l.kind === 'rig-part' && l.mannequin && !FORMAT4_PLANS.includes(l.mannequin.template)) ? PIXEL_BODY_PLAN_SCHEMA_VERSION
       : layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
     width: asInt(raw.width, 'width', 1),
     height: asInt(raw.height, 'height', 1),
@@ -364,6 +369,7 @@ function parseDirections(value: unknown, frameIds: Set<string>): DirectionSet {
 export function hasSchema3Fields(doc: PixelDocument): boolean {
   if (doc.ramps !== undefined || doc.directions !== undefined) return true
   return doc.layers.some((layer) => {
+    if (layer.orderOffset !== undefined) return true
     if (layer.kind !== 'rig-part') return false
     if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
@@ -407,7 +413,11 @@ function parseTags(value: unknown, frames: Frame[]): FrameTag[] {
 
 function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer {
   const raw = asRecord(value, what)
-  const base = { id: asString(raw.id, `${what}.id`), name: asString(raw.name, `${what}.name`), visible: asBool(raw.visible, `${what}.visible`) }
+  const base: LayerBase = { id: asString(raw.id, `${what}.id`), name: asString(raw.name, `${what}.name`), visible: asBool(raw.visible, `${what}.visible`) }
+  if (raw.orderOffset !== undefined) {
+    const orderOffset = asInt(raw.orderOffset, `${what}.orderOffset`)
+    if (orderOffset !== 0) base.orderOffset = orderOffset
+  }
   switch (raw.kind) {
     case 'pixel':
       return { ...base, kind: 'pixel', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }

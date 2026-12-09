@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { mannequinChanges, mannequinChecks, mannequinLayer, guideImage } from '../methods/pixel/mannequin'
 import type { PixelDocument } from '../methods/pixel/document'
-import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
+import { renderPixelLayers } from '../methods/pixel/render'
 import { documentHash } from '../stage'
 import {
   MANNEQUIN_STAGE, ROOT_LABEL, numberText, poseKeys, poseValueProblem, rangeText,
@@ -44,7 +44,7 @@ const EDIT_SCALE = 4
 
 /** The guide of a pose over the 04 picture, 1x and enlarged. */
 async function guides(t: Target, doc: PixelDocument, fit: MannequinFit, pose: MannequinPose, scale?: number): Promise<{ one: ReturnType<typeof guideImage>; big: ReturnType<typeof guideImage>; s: number }> {
-  const under = await renderFrame({ ...doc, layers: doc.layers.filter((l) => l.kind === 'pixel') }, t.ctx, doc.frames[0].id, BODY_KINDS)
+  const under = await renderPixelLayers(doc, t.ctx, doc.frames[0].id)
   const one = guideImage(fit, pose, doc.width, doc.height, { joints: true, under })
   const s = scale ?? autoScale(doc.width, doc.height, 384)
   return { one, big: enlarge(one, s), s }
@@ -96,7 +96,7 @@ const readTool = defineTool({
   input: { asset: assetArg },
   async run(ctx, args) {
     const { t, doc, fit } = await modelDoc(ctx, args.asset, 'mannequin_read')
-    const under = await renderFrame({ ...doc, layers: doc.layers.filter((l) => l.kind === 'pixel') }, t.ctx, doc.frames[0].id, BODY_KINDS)
+    const under = await renderPixelLayers(doc, t.ctx, doc.frames[0].id)
     const checks = mannequinChecks(fit, under)
     const { one, big, s } = await guides(t, doc, fit, fit.rest)
     return {

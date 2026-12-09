@@ -15,7 +15,7 @@ import { fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
 import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
-import { BODY_KINDS, renderFrame } from './render'
+import { renderPixelLayers } from './render'
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
@@ -299,7 +299,7 @@ export async function modelPreview(doc: PixelDocument, ctx: MethodContext): Prom
   const found = mannequinLayer(doc)
   if (!found) return null
   const fit = found.layer.mannequin
-  const under = await renderFrame({ ...doc, layers: doc.layers.filter((l) => l.kind === 'pixel') }, ctx, doc.frames[0].id, BODY_KINDS)
+  const under = await renderPixelLayers(doc, ctx, doc.frames[0].id)
   return guideImage(fit, fit.rest, doc.width, doc.height, { joints: true, under })
 }
 

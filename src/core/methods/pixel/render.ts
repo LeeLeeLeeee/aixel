@@ -102,15 +102,16 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
   const drawables: Drawable[] = []
   for (const [index, layer] of doc.layers.entries()) {
     if (!layer.visible || !kinds.includes(layer.kind)) continue
+    const slot = index + (layer.orderOffset ?? 0)
     if (layer.kind === 'reference') {
-      drawables.push({ order: celDrawOrder(index, 0), image: layer.image, x: layer.x, y: layer.y })
+      drawables.push({ order: celDrawOrder(slot, 0), image: layer.image, x: layer.x, y: layer.y })
       continue
     }
     if (layer.kind === 'rig-part') {
       const local = dither && new Set<number>()
       const cleaned = await cleanedRig(doc, ctx, layer, frameId, preserveAlpha, local)
       if (cleaned) {
-        drawables.push({ order: [index, 0], image: cleaned, x: 0, y: 0, dither: local && [...local].map((i) => ({ x: i % doc.width, y: Math.floor(i / doc.width) })) })
+        drawables.push({ order: [slot, 0], image: cleaned, x: 0, y: 0, dither: local && [...local].map((i) => ({ x: i % doc.width, y: Math.floor(i / doc.width) })) })
         continue
       }
       const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
@@ -118,12 +119,12 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       // Inside the layer's slot: the rig order maps to [0, 1), so the layer as a whole keeps its place.
       placements.forEach((p, rank) => {
         const shape = shapes.get(p.shapeId)
-        if (shape) drawables.push({ order: [index, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap, dither: shape.dither })
+        if (shape) drawables.push({ order: [slot, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap, dither: shape.dither })
       })
       continue
     }
     const cel = layer.cels[frameId]
-    if (cel) drawables.push({ order: celDrawOrder(index, cel.z), image: cel.image, x: cel.x, y: cel.y, dither: cel.dither })
+    if (cel) drawables.push({ order: celDrawOrder(slot, cel.z), image: cel.image, x: cel.x, y: cel.y, dither: cel.dither })
   }
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
@@ -138,3 +139,13 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
 /** The body picture: what checks and the base picture use. No effects, no reference. */
 export const BODY_KINDS: readonly LayerKind[] = ['pixel', 'rig-part']
 export const PREVIEW_KINDS: readonly LayerKind[] = ['pixel', 'rig-part', 'fx']
+
+/** The model guide uses the pixel layers alone, in their own layer order. */
+export async function renderPixelLayers(doc: PixelDocument, ctx: MethodContext, frameId: string): Promise<Rgba> {
+  const layers = doc.layers.flatMap((layer) => {
+    if (layer.kind !== 'pixel') return []
+    const { orderOffset: _offset, ...pixel } = layer
+    return [pixel]
+  })
+  return renderFrame({ ...doc, layers }, ctx, frameId, ['pixel'])
+}

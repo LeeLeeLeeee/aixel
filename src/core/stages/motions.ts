@@ -8,7 +8,7 @@ import { finishPreviewFor } from './finishStep'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
-import type { PixelDocument } from '../methods/pixel/document'
+import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { UNMAPPED_BONES_GUIDE } from '../methods/pixel/modelPose'
 import { BODY_KINDS, PREVIEW_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/render'
 import { findRigLayer } from '../methods/pixel/rigChanges'
@@ -351,7 +351,8 @@ const reviewKey = (hash: string, source: InputRef): string => `v${source.version
 
 function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, outline = outlineRule(stage.asset.meta) !== null): string {
   // Earlier takes are kept as hidden reference layers when a result is accepted.
-  const body = { ...document, layers: document.layers.filter((layer) => layer.kind !== 'reference') }
+  const layers = document.layers.filter((layer) => layer.kind !== 'reference').map(({ orderOffset: _offset, ...layer }) => layer)
+  const body = parsePixelDocument({ ...document, layers })
   const mode = outline ? '' : '-no-outline'
   return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}${mode}.json`)
 }
