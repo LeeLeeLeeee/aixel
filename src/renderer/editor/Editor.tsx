@@ -22,6 +22,7 @@ import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, 
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RigPanel } from './RigPanel'
 import { RigHandles } from './RigHandles'
+import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, type Look } from './Canvas'
@@ -122,6 +123,7 @@ export function Editor({
   const [boneId, setBoneId] = useState<string | null>(null)
   const [ownerView, setOwnerView] = useState(false)
   const [pointView, setPointView] = useState(true)
+  const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
   const [jointDrag, setJointDrag] = useState<{ kind: 'pivot' | 'end' | 'tip'; name: string; x: number; y: number } | null>(null)
   const moving = useRef<Map<string, { x: number; y: number }>>(new Map())
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
@@ -671,6 +673,9 @@ export function Editor({
                 onion={onion ? onionCells : null}
                 overlay={rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <>
                   {rigActive && part ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                    onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
+                    onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} />
                 </> : null}
                 onCell={onCell}
                 onWheelZoom={(d) => setZoom((z) => Math.max(1, Math.min(48, z + d)))}
@@ -796,6 +801,8 @@ export function Editor({
               rigActive={rigActive}
               turn={turn}
               paintColor={paintColor}
+              scope={orderScope}
+              onScope={setOrderScope}
               orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
             />

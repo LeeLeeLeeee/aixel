@@ -1291,6 +1291,11 @@
 }
 
 /* The rig interaction layers are confined to the picture, not the surrounding panels. */
+.ed-rig-layers { position: absolute; inset: 0; z-index: 8; overflow: hidden; touch-action: none; background: transparent; transition: background 180ms; }
+.ed-rig-layers.is-expanded { background: #252525; }
+.ed-rig-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; pointer-events: none; transition: transform 180ms, filter 100ms; }
+.ed-rig-layers:not(.is-expanded) .ed-rig-layer { opacity: 0; transition: transform 180ms, opacity 180ms; }
+.ed-rig-layers-label { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); padding: 3px 5px; background: #171717; color: #fff; font-size: 11px; pointer-events: none; }
 .ed-rig-handles { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
 .ed-rig-handle { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid #fff; border-radius: 50%; background: #f97316; pointer-events: auto; cursor: grab; touch-action: none; padding: 0; }
 .ed-rig-handle-pivot { border-radius: 2px; background: #22a6b3; }

@@ -16,6 +16,8 @@ interface Props {
   turn: TurnState
   /** The chosen palette colour, for 「고른 색으로」 on a ramp step; null when none is chosen. */
   paintColor: string | null
+  scope: 'frame' | 'all'
+  onScope: (scope: 'frame' | 'all') => void
   orderChanged: boolean
   act: (action: EditorAction) => void
 }
@@ -109,6 +111,11 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
           <span className="dim-text">{part.parentName ? '이 부위가 도는 점' : '몸 전체가 도는 점'}</span>
         </dd>
         {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
+          <dt>층 펼치기</dt>
+          <dd>
+            <label>범위 <select aria-label="부위 순서 변경 범위" value={props.scope} onChange={(e) => props.onScope(e.target.value === 'all' ? 'all' : 'frame')}><option value="frame">이 컷만</option><option value="all">모든 컷</option></select></label>
+            <span className="dim-text">Option(Alt)을 누른 채 그림을 끌면 층이 펼쳐집니다</span>
+          </dd>
           <dt>이 컷 순서</dt>
           <dd>
             <span>{part.frameOrder === null ? '이 컷에 없음' : `뒤에서 ${part.frameOrder + 1}번째`}</span>

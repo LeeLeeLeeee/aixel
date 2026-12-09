@@ -8,6 +8,7 @@ import { createLibrary, openLibrary, type Library } from '../../src/core/library
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
+import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -404,8 +405,77 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
       await shot(page, 'm11e-editor')
 
+      // M13c: Alt-drag opens the part stack. Each layer drag is a single undoable edit;
+      // the scope decides whether another cut and the default order change too.
+      const cutOrder = (doc: PixelDocument, id: string) => {
+        const layer = rigIn(doc).layer
+        return rigDrawOrder(layer.parts.map((part) => part.id), layer.frames[id]).map((part) => part.partId)
+      }
       const originalStackDoc = (await directionalStage.readDraft()).document
       const originalHistory = (await directionalStage.readDraft()).history.done.length
+      const stack = page.locator('.ed-rig-layers')
+      const dragStack = async (): Promise<void> => {
+        const art = await page.locator('.ed-hit').boundingBox()
+        if (!art) throw new Error('no editor canvas')
+        await page.keyboard.down('Alt')
+        await expect(stack).toHaveAttribute('data-phase', 'ready')
+        await page.mouse.move(art.x + art.width / 2, art.y + art.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(art.x + art.width / 2 + 80, art.y + art.height / 2 + 40, { steps: 6 })
+        await page.mouse.up()
+        await expect(stack).toHaveAttribute('data-phase', 'open')
+        await page.waitForTimeout(220) // Wait for the visual transform before picking a painted cell.
+        const cell = await stack.evaluate((root) => {
+          type Canvas = { width: number; height: number; dataset: { part?: string }; style: { width: string; height: string }; getContext: (type: string) => { getImageData: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray } } | null }
+          const browser = globalThis as unknown as {
+            DOMMatrix: new (transform: string) => unknown
+            DOMPoint: new (x: number, y: number) => { matrixTransform: (matrix: unknown) => { x: number; y: number } }
+            getComputedStyle: (canvas: Canvas) => { transform: string }
+            innerWidth: number; innerHeight: number; document: { elementFromPoint: (x: number, y: number) => unknown }
+          }
+          const element = root as unknown as { getBoundingClientRect: () => { left: number; top: number; width: number; height: number }; querySelectorAll: (selector: string) => Iterable<Canvas>; contains: (item: unknown) => boolean }
+          const rect = element.getBoundingClientRect()
+          const layers = [...element.querySelectorAll('canvas[data-part]')]
+          for (let i = layers.length - 1; i > 0; i--) {
+            const canvas = layers[i]
+            const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+            const matrix = new browser.DOMMatrix(browser.getComputedStyle(canvas).transform)
+            const sx = parseFloat(canvas.style.width) / canvas.width
+            const sy = parseFloat(canvas.style.height) / canvas.height
+            for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
+              if (!pixels[(y * canvas.width + x) * 4 + 3]) continue
+              const p = new browser.DOMPoint((x + 0.5) * sx, (y + 0.5) * sy).matrixTransform(matrix)
+              const px = rect.left + p.x, py = rect.top + p.y
+              if (p.x < 0 || p.y < 24 || p.x >= rect.width || p.y >= rect.height || px < 0 || py < 0 || px >= browser.innerWidth || py >= browser.innerHeight) continue
+              if (!element.contains(browser.document.elementFromPoint(px, py))) continue
+              return { x: px, y: py, id: canvas.dataset.part! }
+            }
+          }
+          throw new Error('no visible part to drag')
+        })
+        await page.mouse.move(cell.x, cell.y)
+        await expect(stack.locator('.ed-rig-layers-label')).toContainText('끌어 순서')
+        await page.mouse.down()
+        await page.mouse.move(cell.x, Math.min(880, cell.y + 160), { steps: 5 })
+        await page.mouse.up()
+        await expect.poll(async () => (await directionalStage.readDraft()).history.done.length).toBe(originalHistory + 1)
+        await page.keyboard.up('Alt')
+        await expect(stack).toHaveCount(0)
+      }
+      await dragStack()
+      let reordered = (await directionalStage.readDraft()).document
+      expect(cutOrder(reordered, frameId)).not.toEqual(cutOrder(originalStackDoc, frameId))
+      expect(cutOrder(reordered, originalStackDoc.frames[0].id)).toEqual(cutOrder(originalStackDoc, originalStackDoc.frames[0].id))
+      await expect(page.getByRole('button', { name: /컷 2 · 편집 중 · 순서 바꿈/ })).toBeVisible()
+      await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => documentHash((await directionalStage.readDraft()).document)).toBe(documentHash(originalStackDoc))
+      await page.getByLabel('부위 순서 변경 범위').selectOption('all')
+      await dragStack()
+      reordered = (await directionalStage.readDraft()).document
+      expect(rigIn(reordered).layer.parts.map((p) => p.id)).not.toEqual(rigIn(originalStackDoc).layer.parts.map((p) => p.id))
+      expect(cutOrder(reordered, originalStackDoc.frames[0].id)).not.toEqual(cutOrder(originalStackDoc, originalStackDoc.frames[0].id))
+      await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => documentHash((await directionalStage.readDraft()).document)).toBe(documentHash(originalStackDoc))
 
       // The rotation handle changes the chosen bone in one edit; Shift snaps to 15°.
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
