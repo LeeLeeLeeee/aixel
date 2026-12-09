@@ -159,10 +159,11 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
       // M11f: 치수 are the chosen part's.
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
-      const length = page.getByLabel('목 1 길이')
+      // M15c: 치수 is picked from named steps; one pick is one edit.
+      const length = page.getByRole('group', { name: '목 1 길이' })
       const box = await page.locator('.bp-preview').first().boundingBox()
-      await length.fill('1.4')
-      await length.press('Enter')
+      await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
+      await expect(length).toContainText('지금 1.5')
       await expect(page.locator('.ed-state')).toHaveText('확정한 판 v1 · 작업본을 v2로 확정할 수 있습니다')
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)

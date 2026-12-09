@@ -126,3 +126,12 @@
 .motion-drag { min-width: 125px; }
 .motion-drag .sc-field { grid-template-columns: minmax(0, 1fr) auto; }
 .motion-drag .sc-field > span:first-child { grid-column: 1 / -1; }
+
+/* M15c: a 「한 장 움직이기」 cut is moved on the base picture. */
+.motion-hold { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.motion-hold-pad { image-rendering: pixelated; background: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 16px 16px; cursor: grab; touch-action: none; }
+.motion-hold-pad:focus-visible { outline: 1px solid #a3a3a3; }
+.motion-hold-text { font-size: 12px; color: #d4d4d4; white-space: nowrap; }
+.motion-plan input.step-chips-type { width: 72px; }
+.motion-plan-cut { display: flex; flex-direction: column; gap: 4px; }
+.motion-plan .motion-plan-cut .step-chips-label { min-width: 64px; }

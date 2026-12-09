@@ -12,7 +12,6 @@ import { createCharacter, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { setDragField } from './dragField'
 
 // M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
 // 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을
@@ -75,6 +74,43 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await expect(status).toHaveText('고침: 이름: 용')
       box = await preview.boundingBox()
 
+      // M15c 리뷰 3: 직접 적기 takes what saving takes (a 체형 값 just above 0, new parts up to 5), and 「기본과 같게」
+      // sends the value itself, not a rounded one. Six edits, then six undos put the value back.
+      const body = page.getByRole('group', { name: /^체형 값 / }).first()
+      const name = (await body.getAttribute('aria-label'))!.replace('체형 값 ', '')
+      const was = await body.locator('.hint').innerText()
+      const type = async (which: string, value: string): Promise<void> => {
+        const chips = body.getByRole('group', { name: `${name} ${which}`, exact: true })
+        await chips.getByRole('button', { name: '직접 적기' }).click()
+        await chips.getByLabel(`${name} ${which} 직접 적기`).fill(value)
+        await chips.getByLabel(`${name} ${which} 직접 적기`).press('Enter')
+        await expect(status).toContainText(`고침: 체형 값: ${name}`)
+      }
+      const same = async (which: string): Promise<void> =>
+        body.getByRole('group', { name: `${name} ${which}`, exact: true }).getByRole('button', { name: '기본과 같게' }).click()
+      await type('최소', '0.003')
+      await type('기본', '0.004')
+      await same('최대')
+      await expect(body.locator('.hint')).toHaveText(`${name} · 0.003–0.004 · 기본 0.004`)
+      await type('최대', '3')
+      await type('기본', '0.487')
+      await same('최소')
+      await expect(body.locator('.hint')).toHaveText(`${name} · 0.487–3 · 기본 0.487`)
+      for (let n = 0; n < 6; n++) {
+        await button('되돌리기').click()
+        await expect(status).toContainText('되돌림: 체형 값')
+      }
+      await expect(body.locator('.hint')).toHaveText(was)
+      const lengthChips = page.getByRole('group', { name: '새 부위 길이', exact: true })
+      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('4.5')
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
+      await expect(lengthChips).toContainText('몸 키의 4.5')
+      await lengthChips.getByRole('button', { name: '직접 적기' }).click()
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('5.5')
+      await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
+      await expect(lengthChips).toContainText('0보다 크고 5 이하인 값으로 적어 주세요')
+
       const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
         await tree(parent).click()
         await still()
@@ -83,10 +119,20 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await form.getByLabel('새 부위 이름', { exact: true }).fill(p.label)
         await form.getByLabel('새 부위 모양', { exact: true }).selectOption({ label: p.shape ?? '캡슐' })
         await form.getByLabel('새 부위 관절 종류', { exact: true }).selectOption({ label: p.kind })
-        await form.getByLabel('새 부위 길이', { exact: true }).fill(p.length)
-        await form.getByLabel('새 부위 굵기', { exact: true }).fill(p.thick)
+        // M15c: exact sizes go in after 「직접 적기」; 붙는 자리 is the point on the parent (keys: Home, then 0.05 a press).
+        for (const [label, value] of [['새 부위 길이', p.length], ['새 부위 굵기', p.thick]] as const) {
+          const chips = form.getByRole('group', { name: label, exact: true })
+          await chips.getByRole('button', { name: '직접 적기' }).click()
+          await chips.getByLabel(`${label} 직접 적기`).fill(value)
+          await chips.getByLabel(`${label} 직접 적기`).press('Enter')
+          await expect(chips).toContainText(`몸 키의 ${Number(value)}`)
+        }
         await form.getByLabel('새 부위 뻗는 방향', { exact: true }).selectOption({ label: p.way })
-        await form.getByLabel('새 부위 붙는 자리 끌어 조절', { exact: true }).fill(p.attach)
+        const attach = page.getByRole('slider', { name: '새 부위 붙는 자리' })
+        await attach.focus()
+        await page.keyboard.press('Home')
+        for (let n = 0; n < Math.round(Number(p.attach) / 0.05); n++) await page.keyboard.press('ArrowRight')
+        await expect(attach).toHaveAttribute('aria-valuenow', String(Number(p.attach)))
         await form.getByLabel('새 부위 길이 묶기', { exact: true }).selectOption({ label: p.bind ?? '묶지 않음' })
         await form.getByLabel('새 부위 좌우 짝', { exact: true }).setChecked(p.pair === true)
         await form.getByRole('button', { name: '부위 더하기' }).click()
@@ -126,11 +172,24 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
 
       // 조절값: the pose shown (날개 1 젖히기, 날개 2 접기) saved as 1, both sides.
       await tree('날개 1').click()
-      const angle = (name: RegExp) => page.getByRole('group', { name: '조절값' }).getByRole('slider', { name })
-      const setAngle = async (name: RegExp, value: number): Promise<void> => setDragField(angle(name), value)
-      await setAngle(/^앞으로 젖히기/, -40)
+      // M15c: an angle is turned on the 4× guide (drag, or the arrow keys: 1°, Shift 15°); its value reads as words.
+      const setAngle = async (label: string, value: number): Promise<void> => {
+        const controls = page.getByRole('group', { name: '조절값' })
+        await controls.getByRole('button', { name: `${label} 돌리기` }).click()
+        const shown = controls.locator('.bp-angle-value', { hasText: label })
+        const now = Number(/(-?\d+)°/.exec(await shown.innerText())?.[1])
+        await page.getByLabel('가이드 4배').focus()
+        let left = value - now
+        while (Math.abs(left) >= 15) {
+          await page.keyboard.press(left > 0 ? 'Shift+ArrowRight' : 'Shift+ArrowLeft')
+          left -= Math.sign(left) * 15
+        }
+        for (; left !== 0; left -= Math.sign(left)) await page.keyboard.press(left > 0 ? 'ArrowRight' : 'ArrowLeft')
+        await expect(shown).toHaveText(`${label} ${value}°`)
+      }
+      await setAngle('앞으로 젖히기', -40)
       await tree('날개 2').click()
-      await setAngle(/^접기/, 120)
+      await setAngle('접기', 120)
       await expect(page.getByLabel('시험 자세')).toHaveValue('custom')
       await still()
       await shot(page, '01-pose-1440')

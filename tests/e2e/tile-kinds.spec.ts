@@ -39,6 +39,12 @@ test('tile settings and the pinned material version', async () => {
     const form = page.locator('.lib-side')
     await form.getByRole('button', { name: '재질', exact: true }).click()
     await expect(form.getByLabel('반복 방향')).toBeVisible()
+    // M15c: 한 칸 크기 is picked from common sizes; the game's default comes first.
+    const size = form.getByRole('group', { name: '한 칸 크기' })
+    await size.getByRole('button', { name: '32px', exact: true }).click()
+    await expect(size).toContainText('한 칸 32×32px')
+    await size.getByRole('button', { name: /^게임 기본/ }).click()
+    await expect(size).toContainText('한 칸 16×16px')
     await form.getByLabel('반복 방향').scrollIntoViewIfNeeded()
     await shot('1-material')
     await form.getByRole('button', { name: '벽 세트', exact: true }).click()
