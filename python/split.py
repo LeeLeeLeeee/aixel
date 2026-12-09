@@ -112,10 +112,12 @@ def parts_split(request, root, out):
     edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
     rig = with_model(rig, root)
     cut_parts(request, root, out, base, rig, colors, line, mats, edits)
-    if "mask" in (rig.get("model") or {}):
+    if "mask" in (rig.get("model") or {}) or rig.get("body") == "custom":
         # M11b: a model cut leaves single outline cells of a thin part (a wing's edge on the chest) that only another
         # part's fill held; hiding that part left them as crumbs and blocked 06 (dragon at rest). Each such cell goes
-        # to the part that held it, and the cut runs again; a cut without the model keeps its crumbs for the person.
+        # to the part that held it, and the cut runs again. M12d: so does a 직접 구성 body jointed by AI (게: a leg's tip
+        # behind another), whose person has no joints to move by hand; a 두발 or 네발 cut without the model keeps its
+        # crumbs for the person.
         auto = []
         for _ in range(3):
             rig_now, parts = rig2d.load(out)
