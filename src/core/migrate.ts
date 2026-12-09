@@ -24,7 +24,7 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 /** The lock file a migration leaves in the game's `art/make/<name>/`. Only `aixel migrate` writes it. */
 export const LOCK_FILE = 'aixel-managed.json'
 
-export interface AixelLock {
+interface AixelLock {
   version: 1
   managedBy: 'aixel'
   libraryId: string
@@ -55,7 +55,7 @@ export interface MigrationDifference {
   text: string
 }
 
-export interface MigrationResult {
+interface MigrationResult {
   assetId: string
   version: number
   stageId: string
@@ -102,7 +102,7 @@ const BASE_LAYOUT_FIELDS = new Set(['frameWidth', 'frameHeight', 'frameCount'])
 /** The game plays a motion without `durations` at 12 FPS unless the person saved another FPS. */
 const DEFAULT_DURATION_MS = Math.round(1000 / 12)
 
-export interface GameMotion {
+interface GameMotion {
   name: string
   width: number
   height: number
@@ -306,7 +306,7 @@ export async function readGameCharacter(source: GameCharacterSource, options: { 
 }
 
 /** Game-relative files whose bytes are no longer what `read` used (or that were added to the registered folder). */
-export async function changedSince(read: GameCharacterRead): Promise<string[]> {
+async function changedSince(read: GameCharacterRead): Promise<string[]> {
   const changed = new Set<string>()
   if (read.registeredDir !== null) {
     const now = await hashFolder(join(read.game, read.registeredDir))
@@ -694,7 +694,7 @@ export async function confirmMigrationStage(asset: AssetHandle, stageId: string,
   return stage.commitVersion('human')
 }
 
-export interface MigrationRig {
+interface MigrationRig {
   files: RigFolderFiles
   skeleton: ReturnType<typeof skeletonFromJson>
   asepritePath: string
