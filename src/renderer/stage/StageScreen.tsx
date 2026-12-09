@@ -715,6 +715,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const reviewKey = partsStage ? 'look' : directionStage ? 'directions' : null
   const reviewOffWhy = reviewKey && checkSettings.view?.off.includes(reviewKey)
     ? `${settingByKey(reviewKey)?.label ?? reviewKey} 검사를 꺼 두어 요청하지 않습니다. 위 「검사」에서 켜면 요청할 수 있습니다` : null
+  // Until the setting is read the review may be off: hold the button (M19b review 1).
+  const reviewReadWhy = reviewKey && !checkSettings.view
+    ? checkSettings.error ? `검사 설정을 읽지 못해 요청하지 않습니다: ${checkSettings.error}` : '검사 설정 읽는 중입니다…' : null
+  const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
   const fixWhy = rigBusyWhy ?? reviewOffWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
@@ -1701,10 +1705,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {(partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
-              <button type="button" className="btn btn-sm" disabled={(rigBusyWhy ?? reviewOffWhy) !== null} onClick={() => void runCheck(true)}>
+              <button type="button" className="btn btn-sm" disabled={reviewWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
               </button>
-              <p tabIndex={reviewFailed ? 0 : undefined} className={!rigBusyWhy && !reviewOffWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{rigBusyWhy ?? reviewOffWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+              <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
               <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
             </div>
           ) : null}
