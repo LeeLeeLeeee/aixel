@@ -1422,6 +1422,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {partsBody ? (
             <section className="card rig-actions" aria-label="부위로 몸 틀">
+              {/* 06 runs the app's script, so the stage card shows no AI choice: the body run picks its AI here. */}
+              <RunChoiceFields pick={pickedWorker} />
               <div>
                 <button type="button" className="btn btn-sm" disabled={bodyWhy !== null} onClick={() => void runBody()}>부위로 몸 틀 초안 만들기</button>
                 {' '}
