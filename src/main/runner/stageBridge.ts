@@ -2,6 +2,8 @@
 // pictures, Python stage scripts, and taking a result in. The runner only knows this shape; the stages module
 // is wired in one place (service.ts). `defaultBridge` works without it for stages that already have a draft
 // (04 손질, and 이유만/칠한 곳 redo on any stage with a draft).
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { RunResult, RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
@@ -104,14 +106,27 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
 
 const STAGE_LABELS: Record<string, string> = { '01-design': '01 디자인', '02-pixel': '02 픽셀', '03-clean': '03 정리', '04-touch': '04 손질', ...KIND_STAGE_LABELS }
 
-/** Painted cells as rows: `y 12: x 3–7, 10`. */
-export function paintedText(cells: CellPoint[]): string {
-  const rows = new Map<number, number[]>()
-  for (const c of cells) rows.set(c.y, [...(rows.get(c.y) ?? []), c.x])
-  return [...rows.entries()]
+/** A rectangle needs four numbers. Other shapes go in a file so the CLI argument stays short. */
+export async function paintedArea(cells: CellPoint[], dir: string): Promise<string> {
+  const rows = new Map<number, Set<number>>()
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+  for (const { x, y } of cells) {
+    if (!rows.has(y)) rows.set(y, new Set())
+    rows.get(y)!.add(x)
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x)
+    bottom = Math.max(bottom, y)
+  }
+  const width = right - left + 1
+  const height = bottom - top + 1
+  if ([...rows.values()].reduce((sum, row) => sum + row.size, 0) === width * height) {
+    return `왼쪽 위가 (x=${left}, y=${top})이고 너비 ${width}칸, 높이 ${height}칸인 사각형 안에서만 고칩니다.`
+  }
+  const lines = [...rows.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([y, xs]) => {
-      const sorted = [...new Set(xs)].sort((a, b) => a - b)
+      const sorted = [...xs].sort((a, b) => a - b)
       const spans: string[] = []
       for (let i = 0; i < sorted.length; i++) {
         let j = i
@@ -122,6 +137,9 @@ export function paintedText(cells: CellPoint[]): string {
       return `y ${y}: x ${spans.join(', ')}`
     })
     .join('\n')
+  const file = 'painted-cells.txt'
+  await writeFile(join(dir, file), `${lines}\n`)
+  return `실행 폴더의 ${file}을 열고, 각 줄에 지정한 y에서 x 칸과 시작·끝을 포함하는 x 범위 안만 고칩니다.`
 }
 
 /** What the run is asked to do, in words (the stage guide goes before it). */
@@ -134,7 +152,7 @@ export function taskText(task: RunTask): string {
   const { redo } = task
   if (redo.kind === 'reason') return `사람이 다시 요청했습니다. 이유: ${redo.reason}\n그림 전체를 보고 이 이유에 맞게 고칩니다.`
   if (redo.kind === 'painted') {
-    return `사람이 고칠 곳을 칠해 다시 요청했습니다. 이유: ${redo.reason}\n칠한 칸(${redo.cells.length}칸, 합친 그림 기준) 안만 고치고, 밖은 건드리지 않습니다.\n${paintedText(redo.cells)}`
+    return `사람이 고칠 곳을 골라 다시 요청했습니다. 이유: ${redo.reason}`
   }
   if (redo.kind === 'restart') return `처음부터 다시 합니다.${redo.reason ? ` 이유: ${redo.reason}` : ''}`
   return `정한 컷만 다시: ${redo.reason}`

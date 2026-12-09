@@ -29,7 +29,7 @@ import { agyDrawSteps } from './agyDraw'
 import { pixelDocument, pngUrl } from './pictures'
 import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
-import type { PixelStageResult, PixelStageOptions, PrepareStageOptions } from './runs'
+import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 
 interface MotionRunSnapshot {
@@ -43,7 +43,7 @@ interface MotionRunSnapshot {
   latestAtStart?: MotionSettings['source']
   generationKind?: MotionKind
   selectedRows?: (MotionPose & { number: number })[]
-  aiDraft: { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
+  aiDraft: { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
   prompt: string
   resourceRoot: string
   pythonPath: string
@@ -128,6 +128,18 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       drawableGroups(settings, draft.document, short)
       return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
     }
+    if (task.kind === 'redo' && task.redo.kind === 'painted') {
+      const { cells, reason } = task.redo
+      if (!draft || !tool || !request.editorSelection || !reason.trim()) {
+        throw new Error('동작 편집기에서 고칠 칸을 고르고 이유를 적어 주세요.')
+      }
+      validatePainted(cells, draft.document)
+      return {
+        ...snapshot, aiDraft: { from: 'draft' },
+        prompt: `aixel MCP 도구로 동작 「${settings.request.name}」에서 고른 칸을 고칩니다.
+요청: ${reason.trim()}`
+      }
+    }
     if (task.kind === 'redo' && task.redo.kind === 'cuts') {
       if (!draft || !tool) throw new Error('동작 편집기에서 컷을 골라 다시 요청해 주세요.')
       const { frameIds, reason } = task.redo
@@ -186,7 +198,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
 async function rigBuildInput(prepared: PreparedMotionRun) {
   const { asset, settings, task } = prepared
   const plan = validatePlan(settings, settings.plan)
-  const document = prepared.aiDraft?.document
+  const document = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : undefined
   if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
   const cuts = cutIds(prepared.task)
   return {
@@ -251,7 +263,7 @@ async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' 
 }
 
 async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Promise<PixelDocument> {
-  const base = prepared.aiDraft?.document
+  const base = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : undefined
   if (!base) throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
   const document = structuredClone(base)
   const layer = document.layers.find((item) => item.kind === 'pixel' && item.visible)
@@ -284,6 +296,7 @@ export async function runHoldMotion(prepared: PreparedMotionRun, folder: string,
 }
 
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
+  if (prepared.aiDraft?.from === 'draft') return null
   const short = shortParts(prepared.task)
   if (short) {
     if (!prepared.draft) throw new Error('새 모양을 그릴 작업본이 없습니다.')
@@ -356,7 +369,7 @@ export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string
 ) {
   // The drawing run painted its shapes through the tools: the AI draft is the result.
-  if (shortParts(prepared.task)) return null
+  if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
     if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
@@ -447,15 +460,34 @@ function compareReviews(first: Review, second: Review): string {
   ].join('\n\n')
 }
 
-async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
+async function assertMotionInputs(prepared: PreparedMotionRun): Promise<void> {
   const { asset, stage, settings } = prepared
   const latest = await latestReference(asset, settings.plan.kind, settings.dir)
   if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) ||
       hashJson(await readMotion(stage)) !== hashJson(settings)) {
     throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')
   }
+}
+
+async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
+  await assertMotionInputs(prepared)
+  const { stage } = prepared
   const current = await stage.hasDraft() ? await stage.readDraft() : null
   if (hashJson(current) !== hashJson(prepared.draft)) throw new Error('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
+}
+
+export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: () => Promise<T>, guard?: () => void): Promise<T> {
+  if (prepared.aiDraft?.from !== 'draft') throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
+  return graphLock(prepared.asset, async () => {
+    guard?.()
+    await assertMotionInputs(prepared)
+    const current = await prepared.stage.hasDraft() ? await prepared.stage.readDraft() : null
+    if (hashJson(current?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) {
+      throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 실행해 주세요')
+    }
+    // The draft's original generator still owns the cut plan and review provenance after a cell edit.
+    return accept()
+  })
 }
 
 export async function acceptMotion(

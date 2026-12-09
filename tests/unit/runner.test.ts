@@ -19,7 +19,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { stagesBridge } from '../../src/main/runner/service'
-import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
+import { defaultBridge, paintedArea, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const BLUE = '#2a5a7a'
@@ -168,6 +168,13 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 }
 
 describe('runner: one run, one AI draft', () => {
+  it('writes an irregular area without filling its gaps or listing its cells in the prompt', async () => {
+    const dir = await tempDir()
+    const cells = [{ x: 3, y: 4 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 1, y: 4 }, { x: 1, y: 4 }]
+    expect(await paintedArea(cells, dir)).toContain('painted-cells.txt')
+    expect(await readFile(join(dir, 'painted-cells.txt'), 'utf8')).toBe('y 3: x 1–3\ny 4: x 1, 3\n')
+  })
+
   it.each([
     { kind: 'redo', redo: { kind: 'reason', reason: '눈을 밝게' } },
     { kind: 'redo', redo: { kind: 'painted', reason: '눈을 밝게', cells: [{ x: 0, y: 0 }] } }

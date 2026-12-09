@@ -123,7 +123,8 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
 
     await rebaseMotion(target)
     const replacement = await prepare({ kind: 'stage' }, appWorker, edited.draftHash)
-    expect(replacement.aiDraft?.document.frames.map(({ id }) => id)).toEqual(ids)
+    if (replacement.aiDraft?.from !== 'document') throw new Error('새 동작 작업본이 필요합니다.')
+    expect(replacement.aiDraft.document.frames.map(({ id }) => id)).toEqual(ids)
     const generated = await runHoldMotion(replacement, join(temp, 'rebased'), {})
     await acceptMotion(replacement, generated.document, 'rebase-run')
     const next = (await stage.readDraft()).document
@@ -185,7 +186,8 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
     const reordered = await openMotion(target)
     const retryTask = { kind: 'redo', redo: { kind: 'restart', reason: '동작의 방향을 바꿉니다' } } as const
     const retry = await prepare(retryTask, cli('claude'), reordered.draftHash)
-    expect(retry.aiDraft?.document.frames.every(({ id }) => !view.frames.some((frame) => frame.id === id))).toBe(true)
+    if (retry.aiDraft?.from !== 'document') throw new Error('새 동작 작업본이 필요합니다.')
+    expect(retry.aiDraft.document.frames.every(({ id }) => !view.frames.some((frame) => frame.id === id))).toBe(true)
     const retryDir = join(temp, 'retry')
     await prepareMotionCli(retry, retryDir)
     await writeFile(join(retryDir, 'out', 'candidate-1.png'), encodePng(sheet))

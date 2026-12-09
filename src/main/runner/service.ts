@@ -9,7 +9,7 @@ import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '..
 import { isMotionStage } from '../../shared/motions'
 import {
   acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
-  restoreMotionRun, runHoldMotion, serializeMotionRun, type PreparedMotionRun
+  restoreMotionRun, runHoldMotion, serializeMotionRun, withMotionAcceptance, type PreparedMotionRun
 } from '../../core/stages/motionRuns'
 import {
   acceptMethodScript, methodScriptPreviews, prepareMethodScript, restoreMethodScript, runMethodScript,
@@ -133,7 +133,7 @@ export function stagesBridge(
       return 'motion' in prepared ? acceptMotion(await nowPython(prepared), document, runId, guard) : stages.acceptFreshDocument(prepared, document, runId, guard)
     },
     withStageAcceptance: (prepared, runId, accept, guard) => {
-      if ('motion' in prepared) throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
+      if ('motion' in prepared) return withMotionAcceptance(prepared, accept, guard)
       if ('methodScript' in prepared) throw new Error('스크립트의 결과를 받아들여 주세요.')
       return stages.withStageAcceptance(prepared, runId, accept, guard)
     },

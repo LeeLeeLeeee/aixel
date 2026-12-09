@@ -49,7 +49,7 @@ import { ACCOUNT_ENV, findTool, toolEnv, withAccount, type Located } from './exe
 import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { acceptMethod, assertWaiting, methodContext, methodResult, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
-import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
+import { paintedArea, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
 
 function comparesJoints(stageId: string): boolean {
   return RIG_STAGES.some((id) => id === stageId) || partsStageDirection(stageId) !== null
@@ -264,7 +264,8 @@ function parseRecord(value: unknown): RunRecord | null {
 function canTakeUnderlay(record: RunRecord): boolean {
   const { view } = record
   if (record.method || !record.aiDraft || record.fresh || view.worker.type !== 'cli') return false
-  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE || isMotionStage(view.target.stageId)) return false
+  if (view.target.stageId === DIRECTIONS_STAGE || view.target.stageId === MANNEQUIN_STAGE) return false
+  if (isMotionStage(view.target.stageId) && !record.request.editorSelection) return false
   return view.task.kind === 'redo' && (view.task.redo.kind === 'reason' || view.task.redo.kind === 'painted')
 }
 
@@ -751,9 +752,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const accountVariable = ACCOUNT_ENV[choice.tool]
     const accountOverride = accountVariable && env[accountVariable]
     if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
-    const prompt = method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? ''
+    const prompt = [method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '']
+    // Design redraws already get their exact area in painted-mask.png.
+    if (task.kind === 'redo' && task.redo.kind === 'painted' && !designRun) {
+      prompt.push(await paintedArea(task.redo.cells, l.workDir))
+    }
+    if (editorSelection) prompt.push(`컷 ID ${editorSelection.frameId}, 레이어 ID ${editorSelection.layerId}를 사용하세요.`)
     const spec: LaunchSpec = {
-      prompt: editorSelection ? `${prompt}\n\n고른 칸만 고칩니다. 컷 ID ${editorSelection.frameId}, 레이어 ID ${editorSelection.layerId}를 사용하세요.` : prompt,
+      prompt: prompt.join('\n\n'),
       cwd: l.workDir,
       mcpUrl: standalone ? '' : await opts.mcpUrl(),
       token: l.token ?? '',
@@ -1178,7 +1184,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       edits,
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       ...(cmp.finish ? { finish: cmp.finish } : {}),
-      beforePreview: await preview(isMotionStage(view.target.stageId) ? mineDraft?.document ?? base : base, ctx),
+      beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,

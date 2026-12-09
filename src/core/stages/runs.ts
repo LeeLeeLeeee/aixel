@@ -100,7 +100,7 @@ function aspect(width: number, height: number): string {
   return `${width / d}:${height / d}`
 }
 
-function validatePainted(cells: CellPoint[], source: { width: number; height: number }): void {
+export function validatePainted(cells: CellPoint[], source: { width: number; height: number }): void {
   if (!cells.length) throw new Error('고칠 곳을 한 칸 이상 칠해 주세요')
   if (cells.some(({ x, y }) => !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= source.width || y >= source.height)) {
     throw new Error('칠한 곳이 그림 밖에 있습니다')
@@ -321,8 +321,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
       }
     }
     const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
-    const scope = redo?.kind === 'painted' ? `고칠 곳 (x, y)\n${redo.cells.map(({ x, y }) => `(${x}, ${y})`).join(' ')}`
-      : redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
+    const scope = redo?.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
     const { width, height } = spec.defaults.canvas
     // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
     const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
