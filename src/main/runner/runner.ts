@@ -45,7 +45,7 @@ import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview }
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
-import { ACCOUNT_ENV, findTool, toolEnv, withAccount, type Located } from './executable'
+import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
 import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { acceptMethod, assertWaiting, methodContext, methodResult, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
@@ -742,7 +742,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }).token
     }
     if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
-    const located: Located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
+    const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
     if ('problem' in located) return finishFailed(l, located.problem, null)
     let env = await toolEnv(located.path)
     try {
@@ -818,7 +818,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (l.child !== child) return
         if (groupReviews && answers.length < groupReviews.length - 1) {
           void finishProcess(l, (answer) => {
-            answers.push(answer ?? null)
+            answers.push(answer)
             startProcess()
           })
           return
@@ -843,9 +843,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
           }
           if (e.error) l.lastError = e.error
-          if (e.opened) {
-            l.looking?.opened.add(resolve(l.workDir, e.opened))
-            l.looking?.failed.delete(resolve(l.workDir, e.opened))
+          if (e.opened && l.looking) {
+            const file = resolve(l.workDir, e.opened)
+            l.looking.opened.add(file)
+            l.looking.failed.delete(file)
           }
           if (e.readFailed) l.looking?.failed.set(resolve(l.workDir, e.readFailed.path), e.readFailed.error)
           if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
@@ -873,7 +874,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       })
       // Anything the CLI left running in its group would keep the pipes open.
       child.on('exit', () => terminate(l))
-      child.on('close', () => finish())
+      child.on('close', finish)
     }
     startProcess()
   }
@@ -884,9 +885,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const terminate = (l: Live<P, S>): void => {
-    if (!l.child) return
-    signalGroup(l.child, 'SIGTERM')
     const child = l.child
+    if (!child) return
+    signalGroup(child, 'SIGTERM')
     l.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
   }
 
