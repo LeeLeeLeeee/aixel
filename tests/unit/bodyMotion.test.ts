@@ -31,6 +31,19 @@ function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc) {
 }
 
 describe('몸에 맞는 기본 동작', () => {
+  it('같은 틀의 동작: 동작이 움직이지 않는 관절만 캐릭터 기준 자세를 깔고, 움직이는 관절의 빈 값은 0 (M12d 검토 1-3)', () => {
+    const source = builtInMotion('fish')
+    const moved = new Set(Object.values(source.keys).flatMap(({ pose }) => Object.keys(pose)))
+    const used = [...moved][0]
+    const fit = { ...modelFit(source.template, 270), rest: { [used]: 12, 'tail.unmoved': 7 } }
+    expect(moved.has('tail.unmoved')).toBe(false)
+    const out = motionForBody(source, fit)
+    for (const [id, key] of Object.entries(out.keys)) {
+      expect(key.pose).toEqual({ 'tail.unmoved': 7, ...source.keys[id].pose })
+    }
+    expect(motionForBody(source, { ...fit, rest: { [used]: 12 } })).toBe(source)
+  })
+
   it('다른 틀의 같은 부위와 축만 옮기고, 빠진 각도는 기준 자세를 유지한다', () => {
     const target = readBodyPlan({ ...fish, id: 'motion-compatibility-fish' }, '시험 물고기')
     const body = target.parts.find(({ id }) => id === 'body_2')!
