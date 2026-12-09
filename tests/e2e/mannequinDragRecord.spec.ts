@@ -135,6 +135,13 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       loop: false, rootYCells: true, travel: 0, hit: null
     }
     const { id: motionId } = await addLibraryMotion(lib, 'pin', motion, false)
+    // The same key without rootYCells (root.y in 키 units), and a rootYCells key with no root height.
+    const { id: plainId } = await addLibraryMotion(lib, 'pin-plain', {
+      ...motion, name: '칸 없는 동작', rootYCells: undefined, keys: { c1: { pose: { 'root.y': 0.2, 'leg_l_lo.bend': 30 }, ease: 'linear' } }
+    }, false)
+    const { id: floorId } = await addLibraryMotion(lib, 'pin-floor', {
+      ...motion, name: '바닥 동작', keys: { c1: { pose: { 'leg_l_lo.bend': 30 }, ease: 'linear' } }
+    }, false)
 
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -224,8 +231,8 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await button('라이브러리').click()
       await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
-      const motionRead = async (): Promise<Step> => {
-        const doc = (await openLibraryDoc(lib, 'motion', motionId)).document as MotionDoc
+      const motionReadOf = (id: string) => async (): Promise<Step> => {
+        const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
         return {
           keys: doc.keys,
           problem: await page.locator('.mq-problem').innerText(),
@@ -235,14 +242,16 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
           zoomed: await canvasPrint(page, /^가이드 [2-9]배$/)
         }
       }
+      const motionRead = motionReadOf(motionId)
       await step('motion-open', motionRead)
-      const shownModel = async () => {
-        const doc = (await openLibraryDoc(lib, 'motion', motionId)).document as MotionDoc
+      const shownModelOf = async (id: string) => {
+        const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
         const base = previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: DIRECTION_AZIMUTH.e ?? 270, elevation: 0 })
         const pose = motionPose(base, doc, 0)
         const fit = { ...base, rest: pose }
         return { fit, posed: posedModel(base, pose, 'floor') }
       }
+      const shownModel = () => shownModelOf(motionId)
       await part('왼 정강이')
       ;({ fit, posed } = await shownModel())
       await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
@@ -263,6 +272,23 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       ;({ fit, posed } = await shownModel())
       await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 400, -80, 10)
       await step('motion-root-end', motionRead)
+
+      // A motion without rootYCells, and a rootYCells key with no root height: a ring drag, then a root drag.
+      for (const [name, prefix, id] of [['칸 없는 동작', 'plain', plainId], ['바닥 동작', 'floor', floorId]] as const) {
+        await page.locator('.ed-crumb-link').click()
+        await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
+        await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
+        await step(`${prefix}-open`, motionReadOf(id))
+        await part('왼 정강이')
+        ;({ fit, posed } = await shownModelOf(id))
+        await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
+        await step(`${prefix}-ring`, motionReadOf(id))
+        await part('몸 전체')
+        await button('옮기기').click()
+        ;({ fit, posed } = await shownModelOf(id))
+        await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 60, -20, 8)
+        await step(`${prefix}-root`, motionReadOf(id))
+      }
     } finally {
       await app.close()
     }

@@ -255,5 +255,111 @@
     "ring": [],
     "one": "21x54:f894c072",
     "zoomed": "63x162:4c8a69ca"
+  },
+  "plain-open": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "root.y": 0.2,
+          "leg_l_lo.bend": 30
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 몸 전체 · 돌리기 · 돌기",
+    "ring": [
+      "돌기 0°"
+    ],
+    "one": "17x64:5256a3cf",
+    "zoomed": "51x192:97cd34f3"
+  },
+  "plain-ring": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "root.y": 0.2,
+          "leg_l_lo.bend": 3
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 왼 정강이 · 돌리기 · 굽히기",
+    "ring": [
+      "굽히기 3°"
+    ],
+    "one": "14x63:8216a970",
+    "zoomed": "42x189:a180c0cc"
+  },
+  "plain-root": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "root.y": 0.292,
+          "leg_l_lo.bend": 3,
+          "root.x": 0.216,
+          "root.z": 0.181
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 몸 전체 · 옮기기",
+    "ring": [],
+    "one": "13x68:4119f4b7",
+    "zoomed": "26x136:c8162a6d"
+  },
+  "floor-open": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "leg_l_lo.bend": 30
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 몸 전체 · 돌리기 · 돌기",
+    "ring": [
+      "돌기 0°"
+    ],
+    "one": "17x54:4ba3651c",
+    "zoomed": "51x162:78462e3c"
+  },
+  "floor-ring": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "leg_l_lo.bend": 57
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 왼 정강이 · 돌리기 · 굽히기",
+    "ring": [
+      "굽히기 57°"
+    ],
+    "one": "21x53:a4da4675",
+    "zoomed": "63x159:be34f851"
+  },
+  "floor-root": {
+    "keys": {
+      "c1": {
+        "pose": {
+          "leg_l_lo.bend": 57,
+          "root.x": 0.216,
+          "root.y": 0.0019166666666666666,
+          "root.z": 0.181
+        },
+        "ease": "linear"
+      }
+    },
+    "problem": "",
+    "label": "컷 1 · 몸 전체 · 옮기기",
+    "ring": [],
+    "one": "20x54:6cbac572",
+    "zoomed": "60x162:a8b849ba"
   }
 }
