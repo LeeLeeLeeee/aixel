@@ -321,6 +321,13 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(button('PNG로 저장')).toBeInViewport()
       await expect(button('이 컷에 불러오기')).toBeInViewport()
       await shot(page, '11-motion-1280')
+      // 900px: the cut row folds onto two lines, so the time chips leave every cut button on screen and clickable.
+      await page.setViewportSize({ width: 900, height: 820 })
+      const cutRow = page.getByRole('contentinfo', { name: '컷 값' })
+      for (const name of ['뒤에 더하기', '지우기', '앞으로', '뒤로', '직접 적기']) await expect(cutRow.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: '200', exact: true })).toBeInViewport({ ratio: 1 })
+      await shot(page, '11b-motion-900')
+      await page.setViewportSize({ width: 1440, height: 900 })
     } finally {
       await app.close()
     }

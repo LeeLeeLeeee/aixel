@@ -104,6 +104,9 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const turn = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const dragStart = useRef<DragStart | null>(null)
   const latest = useRef<MannequinFit | null>(null)
+  /** The wheel's scale not saved yet: saved once the wheel rests, or with the next edit, whichever comes first. */
+  const wheelFit = useRef<MannequinFit | null>(null)
+  const wheelTimer = useRef(0)
   const reading = useRef(0)
   const focus = useFocusCount()
   const narrow = useNarrow()
@@ -196,6 +199,9 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   /** Saves the difference between the saved fit and `next` as one edit (one undo step). */
   const commit = useCallback((next: MannequinFit): void => {
     if (!view) return
+    // Every edit is built on the wheel's unsaved scale (see `base`), so it saves that too.
+    window.clearTimeout(wheelTimer.current)
+    wheelFit.current = null
     const edits = fitEdits(view.fit, next)
     if (!edits.length) {
       setPreview(null)
@@ -214,6 +220,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const history = (type: 'undo' | 'redo'): void => {
     const id = type === 'undo' ? view?.undoId : view?.redoId
     if (!view || !id) return
+    window.clearTimeout(wheelTimer.current)
+    wheelFit.current = null
     setPreview(null)
     void perform(async () => {
       const result = await window.aixelMannequin.act(target, { type, hash: view.hash, id })
@@ -292,6 +300,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       dragStart: () => {
         const now = latest.current
         if (!now) return
+        window.clearTimeout(wheelTimer.current)
         const id = selectedRef.current === ROOT ? null : selectedRef.current
         const posed = posedModel(now)
         const parent = parentFrame(now, posed, now.rest, id)
@@ -379,7 +388,6 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   const handleBox = useRef<HTMLDivElement>(null)
   const pull = useRef<{ kind: 'ground' | 'scale'; start: MannequinFit; at: { x: number; y: number }; height: number } | null>(null)
-  const wheelTimer = useRef(0)
   const top = fit && model ? screenBounds(fit, model).top : null
   const cellAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const box = handleBox.current?.getBoundingClientRect()
@@ -398,6 +406,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     if (editWhy || !base || !model || top === null || !at) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
+    // The drag starts from the wheel's unsaved scale and saves it with the drag, as one edit.
+    window.clearTimeout(wheelTimer.current)
     pull.current = { kind, start: base, at, height: base.ground.y - top }
   }
   const movePull = (event: React.PointerEvent<HTMLElement>): void => {
@@ -406,7 +416,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     if (!p || !at) return
     // Both handles stop on half cells, so one drag lands where it was let go.
     const half = (n: number): number => Math.round(n * 2) / 2
-    if (p.kind === 'scale') return setPreview(scaleTo(p.start, p.height, p.start.ground.y - half(at.y)))
+    // The model's top follows the pointer by the distance dragged, from wherever the handle was grabbed.
+    if (p.kind === 'scale') return setPreview(scaleTo(p.start, p.height, p.height - half(at.y - p.at.y)))
     const raw = { x: p.start.ground.x + half(at.x - p.at.x), y: p.start.ground.y + half(at.y - p.at.y) }
     const ground = { x: Math.min(3000, Math.max(-1000, raw.x)), y: Math.min(3000, Math.max(-1000, raw.y)) }
     setProblem(ground.x !== raw.x || ground.y !== raw.y ? '바닥 기준점은 −1000–3000칸 안에서 멈춥니다 · 끝에서 멈췄습니다' : null)
@@ -420,12 +431,13 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   const wheelScale = (event: React.WheelEvent): void => {
     if (editWhy || !base || !model || top === null || pull.current) return
-    const now = latest.current ?? base
-    setPreview(scaleTo(now, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05))
-    // A run of wheel turns is one edit: it is saved once the wheel rests.
+    // A run of wheel turns is one edit: it is kept apart from hover previews and saved once the wheel rests.
+    const next = scaleTo(base, 1, event.deltaY < 0 ? 1.05 : 1 / 1.05)
+    wheelFit.current = next
+    setPreview(next)
     window.clearTimeout(wheelTimer.current)
     wheelTimer.current = window.setTimeout(() => {
-      const last = latest.current
+      const last = wheelFit.current
       if (last) commit(last)
     }, 450)
   }
@@ -452,7 +464,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const facing = fit ? Object.entries(DIRECTION_AZIMUTH).find(([, az]) => az === fit.view.azimuth)?.[0] ?? null : null
 
   // Fields show the saved values (a preview is what the view shows): Enter saves only a value that differs from them.
-  const base = view?.fit ?? null
+  // Edits start from the saved fit, or from the wheel's scale while it waits to be saved.
+  const base = wheelFit.current ?? view?.fit ?? null
+  /** A hover preview; leaving goes back to the wheel's unsaved scale, if any. */
+  const hover = (next: MannequinFit | null): void => setPreview(next ?? wheelFit.current)
   const panel = !fit || !template || !base ? <p className="dim-text">작업본을 읽는 중입니다…</p> : (
     <>
       {angleKeys.length ? <div className="mq-group">
@@ -496,7 +511,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             return (
               <ValueChips key={b.id} label={b.label} steps={steps} value={now} disabledWhy={editWhy}
                 note={stepOf(steps, now)?.word === '기본' ? '기본' : `${stepOf(steps, now)?.word ?? '단계 밖'} · 기본의 ${Math.round((now / b.value) * 100)}%`}
-                onPreview={(n) => setPreview(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
+                onPreview={(n) => hover(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
                 onPick={(n) => commit({ ...base, body: { ...base.body, [b.id]: n } })} />
             )
           })}
@@ -513,7 +528,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           {view?.directionSet ? null : (
             <ValueChips label="내려다보기" steps={ELEVATION_STEPS} value={base.view.elevation} disabledWhy={editWhy}
               note={`지금 ${numberText(base.view.elevation)}°`}
-              onPreview={(n) => setPreview(n === null ? null : { ...base, view: { ...base.view, elevation: n } })}
+              onPreview={(n) => hover(n === null ? null : { ...base, view: { ...base.view, elevation: n } })}
               onPick={(n) => commit({ ...base, view: { ...base.view, elevation: n } })} />
           )}
           <ReadRow label="배율" value={`키 1 = ${numberText(fit.scale)}칸`} range="큰 그림의 ↕" />
@@ -521,7 +536,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         </div>
         {view?.directionSet ? (
           <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
-            defaultElevation={view.defaultElevation} onPreview={setPreview} onPick={commit} />
+            defaultElevation={view.defaultElevation} onPreview={hover} onPick={commit} />
         ) : null}
       </> : null}
     </>

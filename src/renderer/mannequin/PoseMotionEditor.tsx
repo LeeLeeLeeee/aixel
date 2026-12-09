@@ -660,7 +660,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   ) : null
 
   const keyPanel = motion && cut ? (
-    <footer className="sc-footer pm-row">
+    <footer className="sc-footer pm-row pm-wrap" aria-label="컷 값">
       <label className="pm-inline">이름
         <input key={`${cut.id}-${cut.label}`} className="pm-text" defaultValue={cut.label} disabled={!!cutWhy} aria-label="컷 이름"
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
@@ -684,18 +684,20 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       <button type="button" className="ed-btn-sm pm-key-jump" disabled={!previousKey || playing} hidden={!previousKey}
         onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>키 컷 {previousKeyIndex + 1}로</button>
       <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '키 풀기' : '키로 만들기'}</button>
-      <span className="sc-footer-label">컷</span>
-      <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
-      <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
-      <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
-      <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
+      <span className="pm-chain">
+        <span className="sc-footer-label">컷</span>
+        <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
+        <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
+      </span>
       <span className="sc-footer-why">{cutWhy ?? ([[isKey ? '키 풀기' : '키로 만들기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
         .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
     </footer>
   ) : null
 
   const automatic = motion ? (
-    <footer className="sc-footer pm-row" aria-label="자동 값">
+    <footer className="sc-footer pm-row pm-wrap" aria-label="자동 값">
       <span className="sc-footer-label">자동 값</span>
       <label className="pm-inline">바닥
         <select value={motion.ground ?? ''} disabled={!!cutWhy} onChange={(event) => {

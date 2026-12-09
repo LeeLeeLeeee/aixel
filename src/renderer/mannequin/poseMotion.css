@@ -56,3 +56,9 @@
 .pm-cut-grip { position: absolute; top: 10px; bottom: 10px; right: 3px; width: 6px; border-radius: 3px; background: #5a5a5a; cursor: ew-resize; touch-action: none; }
 .pm-cut-grip:hover { background: #a3a3a3; }
 .pm-chain { display: flex; align-items: center; gap: 8px; flex: none; }
+/* A narrow window folds the cut row and the automatic-value row onto two lines; the rows keep that height, so nothing moves. */
+@media (max-width: 1199px) {
+  .pm-bottom { grid-template-rows: 96px 72px 72px 39px; }
+  .pm-wrap { flex-wrap: wrap; align-content: center; row-gap: 4px; }
+  .pm-wrap .sc-footer-why { flex: 1 1 10em; min-width: 0; }
+}
