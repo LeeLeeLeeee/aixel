@@ -113,6 +113,19 @@ class RigToolsTest(unittest.TestCase):
         self.run_tool("rig_ops", "rigbuild", "invalid", success=False, rig=".", plan="poses.json", durations=[75])
         self.assertEqual(self.read(torso_path), torso)
 
+    def test_dither_survives_build_and_rotates_with_pixels(self):
+        self.parts["torso"]["dither"] = [[1, 1]]
+        self.write("parts/torso.json", self.parts["torso"])
+        self.write("poses.json", {"tag": "motion", "poses": [
+            {"frame": 1, "ms": 75}, {"frame": 2, "ms": 145, "rot": {"torso": 90}},
+        ]})
+        self.run_tool("rig_ops", "rigbuild", "build", rig=".", plan="poses.json")
+        for variant in ("base", "p090_0"):
+            tile = self.read(f"build/parts/torso.{variant}.json")
+            self.assertEqual(len(tile["dither"]), 1)
+            x, y = tile["dither"][0]
+            self.assertEqual(tile["rows"][y][x], "b")
+
     def test_hidden_draw_only_writes_painted_cells_under_another_part(self):
         drawn = self.run_tool("split", "draw-hidden", "drawn", base="base.png", rig=".", parts=["torso"])
         self.assertEqual(len(drawn["draw"]), 1)

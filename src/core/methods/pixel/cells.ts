@@ -4,6 +4,7 @@ import { asArray, asInt, asRecord, asString } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { Cel, FxLayer, PixelDocument, PixelLayer } from './document'
+import { editedDither } from './ditherMarks'
 import type { CellEdit } from './tools/grid'
 
 /** `before` is the colour the cell must have now (`null` = transparent). If any differs, nothing changes. */
@@ -18,6 +19,7 @@ export interface CellsChange {
   layerId: string
   frameId: string
   cells: CellEdit[]
+  dither?: true
   celBefore?: Cel | null
   celAfter?: Cel | null
 }
@@ -31,6 +33,7 @@ export function parseCellsChange(value: unknown): CellsChange {
   })
   if (cells.length === 0) throw new Error('칸 바꾸기: 칸이 없습니다')
   const change: CellsChange = { type: 'cells', layerId: asString(raw.layerId, 'layerId'), frameId: asString(raw.frameId, 'frameId'), cells }
+  if (raw.dither === true) change.dither = true
   if (raw.celBefore !== undefined) change.celBefore = raw.celBefore as Cel | null
   if (raw.celAfter !== undefined) change.celAfter = raw.celAfter as Cel | null
   return change
@@ -83,6 +86,9 @@ export async function applyCellsChange(
   for (const c of change.cells) setPixel(image, c.x - cel.x, c.y - cel.y, c.after)
   const ref: BlobRef = await ctx.blobs.put(encodePng(image), 'png')
   const next: Cel = { image: ref, x: cel.x, y: cel.y, z: cel.z }
+  const local = change.cells.map((c) => ({ ...c, x: c.x - cel.x, y: c.y - cel.y }))
+  const dither = editedDither(current?.dither, local, change.dither, (current?.x ?? cel.x) - cel.x, (current?.y ?? cel.y) - cel.y)
+  if (dither) next.dither = dither
   return {
     doc: withCel(doc, layerIndex, layer, change.frameId, next),
     recorded: { ...change, celBefore: current, celAfter: next } as CellsChange

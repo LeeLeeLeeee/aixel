@@ -24,6 +24,7 @@ import {
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { DitherDialog } from './DitherDialog'
 import { OutlineDialog } from './OutlineDialog'
 import { RigPanel } from './RigPanel'
 import { RigHandles } from './RigHandles'
@@ -121,6 +122,7 @@ export function Editor({
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [tool, setTool] = useState<Tool>('pencil')
+  const [dither, setDither] = useState<{ grid: Grid; rect: Rect; editable?: (x: number, y: number) => boolean; apply: (edits: CellEdit[]) => boolean } | null>(null)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -288,14 +290,14 @@ export function Editor({
   }, [act, frameId, issueCell, view])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string): void => {
+  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string, dither?: true): void => {
     if (!view || cells.length === 0) return
     const cut = frameId ?? view.frameId
     if (cut === view.frameId) {
       const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
       setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
     }
-    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason })
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason, dither })
   }
 
   const drawable = (): EditorLayer | null => {
@@ -319,7 +321,7 @@ export function Editor({
     if (!view || !part) return setNote({ text: '고칠 부위를 먼저 고르세요', refused: true })
     const placed = part.placed
     if (!placed) return setNote({ text: `이 컷에 ${part.name}가 없습니다`, refused: true })
-    const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint)
+    const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint, { dither: part.dither })
     if (edits.length === 0) return
     act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
   }
@@ -351,11 +353,11 @@ export function Editor({
    * M13a. What an area action changes: the chosen layer, or on the rig layer the chosen part's shape in this cut,
    * so only that part's cells change. Null (with the reason shown) when nothing may be changed.
    */
-  const region = (): { grid: Grid; apply: (edits: CellEdit[]) => boolean } | null => {
+  const region = (): { grid: Grid; apply: (edits: CellEdit[], dither?: true) => boolean } | null => {
     if (!view) return null
     if (active?.kind !== 'rig-part') {
       const layer = drawable()
-      return layer ? { grid: gridOf(view, layer), apply: (edits) => (applyCells(layer, edits), true) } : null
+      return layer ? { grid: gridOf(view, layer), apply: (edits, dither) => (applyCells(layer, edits, undefined, dither ? '섞기' : undefined, dither), true) } : null
     }
     const refuse = (text: string): null => {
       setNote({ text, refused: true })
@@ -373,16 +375,27 @@ export function Editor({
     const y1 = Math.min(view.height, placed.y + placed.height) - 1
     return {
       grid: { width: view.width, height: view.height, cells: part.cells },
-      apply: (edits) => {
+      apply: (edits, dither) => {
         const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
         if (off > 0) {
           setNote({ text: `${part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
           return false
         }
-        act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+        act({ type: 'rigPaint', shapeId: placed.shapeId, dither, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
         return true
       }
     }
+  }
+
+  const openDither = (): void => {
+    if (compare || !selection) return
+    if (active && !active.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
+    const r = region()
+    if (!r) return
+    const editable = rigActive && rig?.stage === 'parts'
+      ? (x: number, y: number) => rig.owners[y * r.grid.width + x] !== part?.id
+      : undefined
+    setDither({ grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
@@ -509,7 +522,7 @@ export function Editor({
       if (from.lockedWhy) return setNote({ text: from.lockedWhy, refused: true })
       if (tool === 'pencil' && !paint) return setNote({ text: '칠할 색을 팔레트에서 골라 주세요', refused: true })
       if (from.kind === 'rig-part') return paintPart(samples, paint)
-      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint), frameId)
+      return applyCells(from, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), frameId)
     }
     if (kind !== 'down') return
     const layer = drawable()
@@ -617,7 +630,7 @@ export function Editor({
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (outlineOpen || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (outlineOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const mod = e.metaKey || e.ctrlKey
@@ -642,7 +655,7 @@ export function Editor({
         return e.shiftKey ? redo() : undo()
       }
       if (mod && key === 'c') return void copy()
-      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f')
+      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f' || key === 'd')
       const changesCells = (mod && (key === 'v' || key === 'x')) || key in ARROWS || key === 'delete' || key === 'backspace' || shiftArea
       if (compare && changesCells) {
         // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
@@ -661,6 +674,10 @@ export function Editor({
       if (shiftArea && key === 'h') return flipArea('x')
       if (shiftArea && key === 'v') return flipArea('y')
       if (shiftArea && key === 'f') return fillArea()
+      if (shiftArea && key === 'd' && !e.altKey) {
+        e.preventDefault()
+        return openDither()
+      }
       const arrow = ARROWS[key]
       if (arrow) {
         e.preventDefault()
@@ -749,7 +766,8 @@ export function Editor({
     { id: 'clearOutside', label: '밖 지우기', keys: '⇧Delete', why: null, run: clearOutsideArea },
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
-    { id: 'fill', label: '색 채우기', keys: '⇧F', why: paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea }
+    { id: 'fill', label: '색 채우기', keys: '⇧F', why: paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
+    { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
   const toggles: { label: string; on: boolean; w: number; set: () => void; disabledWhy?: string }[] = [
     { label: '좌우 뒤집어 보기', on: flip, w: 128, set: () => setFlip(!flip) },
@@ -759,6 +777,13 @@ export function Editor({
 
   return (
     <div className="app ed-app">
+      {dither ? (
+        <DitherDialog grid={dither.grid} rect={dither.rect} palette={view.palette} editable={dither.editable} onClose={() => setDither(null)}
+          onApply={(edits) => {
+            setDither(null)
+            if (dither.apply(edits)) setNote({ text: `${edits.filter((c) => c.before !== c.after).length}칸을 섞었습니다`, refused: false })
+          }} />
+      ) : null}
       {outlineOpen && active && !outlineBlocker ? (
         <OutlineDialog
           grid={rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)}

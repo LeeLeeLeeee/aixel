@@ -142,7 +142,7 @@ def ends_read(plan, f):
     return out
 
 
-def defects(a, line, plan_on=None):
+def defects(a, line, plan_on=None, dither=None):
     """Where the outline is not clean: {name: [(y, x), ...]} (stray: count only). With the plan's silhouette, a hole
     shut inside the body counts only where the plan has a part (a hole punched into a part); a gap the plan itself
     leaves between parts goes to 'gaps' for the verifier to judge."""
@@ -169,7 +169,7 @@ def defects(a, line, plan_on=None):
                    'stairs': [(int(y), int(x)) for y, x in zip(ys, xs) if cleanup.stair_double(a, y, x, line)],
                    'thick': [(int(y), int(x)) for y, x, _ in cleanup.inner_doubles(a, line)],
                    'open': [tuple(v) for v in pixel.outline_gaps(a, line)]}
-    return {**outline, 'stray': int(quality.stray_cells(a, line).sum()),
+    return {**outline, 'stray': int(quality.stray_cells(a, line, dither).sum()),
             'holes': [tuple(int(v) for v in t) for t in np.argwhere(hole)],
             'gaps': [tuple(int(v) for v in t) for t in np.argwhere(gaps)],
             'spurs': [tuple(int(v) for v in t) for t in np.argwhere(on & (n4 <= 1))]}
@@ -255,6 +255,10 @@ class Plan:
         self.frames = [self.pose(p) for p in data['poses']]
         self.names = self.frames[0]['names']
         self.setup = self.pose({})   # the registered pose: what each limb shows before anything moves
+        if any("dither" in part for part in self.parts.values()):
+            mask = np.zeros(setup.shape[:2], dtype=bool)
+            rig2d.compose(self.rig, self.parts, rig2d.SETUP, dither=mask)
+            self.setup["dither"] = mask
 
     def pose(self, p):
         key = {k: p[k] for k in ('rot', 'world', 'move', 'ik', 'attach', 'order') if k in p}
@@ -691,7 +695,7 @@ def built_reference(plan, pristine, actual=None, placed_cuts=()):
             layers[name] = pristine.compose([part])['idx'] >= 0
             angles[name] = pristine.shape(tile['key'])['raw']['angle']
         row = {**frame, 'img': img, 'owner': owner, 'layers': layers,
-               'angles': angles, 'top': rows_of(img[..., 3] > 0)[0]}
+               'angles': angles, 'top': rows_of(img[..., 3] > 0)[0], 'dither': pristine.dither(comp)}
         if placed is not None and saved['label'] in placed_cuts:
             by_part = {p['part']: p for p in placed}
             offsets = {}
@@ -710,10 +714,13 @@ def built_reference(plan, pristine, actual=None, placed_cuts=()):
     return reference
 
 
-def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None):
+def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None, dither=None):
     P = PROFILES[profile]
     fails, warns, record = [], [], []
-    base = {k: size(v) for k, v in defects(original, line).items()}
+    source_dither = plan.setup.get("dither")
+    if source_dither is not None:
+        source_dither = source_dither & (original == plan.setup["img"]).all(-1)
+    base = {k: size(v) for k, v in defects(original, line, dither=source_dither).items()}
     prev = None
     allrows = [measure_frame(plan, f, a, line, landmarks=landmarks) for f, a in zip(plan.frames, frames)]
     n_fr = len(frames)
@@ -732,11 +739,11 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         shift = [int(round(float(np.median([rows[n][d] for n in anchors])))) for d in ('dx', 'dy')] if anchors else [0, 0]
         plan_on = pc.shifted(f['img'][..., 3] > 0, shift[0], shift[1], False)
         outside = int((on & ~grow1(plan_on)).sum())
-        found = defects(a, line, plan_on)
+        found = defects(a, line, plan_on, dither[k - 1] if dither is not None else None)
         rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': f['top'], 'shift': shift,
                'anchors': anchors, 'outside': outside,
                'defects': {k: size(v) for k, v in found.items()},
-               'planDefects': {k: size(v) for k, v in defects(f['img'], line, f['img'][..., 3] > 0).items()},
+               'planDefects': {k: size(v) for k, v in defects(f['img'], line, f['img'][..., 3] > 0, f.get('dither')).items()},
                'keep': {c: [count(a, c), min(count(f['img'], c), count(original, c))] for c in keep},
                'innerLine': inner_line(a, line), 'refInnerLine': inner_line(f['img'], line),
                'offPalette': sorted(hexes(a) - palette)}

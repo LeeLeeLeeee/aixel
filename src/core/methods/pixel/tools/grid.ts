@@ -62,13 +62,13 @@ export function rectFromCorners(grid: Grid, a: Point, b: Point): Rect | null {
  * Turns wanted colours into edits with the current colour as `before`. Cells outside the grid and cells that
  * already have the wanted colour are left out; a later entry for the same cell wins.
  */
-export function editsFor(grid: Grid, wanted: Iterable<{ x: number; y: number; color: string | null }>): CellEdit[] {
+export function editsFor(grid: Grid, wanted: Iterable<{ x: number; y: number; color: string | null }>, keep?: ReadonlySet<number>): CellEdit[] {
   const byCell = new Map<number, CellEdit>()
   for (const w of wanted) {
     if (!inBounds(grid, w.x, w.y)) continue
     byCell.set(w.y * grid.width + w.x, { x: w.x, y: w.y, before: cellAt(grid, w.x, w.y), after: w.color })
   }
-  return [...byCell.values()].filter((e) => e.before !== e.after)
+  return [...byCell].flatMap(([i, edit]) => edit.before !== edit.after || keep?.has(i) ? [edit] : [])
 }
 
 /** A copy of `grid` with `edits` applied (for previews; the saved document is changed by the core only). */

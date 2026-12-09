@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
+import { checkPixelDocument } from '../../src/core/methods/pixel/checks'
+import { strokeEdits } from '../../src/core/methods/pixel/tools/line'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, blankImage, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -29,6 +31,36 @@ async function aiPaint(ai: StageStore<PixelDocument>, x: number, y: number, befo
 }
 
 describe('editor session', () => {
+  it('stores dither with a cut, undoes it in one step and clears it with a same-colour stroke', async () => {
+    const { session, ai } = await setup()
+    const point = { x: 5, y: 0 }
+    const edit = { type: 'cells', layerId: 'body', dither: true, cells: [
+      { ...point, before: null, after: GREEN },
+      { x: 1, y: 1, before: DARK, after: DARK }
+    ] } as const
+    const original = documentHash((await ai.readDraft()).document)
+    await session.act({ ...edit, cells: [...edit.cells] })
+    const check = async () => (await checkPixelDocument((await ai.readDraft()).document, ai.asset))
+      .some(({ x, y, check }) => x === point.x && y === point.y && check === 'stray')
+    expect(await check()).toBe(false)
+    expect((await session.view()).history[0].amount).toBe('1칸')
+    await session.undo()
+    expect(documentHash((await ai.readDraft()).document)).toBe(original)
+    await session.redo()
+    const view = await session.view()
+    expect(view.layers[0].dither).toEqual([5, 7])
+    const cells = strokeEdits({ width: view.width, height: view.height, cells: view.layers[0].cells }, [point], GREEN, { dither: view.layers[0].dither })
+    expect(cells).toEqual([{ ...point, before: GREEN, after: GREEN }])
+    await session.act({ type: 'cells', layerId: 'body', cells })
+    expect((await session.view()).layers[0].dither).toEqual([7])
+    expect(await cellsAt(session, point.x, point.y)).toBe(GREEN)
+    expect(await check()).toBe(true)
+    await session.undo()
+    expect((await session.view()).layers[0].dither).toEqual([5, 7])
+    await session.act({ type: 'setLayerVisible', layerId: 'body', visible: false })
+    await expect(session.act({ ...edit, cells: [...edit.cells] })).rejects.toThrow('보이는 레이어')
+  })
+
   it('applies a person’s edit after an AI edit elsewhere, and refuses one on the same cell', async () => {
     const { session, ai } = await setup()
     const seen = await session.view()

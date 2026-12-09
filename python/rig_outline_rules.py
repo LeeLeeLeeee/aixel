@@ -80,13 +80,15 @@ class Rig:
             path = self.data / 'parts' / f'{part_name(key)}.json'
             raw = read_json(path)
             if self.pristine:
+                raw.pop("dither", None)
                 raw.update(raw['sourceShape'])
             rows = raw['rows']
             width = max(map(len, rows))
             if not width or any(symbol not in self.symbols and symbol != '.' for row in rows for symbol in row):
                 raise ValueError(f"부위 칸에 팔레트 밖의 기호가 있습니다: {path.name}")
             self.shapes[key] = {'raw': raw, 'path': path, 'grid': np.array([list(r.ljust(width, '.')) for r in rows]),
-                                'part': raw['part'], 'variant': raw['variant'], 'ref': raw['ref']}
+                                'part': raw['part'], 'variant': raw['variant'], 'ref': raw['ref'],
+                                'dither': {tuple(p) for p in raw.get('dither', ())}}
         return self.shapes[key]
 
     def save(self, key):
@@ -121,6 +123,18 @@ class Rig:
             idx[Y[ok], X[ok]] = len(placed)
             placed.append({'key': key, 'part': q['part'], 'pos': (x0, y0), 'rank': len(placed)})
         return {'sym': sym, 'idx': idx, 'placed': placed}
+
+    def dither(self, comp, image=None):
+        idx, sym = comp["idx"], comp["sym"]
+        h, w = idx.shape
+        mask = np.zeros((h, w), dtype=bool)
+        for part in comp["placed"]:
+            left, top = part["pos"]
+            for x, y in self.shape(part["key"])["dither"]:
+                xx, yy = x + left, y + top
+                if 0 <= xx < w and 0 <= yy < h and idx[yy, xx] == part["rank"]:
+                    mask[yy, xx] = image is None or tuple(image[yy, xx]) == (*self.rgb[sym[yy, xx]], 255)
+        return mask
 
     def render(self, comp):
         sym = comp['sym']
@@ -432,7 +446,10 @@ def tidy(data, outline='darkest', locked=frozenset()):
         for cell, fixes in wants.items():
             if cell[0] in locked or cell in protected or len(fixes) != shown[cell] or len(set(fixes)) != 1:
                 continue
-            grid = rig.shape(cell[0])['grid']
+            shape = rig.shape(cell[0])
+            if (cell[2], cell[1]) in shape['dither']:
+                continue
+            grid = shape['grid']
             new = '.' if fixes[0] == 'clear' else inside_colour(grid, cell[1], cell[2], rig.line)
             if new is not None:
                 edits[cell] = new

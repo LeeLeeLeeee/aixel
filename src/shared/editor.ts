@@ -20,6 +20,7 @@ export interface EditorLayer {
   lockedWhy: string | null
   /** Canvas-sized `#rrggbb` or null cells, row-major, for the frame shown. */
   cells: (string | null)[]
+  dither?: number[]
 }
 
 export interface EditorHistoryRow {
@@ -124,6 +125,7 @@ export interface EditorRigPart {
   placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
   cells: (string | null)[]
+  dither?: number[]
   shapes: EditorRigShape[]
   /** `61칸 · 규칙으로 채움`, or null when not a setup shape with hidden cells. */
   hiddenText: string | null
@@ -174,7 +176,7 @@ export interface EditorTurnImage {
 export type EditorTurnResult = { ok: true; images: EditorTurnImage[] } | { ok: false; error: string }
 
 export type EditorAction =
-  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string }
+  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string; dither?: true }
   | { type: 'selectFrame'; frameId: string }
   | { type: 'addFrame'; after: string }
   | { type: 'duplicateFrame'; frameId: string }
@@ -195,7 +197,7 @@ export type EditorAction =
   | { type: 'rigOrder'; partId: string; before: number; after: number }
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
   | { type: 'rigResetOrder'; frameId: string }
-  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; outline?: true }
+  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; outline?: true; dither?: true }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }

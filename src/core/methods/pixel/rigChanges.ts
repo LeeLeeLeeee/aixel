@@ -11,6 +11,7 @@ import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import type { RigMotionPlan, RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
+import { editedDither } from './ditherMarks'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
@@ -432,7 +433,7 @@ export async function paintShape(
   layerId: string,
   shapeId: string,
   cells: ShapeCell[],
-  opts: { mode: 'setup' | 'motion'; setupFrameId?: string; growOutline?: boolean }
+  opts: { mode: 'setup' | 'motion'; setupFrameId?: string; growOutline?: boolean; dither?: true }
 ): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, layerId)
   const shape = shapeOf(layer, shapeId)
@@ -451,7 +452,7 @@ export async function paintShape(
   if (opts.mode === 'setup') {
     const frameId = opts.setupFrameId ?? doc.frames[0].id
     const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId)
-    const visible = cells.filter((c) => !hidden.has(`${c.x},${c.y}`))
+    const visible = cells.filter((c) => c.before !== c.after && !hidden.has(`${c.x},${c.y}`))
     if (visible.length > 0) throw new Error(`이 칸은 보이는 칸이라 06에서 바꿀 수 없습니다(합친 그림이 달라짐): ${visible.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
   }
   const grown = border ? grow(image, Math.min(...cells.map((c) => c.x)), Math.min(...cells.map((c) => c.y)), Math.max(...cells.map((c) => c.x)), Math.max(...cells.map((c) => c.y))) : { image, dx: 0, dy: 0 }
@@ -460,6 +461,9 @@ export async function paintShape(
   for (const c of shifted) setPixel(grown.image, c.x, c.y, c.after)
   const ref = await ctx.blobs.put(encodePng(grown.image), 'png')
   const nextShape: RigShape = { ...shape, image: ref }
+  const dither = editedDither(shape.dither, shifted, opts.dither, dx, dy)
+  if (dither) nextShape.dither = dither
+  else delete nextShape.dither
   let frames = layer.frames
   if (dx || dy) {
     nextShape.pivot = shiftPoint(shape.pivot, dx, dy)
@@ -520,7 +524,7 @@ export async function moveCells(
     images.set(partId, image)
     return image
   }
-  const moved: { x: number; y: number; color: string }[] = []
+  const moved: { x: number; y: number; color: string; dither: boolean }[] = []
   for (const c of cells) {
     if (c.from === to) throw new Error(`칸 (${c.x}, ${c.y})는 이미 ${to}의 칸입니다`)
     const p = placed(c.from)
@@ -530,7 +534,8 @@ export async function moveCells(
     const color = lx >= 0 && ly >= 0 && lx < image.width && ly < image.height ? pixelAt(image, lx, ly) : null
     if (color === null) throw new Error(`칸 (${c.x}, ${c.y})는 ${c.from}에 칠해져 있지 않습니다`)
     setPixel(image, lx, ly, null)
-    moved.push({ x: c.x, y: c.y, color })
+    const dither = shapeOf(layer, p.shapeId).dither?.some(({ x, y }) => x === lx && y === ly) ?? false
+    moved.push({ x: c.x, y: c.y, color, dither })
   }
   const target = placed(to)
   const grown = grow(await imageOf(to), Math.min(...moved.map((m) => m.x - target.x)), Math.min(...moved.map((m) => m.y - target.y)), Math.max(...moved.map((m) => m.x - target.x)), Math.max(...moved.map((m) => m.y - target.y)))
@@ -544,9 +549,29 @@ export async function moveCells(
     if (!owner) return s
     const ref = refs.get(owner)
     if (!ref) return s
-    if (owner !== to || (grown.dx === 0 && grown.dy === 0)) return { ...s, image: ref }
-    const anchors = s.anchors ? Object.fromEntries(Object.entries(s.anchors).map(([k, v]) => [k, { x: v.x + grown.dx, y: v.y + grown.dy }])) : undefined
-    return { ...s, image: ref, pivot: shiftPoint(s.pivot, grown.dx, grown.dy), ...(anchors ? { anchors } : {}) }
+    const next = { ...s, image: ref }
+    if (owner === to) {
+      const { dx, dy } = grown
+      const edits = moved.map((m) => ({
+        x: m.x - target.x + dx, y: m.y - target.y + dy, before: null, after: m.color, dither: m.dither
+      }))
+      const kept = editedDither(s.dither, edits, false, dx, dy)
+      const marks = edits.filter((m) => m.dither)
+      const dither = editedDither(kept, marks, marks.length > 0)
+      if (dither) next.dither = dither
+      else delete next.dither
+      if (dx || dy) {
+        next.pivot = shiftPoint(s.pivot, dx, dy)
+        if (s.anchors) next.anchors = Object.fromEntries(Object.entries(s.anchors).map(([k, v]) => [k, { x: v.x + dx, y: v.y + dy }]))
+      }
+    } else if (s.dither) {
+      const p = placed(owner)
+      const cleared = cells.filter((c) => c.from === owner).map((c) => ({ x: c.x - p.x, y: c.y - p.y, before: null, after: null }))
+      const dither = editedDither(s.dither, cleared, false)
+      if (dither) next.dither = dither
+      else delete next.dither
+    }
+    return next
   })
   const frames = { ...layer.frames }
   if (grown.dx !== 0 || grown.dy !== 0) {

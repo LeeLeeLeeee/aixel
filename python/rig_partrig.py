@@ -143,7 +143,10 @@ def setup(root, scratch):
             x, y = bones[slots[name]["bone"]]
             rx, ry = shape["ref"]
             if not (source / "parts" / f"{stem}.json").exists():
-                write_json(source / "parts" / f"{stem}.json", {"at": [x - rx, y - ry], "rows": shape["rows"]})
+                part = {"at": [x - rx, y - ry], "rows": shape["rows"]}
+                if shape.get("dither"):
+                    part["dither"] = shape["dither"]
+                write_json(source / "parts" / f"{stem}.json", part)
             pose["attach"][name] = stem
             if shape.get("turns"):
                 # M10e: a foreshortened shape is drawn in the rest direction and turns with its bone like a base
@@ -192,6 +195,8 @@ def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
                 or cuts is not None and (name, variant) not in used):
             continue
         layer_shapes[name][variant] = {key: shape[key] for key in ("part", "variant", "ref", "anchors", "rows")}
+        if shape.get("dither"):
+            layer_shapes[name][variant]["dither"] = shape["dither"]
         layer_shapes[name][variant]["angle"] = shape["angle"] if variant != "base" else None
         write_json(out / "parts" / path.name, {**layer_shapes[name][variant], "tile_size": size(shape)})
     slots = {s["name"]: s for s in rig["slots"]}
@@ -324,6 +329,7 @@ def inspect(root, out, scratch, args):
     for (part, variant), shape in shapes.items():
         path = built / "parts" / f"{part}.{variant}.json"
         saved = read_json(path) if path.exists() else {"baseVariant": bases[part]}
+        saved.pop("dither", None)
         write_json(path, {**saved, **shape, "angle": saved.get("angle", shape.get("angle") or 0)})
     for frame, parts in zip(motion["frames"], placements):
         frame["parts"] = parts

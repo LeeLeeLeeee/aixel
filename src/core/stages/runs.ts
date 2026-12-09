@@ -551,7 +551,9 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const runDir = resolve(dir)
   await mkdir(runDir, { recursive: true })
   const fromDesign = ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
-  const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument))
+  const dither = new Set<number>()
+  const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument, dither))
+  const ditherCells = [...dither].map((i) => ({ x: i % baseDocument.width, y: Math.floor(i / baseDocument.width) }))
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
@@ -568,6 +570,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette, outline: outlineRule(ctx.asset.meta),
+    dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
@@ -629,6 +632,13 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await assertStageInputs(prepared)
   const document = pixelDocument(image.width, image.height, report.palette, await ctx.asset.blobs.put(bytes, 'png'))
+  const layer = document.layers[0]
+  if (ditherCells.length && layer.kind === 'pixel') {
+    const original = decodePng(source)
+    const marks = ditherCells.filter(({ x, y }) => x < image.width && y < image.height &&
+      pixelAt(original, x, y) === pixelAt(image, x, y))
+    if (marks.length) layer.cels.f1.dither = marks
+  }
   if (tile?.settings.kind === 'material') {
     if (fromDesign && await exists(swatchPath)) {
       document.layers.push(reference('swatch', 'swatch', await ctx.asset.blobs.put(await readFile(swatchPath), 'png'), false))

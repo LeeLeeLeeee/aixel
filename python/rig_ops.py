@@ -96,8 +96,12 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
                 plan, outline_rules.Rig(built, pristine=not data.get("reconstructed")),
                 outline_rules.Rig(built) if trusted else None, set(trusted))
         line = pixel.darkest(sorted(palette)) if request.get("outline", "darkest") == "darkest" else None
+        masks = None
+        if built:
+            actual = outline_rules.Rig(built)
+            masks = [actual.dither(actual.compose(parts), image) for parts, image in zip(actual.frames(), drawn)]
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
-            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None,
+            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None, dither=masks,
         )
         for issue in failures_drawn:
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
@@ -190,9 +194,10 @@ def variant_tile(rig, parts, attachment, pivot, angle, children, cache, line=Non
     if side * side > 4_194_304:
         raise ValueError(f"부위의 회전 영역이 너무 큽니다: {attachment}")
     plane = np.zeros((side, side, 4), np.uint8)
-    rig2d.draw(plane, attachment, part, pivot, [radius, radius], angle, cache=cache)
+    dither = np.zeros((side, side), dtype=bool) if "dither" in part else None
+    rig2d.draw(plane, attachment, part, pivot, [radius, radius], angle, cache=cache, dither=dither)
     if line is not None and angle:
-        preserve_turn_fill(plane, part, pivot, [radius, radius], angle, line)
+        preserve_turn_fill(plane, part, pivot, [radius, radius], angle, line, dither)
     ys, xs = np.nonzero(plane[..., 3])
     if len(xs):
         left, top = int(xs.min()), int(ys.min())
@@ -205,10 +210,13 @@ def variant_tile(rig, parts, attachment, pivot, angle, children, cache, line=Non
                for name, child in children.items()}
     colors = {rig2d.rgb(color): symbol for symbol, color in rig["symbols"].items() if color is not None}
     rows = ["".join(colors[tuple(cell[:3])] if cell[3] else "." for cell in row) for row in crop]
-    return {"rows": rows, "ref": ref, "anchors": anchors}
+    tile = {"rows": rows, "ref": ref, "anchors": anchors}
+    if dither is not None and dither.any():
+        tile["dither"] = [[int(x) - left, int(y) - top] for y, x in np.argwhere(dither)]
+    return tile
 
 
-def preserve_turn_fill(turned, part, pivot, centre, angle, line):
+def preserve_turn_fill(turned, part, pivot, centre, angle, line, dither=None):
     """Keep source fill whose centre landed on an inner outline cell when the turn was sampled."""
     source = part["img"]
     mask = source[..., 3] > 0
@@ -230,6 +238,8 @@ def preserve_turn_fill(turned, part, pivot, centre, angle, line):
     for _, y, x, yy, xx in sorted(candidates):
         if outlined[yy, xx]:
             turned[yy, xx] = source[y, x]
+            if dither is not None:
+                dither[yy, xx] = part["dither"][y, x]
             outlined[yy, xx] = False
             still_fill += 1
             if still_fill >= required:
@@ -323,12 +333,18 @@ def build_shapes(rig, parts, layers, angles, previous, out, known=None, *, line=
             if existing is not None:
                 shape.update({field: existing[field] for field in ("variant", "rows", "ref", "anchors")})
                 shape["inputVariant"] = existing["variant"]
+                shape.pop("dither", None)
+                if existing.get("dither"):
+                    shape["dither"] = existing["dither"]
             old_file = previous / file if previous is not None else None
             old = read_json(old_file) if old_file is not None and old_file.is_file() else None
             if existing is not None:
                 kept.append(f"{name}.{existing['variant']}")
             elif old is not None and old.get("sourceSha256") == digest:
                 shape.update({field: old[field] for field in ("rows", "ref", "anchors")})
+                shape.pop("dither", None)
+                if old.get("dither"):
+                    shape["dither"] = old["dither"]
                 kept.append(key)
             else:
                 made.append(key)

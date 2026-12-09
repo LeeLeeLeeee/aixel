@@ -94,6 +94,7 @@ export interface RigFolderJson {
 export interface RigFolderPart {
   at: Xy
   rows: string[]
+  dither?: Xy[]
 }
 
 /** 05 `fit.json`: the fitted cells by name. The core applies it to the skeleton (`RigSkeleton`). */
@@ -156,6 +157,7 @@ export interface PartrigVariantJson {
   ref?: Xy
   anchors?: Record<string, Xy>
   rows?: string[]
+  dither?: Xy[]
   from?: string
   remap?: { from: string; to: string }[]
   /** Degrees this variant was turned from the base (null for base and hand-made variants). The core keeps it as

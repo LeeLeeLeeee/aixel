@@ -1438,3 +1438,15 @@
 .ed-outline label { display: grid; grid-template-columns: 68px 1fr; align-items: center; margin-block: 8px; }
 .ed-outline select { min-width: 0; }
 .ed-outline-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.ed-dither-swatches {
+  display: flex;
+  gap: 4px;
+  justify-content: end;
+}
+
+.ed-dither-swatches > span {
+  width: 24px;
+  height: 16px;
+  border: 1px solid currentColor;
+}

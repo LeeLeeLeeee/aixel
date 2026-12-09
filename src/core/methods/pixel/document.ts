@@ -31,6 +31,8 @@ export interface Point {
 /** One frame's picture in a `pixel` or `fx` layer. `z` orders cels inside a frame (front/back). */
 export interface Cel {
   image: BlobRef
+  /** Intentional pattern cells, relative to the image. */
+  dither?: Point[]
   x: number
   y: number
   z: number
@@ -103,6 +105,7 @@ export interface HiddenFill {
 
 /** One picture of a part (partrig variant, 부위 모양). The setup shape and each turned shape are shapes. */
 export interface RigShape {
+  dither?: Point[]
   id: string
   partId: string
   name: string
@@ -540,6 +543,7 @@ function parseRigPart(value: unknown, at: string): RigPart {
 
 function parseRigShape(raw: Record<string, unknown>, partId: string, at: string): RigShape {
   const shape: RigShape = { id: asString(raw.id, `${at}.id`), partId, name: asString(raw.name, `${at}.name`), image: blob(raw.image, `${at}.image`) }
+  if (raw.dither !== undefined) shape.dither = parseDither(raw.dither, `${at}.dither`)
   if (raw.pivot !== undefined) shape.pivot = point(raw.pivot, `${at}.pivot`)
   if (raw.anchors !== undefined) shape.anchors = pointRecord(raw.anchors, `${at}.anchors`)
   if (raw.angle !== undefined) shape.angle = raw.angle === null ? null : asNumber(raw.angle, `${at}.angle`)
@@ -655,8 +659,13 @@ function parseCels(value: unknown, what: string, frameIds: Set<string>): Record<
     if (!frameIds.has(frameId)) throw new Error(`${what}: 없는 프레임 ${frameId}`)
     const cel = asRecord(c, `${what}.${frameId}`)
     cels[frameId] = { image: blob(cel.image, `${what}.${frameId}.image`), x: asInt(cel.x, `${what}.${frameId}.x`), y: asInt(cel.y, `${what}.${frameId}.y`), z: asInt(cel.z, `${what}.${frameId}.z`) }
+    if (cel.dither !== undefined) cels[frameId].dither = parseDither(cel.dither, `${what}.${frameId}.dither`)
   }
   return cels
+}
+
+function parseDither(value: unknown, what: string): Point[] {
+  return asArray(value, what).map((cell, i) => point(cell, `${what}[${i}]`, (v, field) => asInt(v, field, 0)))
 }
 
 function blob(value: unknown, what: string): BlobRef {

@@ -103,10 +103,10 @@ export async function writeDirectionGuides(dir: string, fit: MannequinFit, base:
 }
 
 /** The picture of one drawn direction in a 07 document. */
-export async function drawnPicture(asset: AssetHandle, doc: PixelDocument, direction: Direction): Promise<Rgba> {
+export async function drawnPicture(asset: AssetHandle, doc: PixelDocument, direction: Direction, dither?: Set<number>): Promise<Rgba> {
   const frameId = doc.directions?.drawn[direction]
   if (!frameId || !doc.frames.some(({ id }) => id === frameId)) throw new Error(`07 방향 판에 ${direction} 방향 그림이 없습니다`)
-  return renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS)
+  return renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS, false, dither)
 }
 
 /**
@@ -131,8 +131,9 @@ export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[
   const model = mannequinLayer((await readPinned(asset, modelRef)).document)
   if (!model) throw new Error('모형 판에 모형이 없습니다')
   if (!directions.directions) throw new Error('07 방향 판에 방향 목록이 없습니다')
-  const picture = await drawnPicture(asset, directions, direction)
-  return { picture, palette: directions.palette, fit: fitFacing(model.layer.mannequin, directions.directions.base, direction) }
+  const dither = new Set<number>()
+  const picture = await drawnPicture(asset, directions, direction, dither)
+  return { picture, dither, palette: directions.palette, fit: fitFacing(model.layer.mannequin, directions.directions.base, direction) }
 }
 
 /**
@@ -149,7 +150,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const check = prepared.task.kind === 'check'
-  const { picture, palette, fit } = await directionPartsInputs(asset, prepared.inputs, direction)
+  const { picture, palette, fit, dither } = await directionPartsInputs(asset, prepared.inputs, direction)
   const method = { blobs: asset.blobs }
   const pictureBlob = await asset.blobs.put(encodePng(picture), 'png')
   const setup = pixelDocument(picture.width, picture.height, palette, pictureBlob)
@@ -184,7 +185,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   }
   let document = baseDocument
   if (!check) {
-    const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id })
+    const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
     document = { ...setup, layers: [reference('base-reference', `07 ${direction} 그림`, pictureBlob, false), { ...result.layer, moves: result.moves }] }
   } else {
     await graphLock(asset, async () => {
