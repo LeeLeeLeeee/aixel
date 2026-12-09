@@ -18,6 +18,7 @@ import { Single, Slider } from './Picture'
 import { motionConfirmedText } from './words'
 import './stage.css'
 import './motion.css'
+import { FinishToggle, useFinishedPictures } from '../common/finish'
 
 const NEW_REQUEST: MotionRequest = { name: '', description: '', frameCount: 4, loop: true }
 /** The rig pose fields start as empty objects, so their shape is written beside the box (RigPose in shared/rig.ts). */
@@ -541,7 +542,7 @@ function MotionDetail({
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
-              {view.outlineRequired !== undefined && <p className="hint">외곽선 {view.outlineRequired ? '필수' : '선택'}</p>}
+              {view.outlineRequired !== undefined && <p className="hint">외곽선 {view.finish?.settings.outline ? '마무리' : view.outlineRequired ? '필수' : '선택'}</p>}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
@@ -690,6 +691,8 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
   const duration = frame?.durationMs
   const count = view.frames.length
   const loop = view.request.loop
+  // M14b: cuts show 「마무리 후」 unless 「마무리 전」 is chosen; the checks and the cut cleanup count stay on the drawn cuts.
+  const finishedCuts = useFinishedPictures(view.frames.map(({ preview }) => preview), view.finish)
   useEffect(() => {
     if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
     setPlaying(false)
@@ -711,7 +714,7 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
       </label> : null}
       <div className="motion-pictures">
         <Single src={view.reference} label={`기준 그림 v${view.sourceVersion}`} backdrop="dark" marks={[]} paint={null} />
-        {frame ? <Single src={frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
+        {frame ? <Single src={finishedCuts[selected] ?? frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
       </div>
       {frame ? (
         <>
@@ -721,6 +724,7 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
               setPlaying(!playing)
             }}>{playing ? '정지' : '재생'}</button>
             <span className="hint">{selected + 1} / {count}컷</span>
+            {view.finish ? <FinishToggle /> : null}
           </div>
           {view.model?.cutNotes.some((notes) => notes.length) ? (
             <ul className="motion-model-notes motion-cut-notes" aria-label={`컷 ${selected + 1} 알림`} tabIndex={0}>
@@ -730,7 +734,7 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
           <div className="motion-cuts">
             {view.frames.map((item, i) => (
               <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} data-todo={`plan:${i + 1}`} onClick={() => { setPlaying(false); setIndex(i) }}>
-                <img src={item.preview} alt="" draggable={false} />
+                <img src={finishedCuts[i] ?? item.preview} alt="" draggable={false} />
                 <span>{i + 1} · {item.durationMs}ms</span>
                 {view.model ? <span className="motion-cleanup-count">
                   {item.cleanedCells === undefined ? '정리 기록 없음' : `자동 정리 ${item.cleanedCells}칸`}

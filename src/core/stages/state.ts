@@ -7,7 +7,9 @@ import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../sha
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
-import { saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
+import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
+import { assetFinishView, finishPreviewFor } from './finishStep'
+import { parseFinishSettings } from '../../shared/finish'
 import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -318,7 +320,7 @@ export async function ensureTouch(ctx: StageContext): Promise<void> {
 const outlineStages = new Set([CLEAN, TOUCH, DIRECTIONS_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE])
 const outlineCheck = /(?:outline2px|outlineGaps|outlineMix|outlineClumps|\.outline)$/
 
-function artifactPath(stage: StageStore<PixelDocument>, hash: string, outline = stage.asset.meta.outline !== false): string {
+function artifactPath(stage: StageStore<PixelDocument>, hash: string, outline = outlineRule(stage.asset.meta) !== null): string {
   const mode = !outline && outlineStages.has(stage.stageId) ? '-no-outline' : ''
   return join(stage.dir, 'checks', `${hash}${mode}.json`)
 }
@@ -622,6 +624,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
       }
     })),
     draft: ready && hash ? { documentHash: hash, startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
+    finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     upstream, assetInputs, design: candidates && {
@@ -692,6 +695,20 @@ export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, 
   })
 }
 
+/** M14b: the asset's 「마무리」 (meta.json `finish`). Turning every step off removes the field, as on older assets. */
+export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId'>, settings: unknown): Promise<void> {
+  const parsed = parseFinishSettings(settings)
+  const first = await stageAsset(target)
+  await graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    await refuseHeld(asset.dir, 'edit')
+    if (!supportsOutline(asset.meta)) throw new Error('이 에셋은 마무리를 쓸 수 없습니다')
+    if (parsed.outline || parsed.shade || parsed.antialias) asset.meta.finish = parsed
+    else delete asset.meta.finish
+    await saveAssetMeta(asset)
+  })
+}
+
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
@@ -699,7 +716,7 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
-  return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
+  return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
     aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}) }, stages }
 }

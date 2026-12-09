@@ -1,3 +1,4 @@
+import type { FinishSettings } from './finish'
 import type { CharacterTodosView } from './characterTodos'
 /**
  * M2 약속: 단계 그래프, 판, 다시 요청, 시안, 검사 (plan 4-5, 6-3). Plain data only: the window, the main process
@@ -62,6 +63,8 @@ export interface StageGraph {
   method: string
   stages: StageDef[]
   outline?: boolean
+  /** M14b 「마무리」, on assets that can take an outline (the same ones as `outline`). */
+  finish?: AssetFinishView
   /**
    * M6a. The stage whose confirmed version is sent to the game and shown in the library list: a kind's last stage, a
    * character's bundle stage (06 부위 with a part rig, else 04 손질). Missing: the drawing method's `exportStage`.
@@ -338,7 +341,21 @@ export interface FrameSheet {
   columns: number
 }
 
+/** M14b: the asset's 「마무리」 setting (null: off) and, when the bundle in the game went out with another one, a line saying so. */
+export interface AssetFinishView {
+  settings: FinishSettings | null
+  sent: string | null
+}
+
+/** M14b: what a preview needs to show 「마무리 후」: the setting and the palette of the document shown. */
+export interface StageFinish {
+  settings: FinishSettings
+  palette: string[]
+}
+
 export interface StageView {
+  /** M14b: set on stages whose pictures go to the game while 「마무리」 is on. */
+  finish?: StageFinish | null
   scene?: { settingsHash: string }
   inputCopyWarnings?: string[]
   methodScript?: { inputs: { version: number; preview: string | null; panel: unknown }[] }
@@ -397,6 +414,8 @@ export interface AixelStagesApi {
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  /** M14b: the asset's 「마무리」 (every step off removes it). */
+  setAssetFinish(target: { root: string; assetId: string }, settings: FinishSettings): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -450,6 +469,7 @@ export const STAGE_IPC = {
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
   outline: 'stages:outline',
+  finish: 'stages:asset-finish',
   open: 'stages:open',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',

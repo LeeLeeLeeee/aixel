@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/finish'
 import type { MigrationHold } from '../shared/migration'
 import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
@@ -22,6 +23,8 @@ export interface AssetMeta {
   method: string
   /** Omitted on older assets, which keep their darkest-colour outline checks. */
   outline?: boolean
+  /** M14b 「마무리」: drawn over every picture sent to the game. Omitted (older assets): no finishing. */
+  finish?: FinishSettings
   name: string
   createdAt: string
   profile: { gameId: string; version: number } | null
@@ -73,8 +76,9 @@ export interface AssetMeta {
   migration?: MigrationHold
 }
 
-export function outlineRule(meta: Pick<AssetMeta, 'outline'>): 'darkest' | null {
-  return meta.outline === false ? null : 'darkest'
+/** The drawn pictures' outline check: off for 「외곽선 선택」, and when 「마무리」 draws the outline (M14b). */
+export function outlineRule(meta: Pick<AssetMeta, 'outline' | 'finish'>): 'darkest' | null {
+  return meta.outline === false || (finishOn(meta.finish) && meta.finish.outline !== false) ? null : 'darkest'
 }
 
 export function supportsOutline(meta: AssetMeta): boolean {
@@ -115,6 +119,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
     ...(raw.outline === undefined ? {} : { outline: asBool(raw.outline, 'meta.json outline') }),
+    ...(raw.finish === undefined ? {} : { finish: parseFinishSettings(raw.finish, 'meta.json finish') }),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),

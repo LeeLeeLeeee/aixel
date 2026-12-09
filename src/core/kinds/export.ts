@@ -8,6 +8,7 @@ import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
+import { finishImage } from '../methods/pixel/finishImage'
 import { StageStore, type VersionFile } from '../stage'
 import { join } from 'node:path'
 import { exportTileFiles } from './tileExport'
@@ -27,8 +28,10 @@ function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: K
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
 }
 
+/** One cut as it goes to the game: finished with the asset's 「마무리」 (M14b), the document left as drawn. */
 async function picture(asset: AssetHandle, doc: PixelDocument, frameId = doc.frames[0].id) {
-  return renderFrame(doc, { blobs: asset.blobs }, frameId, doc.finish?.kind === 'effect' ? PREVIEW_KINDS : BODY_KINDS, true)
+  const image = await renderFrame(doc, { blobs: asset.blobs }, frameId, doc.finish?.kind === 'effect' ? PREVIEW_KINDS : BODY_KINDS, true)
+  return finishImage(image, doc.palette, asset.meta.finish) as Rgba
 }
 
 function opaque(image: Rgba, point: CellPoint): boolean {

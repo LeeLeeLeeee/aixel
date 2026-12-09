@@ -15,7 +15,7 @@ import { probePixelGrid } from '../core/stages/runs'
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, addMannequin, addPartRig, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
-  openStage, pickCandidate, setFinish, setOutline, undoFinish, type PrepareStageOptions
+  openStage, pickCandidate, setAssetFinish, setFinish, setOutline, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
@@ -234,6 +234,14 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.outline, async (_event, target: AssetTarget, required: boolean) => {
     try {
       await setOutline(target, required)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.finish, async (_event, target: AssetTarget, settings: unknown) => {
+    try {
+      await setAssetFinish(target, settings)
       return { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }

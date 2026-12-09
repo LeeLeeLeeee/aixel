@@ -3,7 +3,7 @@ import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose } from './rig'
 import type { RunWorker } from './runs'
-import type { StageTarget } from './stages'
+import type { StageFinish, StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 
@@ -284,6 +284,8 @@ export interface PoseOverride extends PoseReview {
 
 export interface MotionView extends MotionSummary {
   outlineRequired?: boolean
+  /** M14b: set while 「마무리」 is on; the cut previews stay as drawn and the screen finishes them for 「마무리 후」. */
+  finish?: StageFinish | null
   request: MotionRequest
   plan: MotionPlan
   reference: string

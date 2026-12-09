@@ -4,6 +4,7 @@ import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, ty
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
+import { finishPreviewFor } from './finishStep'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
@@ -208,6 +209,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
+    finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
     canConfirm: readyToConfirm && blockingIssues.length === 0,
     pictureIssueCount,

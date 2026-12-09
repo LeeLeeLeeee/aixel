@@ -12,7 +12,9 @@ import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
 import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
-import { blankImage, encodePng, paste } from './png'
+import { blankImage, encodePng, paste, type Rgba } from './png'
+import { finishImage } from './methods/pixel/finishImage'
+import { finishOn, type FinishSettings } from '../shared/finish'
 import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
 import { StageStore, type VersionFile } from './stage'
@@ -84,6 +86,8 @@ export interface ExportJson extends KindExportFields {
   files: Record<string, string>
   profile: { gameId: string; version: number } | null
   rig: MethodExport['rig']
+  /** M14b: the 「마무리」 drawn over the pictures; absent when off. */
+  finish?: FinishSettings
   /** M6b: a tileset's upper and lower materials (tileKinds.ts `TilesetExportFields`), from the kind's `exportFields`. */
   materials?: TilesetExportFields['materials']
 }
@@ -159,7 +163,7 @@ async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDo
   if (!baseFile) throw new Error('내보낼 기준 그림을 찾을 수 없습니다')
   const picture = await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
   if (!picture.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('06 부위를 합친 기준 그림이 비어 있습니다')
-  baseFile.bytes = encodePng(picture)
+  baseFile.bytes = encodePng(finished(asset, doc, picture))
   out.rig = {
     body: layer.skeleton?.body ?? asset.meta.partRig ?? null,
     weaponPart: layer.parts.some(({ id, name, role }) => role !== 'fx' &&
@@ -176,10 +180,15 @@ async function writeDirections(asset: AssetHandle, out: MethodExport, doc: Pixel
   for (const [name, frameId] of Object.entries(drawn)) {
     const path = `${BASE_PICTURE}-${name}.png`
     const previous = out.files.findIndex((file) => file.path === path)
-    const file = { path, bytes: encodePng(await renderFrame(doc, ctx, frameId, BODY_KINDS)) }
+    const file = { path, bytes: encodePng(finished(asset, doc, await renderFrame(doc, ctx, frameId, BODY_KINDS))) }
     if (previous < 0) out.files.push(file)
     else out.files[previous] = file
   }
+}
+
+/** M14b: a picture (or a sheet of `frame`-sized cuts) as it goes to the game, finished with the asset's setting. */
+function finished(asset: AssetHandle, doc: PixelDocument, image: Rgba, frame?: { width: number; height: number }): Rgba {
+  return finishImage(image, doc.palette, asset.meta.finish, frame) as Rgba
 }
 
 export interface ExportWritten {
@@ -253,7 +262,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       for (const [i, frame] of document.frames.entries()) {
         paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
       }
-      out.files.push({ path: `${name}.png`, bytes: encodePng(sheet) })
+      out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
       layout[name] = {
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
@@ -301,6 +310,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       motions,
       files: hashes,
       profile: asset.meta.profile,
+      // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).
+      ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),
       ...kindOut?.exportFields,
       // Old migrations can still carry game-owned rig metadata without local rig files.
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig

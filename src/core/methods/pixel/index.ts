@@ -1,7 +1,8 @@
 import type { AssetMeta } from '../../asset'
 import { hashJson } from '../../hash'
 import type { DrawingMethod, MethodContext, MethodExport } from '../../method'
-import { blankImage, encodePng, paste } from '../../png'
+import { blankImage, encodePng, paste, type Rgba } from '../../png'
+import { finishImage } from './finishImage'
 import { applyCellsChange } from './cells'
 import { checkPixelDocument } from './checks'
 import { hasSchema3Fields, parsePixelDocument, type Frame, type PixelDocument } from './document'
@@ -48,7 +49,9 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
     if (meta.kind !== 'character') throw new Error(`지금은 캐릭터만 내보냅니다(이 에셋: ${meta.kind})`)
     const motions = motionFrames(doc)
     const baseFrame = motions.find((m) => m.name === BASE_PICTURE)?.frames[0] ?? doc.frames[0]
-    const base = await renderFrame(doc, ctx, baseFrame.id, BODY_KINDS)
+    // M14b: what goes to the game is finished (meta.json `finish`); the document stays as drawn.
+    const finished = (image: Rgba, frame?: { width: number; height: number }) => finishImage(image, doc.palette, meta.finish, frame) as Rgba
+    const base = finished(await renderFrame(doc, ctx, baseFrame.id, BODY_KINDS))
     if (!base.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('기준 그림이 비어 있습니다')
     const fields = (name: string): Record<string, unknown> => meta.motionFields?.[name] ?? {}
     const layout: Record<string, unknown> = { [BASE_PICTURE]: { frameWidth: doc.width, frameHeight: doc.height, frameCount: 1, ...fields(BASE_PICTURE) } }
@@ -57,7 +60,7 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
       if (motion.name === BASE_PICTURE) continue
       const sheet = blankImage(doc.width * motion.frames.length, doc.height)
       for (const [i, frame] of motion.frames.entries()) paste(sheet, await renderFrame(doc, ctx, frame.id, PREVIEW_KINDS), i * doc.width, 0)
-      files.push({ path: `${motion.name}.png`, bytes: encodePng(sheet) })
+      files.push({ path: `${motion.name}.png`, bytes: encodePng(finished(sheet, doc)) })
       const durations = motion.frames.map((f) => f.durationMs)
       const omitted = meta.omittedLayout?.[motion.name]
       layout[motion.name] = {

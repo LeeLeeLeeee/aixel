@@ -68,6 +68,7 @@ const stagesApi: AixelStagesApi = {
     return () => ipcRenderer.removeListener(STAGE_IPC.characterTodosChanged, handler)
   },
   setOutline: (target, required) => ipcRenderer.invoke(STAGE_IPC.outline, target, required),
+  setAssetFinish: (target, settings) => ipcRenderer.invoke(STAGE_IPC.finish, target, settings),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),

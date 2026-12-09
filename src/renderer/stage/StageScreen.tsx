@@ -4,7 +4,7 @@ import { CharacterTodos } from './CharacterTodos'
 import type { AssetGameInfo } from '../../shared/api'
 import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
+import type { AssetFinishView, CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -42,6 +42,8 @@ import {
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
+import { FinishToggle, useFinishedPictures } from '../common/finish'
+import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
 import { useFocusCount } from '../useFocus'
 
 export interface StageScreenProps {
@@ -357,6 +359,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
   const diff = useDiffCells(graph.method === 'paint' || scene ? null : comparePreview, stage.draft?.preview ?? null)
+  // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
+  const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
+  const [finishedShown, finishedDraft, finishedCompare] = useFinishedPictures([shownPreview, stage.draft?.preview ?? null, comparePreview], stage.finish, finishFrame)
+  const finishedDirections = useFinishedPictures(stage.directionPictures?.map(({ preview }) => preview) ?? [], stage.finish)
+  const finishedCompared = useFinishedPictures(comparedPictures?.map(({ preview }) => preview) ?? [], stage.finish)
+  const shownDirections = stage.directionPictures?.map((d, i) => ({ ...d, preview: finishedDirections[i] ?? d.preview })) ?? null
+  const shownCompared = comparedPictures?.map((d, i) => ({ ...d, preview: finishedCompared[i] ?? d.preview })) ?? null
 
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)
@@ -1058,22 +1067,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
       const same = !stage.draft && compare?.kind === 'version' && compare.version === latest?.version
       return (
-        <DirectionStrip pictures={stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
-          compare={comparedPictures && !same ? { pictures: comparedPictures, label: compareRowLabel } : null}
+        <DirectionStrip pictures={shownDirections ?? stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
+          compare={shownCompared && !same ? { pictures: shownCompared, label: compareRowLabel } : null}
           marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
       )
     }
     if (stage.draft && comparePreview && !going && !activeTile) {
       return split ? (
-        <SideBySide left={comparePreview} right={stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={`${pixelOneToOne ? '작업본 · 1배' : '작업본'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
+        <SideBySide left={finishedCompare ?? comparePreview} right={finishedDraft ?? stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={`${pixelOneToOne ? '작업본 · 1배' : '작업본'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
           leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} oneToOne={pixelOneToOne} />
       ) : (
-        <Slider before={comparePreview} after={stage.draft.preview} beforeLabel={compareLabel} afterLabel={`작업본${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`} marks={checkMarks} backdrop={backdrop} />
+        <Slider before={finishedCompare ?? comparePreview} after={finishedDraft ?? stage.draft.preview} beforeLabel={compareLabel} afterLabel={`작업본${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`} marks={checkMarks} backdrop={backdrop} />
       )
     }
     return (
       <Single
-        src={shownPreview}
+        src={finishedShown}
         label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `v${latest.version}` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
         marks={checkMarks}
         backdrop={backdrop}
@@ -1298,9 +1307,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
         {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
-          onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
+          byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
+        {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
+        {graph.finish?.settings ? <FinishToggle /> : null}
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
+          {graph.finish?.sent ? <span title={graph.finish.sent}> · 마무리 설정이 보낸 판과 다름</span> : null}
           {gameError ? (
             <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>
               다시 읽기
@@ -1868,10 +1880,12 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
   )
 }
 
-function OutlineSetting({ root, assetId, required, onSaved, setMessage }: {
+function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
   root: string
   assetId: string
   required: boolean
+  /** M14b: 「마무리」 draws the outline, so the drawn picture's outline checks are off whatever this says. */
+  byFinish: boolean
   onSaved: () => void
   setMessage: (text: string) => void
 }) {
@@ -1888,9 +1902,85 @@ function OutlineSetting({ root, assetId, required, onSaved, setMessage }: {
     }
     setPending(null)
   }
+  if (byFinish) return <span className="asset-outline hint" title="마무리가 외곽선을 그어서, 그린 그림의 외곽선 검사는 하지 않습니다">외곽선 마무리</span>
   return <label className="asset-outline">
     <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
     <span>외곽선 {(pending ?? required) ? '필수' : '선택'}</span>
   </label>
+}
+
+/**
+ * M14b 「마무리」: outline, shade colour and anti-aliasing drawn over every picture sent to the game. Each change is
+ * saved at once; the confirmed pictures stay as drawn, so nothing needs confirming again.
+ */
+function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
+  root: string
+  assetId: string
+  view: AssetFinishView
+  onSaved: () => void
+  setMessage: (text: string) => void
+}) {
+  const [pending, setPending] = useState<FinishSettings | null>(null)
+  useEffect(() => setPending(null), [root, assetId, view.settings])
+  const now = pending ?? view.settings ?? FINISH_OFF
+  const save = async (next: FinishSettings) => {
+    setPending(next)
+    try {
+      const result = await window.aixelStages.setAssetFinish({ root, assetId }, next)
+      if (result.ok) return onSaved()
+      setMessage(result.error)
+    } catch (error) {
+      setMessage(String(error))
+    }
+    setPending(null)
+  }
+  const busy = pending !== null
+  const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
+  return (
+    <details className="asset-finish">
+      <summary>마무리: {finishWords(now)}</summary>
+      <div className="asset-finish-pop">
+        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 마무리 전 그림으로 합니다.</p>
+        <label>
+          <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선
+        </label>
+        {now.outline ? (
+          <span className="asset-finish-opt">
+            <select className="input input-sm" aria-label="외곽선 모서리" value={now.outline.neighbors} disabled={busy}
+              onChange={(e) => now.outline && void save({ ...now, outline: { ...now.outline, neighbors: Number(e.currentTarget.value) === 8 ? 8 : 4 } })}>
+              <option value={4}>4방향</option>
+              <option value={8}>8방향</option>
+            </select>
+            <span className="hint">색: {now.outline.color === 'auto' ? '자동 · 안쪽 색보다 어둡게' : now.outline.color}</span>
+          </span>
+        ) : null}
+        <p className="hint">켜면 그린 그림의 외곽선 검사는 「외곽선 선택」처럼 하지 않습니다.</p>
+        <label>
+          <input type="checkbox" checked={!!now.shade} disabled={busy} onChange={(e) => step('shade', e.currentTarget.checked)} /> 그늘색
+        </label>
+        {now.shade ? (
+          <span className="asset-finish-opt">
+            <select className="input input-sm" aria-label="빛 방향" value={now.shade.light} disabled={busy}
+              onChange={(e) => void save({ ...now, shade: { light: e.currentTarget.value === 'top-right' ? 'top-right' : 'top-left' } })}>
+              <option value="top-left">빛 왼쪽 위</option>
+              <option value="top-right">빛 오른쪽 위</option>
+            </select>
+          </span>
+        ) : null}
+        <label>
+          <input type="checkbox" checked={!!now.antialias} disabled={busy} onChange={(e) => step('antialias', e.currentTarget.checked)} /> 안티에일리어싱
+        </label>
+        {now.antialias ? (
+          <span className="asset-finish-opt">
+            <select className="input input-sm" aria-label="안티에일리어싱 최소 길이" value={now.antialias.minRun} disabled={busy}
+              onChange={(e) => void save({ ...now, antialias: { minRun: Number(e.currentTarget.value) } })}>
+              {[2, 3, 4].map((n) => <option key={n} value={n}>{n}칸 넘게 이어진 꺾임만</option>)}
+            </select>
+          </span>
+        ) : null}
+        {view.sent ? <p className="hint hint-warn">{view.sent}</p> : null}
+      </div>
+    </details>
+  )
 }
