@@ -183,6 +183,15 @@ export function shownOff(view: Pick<CheckSettingsView, 'off' | 'groups'>, keys: 
   return keys.filter((key) => view.groups.some(({ rows }) => rows.some((row) => row.key === key)))
 }
 
+/**
+ * Copies between an asset and the library default only what this asset's list shows: shown keys follow `from`, the rest
+ * (another kind's checks) stay as `into` has them now. 「이 설정을 새 에셋 기본으로」 and 「라이브러리 기본으로 맞추기」.
+ */
+export function withShown(view: Pick<CheckSettingsView, 'off' | 'groups'>, from: readonly string[], into: readonly string[]): string[] {
+  const shown = new Set(view.groups.flatMap(({ rows }) => rows.map(({ key }) => key)))
+  return [...new Set([...into.filter((key) => !shown.has(key)), ...from.filter((key) => shown.has(key))])]
+}
+
 /** 「색 덩어리 꺼 둠」, 「색 덩어리, 캐릭터 키 꺼 둠」, 「색 덩어리 외 2개 꺼 둠」; '' for none. */
 export function offSummary(keys: readonly string[]): string {
   const names = keys.map((key) => settingByKey(key)?.label ?? key)

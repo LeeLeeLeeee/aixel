@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { offSummary, shownOff, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
+import { offSummary, shownOff, withShown, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 
 /**
  * M19 검사 켜고 끄기, the screens' side: the asset line's 「검사」 popover, and the one helper every 「이 검사 끄기」 and
@@ -84,18 +84,22 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
   }
   const saveDefaults = async (): Promise<void> => {
     if (!view) return
+    // Only what this list shows; another kind's default (색 덩어리 on a 3D asset) stays as the library has it now.
+    const next = withShown(view, view.off, view.defaultsOff ?? [])
     setBusy(true)
-    const r = await window.aixelStages.setLibraryCheckDefaults(target.root, view.off).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+    const r = await window.aixelStages.setLibraryCheckDefaults(target.root, next).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     setBusy(false)
     if (!r.ok) return setMessage(`새 에셋 기본을 저장하지 못했습니다: ${r.error}`)
-    settings.set({ ...view, defaultsOff: [...view.off] })
-    setDefaultsNote(view.off.length ? `새 에셋 기본을 저장했습니다 · ${offSummary(view.off)}` : '새 에셋은 모든 검사를 켠 채 시작합니다.')
+    settings.set({ ...view, defaultsOff: next })
+    setDefaultsNote(`새 에셋 기본을 저장했습니다 · ${defaultsWords(view, next)}`)
   }
   const off = view?.off ?? []
   // M20 11: only the keys this asset's list shows are named; another kind's default stays saved in `off`.
   const shown = view ? shownOff(view) : []
   const summary = !view ? (error ? '읽지 못함' : '읽는 중') : shown.length ? offSummary(shown) : '모두 켬'
-  const sameAsDefaults = !!view?.defaultsOff && view.defaultsOff.length === off.length && view.defaultsOff.every((key) => off.includes(key))
+  // Compared on what this list shows, like the summary: a hidden difference is not something to match here.
+  const shownDefaults = view?.defaultsOff ? shownOff(view, view.defaultsOff) : null
+  const sameAsDefaults = !!shownDefaults && shownDefaults.length === shown.length && shownDefaults.every((key) => shown.includes(key))
   return (
     <details className="asset-checks" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
       <summary className="btn btn-sm">검사: {summary}</summary>
@@ -141,7 +145,7 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
         <div className="asset-checks-defaults">
           <button type="button" className="btn btn-sm" disabled={busy || !view} onClick={() => void saveDefaults()}>이 설정을 새 에셋 기본으로</button>
           <button type="button" className="btn btn-sm" disabled={busy || !view?.defaultsOff || sameAsDefaults}
-            onClick={() => view?.defaultsOff && void save(view.defaultsOff)}>라이브러리 기본으로 맞추기</button>
+            onClick={() => view?.defaultsOff && void save(withShown(view, view.defaultsOff, view.off))}>라이브러리 기본으로 맞추기</button>
         </div>
         <p className="hint">
           {defaultsNote ?? (!view?.defaultsOff ? '라이브러리 기본이 없습니다. 새 에셋은 모든 검사를 켠 채 시작합니다.'
