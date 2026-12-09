@@ -48,7 +48,7 @@ export const IPC = {
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
 import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from './editor'
-import { josa, ro } from './korean'
+import { josa } from './korean'
 
 export interface AixelEditorApi {
   openEditor(target: EditorTarget): Promise<EditorResult>

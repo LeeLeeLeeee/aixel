@@ -25,7 +25,7 @@ import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/doc
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
-import { documentHash, StageStore, type InputRef, type VersionFile } from '../stage'
+import { documentHash, StageStore, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { stageAsset } from './character'
