@@ -11,7 +11,7 @@ from PIL import Image
 
 from material_geometry import variant_difference, variant_minimum
 from pixel import load_rgba, off_palette
-from tile_fit import as_check
+from tile_fit import as_check, wants_check
 from tileset_geometry import (RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
                               patch_positions, permits_transparent_sky, position, sky_cell_alpha, tile_mask, tile_size,
                               valid_variant_weights)
@@ -334,24 +334,28 @@ def assemble(tiles, lower, settings):
     return np.array(result)
 
 
-def sample_checks(img, settings, colors):
-    return [fits_check(img, settings), alpha_check(img, settings), palette_check(colors, img)]
+def sample_checks(img, settings, colors, skips=None):
+    rows = [fits_check(img, settings)]
+    if wants_check(skips, "alpha"):
+        rows.append(alpha_check(img, settings))
+    return [*rows, palette_check(colors, img)]
 
 
-def atlas_checks(atlas, lower, settings, colors):
+def atlas_checks(atlas, lower, settings, colors, skips=None, extra=()):
     w, h = tile_size(settings)
     fits = atlas.shape == (math.ceil(settings["layout"] / 8) * h, 8 * w, 4) and lower.shape == (h, w, 4)
-    alpha = False
-    if fits:
-        expected = sheet([np.repeat((tile_mask(settings).astype(np.uint8) * 255)[..., None], 4, axis=2)] * settings["layout"])[..., 3]
-        alpha = np.array_equal(atlas[..., 3], expected) and np.array_equal(lower[..., 3], tile_mask(settings).astype(np.uint8) * 255)
-        if not alpha and permits_transparent_sky(settings) and (lower[..., 3] == 0).all():
-            alpha = (atlas[..., 3][expected == 0] == 0).all() and all(
-                sky_cell_alpha(tile[..., 3], entry["bitmask"], settings)
-                for entry, tile in zip(entries(settings), split(atlas, settings)))
-    return [{"id": "fits", "ok": fits, "detail": "타일 모음과 아래 재질의 크기"},
-            {"id": "alpha", "ok": bool(alpha), "detail": "면은 불투명, 타일 밖은 투명"},
-            palette_check(colors, atlas, lower)]
+    rows = [{"id": "fits", "ok": fits, "detail": "타일 모음과 아래 재질의 크기"}]
+    if wants_check(skips, "alpha"):
+        alpha = False
+        if fits:
+            expected = sheet([np.repeat((tile_mask(settings).astype(np.uint8) * 255)[..., None], 4, axis=2)] * settings["layout"])[..., 3]
+            alpha = np.array_equal(atlas[..., 3], expected) and np.array_equal(lower[..., 3], tile_mask(settings).astype(np.uint8) * 255)
+            if not alpha and permits_transparent_sky(settings) and (lower[..., 3] == 0).all():
+                alpha = (atlas[..., 3][expected == 0] == 0).all() and all(
+                    sky_cell_alpha(tile[..., 3], entry["bitmask"], settings)
+                    for entry, tile in zip(entries(settings), split(atlas, settings)))
+        rows.append({"id": "alpha", "ok": bool(alpha), "detail": "면은 불투명, 타일 밖은 투명"})
+    return [*rows, palette_check(colors, atlas, lower, *extra)]
 
 
 def meta_of(tiles, lower, settings, mismatches, pairs):
@@ -379,11 +383,11 @@ def save(image, path):
     Image.fromarray(np.ascontiguousarray(image)).save(path)
 
 
-def start(folder, spec, args, review):
+def start(folder, spec, args, review, *, skips=None):
     """tileset-start: cut every mask from the confirmed island, even out shared edges, find plain-inside variants."""
     settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
     sample = load_rgba(folder / "picture.png")
-    confirmed = [as_check(row) for row in sample_checks(sample, settings, colors)]
+    confirmed = [as_check(row) for row in sample_checks(sample, settings, colors, skips)]
     if not all(row["ok"] for row in confirmed):
         for row in confirmed:
             if not row["ok"]:
@@ -397,7 +401,6 @@ def start(folder, spec, args, review):
     audit = harmonize(tiles, lower, settings)
     if settings["layout"] == 16:
         lower = tiles[0].copy()
-    mismatches, pairs = check_neighbours(tiles, lower, settings)
     variants = extra_tiles(sample, tiles, lower, settings)
     out = folder / "out"
     names = []
@@ -411,36 +414,41 @@ def start(folder, spec, args, review):
         for n, tile in enumerate(side_tiles, 1):
             save(tile, out / "variants" / f"{side}-{n}.png")
             found[side].append(f"variants/{side}-{n}.png")
-    checks = [*(as_check(row) for row in atlas_checks(atlas, lower, settings, colors)),
-              as_check(masks_check(tiles, lower, settings, folder)), as_check(neighbours_row(mismatches, pairs))]
+    checks = [*atlas_checks(atlas, lower, settings, colors, skips), masks_check(tiles, lower, settings, folder)]
+    if wants_check(skips, "neighbours"):
+        checks.append(neighbours_row(*check_neighbours(tiles, lower, settings)))
     review("island.png", "이어 붙인 섬", Image.fromarray(assemble(tiles, lower, settings)))
     review("harmonized.png", "맞춘 경계 표시", Image.fromarray(harmonized_picture(tiles, lower, settings, audit)))
-    return checks, {"sheet": {"tiles": names, "lower": "sheet/lower.png" if settings["layout"] == 47 else None,
-                              "variants": found, "harmonized": {"changedPixels": audit["changedPixels"]}}}
+    return [as_check(row) for row in checks], {
+        "sheet": {"tiles": names, "lower": "sheet/lower.png" if settings["layout"] == 47 else None,
+                  "variants": found, "harmonized": {"changedPixels": audit["changedPixels"]}}}
 
 
-def variant_rows(variants, tiles, lower, settings):
+def variant_rows(variants, tiles, lower, settings, skips=None):
     """Hand-drawn or added variants keep the base tile's transparent area and border and differ enough inside."""
+    sides = [(side, base) for side, base in (("upper", tiles[-1]), ("lower", lower))
+             if variants[side] and wants_check(skips, f"variants-{side}")]
+    if not sides:
+        return []
     interior = tile_interior(settings)
     minimum = variant_minimum(int(interior.sum()))
     border = tile_mask(settings) & ~interior
     rows = []
-    for side, base in (("upper", tiles[-1]), ("lower", lower)):
+    for side, base in sides:
         bad = []
         for n, tile in enumerate(variants[side], 1):
             same_shape = tile.shape == base.shape
             if (not same_shape or not np.array_equal(tile[..., 3], base[..., 3]) or not np.array_equal(tile[border], base[border])
                     or variant_difference(tile[interior, :3], base[interior, :3]) < minimum):
                 bad.append(f"{n}번")
-        if variants[side]:
-            name = "위" if side == "upper" else "아래"
-            rows.append({"id": f"variants-{side}", "ok": not bad,
-                         "detail": f"{name} 변형 {', '.join(bad)}: 투명 영역과 테두리는 기본 타일과 같게, 안쪽은 {minimum}칸 이상 다르게 그려 주세요."
-                         if bad else f"{name} 변형 {len(variants[side])}장 · 테두리 같음, 안쪽 {minimum}칸 이상 다름"})
+        name = "위" if side == "upper" else "아래"
+        rows.append({"id": f"variants-{side}", "ok": not bad,
+                     "detail": f"{name} 변형 {', '.join(bad)}: 투명 영역과 테두리는 기본 타일과 같게, 안쪽은 {minimum}칸 이상 다르게 그려 주세요."
+                     if bad else f"{name} 변형 {len(variants[side])}장 · 테두리 같음, 안쪽 {minimum}칸 이상 다름"})
     return rows
 
 
-def check_tiles(folder, spec, args, review):
+def check_tiles(folder, spec, args, review, *, skips=None):
     """tileset-check: size, alpha, palette, masks, neighbours, variants and weights of the 05 draft as it is now."""
     settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
     tiles = [load_rgba(folder / "sheet" / f"{i}.png") for i in range(settings["layout"])]
@@ -452,21 +460,22 @@ def check_tiles(folder, spec, args, review):
                                                           key=lambda path: int(path.stem.rsplit("-", 1)[1]))]
                 for side in ("upper", "lower")}
     atlas = sheet(tiles)
-    mismatches, pairs = check_neighbours(tiles, lower, settings)
-    picture = atlas_checks(atlas, lower, settings, colors)
     extra = [tile for side in ("upper", "lower") for tile in variants[side]]
-    if extra:
-        picture[2] = palette_check(colors, atlas, lower, *extra)
-    checks = [*picture, masks_check(tiles, lower, settings, folder), neighbours_row(mismatches, pairs),
-              *variant_rows(variants, tiles, lower, settings)]
+    checks = [*atlas_checks(atlas, lower, settings, colors, skips, extra), masks_check(tiles, lower, settings, folder)]
+    mismatches, pairs = [], 0
+    if wants_check(skips, "neighbours"):
+        mismatches, pairs = check_neighbours(tiles, lower, settings)
+        checks.append(neighbours_row(mismatches, pairs))
+    checks.extend(variant_rows(variants, tiles, lower, settings, skips))
     meta = meta_of(tiles, lower, settings, mismatches, pairs)
     counts = {side: len(variants[side]) for side in ("upper", "lower")}
     if extra:
         asked = args.get("weights")
         weights = {side: asked[side] if asked else default_variant_weights(count) for side, count in counts.items()}
-        valid = all(valid_variant_weights(weights[side], count) for side, count in counts.items())
-        checks.append({"id": "weights", "ok": valid, "detail": "변형 비율이 장수와 맞음" if valid
-                       else "재질마다 하나 이상의 타일에 1 이상을 입력하세요. 비율의 합은 4,294,967,295 이하여야 합니다."})
+        if wants_check(skips, "weights"):
+            valid = all(valid_variant_weights(weights[side], count) for side, count in counts.items())
+            checks.append({"id": "weights", "ok": valid, "detail": "변형 비율이 장수와 맞음" if valid
+                           else "재질마다 하나 이상의 타일에 1 이상을 입력하세요. 비율의 합은 4,294,967,295 이하여야 합니다."})
         meta["variants"] = {"file": "variants.png", **counts, "weights": weights}
     previews = {}
     for tile in sorted({t["tile"] for t in args.get("transforms") or []}):

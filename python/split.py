@@ -163,11 +163,11 @@ def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=())
         complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts")
 
 
-def parts_review(request, root, out):
+def parts_review(request, root, out, *, skips=None, look=False):
     rig, parts = rig2d.load(root / request["rig"])
     base, _, line, mats = inputs(request, root, rig)
     sent = read_json(root / request["skeleton"]) if "skeleton" in request else rig
-    checks = review_parts(out, sent, rig, parts, base, line, mats)
+    checks = review_parts(out, sent, rig, parts, base, line, mats, skips=skips, look=look)
     return {"checks": checks, "wholeReview": model_review_inputs(out, *layout(rig, parts))}
 
 

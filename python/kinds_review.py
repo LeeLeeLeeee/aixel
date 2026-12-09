@@ -9,10 +9,10 @@ import stage
 BACKGROUNDS = (("light", "밝은", (233, 228, 217, 255)), ("dark", "어두운", (52, 56, 64, 255)))
 
 
-def picture_checks(image, spec, width, height, fit="object", *, gaps_block=False):
+def picture_checks(image, spec, width, height, fit="object", *, gaps_block=False, skips=None, prefix=""):
     colors = spec["criteria"]["palette"]["colors"]
     settings = {"width": width, "height": height, "characterHeight": height, "fit": fit, "stageId": ""}
-    checks = stage.inspect(image, settings, colors)
+    checks = stage.inspect(image, settings, colors, skips=skips, prefix=prefix)
     if colors and spec["criteria"]["outline"] == "darkest":
         line = pixel.darkest(colors)
         gaps = np.zeros(image.shape[:2], bool)

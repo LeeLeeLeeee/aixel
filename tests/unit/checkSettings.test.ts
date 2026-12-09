@@ -46,6 +46,7 @@ describe('검사 목록표', () => {
     expect(checkIsOff('motion:walk', { id: 'plan.weight', level: 'notice' }, ['plan.weight'])).toBe(true)
     expect(checkIsOff('motion:walk', { id: 'plan.weight', level: 'block' }, ['plan.weight'])).toBe(false)
     expect(checkIsOff('motion:walk', { id: 'plan.weight', level: 'block' }, ['plan.weight'], true)).toBe(true)
+    expect(skipPatterns('motion-walk', ['plan.weight'])).toEqual(['plan.weight'])
     expect(checkIsOff(CLEAN, { id: 'palette', level: 'block' }, ['locked.palette'], true)).toBe(false)
     expect(rowOffKey(CLEAN, { id: 'clusters', level: 'notice' })).toBe('clusters')
     expect(rowOffKey(CLEAN, { id: 'padding', level: 'block' })).toBeNull()

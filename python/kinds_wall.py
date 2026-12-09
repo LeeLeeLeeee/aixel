@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from pixel import ALPHA, block_mode, load_rgba, off_palette, to_palette
-from tile_fit import as_check, sample_foreground
+from tile_fit import as_check, sample_foreground, wants_check
 from pixel_components import components
 from wall_geometry import RULES, block, faces, low_piece, slots
 
@@ -18,11 +18,14 @@ PIECE_NAMES = (
 )
 
 
-def picture_checks(image, settings):
+def picture_checks(image, settings, skips=None):
     size = settings["tileSize"]
     rise = settings["height"] * size
     (w, h), boxes = slots(settings)
     fits = image.shape == (h, w, 4)
+    rows = [{"id": "fits", "ok": fits, "detail": f"조각 {len(boxes)}장 · 틀 {w}×{h}px"}]
+    if not wants_check(skips, "alpha"):
+        return rows
     wrong = 0
     if fits:
         _, solid = faces(size, rise)
@@ -30,10 +33,8 @@ def picture_checks(image, settings):
         for x, y in boxes:
             expected[y:y + len(solid), x:x + size] = solid
         wrong = int(np.count_nonzero(image[..., 3] != expected * 255))
-    return [
-        {"id": "fits", "ok": fits, "detail": f"조각 {len(boxes)}장 · 틀 {w}×{h}px"},
-        {"id": "alpha", "ok": fits and not wrong, "detail": f"윤곽 안팎의 잘못된 투명 칸 {wrong}개" if fits else "틀 크기를 먼저 맞추세요."},
-    ]
+    return [*rows, {"id": "alpha", "ok": fits and not wrong,
+                    "detail": f"윤곽 안팎의 잘못된 투명 칸 {wrong}개" if fits else "틀 크기를 먼저 맞추세요."}]
 
 
 def checker_band(edge):
@@ -354,13 +355,13 @@ def render_room(high, lows, walls, size, actor=None):
     return room
 
 
-def run(folder, spec, args, review):
+def run(folder, spec, args, review, *, skips=None):
     """wall: picture checks, the high and low strips, the seam list and the sample room (game-workbench wall.py)."""
     settings, colors = spec["wall"], spec["criteria"]["palette"]["colors"]
     size = settings["tileSize"]
     source = load_rgba(folder / "picture.png")
     bad = off_palette(source, colors)
-    rows = [*picture_checks(source, settings), {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"}]
+    rows = [*picture_checks(source, settings, skips), {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"}]
     checks = [as_check(row) for row in rows]
     if not all(row["ok"] for row in checks):
         for row in checks:
@@ -369,12 +370,14 @@ def run(folder, spec, args, review):
         return checks, {}
     high, lows = room_pieces(source, settings)
     walls = room_layout(settings["layout"])
-    issues, pairs = seam_issues(high, lows, walls, size)
-    bad_pairs = len({tuple(map(tuple, issue["cells"])) for issue in issues if "cells" in issue})
-    rectangles = sum(issue["type"] == "dark-cap-rectangle" for issue in issues)
-    checks.append(as_check({"id": "seams", "ok": not issues,
-                            "detail": f"이음 {pairs}곳 중 {bad_pairs}곳에 색 또는 줄눈 차이 · 모서리 윗면 어두운 네모 {rectangles}곳"},
-                           f"{bad_pairs}곳 · 네모 {rectangles}곳"))
+    issues, pairs = [], 0
+    if wants_check(skips, "seams"):
+        issues, pairs = seam_issues(high, lows, walls, size)
+        bad_pairs = len({tuple(map(tuple, issue["cells"])) for issue in issues if "cells" in issue})
+        rectangles = sum(issue["type"] == "dark-cap-rectangle" for issue in issues)
+        checks.append(as_check({"id": "seams", "ok": not issues,
+                                "detail": f"이음 {pairs}곳 중 {bad_pairs}곳에 색 또는 줄눈 차이 · 모서리 윗면 어두운 네모 {rectangles}곳"},
+                               f"{bad_pairs}곳 · 네모 {rectangles}곳"))
     actor_file = folder / "actor.png"
     actor = None
     if actor_file.is_file():

@@ -8,6 +8,8 @@ import { encodePng } from '../png'
 import { outlineRule } from '../asset'
 import { documentHash } from '../stage'
 import { AGY_ONE_DIRECTION } from '../../shared/runs'
+import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { PARTS } from './character'
@@ -15,8 +17,8 @@ import { completeRigDraw, prepareRigDraw } from './rigDraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
 import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
-import { readRigChecks, rigCheck, setupInputs } from './rigStages'
-import { assertStageInputs, type PreparedStageRun } from './runs'
+import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
+import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
 import { directionTargets, modelBehind, writeDirectionGuides } from './directionParts'
 import { writeJsonAtomic } from '../fsx'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
@@ -45,28 +47,65 @@ function modelBase(model: MannequinFit | null): Direction | null {
   return facing && (DIRECTION_SETS['top-down'].bases as readonly Direction[]).includes(facing) ? facing : null
 }
 
+export async function writeDirectionCheckInputs(prepared: PreparedStageRun, dir: string): Promise<string[]> {
+  const { asset, baseDocument } = prepared
+  if (!baseDocument?.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
+  const { setup } = await setupInputs(prepared)
+  const model = await modelBehind(asset, prepared.inputs[0])
+  const base = await body(asset, setup)
+  await mkdir(dir, { recursive: true })
+  const images = [join(dir, 'base.png')]
+  await writeFile(images[0], encodePng(base))
+  // With a 모형 each direction has its own projected height and feet.
+  if (model) await writeJsonAtomic(join(dir, 'targets.json'), directionTargets(model, baseDocument.directions.base,
+    Object.keys(baseDocument.directions.drawn) as Direction[], base))
+  for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
+    const path = join(dir, `${name}.png`)
+    await writeFile(path, encodePng(await renderFrame(baseDocument, { blobs: asset.blobs }, cut, BODY_KINDS)))
+    images.push(path)
+  }
+  return images
+}
+
+export async function runDirectionCheck(prepared: PreparedStageRun, dir: string, message: string | null, guard: () => void, options: PixelStageOptions = {}) {
+  const { asset, ctx, baseDocument, resourceRoot, pythonPath } = prepared
+  if (!baseDocument) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
+  guard()
+  const off = await readCheckSettings(asset)
+  const trial = checkTrial()
+  const source = documentHash(baseDocument)
+  const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath: options.pythonPath ?? pythonPath, signal: options.signal }, {
+    outline: outlineRule(asset.meta), skip: skipPatterns(ctx.id, off, trial)
+  })
+  const { checks, skipped } = readRigCheckReport(await result.json('checks.json'))
+  const aiCheck = rigCheck('directions', false, message?.trim() ?? '')
+  if (prepared.workerOverride || (prepared.worker.type === 'app' && checkIsOff(ctx.id, aiCheck, off, trial))) {
+    skipped.push({ id: aiCheck.id, label: aiCheck.label, level: aiCheck.level })
+  } else if (aiCheck.text) {
+    checks.push(aiCheck)
+  }
+  const artifacts = { checks, skipped, proposals: [] }
+  await graphLock(asset, async () => {
+    guard()
+    await assertStageInputs(prepared)
+    const current = await readDraft(ctx)
+    if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 방향 작업본이 바뀌었습니다')
+    await saveStageArtifacts(ctx, baseDocument, artifacts)
+  })
+  return { document: baseDocument, ...artifacts }
+}
+
 export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return prepareRigLook(prepared, dir)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot } = prepared
   if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
-  const { setup } = await setupInputs(prepared)
-  await mkdir(dir, { recursive: true })
-  const base = encodePng(await body(asset, setup))
-  const model = await modelBehind(asset, prepared.inputs[0])
   if (task.kind === 'check') {
     if (!baseDocument.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
-    const images = [join(dir, 'base.png')]
-    await writeFile(images[0], base)
-    // M10f: with a 모형 each direction is checked against its own projected height and feet (design 7-3).
-    if (model) await writeJsonAtomic(join(dir, 'targets.json'), directionTargets(model, baseDocument.directions.base,
-      Object.keys(baseDocument.directions.drawn) as Direction[], await body(asset, setup)))
-    for (const [name, cut] of Object.entries(baseDocument.directions.drawn)) {
-      const path = join(dir, `${name}.png`)
-      await writeFile(path, encodePng(await renderFrame(baseDocument, { blobs: asset.blobs }, cut, BODY_KINDS)))
-      images.push(path)
-    }
+    const aiCheck = rigCheck('directions', false, '')
+    if (checkIsOff(prepared.ctx.id, aiCheck, await readCheckSettings(asset), checkTrial())) throw new Error('다른 모델의 검토 꺼 둠')
+    const images = await writeDirectionCheckInputs(prepared, dir)
     return { prompt: [
       `첫 그림은 기준(${baseDocument.directions.base})입니다. 다음 그림은 ${Object.keys(baseDocument.directions.drawn).join(', ')} 방향입니다.`,
       '각 그림이 같은 캐릭터이며 표시한 방향인지 확인하세요. 얼굴, 장비, 실루엣과 무기 쥔 손을 보세요.',
@@ -75,6 +114,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     ].join('\n'), imagesOnly: true, images }
   }
 
+  const { setup } = await setupInputs(prepared)
+  await mkdir(dir, { recursive: true })
+  const base = encodePng(await body(asset, setup))
+  const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = directionsOf(prepared, model)
   const images = []
   // M10f: with a 모형 the direction's guide replaces the stick-figure reference (design 7-3).
@@ -135,22 +178,13 @@ export async function completeRigStageCli(
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
-  const { asset, ctx, task, baseDocument, resourceRoot, pythonPath } = prepared
+  const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
   if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
   guard()
   await assertStageInputs(prepared)
   const source = documentHash(baseDocument)
   if (task.kind === 'check') {
-    const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath }, { outline: outlineRule(asset.meta) })
-    const checks = readRigChecks(await result.json('checks.json'))
-    if (message?.trim()) checks.push(rigCheck('directions', false, message.trim()))
-    await graphLock(asset, async () => {
-      guard()
-      await assertStageInputs(prepared)
-      const current = await readDraft(ctx)
-      if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 방향 작업본이 바뀌었습니다')
-      await saveStageArtifacts(ctx, baseDocument, { checks, proposals: [] })
-    })
+    await runDirectionCheck(prepared, dir, message, guard)
     return null
   }
 

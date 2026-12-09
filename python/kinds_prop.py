@@ -66,7 +66,7 @@ def tile_sheet(img, prop, anchor=None, collision=None, scale=4, bg=(52, 56, 64, 
     return out
 
 
-def run(folder, spec, args, review):
+def run(folder, spec, args, review, *, skips=None):
     img = load_rgba(folder / "picture.png")
     settings = spec["prop"]
     placement = default_placement(settings)
@@ -83,7 +83,7 @@ def run(folder, spec, args, review):
         light_ok = valid_anchor(settings, at)
         if light_ok:
             placement["light"] = prop_light(settings["light"], at)
-    checks = picture_checks(img, spec, *canvas(settings), "floor", gaps_block=True)
+    checks = picture_checks(img, spec, *canvas(settings), "floor", gaps_block=True, skips=skips)
     checks.extend([
         check("anchor", "기준점", anchor_ok, "기준점은 캔버스 가장자리까지 놓을 수 있습니다.",
               str(anchor), level="block"),

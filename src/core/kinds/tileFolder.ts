@@ -106,6 +106,7 @@ export interface TilePyRequest {
   /** Hash of the document the folder was written from; echoed in the result, checked before anything is taken in. */
   sourceHash: string
   spec: TilePySpec
+  skip?: string[]
   args: {
     /** material-start: how many variants to cut (the request's count, or fewer after 「찾은 2장으로 만들기」). */
     variants?: number

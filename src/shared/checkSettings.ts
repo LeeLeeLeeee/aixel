@@ -62,6 +62,8 @@ const PIXEL = ['02-pixel', '03-clean', '04-touch']
 const KIND = ['05-item', '06-poses', '05-prop', '05-effect', '04-frames']
 const TILE = ['02-pixel', '05-material', '05-tileset', '05-wall']
 const RIG_PARTS = ['06-parts', '08-parts-*']
+// The settings view asks for the whole motion branch as motion:*, while a workbench uses motion-<id>.
+const MOTION = ['motion:*', 'motion-*']
 const ANY = ['*']
 /** The 3D scene method's stages (src/shared/scene.ts); no other graph uses these ids. */
 const SCENE = ['01-model', '02-materials', '03-camera', '04-render', '05-motion']
@@ -120,8 +122,8 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'paint-edge', label: '그림이 가장자리에 닿음', group: 'paint-scene', offable: 'now', stages: ['03-remove-background'], ids: ['paint-edge'] },
   { key: 'material-unlit', label: '무조명 재질', group: 'paint-scene', offable: 'now', stages: SCENE, ids: ['material-unlit-*'] },
   // 동작 알림 (C): a notice on a model's motion, a block elsewhere.
-  { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.contact'], why: TESTED_WHY },
-  { key: 'plan.weight', label: '몸 중심을 받칠 발', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.weight'], why: TESTED_WHY },
+  { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: MOTION, ids: ['plan.contact'], why: TESTED_WHY },
+  { key: 'plan.weight', label: '몸 중심을 받칠 발', group: 'motion', offable: 'now', blocks: 'after-test', stages: MOTION, ids: ['plan.weight'], why: TESTED_WHY },
   // 시험 뒤 (D): blocks until a test run proves them safe.
   { key: 'floor', label: '바닥 닿음', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['floor'], why: TESTED_WHY },
   { key: 'padding', label: '투명 여백', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['padding', '*.padding'], why: TESTED_WHY },
@@ -129,8 +131,8 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'seams', label: '타일 이음새', group: 'tested', offable: 'after-test', stages: TILE, ids: ['seams', 'selfSeams', 'mixedSeams', 'neighbours'], why: TESTED_WHY },
   { key: 'tile-variants', label: '타일 변형·가장자리·비율', group: 'tested', offable: 'after-test', stages: TILE, ids: ['variants', 'edges', 'swatchVariants', 'weights', 'variants-upper', 'variants-lower'], why: TESTED_WHY },
   { key: 'pose-length', label: '무기 자세 길이·각도', group: 'tested', offable: 'after-test', stages: ['06-poses'], ids: ['*.length', '*.angle', 'lengthSpread'], why: TESTED_WHY },
-  { key: 'plan', label: '동작 계획 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['plan.reach', 'plan.ground', 'plan.arc', 'plan.side', 'plan.loop'], why: TESTED_WHY },
-  { key: 'drawn', label: '동작 그림 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['drawn.placement', 'drawn.ground', 'drawn.height', 'drawn.joints', 'drawn.rigid', 'drawn.turned', 'drawn.keep', 'drawn.clean', 'drawn.palette', 'drawn.jitter', 'drawn.outline'], why: TESTED_WHY },
+  { key: 'plan', label: '동작 계획 검사', group: 'tested', offable: 'after-test', stages: MOTION, ids: ['plan.reach', 'plan.ground', 'plan.arc', 'plan.side', 'plan.loop'], why: TESTED_WHY },
+  { key: 'drawn', label: '동작 그림 검사', group: 'tested', offable: 'after-test', stages: MOTION, ids: ['drawn.placement', 'drawn.ground', 'drawn.height', 'drawn.joints', 'drawn.rigid', 'drawn.turned', 'drawn.keep', 'drawn.clean', 'drawn.palette', 'drawn.jitter', 'drawn.outline'], why: TESTED_WHY },
   // 끌 수 없는 검사: listed so the settings list can say why.
   { key: 'locked.empty', label: '빈 그림', group: 'locked', offable: 'never', stages: ANY, ids: ['body', '*.body', 'paint-empty', 'png-empty*', 'plan.empty'], why: '그림이 비면 다음 단계와 게임이 쓸 그림이 없습니다.' },
   { key: 'locked.size', label: '크기', group: 'locked', offable: 'never', stages: ANY, ids: ['canvas', '*.canvas', 'paint-size', 'png-size*', 'effect.size', 'fits', 'grid', 'masks'], why: '크기가 맞지 않으면 게임과 다음 단계가 그림을 읽지 못합니다.' },

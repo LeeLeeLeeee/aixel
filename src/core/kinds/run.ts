@@ -2,16 +2,18 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { skipPatterns } from '../../shared/checkSettings'
 import { WEAPON_POSES, type KindFinish, type WeaponPose } from '../../shared/kinds'
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { readJson, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, encodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
 import { exportStageOf, readKindRequest, type KindArtifacts } from '../stages/kinds'
-import { graphLock, readPinned, saveStageArtifacts } from '../stages/state'
+import { graphLock, readPinned, saveStageArtifacts, type SkippedCheck } from '../stages/state'
 import type { PixelStageOptions, PixelStageResult, PreparedStageRun } from '../stages/runs'
 import { checkEffect } from './effectChecks'
 import type { KindPyMode, KindPyRequest, KindPyResult, KindPySpec } from './folder'
@@ -20,10 +22,17 @@ const run = promisify(execFile)
 const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
 const point = ([x, y]: [number, number]): CellPoint => ({ x, y })
 
+export async function readKindChecks(path: string): Promise<{ checks: StageCheck[]; skipped: SkippedCheck[] }> {
+  const report = await readJson(path) as StageCheck[] | { checks: StageCheck[]; skipped: SkippedCheck[] }
+  if (Array.isArray(report)) return { checks: report, skipped: [] }
+  if (!Array.isArray(report?.checks) || !Array.isArray(report.skipped)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
+  return report
+}
+
 export async function runKindPython(
   root: string, request: KindPyRequest, pictures: Record<string, Uint8Array>,
   options: PixelStageOptions & { resourceRoot: string }
-): Promise<{ result: KindPyResult; checks: StageCheck[]; proposals: Proposal[]; pictures: Map<string, Buffer> }> {
+) {
   await mkdir(root, { recursive: true })
   const dir = await mkdtemp(join(resolve(root), 'kind-'))
   const pngPath = /^(?:(?:sources|frames|review)\/)?[\w-]+\.png$/
@@ -42,9 +51,9 @@ export async function runKindPython(
       throw new Error('마무리 결과의 실행 종류나 입력 해시가 요청과 다릅니다.')
     }
     if (result.failure) throw new Error(`${result.failure.result} ${result.failure.reason} ${result.failure.next}`)
-    const checks = await readJson(join(out, 'checks.json')) as StageCheck[]
+    const report = await readKindChecks(join(out, 'checks.json'))
     const proposals = request.mode === 'poses-outline' ? await readJson(join(out, 'proposals.json')) as Proposal[] : []
-    if (!Array.isArray(checks) || !Array.isArray(proposals)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
+    if (!Array.isArray(proposals)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
     const outputs = new Map<string, Buffer>()
     const names = [...result.review.map(({ file }) => file), ...Object.values(result.frames ?? {})]
     for (const name of names) {
@@ -54,7 +63,7 @@ export async function runKindPython(
       outputs.set(name, await readFile(path))
     }
     options.progress?.('마무리 결과를 읽었습니다', 1, 1)
-    return { result, checks, proposals, pictures: outputs }
+    return { result, ...report, proposals, pictures: outputs }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -80,13 +89,14 @@ export async function holderPicture(asset: AssetHandle, madeFor: string): Promis
 export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{
   request: KindPyRequest; pictures: Record<string, Uint8Array>; poseIds: Map<string, string>
 }> {
-  const { asset } = prepared
+  const { asset, ctx } = prepared
   const settings = (await readKindRequest(asset))?.settings
   if (!settings || settings.kind === 'effect') throw new Error('아이템이나 소품의 제작 설정을 읽을 수 없습니다.')
   const criteria: KindPySpec['criteria'] = { palette: { colors: document.palette }, outline: outlineRule(asset.meta) }
   const args: KindPyRequest['args'] = {}
   const pictures: Record<string, Uint8Array> = {}
   const poseIds = new Map<string, string>()
+  const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const finish = document.finish
   let spec: KindPySpec
   if (settings.kind === 'prop') {
@@ -120,7 +130,7 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
         })) as KindPyRequest['args']['points']
       }
     }
-    if (madeFor && (mode === 'item' || mode === 'poses-check')) {
+    if (madeFor && (mode === 'poses-check' || (mode === 'item' && !skip.includes('weaponScale')))) {
       const holder = await holderPicture(asset, madeFor)
       if (holder.png) {
         if (holder.height) args.characterHeight = holder.height
@@ -129,7 +139,7 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
     }
   }
   if (mode === 'item' || mode === 'prop') pictures['picture.png'] = await framePng(asset, document)
-  return { request: { mode, sourceHash: documentHash(document), spec, args }, pictures, poseIds }
+  return { request: { mode, sourceHash: documentHash(document), spec, skip, args }, pictures, poseIds }
 }
 
 export async function runKindFinishing(prepared: PreparedStageRun, dir: string, options: PixelStageOptions, persist = true, guard?: () => void): Promise<PixelStageResult> {
@@ -139,6 +149,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
   const check = task.kind === 'check'
   let document: PixelDocument = base
   let checks: StageCheck[]
+  const skipped: SkippedCheck[] = []
   let proposals: Proposal[] = []
   let kind: KindArtifacts | undefined
   if (ctx.id === '05-effect') {
@@ -148,7 +159,8 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
       kind: 'effect', anchor: { x: Math.floor(base.width / 2), y: Math.floor(base.height / 2) }, loop: request.settings.effect.loop
     }
     if (!check) document = { ...base, finish }
-    checks = await checkEffect(document, { blobs: asset.blobs }, finish)
+    const checksOff = await readCheckSettings(asset)
+    checks = await checkEffect(document, { blobs: asset.blobs, checksOff }, finish, skipped)
   } else {
     const mode = ctx.id === '05-item' ? 'item' : ctx.id === '05-prop' ? 'prop' : 'poses-check'
     const input = await prepareKindPython(prepared, base, mode)
@@ -156,6 +168,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
       ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath
     })
     checks = output.checks.map((row) => ({ ...row, frameId: input.poseIds.get(row.frameId ?? '') ?? (mode === 'poses-check' ? null : base.frames[0].id) }))
+    skipped.push(...output.skipped)
     if (mode === 'poses-check' && input.request.spec.criteria.outline === 'darkest') {
       const outline = await runKindPython(dir, { ...input.request, mode: 'poses-outline' }, input.pictures, {
         ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath
@@ -168,6 +181,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
       }
       checks.push(...outline.checks.map((row) => ({ ...row, frameId: input.poseIds.get(row.frameId ?? '') ?? null,
         proposalId: proposals.some(({ id }) => id === row.proposalId) ? row.proposalId : null })))
+      skipped.push(...outline.skipped)
       for (const [name, bytes] of outline.pictures) output.pictures.set(name, bytes)
       output.result.review.push(...outline.result.review)
     }
@@ -184,9 +198,9 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
   if (check && persist) await graphLock(asset, async () => {
     guard?.()
     options.signal?.throwIfAborted()
-    await saveStageArtifacts(ctx, document, { checks, proposals, kind })
+    await saveStageArtifacts(ctx, document, { checks, proposals, kind, skipped })
   })
-  return { document, checks, proposals, kind }
+  return { document, checks, proposals, kind, skipped }
 }
 
 export function posesForFrames(document: PixelDocument, frames?: string[]): WeaponPose[] {

@@ -16,6 +16,8 @@ import type { DraftFile, InputRef } from './stage'
 export interface MethodContext {
   blobs: BlobStore
   stage?: { asset: AssetHandle; id: string }
+  checksOff?: readonly string[]
+  onCheckSkipped?: (key: string) => void
 }
 
 /** A check result area in document units (cells for pixel; pixels of a render for 3D later). */

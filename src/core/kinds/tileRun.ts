@@ -15,7 +15,8 @@ import type { BlobRef } from '../blobs'
 import { readJson, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { documentHash } from '../stage'
-import { framePng } from './run'
+import type { SkippedCheck } from '../stages/state'
+import { framePng, readKindChecks } from './run'
 import type { TilePyMode, TilePyRequest, TilePyResult, TilePySpec, TileStageSpec } from './tileFolder'
 
 const execute = promisify(execFile)
@@ -29,12 +30,14 @@ export interface TileRunOptions {
   pythonPath?: string
   signal?: AbortSignal
   progress?: (text: string, done: number, total: number) => void
+  skip?: string[]
 }
 
 /** What a run gave back. `pictures` holds every PNG the result names, keyed by its path under `out/`. */
 export interface TileRunOutput {
   result: TilePyResult
   checks: StageCheck[]
+  skipped: SkippedCheck[]
   pictures: Map<string, Buffer>
 }
 
@@ -95,8 +98,7 @@ export async function runTilePython(root: string, request: TilePyRequest, pictur
     if (result.mode !== request.mode || result.sourceHash !== request.sourceHash || !Array.isArray(result.review)) {
       throw new Error('마무리 결과의 실행 종류나 입력 해시가 요청과 다릅니다.')
     }
-    const checks = await readJson(join(out, 'checks.json')) as StageCheck[]
-    if (!Array.isArray(checks)) throw new Error('마무리 도구의 검사 결과를 읽을 수 없습니다.')
+    const report = await readKindChecks(join(out, 'checks.json'))
     const outputs = new Map<string, Buffer>()
     for (const name of resultPngs(result)) {
       if (!OUTPUT_PNG.test(name)) throw new Error(`마무리 도구의 결과 PNG 이름이 올바르지 않습니다. ${name}`)
@@ -105,7 +107,7 @@ export async function runTilePython(root: string, request: TilePyRequest, pictur
       outputs.set(name, await readFile(path))
     }
     options.progress?.('마무리 결과를 읽었습니다', 1, 1)
-    return { result, checks, pictures: outputs }
+    return { result, ...report, pictures: outputs }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -211,7 +213,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
 /** prepareTileRun, then runTilePython in `workRoot`. */
 export async function runTileMode(asset: AssetHandle, input: TileRunInput, workRoot: string, options: TileRunOptions): Promise<TileRunOutput> {
   const { request, pictures } = await prepareTileRun(asset, input)
-  return runTilePython(workRoot, request, pictures, options)
+  return runTilePython(workRoot, { ...request, skip: options.skip }, pictures, options)
 }
 
 // ── 결과 → 마무리 값 ───────────────────────────────────────

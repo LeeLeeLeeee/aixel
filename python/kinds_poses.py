@@ -36,7 +36,7 @@ def icon_basis(folder, args):
     return icon, grip, projected_span(icon, angle)
 
 
-def prepare(folder, spec, args, review):
+def prepare(folder, spec, args, review, *, skips=None):
     _, _, span = icon_basis(folder, args)
     size, colors = spec["item"]["size"], spec["criteria"]["palette"]["colors"]
     frames, checks = {}, []
@@ -60,11 +60,11 @@ def prepare(folder, spec, args, review):
         Image.fromarray(image).save(folder / "out" / path)
         frames[pose] = path
         review(f"{pose}-grid.png", f"{pose} · 칸 좌표", grip_sheet(image))
-        checks.extend(pose_rows(pose, picture_checks(image, spec, size, size)))
+        checks.extend(pose_rows(pose, picture_checks(image, spec, size, size, skips=skips, prefix=f"{pose}.")))
     return checks, {"frames": frames}
 
 
-def outline(folder, spec, args, review):
+def outline(folder, spec, args, review, *, skips=None):
     colors = spec["criteria"]["palette"]["colors"]
     if spec["criteria"]["outline"] != "darkest" or not colors:
         raise ValueError("가장 어두운 색으로 외곽선을 그린 작업본에서만 다듬을 수 있습니다.")
@@ -107,9 +107,11 @@ def pose_rows(pose, rows):
     return [{**row, "id": f"{pose}.{row['id']}", "frameId": pose, "text": f"{pose} · {row['text']}"} for row in rows]
 
 
-def check(folder, spec, args, review):
+def check(folder, spec, args, review, *, skips=None):
+    skips = skips or stage.Skips()
     icon, grip, _ = icon_basis(folder, args)
-    length, size = icon_length(icon, grip), spec["item"]["size"]
+    size = spec["item"]["size"]
+    length = None
     checks, cells, lengths = [], {}, []
     review("icon-grid.png", "05 확정 아이콘 · 칸 좌표", grip_sheet(icon, grip, icon_tip(icon, grip)))
     for index, (pose, angle) in enumerate(ANGLES.items()):
@@ -117,31 +119,36 @@ def check(folder, spec, args, review):
         points = args.get("points", {}).get(pose, {})
         start, end = points.get("grip"), points.get("tip")
         valid = opaque_point(img, start) and opaque_point(img, end) and start != end
-        rows = picture_checks(img, spec, size, size)
+        rows = picture_checks(img, spec, size, size, skips=skips, prefix=f"{pose}.")
         rows.append(stage.check("points", "잡는 점과 끝점", valid,
                                 "서로 다른 두 불투명한 칸 위에 점을 찍어 주세요.",
                                 "맞음" if valid else "두 점이 같은 칸" if opaque_point(img, start) and opaque_point(img, end)
                                 else f"잡는 점 {point_amount(img, start)} · 끝점 {point_amount(img, end)}", level="block"))
         review(f"{pose}-grid.png", f"{pose} · 칸 좌표", grip_sheet(img, start if opaque_point(img, start) else None, end if opaque_point(img, end) else None))
         if valid:
-            distance = math.dist(start, end)
-            measured = math.degrees(math.atan2(start[1] - end[1], end[0] - start[0]))
-            deviation = abs((measured - angle + 180) % 360 - 180)
-            rows.extend([
-                stage.check("length", "무기 길이", abs(distance - length) <= 2, "아이콘 길이와 2px 이내로 맞춰 주세요.",
-                            f"{distance:.2f}px · 아이콘 {length:.2f}px", level="block"),
-                stage.check("angle", "무기 각도", deviation <= 10, "기준 각도와 10° 이내로 맞춰 주세요.",
-                            f"{measured:.1f}° · 기준 {angle}°", level="block"),
-            ])
-            lengths.append(distance)
+            if skips.wants(f"{pose}.length", "무기 길이", "block"):
+                if length is None:
+                    length = icon_length(icon, grip)
+                distance = math.dist(start, end)
+                lengths.append(distance)
+                rows.append(stage.check("length", "무기 길이", abs(distance - length) <= 2, "아이콘 길이와 2px 이내로 맞춰 주세요.",
+                                        f"{distance:.2f}px · 아이콘 {length:.2f}px", level="block"))
+            if skips.wants(f"{pose}.angle", "무기 각도", "block"):
+                measured = math.degrees(math.atan2(start[1] - end[1], end[0] - start[0]))
+                deviation = abs((measured - angle + 180) % 360 - 180)
+                rows.append(stage.check("angle", "무기 각도", deviation <= 10, "기준 각도와 10° 이내로 맞춰 주세요.",
+                                        f"{measured:.1f}° · 기준 {angle}°", level="block"))
             cells[pose] = {"cell": index, "grip": start, "tip": end, "angle": angle}
         checks.extend(pose_rows(pose, rows))
     result = {"size": size, "grip": grip}
-    if len(lengths) == len(ANGLES):
+    if len(cells) == len(ANGLES):
+        result["poseSet"] = {"version": 1, "sheet": "item.poses.png", "poses": cells}
+    if len(cells) == len(ANGLES) and skips.wants("lengthSpread", "자세 사이의 길이", "block"):
+        if len(lengths) != len(ANGLES):
+            lengths = [math.dist(cell["grip"], cell["tip"]) for cell in cells.values()]
         spread = max(lengths) - min(lengths)
         checks.append(stage.check("lengthSpread", "자세 사이의 길이", spread <= 2, "자세끼리 무기 길이를 2px 이내로 맞춰 주세요.",
                                   f"{spread:.2f}px", level="block"))
-        result["poseSet"] = {"version": 1, "sheet": "item.poses.png", "poses": cells}
     if (folder / "character.png").is_file():
         review("character-scale.png", "캐릭터와 아이콘 · 같은 배율", adjacent([pixel.load_rgba(folder / "character.png"), icon], 4))
     return checks, {"item": result}

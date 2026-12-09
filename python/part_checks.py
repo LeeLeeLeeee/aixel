@@ -188,16 +188,17 @@ def sheet(images, labels, path, scale=4, columns=3):
     out.save(path)
 
 
-def check(rig, names, images, materials, review, outline=None):
+def check(rig, names, images, materials, review, outline=None, *, inspect_joints=True, inspect_assignment=True):
     review.mkdir(parents=True, exist_ok=True)
-    joints = connection_check(rig, names, images, review)
-    suspects = misassigned_check(names, images, materials, outline)
-    overlay = compose(images)
-    for suspect in suspects:
-        for x, y in suspect["cells"]:
-            overlay[y, x] = (255, 0, 200, 255)
-    Image.fromarray(overlay).resize((overlay.shape[1] * 4, overlay.shape[0] * 4),
-                                    Image.Resampling.NEAREST).save(review / "misassigned-4x.png")
+    joints = connection_check(rig, names, images, review) if inspect_joints else []
+    suspects = misassigned_check(names, images, materials, outline) if inspect_assignment else []
+    if inspect_assignment:
+        overlay = compose(images)
+        for suspect in suspects:
+            for x, y in suspect["cells"]:
+                overlay[y, x] = (255, 0, 200, 255)
+        Image.fromarray(overlay).resize((overlay.shape[1] * 4, overlay.shape[0] * 4),
+                                        Image.Resampling.NEAREST).save(review / "misassigned-4x.png")
     crops = []
     for img in images:
         yy, xx = np.nonzero(img[..., 3])

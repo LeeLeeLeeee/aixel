@@ -18,6 +18,7 @@ from rig_io import part_name, read_json, write_json
 from split_pkg.flex_review import flex, flex_sheet, limb_names
 from split_pkg.geometry import fitted
 from split_pkg.joints import joint_checks, joints_image
+from stage import Skips
 
 BASE = {"base": "base.png", "rig": "."}
 DIRECTIONS = ("n", "ne", "e", "se", "s", "sw", "w", "nw")
@@ -48,7 +49,8 @@ def joints(root, out, _scratch, args):
         if not any(b["name"].startswith(limb) for b in rig["bones"]):
             raise ValueError(f"{limb}에 해당하는 뼈가 없습니다.")
         joints_image(base, rig, 16, grid=True, only=limb).save(review / f"joints-{limb}-16x.png")
-    write_json(out / "checks.json", joint_checks(base, rig, sent, line, mats))
+    skips = Skips(args)
+    write_json(out / "checks.json", skips.report(joint_checks(base, rig, sent, line, mats, skips)))
 
 
 def work(scratch, name):
@@ -57,7 +59,7 @@ def work(scratch, name):
     return folder
 
 
-def recut(root, out, scratch, _args):
+def recut(root, out, scratch, args):
     request = {**BASE, "skeleton": "rig.json"}
     if (root / "fit.json").is_file():
         request["fit"] = "fit.json"
@@ -68,7 +70,7 @@ def recut(root, out, scratch, _args):
     review = work(scratch, "review")
     rig, parts = rig2d.load(out)
     base, _, line, mats = split.inputs(BASE, root, rig)
-    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats)
+    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats, skips=Skips(args))
     for name in ("review", "checks.json", "recompose.png"):
         (review / name).replace(out / name)
     (out / "base.png").unlink()
@@ -135,16 +137,22 @@ LOOK_PROMPT = """첫 그림은 픽셀 캐릭터입니다. 둘째 그림은 이 �
 
 def look_input(root, out, scratch, args):
     review = work(scratch, "review")
-    split.parts_review(BASE, root, review)
+    native_only = args.get("reviewOnly", False)
+    report = split.parts_review(BASE, root, review, skips=Skips(args), look=not native_only)
     (review / "checks.json").replace(out / "checks.json")
+    target = out / "look"
+    if native_only:
+        if any(check["id"] == "flex" and check["limbs"] for check in report["checks"]):
+            target.mkdir()
+            (review / "review" / "flex-4x.png").replace(target / "flex-4x.png")
+        return
     rig, parts = rig2d.load(root)
     slots, images = split.layout(rig, parts)
-    target = out / "look"
     target.mkdir()
     Image.fromarray(rig2d.compose(rig, parts, rig2d.SETUP)[0]).resize(
         tuple(x * 4 for x in rig["canvas"]), Image.Resampling.NEAREST).save(target / "figure.png")
     (review / "review" / "whole-4x.png").replace(target / "parts.png")
-    flex_views = flex(rig, parts, images, slots)
+    flex_views = flex(rig, parts, images, slots, measure=False)
     group = args.get("group")
     named = args.get("parts")
     names = list(dict.fromkeys(slot["part"] for slot in slots))
@@ -197,6 +205,7 @@ def direction_check(root, out, _scratch, args):
     pictures = [Image.fromarray(base)]
     names = ["base"]
     checks = []
+    skips = Skips(args)
     targets = read_json(root / "targets.json") if (root / "targets.json").is_file() else {}
     for name in DIRECTIONS:
         candidates = (root / f"{name}.png", root / "directions" / f"{name}.png")
@@ -207,7 +216,8 @@ def direction_check(root, out, _scratch, args):
         pictures.append(Image.fromarray(img))
         names.append(name)
         checks.extend({**check, "id": f'{name}-{check["id"]}', "detail": f'{name} · {check["detail"]}'}
-                      for check in directions.picture_checks(img, base, colors, line, targets.get(name)))
+                      for check in directions.picture_checks(img, base, colors, line, targets.get(name),
+                                                            skips=skips, prefix=f"{name}-"))
     review = out / "review"
     review.mkdir()
     width, height = (max(p.size[i] for p in pictures) for i in range(2))
@@ -221,7 +231,7 @@ def direction_check(root, out, _scratch, args):
         sheet.alpha_composite(picture.resize((picture.width * 4, picture.height * 4), Image.Resampling.NEAREST),
                               (x + 4, y + 18))
     sheet.save(review / "directions.png")
-    write_json(out / "checks.json", checks)
+    write_json(out / "checks.json", skips.report(checks))
 
 
 def turn_pose(rig, bones, raw):

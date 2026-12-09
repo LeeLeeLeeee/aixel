@@ -28,7 +28,7 @@ import {
 import { agyDrawSteps } from './agyDraw'
 import { pixelDocument, pngUrl } from './pictures'
 import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
 import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -196,7 +196,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
 }
 
 async function rigBuildInput(prepared: PreparedMotionRun) {
-  const { asset, settings, task } = prepared
+  const { asset, settings, task, stage } = prepared
   const plan = validatePlan(settings, settings.plan)
   const document = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : undefined
   if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
@@ -204,6 +204,7 @@ async function rigBuildInput(prepared: PreparedMotionRun) {
   return {
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document,
     plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id),
+    skip: await rigMotionSkip(asset, stage.stageId, !!settings.model),
     ...(settings.model ? {
       notices: MODEL_MOTION_NOTICES, skipCutCleanup: (task.kind === 'stage' || task.kind === 'redo') && task.skipCutCleanup === true
     } : {})
@@ -225,6 +226,7 @@ async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocumen
   const hit = rig.hit && cuts.includes(rig.hit.cutId) ? rig.hit : null
   return inspectRigMotion({
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document, document, cuts,
+    skip: await rigMotionSkip(asset, stage.stageId, !!settings.model),
     ...(settings.model ? { notices: MODEL_MOTION_NOTICES } : {}),
     plan: {
       ...settings.plan,
@@ -388,9 +390,9 @@ export async function completeMotionCli(
     }
     await assertMotionStart(prepared)
     guard()
-    const { document, failures } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+    const { document, failures, skipped } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     guard()
-    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
     return document
   }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
@@ -416,7 +418,7 @@ export async function completeMotionCli(
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
-    if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures)
+    if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures.failures, rigFailures.skipped)
     await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
   })
   return null
@@ -592,9 +594,9 @@ export async function buildPastPoseReview(
     const build = await rigBuildInput(prepared)
     await planRigMotion(build, join(folder, 'plan'), prepared)
     const result = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
-    const { document, failures } = result
+    const { document, failures, skipped } = result
     cutCleanup = result.cutCleanup
-    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures)
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
     await acceptMotion(prepared, document, rejection.runId)
   } finally {
     await rm(folder, { recursive: true, force: true })

@@ -1,4 +1,6 @@
+import { skipPatterns } from '../../shared/checkSettings'
 import { openAsset } from '../asset'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { framePng } from '../kinds/run'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
@@ -36,7 +38,8 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const source = version.document
   const check = prepared.task.kind === 'check'
   let document = check ? prepared.baseDocument : source
-  const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath }
+  const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
+  const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
   let output: TileRunOutput
   if (settings.kind === 'material') {
     if (check && document.finish?.kind === 'material') {
@@ -111,7 +114,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     if (!current || documentHash(current.document) !== documentHash(prepared.baseDocument!)) {
       throw new Error('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
     }
-    await saveStageArtifacts(ctx, prepared.baseDocument!, { checks, proposals: [], kind })
+    await saveStageArtifacts(ctx, prepared.baseDocument!, { checks, proposals: [], kind, skipped: output.skipped })
   })
-  return { document, checks, proposals: [], kind, keptDraft }
+  return { document, checks, proposals: [], kind, keptDraft, skipped: output.skipped }
 }

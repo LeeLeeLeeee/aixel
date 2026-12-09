@@ -1,7 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { directionCheckWords } from '../../shared/rig'
+import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { asArray, asBool, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer, type RigSkeleton } from '../methods/pixel/document'
@@ -17,7 +19,7 @@ import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { body, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
 
 export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
   return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
@@ -46,6 +48,12 @@ export function readRigChecks(raw: unknown): StageCheck[] {
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
+}
+
+export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skipped: SkippedCheck[] } {
+  if (Array.isArray(raw)) return { checks: readRigChecks(raw), skipped: [] }
+  const report = asRecord(raw, '리그 검사 결과')
+  return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
 }
 
 /** M10c 「모형과 다른 관절」: 05 joints moved away from the model's projection (알림; the picture wins). */
@@ -200,9 +208,11 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   const base = encodePng(setupImage)
   const source = documentHash(baseDocument)
   const py = { resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal }
-  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, py)
+  const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
+  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, py, { skip, reviewOnly: mode === 'look-input' })
   let document = baseDocument
   let checks: StageCheck[] = []
+  let skipped: SkippedCheck[] = []
   options.progress?.(ctx.id === JOINTS ? '관절을 확인합니다' : '부위를 확인합니다', 0, 1)
   if (ctx.id === JOINTS) {
     const previous = rigLayer(baseDocument)
@@ -227,7 +237,9 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       }
       await writeJsonAtomic(join(dir, 'fit.json'), fitFromSkeleton(layer.skeleton!))
       document = previous ? baseDocument : { ...setup, layers: [...setup.layers, layer] }
-      checks = [rigBodyCheck(ctx, document), ...readRigChecks(await (await execute('joints')).json('checks.json'))]
+      const report = readRigCheckReport(await (await execute('joints')).json('checks.json'))
+      checks = [rigBodyCheck(ctx, document), ...report.checks]
+      skipped = report.skipped
     }
   } else {
     const pinnedRig = joints && rigLayer(joints)
@@ -256,7 +268,9 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     // M10c: the model's part mask is the first cut and each part's silhouette bounds its hidden cells.
     if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(model, setup.width, setup.height))
     const output = await execute(check ? 'look-input' : 'recut')
-    checks = readRigChecks(await output.json('checks.json'))
+    const report = readRigCheckReport(await output.json('checks.json'))
+    checks = report.checks
+    skipped = report.skipped
     // M10c: the bend sheet goes with the flex check, so 06 shows it beside the empty parts and joint failures.
     const flexFile = ['review/flex-4x.png', 'look/flex-4x.png'].find((name) => output.files.includes(name))
     if (flexFile) {
@@ -276,9 +290,9 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
     if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
-    await saveStageArtifacts(ctx, document, { checks, proposals: [] })
+    await saveStageArtifacts(ctx, document, { checks, proposals: [], skipped })
   })
   options.progress?.('리그 검사를 마쳤습니다', 1, 1)
   // Parsed as the store will save it: a skeleton with sides is schema 4, and the checks go under that hash.
-  return { document: parsePixelDocument(document), checks, proposals: [] }
+  return { document: parsePixelDocument(document), checks, proposals: [], skipped }
 }

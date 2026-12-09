@@ -31,7 +31,7 @@ import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { graphLock, readPinned } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -294,12 +294,13 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   const shaped: PixelDocument = { ...before, layers: before.layers.map((item, i) => i === index ? { ...layer, parts, shapes } : item) }
   const setup = (await readPinned(asset, settings.source)).document
   const confirmed = (await stage.latestVersion())?.document
+  const skip = await rigMotionSkip(asset, stage.stageId, true)
   const folder = await mkdtemp(join(tmpdir(), 'aixel-short-'))
   try {
     if (refit.size) {
       const ground = ctx.skeleton.groundY
       const root = ctx.skeleton.bones.find(({ parent }) => parent === null)!.id
-      const input = { asset, setup, document: shaped, plan: nextPlan, cuts }
+      const input = { asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES, skip }
       const baseline = { ...nextPlan, rig: { ...nextPlan.rig, poses: ids.map((id, i) => refit.has(i) ? base[id] : poses[i]) } }
       const { rows: old } = await probeRigPlan({ ...input, plan: baseline }, join(folder, 'base-floor'), options)
       const { rows: drawn } = await probeRigPlan(input, join(folder, 'shape-floor'), options)
@@ -323,7 +324,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
         poses[i] = pose
       }
     }
-    const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES, skipCutCleanup: by.skipCutCleanup }, join(folder, 'build'), options, confirmed)).document
+    const built = (await buildRigMotion({ asset, setup, document: shaped, plan: nextPlan, cuts, notices: MODEL_MOTION_NOTICES, skipCutCleanup: by.skipCutCleanup, skip }, join(folder, 'build'), options, confirmed)).document
     const changes = [{ type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }] as EditChange[]
     const result = changes.reduce((doc, change) => {
       if (!isValueChange(change)) throw new Error('지원하지 않는 변경입니다')
@@ -333,8 +334,8 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
     by.guard?.()
     await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
     const saved = (await stage.readDraft()).document
-    const failures = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES }, join(folder, 'inspect'), options, confirmed)
-    await recordRigMotionChecks(stage, saved, settings.source, failures)
+    const { failures, skipped } = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES, skip }, join(folder, 'inspect'), options, confirmed)
+    await recordRigMotionChecks(stage, saved, settings.source, failures, skipped)
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
