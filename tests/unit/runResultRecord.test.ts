@@ -1,0 +1,313 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KeyRing } from '../../src/core/ai/keys'
+import { openAiDraft } from '../../src/core/aiDraft'
+import { openAsset } from '../../src/core/asset'
+import * as fsx from '../../src/core/fsx'
+import { sha256 } from '../../src/core/hash'
+import { importPicture } from '../../src/core/importPicture'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
+import { paintDocumentFromPng, storePaintTile } from '../../src/core/methods/paint/tiles'
+import { blankImage, encodePng } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { createRunner, type Runner } from '../../src/main/runner/runner'
+import { defaultBridge, type StageBridge } from '../../src/main/runner/stageBridge'
+import type { PaintDocument } from '../../src/shared/paint'
+import type { RunAcceptRequest, RunActResult, RunResult, RunStartRequest } from '../../src/shared/runs'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+const CLI = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } as const
+const REASON = { kind: 'redo', redo: { kind: 'reason', reason: '빛을 더하기' } } as const
+const PAINTED = { kind: 'redo', redo: { kind: 'painted', reason: '빛을 더하기', cells: [{ x: 0, y: 0 }] } } satisfies RunStartRequest['task']
+const runners: Runner[] = []
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await Promise.all(runners.splice(0).map((runner) => runner.stopAll('시험 끝')))
+})
+
+async function cliProgram(output?: string): Promise<string> {
+  const program = join(await tempDir(), 'run-fixture')
+  const draw = output ? `require('node:fs').copyFileSync(${JSON.stringify(output)}, 'out/candidate-1.png')\n` : ''
+  await writeFile(program, `#!/usr/bin/env node\n${draw}console.log('{"type":"turn.completed"}')\n`, { mode: 0o755 })
+  return program
+}
+
+function runnerFor(bridge: StageBridge, program?: string): Runner {
+  const runner = createRunner({
+    bridge, keys: new KeyRing(), mcpUrl: async () => 'http://127.0.0.1:9/mcp',
+    toolPaths: { codex: program }, stopGraceMs: 100
+  })
+  runners.push(runner)
+  return runner
+}
+
+async function pixelStage(stageId = '04-touch') {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const stage = new StageStore<PixelDocument>(asset, stageId)
+  const base = (await new StageStore<PixelDocument>(asset, '04-touch').readDraft()).document
+  if (stageId !== '04-touch') await stage.createDraft(base, 'human')
+  return { stage, base, target: { root: lib.root, assetId, stageId } }
+}
+
+async function replace<D>(stage: StageStore<D>, document: D): Promise<void> {
+  const draft = await stage.readDraft()
+  await stage.replaceDraft(document, 'human', draft.origin ?? { inputs: [], startedFrom: null }, draft)
+}
+
+async function run(runner: Runner, request: RunStartRequest): Promise<string> {
+  const started = await runner.start(request)
+  if (!started.ok) throw new Error(started.error)
+  const finished = await runner.settled(started.run.runId)
+  expect(finished).toMatchObject({ state: 'done', decision: 'waiting', failure: null })
+  return started.run.runId
+}
+
+async function display(runner: Runner, runId: string): Promise<RunResult> {
+  const result = await runner.result(runId)
+  if (!result) throw new Error('결과가 없습니다')
+  expect(JSON.parse(JSON.stringify(result, (key, value: unknown) => {
+    if (typeof value !== 'string') return value
+    if (value.startsWith('data:image/png;base64,')) return `png:${sha256(Buffer.from(value.split(',')[1], 'base64'))}`
+    if (key === 'runId' || key === 'id' && /^[a-f0-9-]{36}$/.test(value)) return '<id>'
+    return value
+  }))).toMatchSnapshot('읽은 결과')
+  return result
+}
+
+function requestOf({ runId, aiHash, draftHash }: RunResult, options: Partial<RunAcceptRequest> = {}): RunAcceptRequest {
+  return { runId, aiHash, draftHash, picks: [], ...options }
+}
+
+function recordDecision(result: RunActResult) {
+  const { run, ...outcome } = result
+  expect({ ...outcome, state: run?.state, decision: run?.decision }).toMatchSnapshot('결정')
+}
+
+function solidPng(size: number, rgba: readonly number[]): Buffer {
+  const image = blankImage(size, size)
+  for (let i = 0; i < image.data.length; i += 4) image.data.set(rgba, i)
+  return encodePng(image)
+}
+
+describe('방식 실행 결과', () => {
+  it.each(['받기', '버리기'] as const)('%s 및 두 번째 실행기의 결정 거절', async (action) => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '시험 물약', request: '빛나는 물약', gameId: null, method: 'paint',
+      settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '02-refine' }
+    const stage = new StageStore<PaintDocument>(asset, target.stageId)
+    const document = await paintDocumentFromPng(solidPng(12, [20, 210, 30, 255]), asset.blobs)
+    document.layers[0].id = 'body'
+    const mask = blankImage(12, 12)
+    mask.data.set([0, 0, 0, 255], (2 * 12 + 2) * 4)
+    const png = await storePaintTile(asset.blobs, document.canvas, { x: 0, y: 0 }, mask)
+    if (!png) throw new Error('마스크가 없습니다')
+    document.redrawMask = { layerId: 'body', tiles: [{ x: 0, y: 0, png }] }
+    await stage.createDraft(document, 'human')
+    const output = join(await tempDir(), 'drawn.png')
+    await writeFile(output, solidPng(32, [230, 20, 10, 255]))
+    const runner = runnerFor(defaultBridge, await cliProgram(output))
+    const runId = await run(runner, {
+      target, worker: CLI, seenDraftHash: documentHash(document),
+      task: { kind: 'method', payload: { kind: 'paint-masked', reason: '물약 다시 그리기' } }
+    })
+    const result = await display(runner, runId)
+    const request = requestOf(result, { detail: { picks: [] } })
+    const second = runnerFor(defaultBridge)
+    await second.assetRuns(lib.root, target.assetId)
+    expect(second.get(runId)?.decision).toBe('waiting')
+    const record = join(asset.dir, 'runs', runId, 'run.json')
+    const lock = join(stage.dir, '.method-run.lock')
+    const write = fsx.writeFileAtomic
+    const competing: Promise<RunActResult>[] = []
+    const lockDuringSave: boolean[] = []
+    vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (path, data) => {
+      if (path === record && competing.length === 0) {
+        lockDuringSave.push(await fsx.exists(lock))
+        competing.push(action === '받기' ? second.discard(runId) : second.accept(request))
+      }
+      return write(path, data)
+    })
+    recordDecision(await (action === '받기' ? runner.accept(request) : runner.discard(runId)))
+    expect(lockDuringSave).toEqual([true])
+    expect(await Promise.all(competing)).toMatchObject([{ ok: false, error: '이미 받아들였거나 버린 실행입니다.' }])
+    expect(documentHash((await stage.readDraft()).document) === result.draftHash).toBe(action === '버리기')
+  })
+})
+
+function rigLayer(x: number): RigPartLayer {
+  return {
+    id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
+    skeleton: {
+      body: 'custom', groundY: 3, height: 3, ik: {}, tips: {}, rest: null,
+      bones: [{ id: 'root', parent: null, pivot: { x, y: 1 }, radius: 1, partId: 'root' }]
+    }
+  }
+}
+
+describe('앱 스크립트 결과', () => {
+  it.each(['05-joints', '04-touch'])('%s 실행을 다시 열고 받기', async (stageId) => {
+    const { base, stage, target } = await pixelStage(stageId)
+    const at = (x: number): PixelDocument => ({
+      ...base, frames: [{ id: 'f1', durationMs: 100 + x }],
+      layers: stageId === '05-joints' ? [...base.layers, rigLayer(x)] : base.layers
+    })
+    await replace(stage, at(0))
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (req) => ({
+        ...await defaultBridge.prepare({ ...req, task: { kind: 'check', question: '시험' } }),
+        task: req.task, baseDocument: at(1)
+      }),
+      serializePreparedRun: (prepared) => prepared.baseDocument,
+      restorePreparedRun: async (raw) => ({
+        ...await defaultBridge.prepare({ target, task: { kind: 'check', question: '시험' }, worker: CLI, seenDraftHash: null }),
+        baseDocument: parsePixelDocument(raw)
+      }),
+      runPixelStage: async () => ({ document: at(2) }),
+      parseScriptResult: (raw) => {
+        if (!raw || typeof raw !== 'object' || !('document' in raw)) throw new Error('스크립트 결과가 없습니다')
+        return { document: parsePixelDocument(raw.document) }
+      },
+      acceptPixelStage: async (_prepared, result, _runId, guard) => {
+        guard?.()
+        if (result.methodScript) throw new Error('픽셀 결과가 아닙니다')
+        await replace(stage, result.document)
+      }
+    }
+    const runId = await run(runnerFor(bridge), {
+      target, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '시험' }, seenDraftHash: null
+    })
+    await replace(stage, at(3))
+    const reopened = runnerFor(bridge)
+    await reopened.assetRuns(target.root, target.assetId)
+    const result = await display(reopened, runId)
+    recordDecision(await reopened.accept(requestOf(result)))
+    expect(documentHash((await stage.readDraft()).document)).toBe(result.aiHash)
+  })
+})
+
+async function paint(stage: StageStore<PixelDocument>, x: number, author: 'human' | `run:${string}`): Promise<void> {
+  const change: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y: 0, before: null, after: RED }] }
+  await stage.applyEdit({ author, reason: '빛 한 칸', baseHash: documentHash((await stage.readDraft()).document), changes: [change] })
+}
+
+describe('AI 작업본 결과', () => {
+  it.each(['보통', '칠한 곳', '새로 시작', '밑바탕', 'AI 작업본이 바뀜', '작업본이 바뀜'])('%s', async (scene) => {
+    const { stage, base, target } = await pixelStage()
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (request) => {
+        const prepared = await defaultBridge.prepare(request)
+        return scene === '새로 시작' ? { ...prepared, aiDraft: { from: 'document', document: base, inputs: [] } } : prepared
+      },
+      prepareStageCli: async () => ({ prompt: '빛을 더하기', write: true }),
+      completeStageCli: async (prepared, _dir, _message, guard, _first, runId) => {
+        if (!runId) throw new Error('실행이 없습니다')
+        guard()
+        const ai = openAiDraft(prepared.asset, target.stageId, runId)
+        await paint(ai, 0, `run:${runId}`)
+        if (scene === '칠한 곳') await paint(ai, 3, `run:${runId}`)
+        return null
+      },
+      acceptFreshDocument: async (_prepared, document, _runId, guard) => {
+        guard?.()
+        await replace(stage, document)
+      }
+    }
+    const runner = runnerFor(bridge, await cliProgram())
+    const runId = await run(runner, { target, worker: CLI, task: scene === '칠한 곳' ? PAINTED : REASON, seenDraftHash: documentHash(base) })
+    const result = await display(runner, runId)
+    if (scene === 'AI 작업본이 바뀜') await paint(openAiDraft(stage.asset, target.stageId, runId), 3, `run:${runId}`)
+    if (scene === '작업본이 바뀜') await paint(stage, 3, 'human')
+    const draftBefore = documentHash((await stage.readDraft()).document)
+    const outcome = await runner.accept(requestOf(result, scene === '밑바탕' ? { destination: 'underlay' } : {}))
+    recordDecision(outcome)
+    const { document } = await stage.readDraft()
+    if (!outcome.ok) expect(documentHash(document)).toBe(draftBefore)
+    else if (scene === '밑바탕') {
+      expect(document.layers.find((layer) => layer.kind === 'reference')).toMatchObject({ source: 'user', frameId: 'f1' })
+      expect(document.layers.filter((layer) => layer.kind !== 'reference')).toEqual(base.layers)
+    } else expect(documentHash(document)).toBe(result.aiHash)
+  })
+
+  it.each(['범위 밖 부위', '다른 레이어', '기준 자세 그림'])('%s 변경 거절', async (scene) => {
+    const { stage, base, target } = await pixelStage('06-parts')
+    const dot = await stage.asset.blobs.put(solidPng(1, [192, 96, 46, 255]), 'png')
+    const arm = { id: 'arm', name: '팔', parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }
+    const rig: RigPartLayer = {
+      id: 'rig', name: '부위', kind: 'rig-part', visible: true,
+      parts: [{ ...arm, id: 'torso', name: '몸통' }, arm],
+      shapes: [{ id: 'arm-shape', partId: 'arm', name: '팔 모양', image: dot }],
+      frames: { f1: [{ partId: 'arm', shapeId: 'arm-shape', x: 0, y: 1, z: 0, swap: {} }] }
+    }
+    const start = { ...base, layers: [...base.layers, rig] }
+    await replace(stage, start)
+    const ai = structuredClone(start)
+    const changedRig = ai.layers[1]
+    if (changedRig.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+    if (scene === '범위 밖 부위') changedRig.parts[0].name = '바뀐 몸통'
+    if (scene === '다른 레이어') ai.layers[0].name = '바뀐 그림'
+    if (scene === '기준 자세 그림') changedRig.frames.f1[0].x++
+    const runner = runnerFor({
+      ...defaultBridge,
+      prepareStageCli: async () => ({ prompt: '부위 다시 그리기', write: true }),
+      completeStageCli: async () => ai
+    }, await cliProgram())
+    const runId = await run(runner, {
+      target, worker: CLI, task: { kind: 'stage', rig: { job: 'fix-look', parts: ['arm'] } }, seenDraftHash: documentHash(start)
+    })
+    const result = await display(runner, runId)
+    recordDecision(await runner.accept(requestOf(result)))
+    expect(documentHash((await stage.readDraft()).document)).toBe(result.draftHash)
+  })
+})
+
+describe('결정 기록 저장 순서', () => {
+  it.each([
+    { at: '첫 결정 저장', writes: 1 },
+    { at: 'AI 작업본을 지운 뒤 저장', writes: 2 }
+  ])('$at 직전 중단에서 다시 열기', async ({ writes }) => {
+    const { stage, base, target } = await pixelStage()
+    const runner = runnerFor(defaultBridge, await cliProgram())
+    const runId = await run(runner, { target, worker: CLI, task: REASON, seenDraftHash: documentHash(base) })
+    const runFile = join(stage.asset.dir, 'runs', runId, 'run.json')
+    const aiDraft = openAiDraft(stage.asset, target.stageId, runId)
+    const beforeRenames: { record: unknown; aiDraftExists: boolean }[] = []
+    const write = fsx.writeJsonAtomic
+    const stopped = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation((path, value, hooks) => {
+      if (path !== runFile) return write(path, value, hooks)
+      return write(path, value, {
+        async beforeRename(finalPath) {
+          await hooks?.beforeRename?.(finalPath)
+          beforeRenames.push({ record: await fsx.readJson(runFile), aiDraftExists: await aiDraft.hasDraft() })
+          if (beforeRenames.length === writes) throw new Error('결정 기록 저장 중단')
+        }
+      })
+    })
+    expect(await runner.discard(runId)).toMatchObject({ ok: false, error: '결정 기록 저장 중단' })
+    stopped.mockRestore()
+
+    const checkpoints = [
+      { record: { view: { decision: 'waiting' }, aiDraft: aiDraft.stageId }, aiDraftExists: true },
+      { record: { view: { decision: 'discarded' }, aiDraft: aiDraft.stageId }, aiDraftExists: false }
+    ]
+    expect(beforeRenames).toMatchObject(checkpoints.slice(0, writes))
+    const last = checkpoints[writes - 1]
+    expect(await fsx.readJson(runFile)).toMatchObject(last.record)
+    expect(await aiDraft.hasDraft()).toBe(last.aiDraftExists)
+
+    const reopened = runnerFor(defaultBridge)
+    await reopened.assetRuns(target.root, target.assetId)
+    expect(reopened.get(runId)?.decision).toBe(last.record.view.decision)
+    expect(await aiDraft.hasDraft()).toBe(last.aiDraftExists)
+    expect(await fsx.readJson(runFile)).toMatchObject({ aiDraft: last.aiDraftExists ? aiDraft.stageId : null })
+  })
+})

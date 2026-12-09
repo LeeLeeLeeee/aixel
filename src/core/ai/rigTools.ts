@@ -17,8 +17,6 @@ import {
   moveCells,
   paintShape,
   rebuildCuts,
-  rigScope,
-  scopeProblem,
   setJoints,
   setSkeleton,
   setPartOrder,
@@ -26,6 +24,7 @@ import {
   setPlacement,
   type BuildOutput
 } from '../methods/pixel/rigChanges'
+import { rigScope, scopeProblem } from '../methods/pixel/rigScope'
 import { decodePng, pixelAt } from '../png'
 import { documentHash } from '../stage'
 import { readMotion } from '../stages/motions'
