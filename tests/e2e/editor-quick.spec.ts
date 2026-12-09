@@ -261,12 +261,14 @@ test('the area action row settles in a narrow pane as tall as the picture', asyn
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     // The review's case: a 664px pane about as tall as the 44×49 picture at 11× (539px), so the row's first, too wide
     // layout brings both scroll bars. The window cannot shrink below 1280px here, so a wider side column narrows the pane.
-    await page.setViewportSize({ width: 1440, height: 985 })
+    // The folded bottom row (U4-1) leaves a taller canvas, so the window is lower to keep the pane about as tall.
+    await page.setViewportSize({ width: 1440, height: 777 })
     await page.addStyleTag({ content: '.ed-body { grid-template-columns: 76px minmax(0, 1fr) 700px; }' })
     await page.getByRole('button', { name: '큰 블록' }).click()
     await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('.ed-hit')).toBeVisible()
     while (Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10) < 11) await page.getByRole('button', { name: '크게 보기' }).click()
+    while (Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10) > 11) await page.getByRole('button', { name: '작게 보기' }).click()
     const box = await page.locator('.ed-hit').boundingBox()
     const pane = await page.locator('.ed-scroll').boundingBox()
     if (!box || !pane) throw new Error('no canvas')

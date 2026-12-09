@@ -285,7 +285,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     // The editor: checks, the stage button in the header.
     await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
-    await expect(page.getByRole('button', { name: '단계 화면에서 확인' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '단계 화면으로' })).toBeVisible()
+    await page.getByRole('button', { name: /^검사/ }).click()
     await expect(page.locator('.ed-checks')).toBeVisible()
     await expect(page.locator('.ed-ground-tag')).toContainText('바닥선')
     await shot(page, '3-1-editor-touch')
@@ -319,7 +320,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await editorRun.getByLabel('모델', { exact: true }).fill('test-editor-model')
     await editorRun.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(editorRun).toHaveCount(0)
-    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '단계 화면으로' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 30_000 })
     await expect(page.locator('.card', { has: page.getByRole('button', { name: '받아들이기' }) })).toContainText(`계정 ${account} · 모델 test-editor-model`)

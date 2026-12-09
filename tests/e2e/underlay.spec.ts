@@ -75,11 +75,11 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await underlayView.click()
     await expect(highlight).toBeVisible()
     await expect(highlight).toHaveCount(0, { timeout: 7000 })
-    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '단계 화면으로' }).click()
     await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('.ed-hit')).toBeVisible()
     await expect(highlight).toHaveCount(0)
-    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '단계 화면으로' }).click()
 
     // A second image exercises nearest-palette mapping, transparent cells, and an image above the AI result.
     const reference = blankImage(24, 16)
@@ -157,7 +157,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
     await dialog.getByRole('button', { name: '다시 요청' }).click()
     await expect(dialog).toHaveCount(0)
-    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '단계 화면으로' }).click()
     await expect(accept).toBeVisible({ timeout: 40_000 })
     await accept.click()
     await expect(accept).toHaveCount(0)
@@ -184,7 +184,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await dialog.getByLabel('고칠 이유').fill('고른 헬멧 칸 하나를 붉게')
     await dialog.getByRole('button', { name: '다시 요청' }).click()
     await expect(dialog).toHaveCount(0)
-    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '단계 화면으로' }).click()
     await expect(accept).toBeVisible({ timeout: 40_000 })
     await expect(page.getByText(/바뀐 칸 1개 · (고른|칠한) 곳 밖에서 바뀐 칸 0개/)).toBeVisible()
     const selected = await page.evaluate(async ({ root, assetId }) => {

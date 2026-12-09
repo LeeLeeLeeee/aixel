@@ -7,6 +7,11 @@ const forward = [[1, 0], [0, 1]] as const
 const orthogonal = [...forward, [-1, 0], [0, -1]] as const
 
 export function ditherPairs(grid: Grid, rect: Rect, palette: readonly string[]): DitherPair[] {
+  return ditherPairEdges(grid, rect, palette).map((entry) => entry.pair)
+}
+
+/** Each pair with the number of cell sides where its two colours touch inside `rect`, most first. */
+export function ditherPairEdges(grid: Grid, rect: Rect, palette: readonly string[]): { pair: DitherPair; edges: number }[] {
   const allowed = new Set(palette)
   const counts = new Map<string, { pair: DitherPair; edges: number }>()
   for (let y = rect.y; y < rect.y + rect.height; y++) {
@@ -25,7 +30,7 @@ export function ditherPairs(grid: Grid, rect: Rect, palette: readonly string[]):
       }
     }
   }
-  return [...counts.entries()].sort(([a, x], [b, y]) => y.edges - x.edges || a.localeCompare(b)).map(([, entry]) => entry.pair)
+  return [...counts.entries()].sort(([a, x], [b, y]) => y.edges - x.edges || a.localeCompare(b)).map(([, entry]) => entry)
 }
 
 export function ditherEdits(

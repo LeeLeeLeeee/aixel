@@ -265,15 +265,8 @@ function when(iso: string, now: number): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
-interface HistoryProps {
-  rows: EditorHistoryRow[]
-  canUndo: boolean
-  canRedo: boolean
-  onUndo: () => void
-  onRedo: () => void
-}
-
-export function HistoryPanel({ rows, canUndo, canRedo, onUndo, onRedo }: HistoryProps): React.JSX.Element {
+/** The edit history list; 되돌리기 and 다시 하기 sit in the editor's bottom bar, out of this folded drawer (U4-1). */
+export function HistoryPanel({ rows }: { rows: EditorHistoryRow[] }): React.JSX.Element {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
@@ -285,14 +278,6 @@ export function HistoryPanel({ rows, canUndo, canRedo, onUndo, onRedo }: History
       <div className="ed-history-head">
         <h2>편집 기록</h2>
         <span className="dim-text">수정 {rows.length}건 · 사람과 AI가 같은 기록에 남습니다</span>
-        <div className="ed-history-btns">
-          <button type="button" className="ed-btn-sm" disabled={!canUndo} onClick={onUndo}>
-            되돌리기
-          </button>
-          <button type="button" className="ed-btn-sm" disabled={!canRedo} onClick={onRedo}>
-            다시 하기
-          </button>
-        </div>
       </div>
       <div aria-hidden="true" className="ed-history-cols">
         <span />

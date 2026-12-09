@@ -400,6 +400,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await record(issue)
       const issueRow = todo(/막힘 · 옆걸음 \(오른쪽 위\) · 컷 2 .*컷 2에서 튀는 칸/)
       await issueRow.click()
+      // The timeline is folded under the picture until it is opened (U4-1).
+      await page.getByRole('button', { name: /^타임라인/ }).click()
       await expect(page.getByRole('button', { name: '컷 2 · 편집 중', exact: true })).toBeVisible()
       await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()
       await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
@@ -537,8 +539,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       for (const row of await page.locator('.ed-rig-row').filter({ hasText: /보임/ }).all()) {
         await row.click()
         await button('외곽선 그리기').click()
-        await outline.getByLabel('모서리').selectOption('8')
-        await outline.getByLabel('범위').selectOption('all')
+        await outline.getByRole('group', { name: '모서리' }).getByRole('button', { name: '8방향' }).click()
+        await outline.getByRole('group', { name: '범위' }).getByRole('button', { name: '부위 경계도' }).click()
         if (await drawOutline.isEnabled()) break
         await outline.getByRole('button', { name: '취소', exact: true }).click()
       }
@@ -550,7 +552,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await button('되돌리기').click()
       await expect(history).toHaveCount(count)
       expect(documentHash((await directionalStage.readDraft()).document)).toBe(beforeOutline)
-      await button('단계 화면에서 확인').click()
+      await button('단계 화면으로').click()
       await expect(page.getByRole('heading', { name: /옆걸음 · 오른쪽 위/ })).toBeVisible()
       // The open motion's rows come first; the rest stay below it.
       await expect(todos.getByRole('listitem').first()).toContainText('옆걸음 (오른쪽 위)')

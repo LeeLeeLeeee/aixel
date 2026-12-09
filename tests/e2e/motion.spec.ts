@@ -156,6 +156,7 @@ printf '%s\\n' '${reviewResult}'
       await expect(page.getByText('가볍게 뛰기 v1을 기준 그림 v1과 함께 게임에 보낸 판 v1로 내보내기 폴더에 썼습니다.', { exact: false })).toBeVisible()
       await page.getByRole('button', { name: '편집기에서 손질' }).click()
       await expect(page.locator('.ed-tl-title')).toContainText('가볍게 뛰기 · 3컷')
+      await page.getByRole('button', { name: /^타임라인/ }).click()
       await page.getByRole('checkbox', { name: '컷 2 고르기' }).check()
       await page.getByRole('button', { name: '고른 컷만 다시 요청' }).click()
       await expect(page.getByRole('heading', { name: '정한 컷만 다시' })).toBeVisible()

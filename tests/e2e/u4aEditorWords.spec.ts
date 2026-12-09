@@ -109,7 +109,7 @@ test('U4 앞부분: 가장 작은 창, 도구 단축키, 도구 이름, 섞기 �
 
       // 24: each tool shows its key; P and T are told once on the first open.
       const tools = page.getByRole('navigation', { name: '도구' })
-      await expect.soft(page.locator('.ed-msg')).toHaveText('P를 누르면 마우스 옆에 팔레트가, T를 누르면 도구가 뜹니다')
+      await expect.soft(page.locator('.ed-pop-intro')).toContainText('마우스 옆에 팔레트')
       for (const [name, key] of [['연필', 'B'], ['지우개', 'E'], ['스포이트', 'I'], ['채우기', 'G'], ['색 바꾸기', 'R'], ['사각형 선택', 'M']]) {
         const b = tools.getByRole('button', { name, exact: true })
         await expect.soft(b).toHaveAttribute('aria-keyshortcuts', key)
@@ -138,11 +138,12 @@ test('U4 앞부분: 가장 작은 창, 도구 단축키, 도구 이름, 섞기 �
       await page.mouse.up()
       await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^섞기/ }).click()
       const dither = page.getByRole('dialog', { name: '두 색 섞기' })
-      await dither.getByLabel('무늬').selectOption('steps')
-      await expect.soft(dither.getByLabel('무늬').locator('option:checked')).toHaveText('점점 옅게')
+      const steps = dither.getByRole('group', { name: '무늬' }).getByRole('button', { name: '점점 옅게' })
+      await steps.click()
+      await expect.soft(steps).toHaveAttribute('aria-pressed', 'true')
       await shot(page, 'u4a-3-dither')
       await dither.getByRole('button', { name: '취소' }).click()
-      await button('단계 화면에서 확인').click()
+      await button('단계 화면으로').click()
 
       // 말 정리: the part tools are 「붙는 점」 and 「도는 점」, and the view toggle 「붙는 점 보기」.
       await page.getByRole('button', { name: /06 부위|부위 단계/ }).first().click()
