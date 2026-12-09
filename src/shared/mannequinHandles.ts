@@ -6,7 +6,7 @@ import { bodyPlanFor } from './bodyPlan'
 import { fitToBox } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
-  type MannequinEdit, type MannequinFit, type Vec3
+  type MannequinEdit, type MannequinFit, type MannequinPose, type PartDef, type Vec3
 } from './mannequin'
 
 /** The opaque cells' box of a picture, or null for an empty one. */
@@ -102,6 +102,35 @@ export function clampRootMove(rest: MannequinFit['rest'], move: Vec3): { rest: M
     out[`root.${axis}`] = clamped
   }
   return { rest: out, stopped }
+}
+
+/**
+ * The body moved by a handle `delta` (키 units) from where it was when the drag began (`start`), kept in `ROOT_MOVE`.
+ * The other values come from `base`: the 모형 editor passes the fit it shows now, the 동작 editor the drag's start pose.
+ */
+export function rootMove(base: MannequinPose, start: MannequinPose, delta: Vec3): { rest: MannequinPose; stopped: string | null } {
+  const from = (axis: 'x' | 'y' | 'z'): number => start[`root.${axis}`] ?? 0
+  const { rest, stopped } = clampRootMove(base, { x: from('x') + delta.x, y: from('y') + delta.y, z: from('z') + delta.z })
+  return { rest, stopped: stopped ? '몸 전체는 옆과 앞뒤로 몸 높이의 ±2배, 바닥에서 0–2배까지 옮깁니다' : null }
+}
+
+/**
+ * A part's own small move in its parent's frame (`delta`, +x outward on both sides) from where it was when the drag
+ * began (`start`), each axis kept within the part's range; a value that lands on 0 is left out. Other values come from
+ * `base` (see `rootMove`).
+ */
+export function partMove(base: MannequinPose, start: MannequinPose, def: PartDef, delta: Vec3): { rest: MannequinPose; stopped: string | null } {
+  const rest = { ...base }
+  let stopped = false
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const key = `${def.id}.${axis}`
+    const raw = (start[key] ?? 0) + (axis === 'x' && def.side === 'r' ? -delta.x : delta[axis])
+    const value = Math.round(Math.min(def.move, Math.max(-def.move, raw)) * 1000) / 1000
+    if (Math.abs(raw) > def.move + 1e-9) stopped = true
+    if (value === 0) delete rest[key]
+    else rest[key] = value
+  }
+  return { rest, stopped: stopped ? `${def.label} 위치는 몸 높이의 ±${def.move}배 안입니다` : null }
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

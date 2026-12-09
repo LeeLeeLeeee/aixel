@@ -1,5 +1,5 @@
 import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
-import { clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
+import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 
@@ -120,6 +120,39 @@ export function wheelSpin(wheel: Wheel, radii: Map<string, number>, distance: nu
   return radius ? distance / radius * 180 / Math.PI : 0
 }
 
+/** Picture cells per 키 unit of root height: a rootYCells motion keeps root.y in cells (see `motionPose`). */
+export function rootCellsPerUnit(fit: MannequinFit): number {
+  return fit.scale * Math.cos(fit.view.elevation * Math.PI / 180)
+}
+
+/** A handle move smaller than this is the handles' rounding (they keep 0.001), not a move. */
+const MOVED = 0.0005
+
+/**
+ * The key pose a handle drag saves. The handles work on the pose `motionPose` shows (`shown`), which can differ from
+ * the key (`kept`): it adds the automatic wave angles and wheel spin, and turns a rootYCells key's root.y from cells
+ * into 키 units (`cellsPerUnit`, null for any other motion). Only the values the drag owns (`keys`) and moved change,
+ * by how far they moved on screen; everything else stays as the key keeps it, absent values absent. A moved
+ * rootYCells root.y stays in the key's 0–2 cells (`stopped` when it hit an end).
+ */
+export function keptPose(kept: MannequinPose, shown: MannequinPose, moved: MannequinPose, keys: string[], cellsPerUnit: number | null): { pose: MannequinPose; stopped: boolean } {
+  const out = { ...kept }
+  let stopped = false
+  for (const key of keys) {
+    const by = (moved[key] ?? 0) - (shown[key] ?? 0)
+    if (Math.abs(by) < MOVED) continue
+    if (key === 'root.y' && cellsPerUnit !== null) {
+      const cells = Math.round(((kept[key] ?? 0) + by * cellsPerUnit) * 1000) / 1000
+      const [min, max] = ROOT_MOVE.y
+      out[key] = Math.min(max, Math.max(min, cells))
+      stopped = out[key] !== cells
+    } else if (kept[key] !== shown[key]) out[key] = Math.round(((kept[key] ?? 0) + by) * 1000) / 1000
+    else if (moved[key] === undefined) delete out[key]
+    else out[key] = moved[key]
+  }
+  return { pose: out, stopped }
+}
+
 /** Add automatic values after interpolation. Rig geometry uses an unspun wheel and attaches its pattern separately. */
 export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, raw = cutPose(motion, index), spin = true): MannequinPose {
   const body = bodyPlanFor(fit)
@@ -127,7 +160,7 @@ export function motionPose(fit: MannequinFit, motion: MotionDoc, index: number, 
   if (!motion.waves?.length && !wheels.length && !motion.rootYCells) return raw
   const pose = { ...raw }
   if (motion.rootYCells && pose['root.y']) {
-    const pixelsPerUnit = fit.scale * Math.cos(fit.view.elevation * Math.PI / 180)
+    const pixelsPerUnit = rootCellsPerUnit(fit)
     pose['root.y'] = pixelsPerUnit > 1e-8 ? pose['root.y'] / pixelsPerUnit : 0
   }
   if (motion.waves?.length) {
