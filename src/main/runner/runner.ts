@@ -34,15 +34,15 @@ import type { BlobStore } from '../../core/blobs'
 import type { EditChange } from '../../core/edits'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
-import { hashJson } from '../../core/hash'
 import { libraryPaths, openLibrary } from '../../core/library'
 import type { PixelDocument } from '../../core/methods/pixel/document'
-import { findRigLayer, rigScope, scopeProblem } from '../../core/methods/pixel/rigChanges'
+import { findRigLayer } from '../../core/methods/pixel/rigChanges'
+import { rigOnlyProblem } from '../../core/methods/pixel/rigScope'
 import { documentHash, StageStore } from '../../core/stage'
 import { takeUnderlay } from '../../core/underlay'
 import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
 import { encodePng } from '../../core/png'
-import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
+import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
@@ -1266,13 +1266,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       const base = await readAiBase(asset, view.target.stageId, view.runId)
       if (view.task.kind === 'stage' && view.task.rig) {
-        const ai = aiDraft.document
-        const problem = scopeProblem(base, rigScope(base, ai), { parts: view.task.rig.parts })
+        const problem = await rigOnlyProblem(base, aiDraft.document, view.task.rig.parts, { blobs: asset.blobs })
         if (problem) throw new Error(problem)
-        const ordinary = ({ layers, ...doc }: PixelDocument) => ({ ...doc, layers: layers.filter(({ kind }) => kind !== 'rig-part') })
-        if (hashJson(ordinary(base)) !== hashJson(ordinary(ai))) throw new Error('부위 작업에서 다른 레이어나 문서 설정이 바뀌었습니다')
-        const [before, after] = await Promise.all([body(asset, base), body(asset, ai)])
-        if (!Buffer.from(before.data).equals(after.data)) throw new Error('부위 작업에서 기준 자세의 합친 그림이 바뀌었습니다')
       }
       const reasons = await Promise.all(aiDraft.history.done.map(async (id) => (await aiStore.readEdit(id)).reason))
       const reason = oneLine(`실행 ${view.number} 받아들임: ${[...new Set(reasons)].join(' / ') || '고친 칸'}`, 400)
