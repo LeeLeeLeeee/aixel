@@ -34,7 +34,11 @@ function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc) {
 
 describe('몸에 맞는 기본 동작', () => {
   it('같은 틀의 동작: 동작이 움직이지 않는 관절만 캐릭터 기준 자세를 깔고, 움직이는 관절의 빈 값은 0 (M12d 검토 1-3)', () => {
-    const source = builtInMotion('fish')
+    const fishMotion = builtInMotion('fish')
+    // The app's own plans keep their saved motions' reading (리뷰 높음 1); a plan of the person's own gets the rest pose.
+    expect(motionForBody(fishMotion, { ...modelFit(fishMotion.template, 270), rest: { 'tail.unmoved': 7 } })).toBe(fishMotion)
+    registerBodyPlans([readBodyPlan({ ...fish, id: 'own-fish', version: fishMotion.templateVersion }, '내 물고기')])
+    const source = { ...fishMotion, template: 'own-fish' }
     const moved = new Set(Object.values(source.keys).flatMap(({ pose }) => Object.keys(pose)))
     const used = [...moved][0]
     const fit = { ...modelFit(source.template, 270), rest: { [used]: 12, 'tail.unmoved': 7 } }
