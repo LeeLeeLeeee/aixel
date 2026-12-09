@@ -852,16 +852,30 @@
 .stage-review-status { block-size: 3lh; overflow: auto; overflow-wrap: anywhere; }
 .stage-review-login { block-size: 4.5rem; overflow: auto; }
 /* M14b 「마무리」: the summary keeps one line; the settings open over the screen, so nothing below moves. */
-.asset-finish { position: relative; flex: none; font-size: 12px; }
-.asset-finish > summary { cursor: pointer; white-space: nowrap; }
-.asset-finish-pop {
+.asset-finish, .asset-checks { position: relative; flex: none; font-size: 12px; }
+.asset-finish > summary, .asset-checks > summary { cursor: pointer; white-space: nowrap; }
+.asset-finish-pop, .asset-checks-pop {
   position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: 300px;
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
   background: #171717; border: 1px solid #404040; border-radius: 7px;
 }
-.asset-finish-pop label { display: flex; align-items: center; gap: 6px; }
+.asset-finish-pop label, .asset-checks-pop label { display: flex; align-items: center; gap: 6px; }
 .asset-finish-opt { display: flex; align-items: baseline; gap: 8px; padding-left: 20px; }
 .finish-toggle { flex: none; }
+/* M19 「검사」: same popover as 「보낼 때 외곽선」, wider, scrolling inside when an asset has many checks. */
+.asset-checks-pop { width: 560px; max-height: calc(100vh - 140px); overflow: auto; }
+.asset-checks-group { display: flex; flex-direction: column; gap: 4px; }
+.asset-checks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #e5e5e5; }
+.asset-checks-rows { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-left: 8px; }
+.asset-checks-rows label { white-space: nowrap; }
+.asset-checks-locked > summary { cursor: pointer; color: #a3a3a3; }
+.asset-checks-locked ul { margin: 4px 0 0; padding-left: 16px; }
+.asset-checks-defaults { display: flex; gap: 8px; flex-wrap: wrap; }
+.checks-off-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.checks-off-line > span { flex: 1; min-width: 0; }
+.check-item { display: flex; align-items: center; gap: 6px; }
+.check-item > .check-row { flex: 1; min-width: 0; }
+.check-item > .btn { flex: none; height: 22px; }
 .finish-toggle button { height: 22px; }
 
 .paint-fit-edge { color: #a8e3ff; }
