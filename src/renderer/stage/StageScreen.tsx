@@ -18,8 +18,7 @@ import {
 } from './Cards'
 import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
 import { boxText, KindCard, numbers, type Field, type FinishEditing } from './kinds/KindCard'
-import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
-import { SCENE_METHOD, SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
+import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY, type SceneSetView } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
 import { ScenePlayer } from '../scene/ScenePlayer'
@@ -27,6 +26,7 @@ import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { confirmText, messageLine, nextStep, refText, stageSituation, titleLine } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
@@ -43,7 +43,7 @@ import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, designBatch, elapsedText, firstTask, isEnded, josa, ro, lastStoppedRun, nextVersion, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
@@ -82,11 +82,6 @@ const DIRECTION_CHOICES = [
 ] as const
 
 type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
-
-function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
-  if (!ref) return null
-  return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
-}
 
 function useNow(on: boolean): number {
   const [now, setNow] = useState(Date.now())
@@ -227,6 +222,12 @@ interface BodyProps extends StageScreenProps {
 
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
+  const situation = stageSituation(stage, graph, stages, runs, labels)
+  const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
+  const internalUpstream = situation.upstream
+  const { paintRefine, paintDesign, scene, pixel02, sceneRenderStage, aiJoints, pictureSet, directionParts, directions: directionStage, parts: partsStage } = traits
+  // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
+  const characterExtras = !pictureSet && !scene && traits.character
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
   // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
@@ -235,7 +236,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const checkSettings = useCheckSettings({ root, assetId }, 0)
   const [checkUndo, setCheckUndo] = useState<{ key: string; label: string } | null>(null)
   const [checkBusy, setCheckBusy] = useState(false)
-  const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, revision: checksRevision, enabled: graph.kind === 'character' })
+  const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, revision: checksRevision, enabled: traits.character })
   const checksChanged = (): void => {
     setChecksRevision((n) => n + 1)
     p.onGraphChanged()
@@ -249,16 +250,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     setCheckUndo(on ? null : { key, label: settingByKey(key)?.label ?? key })
     checksChanged()
   }
-  // M12e: a 시안 request to Codex and agy shows both runs; the run card follows the first still going.
-  const batch = stage.def.candidates ? designBatch(stage, runs) : []
-  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
-  const going = run !== null && !isEnded(run)
-  const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
-  const scriptWaiting = waiting && run.worker.type === 'app'
-  const paintRefine = p.graph.method === 'paint' && stage.def.id === PAINT_EDITOR_STAGE
-  const paintDesign = p.graph.method === 'paint' && stage.def.candidates
   // 3D (M9): 01–03 show the off-screen preview stored per settings; 04 and 05 show the rendered set.
-  const scene = p.graph.method === SCENE_METHOD
   const scenePreviewWords = useScenePreview(target, scene && SCENE_EDITOR_STAGES.includes(stage.def.id) ? stage.scene?.settingsHash ?? null : null,
     (stage.draft ?? stage.versions.at(-1))?.preview === null,
     () => void window.aixelStages.openStage(target).then((r) => p.applyStage(r, stage.def.id)))
@@ -273,7 +265,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
     }
   }
-  const stopped = run || batch.length ? null : lastStoppedRun(stage, runs)
   const now = useNow(going)
 
   // M20 16: a stage the app's script runs (픽셀, 정리) changes nothing on a reason alone, so 다시 요청 starts at 처음부터 다시.
@@ -369,7 +360,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (!startedFrom) return null
     return inputPreview(stages, stage.def.id, startedFrom.stageId, startedFrom.version)
   })()
-  const latest = stage.versions.at(-1) ?? null
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
   const comparePreview = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.preview ?? null : startedPreview
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판' : '판'} v${compare.version}` : refText(startedFrom, labels) ?? ''
@@ -393,7 +383,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
-  const diff = useDiffCells(graph.method === 'paint' || scene ? null : comparePreview, stage.draft?.preview ?? null)
+  const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
   const [finishedShown, finishedDraft, finishedCompare] = useFinishedPictures([shownPreview, stage.draft?.preview ?? null, comparePreview], stage.finish, finishFrame)
@@ -433,9 +423,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 실행 요청 ──
-  // A kind stage (05, 06, 04 프레임) opens with a copy of its input as the draft; the core says whether it still needs its first run.
-  const firstRun = !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0))
-  const directionStage = stage.def.id === DIRECTIONS_STAGE
   // 직접 고치기 always opens this stage's own draft (05, 06, 07 too: the part rig screen); with none yet it says why.
   const ownDraft = stage.draft !== null || stage.versions.length > 0
   const editWhy = ownDraft ? null : stage.def.runner === 'human' ? '앞 단계를 확정하면 고칠 작업본이 생깁니다.' : '이 단계를 한 번 실행하면 고칠 작업본이 생깁니다.'
@@ -443,9 +430,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const directions = (chosenDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
     .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
-  const partsStage = stage.def.id === RIG_STAGES[1]
-  // M10f: a direction's 08 is cut and checked like 06 (no AI review or hidden-part drawing there yet).
-  const directionParts = stage.def.id.startsWith('08-parts-')
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && (ordinaryTask.kind === 'stage' || ordinaryTask.kind === 'redo') ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile && stage.kindPanel?.panel === 'tileset' ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
@@ -457,17 +441,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
     } satisfies PaintDesignRunTask['payload']
   } : task
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
-  const pixel02 = graph.method === 'pixel' && stage.def.id === '02-pixel'
   const pixelOneToOne = pixel02 && split && splitOneToOne
-  // 3D 04/05: the scene's render script runs as the app's off-screen render job.
-  const sceneRenderStage = scene && (stage.def.id === SCENE_STAGES.render || stage.def.id === SCENE_STAGES.motion)
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice }
     : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label } : workerFor(stage.def, pickedWorker.choice)
   const pickInput = takesInputVersion(stage, task)
   const inputVersion = pickInput ? form.inputVersion : null
   // A run on the draft names the input version the draft started from, not the newest one.
   const draftInput = stage.draft?.startedFrom && input && stage.def.inputs.includes(stage.draft.startedFrom.stageId) ? stage.draft.startedFrom.version : null
-  const pixelGrid = graph.method === 'pixel' && graph.kind === 'character' && stage.def.id === '02-pixel' &&
+  const pixelGrid = traits.pixelGridStage &&
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
   const gridVersion = inputVersion ?? input?.versions.at(-1)
   const gridResult = grid?.version === gridVersion ? grid?.result : undefined
@@ -552,7 +533,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const directionWhy = !directionStage ? null : !directions.length ? '그릴 방향을 하나 이상 골라 주세요.'
     : worker.type === 'cli' && worker.choice.tool === 'agy' && directions.length > 1 ? AGY_ONE_DIRECTION : null
   // M10c: 05 from the model starts from the newest confirmed 모형 fitted to the 04 version picked (core runs.ts).
-  const modelStage = stage.def.id === '05-joints' && stage.def.inputs.includes(MANNEQUIN_STAGE) ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
+  const modelStage = traits.jointsFromModel ? stages.find((s) => s.def.id === MANNEQUIN_STAGE) : undefined
   const touchVersion = inputVersion ?? input?.versions.at(-1) ?? null
   const fittedModel = modelStage && pickInput && touchVersion !== null
     ? [...modelStage.versions].reverse().find((v) => v.inputs.every((ref) => ref.stageId !== '04-touch' || ref.version === touchVersion)) ?? null
@@ -780,7 +761,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
-  const aiJoints = stage.def.id === RIG_STAGES[0] && !!p.graph.aiJoints
   const jointsRun = aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
   const jointsWhy = !aiJoints ? null : !stage.draft ? '먼저 「실행」으로 05 작업본을 만든 뒤 AI로 관절을 놓습니다'
     : jointsRun && !isEnded(jointsRun) ? 'AI가 04를 보고 관절을 놓는 중입니다' : p.busy ? '처리하는 중입니다…' : pickedWorker.why
@@ -863,8 +843,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       if (result.ok) setConfirmReason('')
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
       // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
-      if (result.ok && (stage.def.id === DIRECTIONS_STAGE || partsStage || stage.def.id === MANNEQUIN_STAGE)) p.onGraphChanged()
-      if (result.ok && stage.def.id === '04-touch' && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
+      if (result.ok && (directionStage || partsStage || traits.mannequin)) p.onGraphChanged()
+      if (result.ok && traits.touch && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
     }
@@ -884,10 +864,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
-  const exportStage = graph.exportStage ?? '04-touch'
-  const pictureSet = graph.method === 'picture-set'
-  const sendable = !pictureSet && !scene && latest && stage.def.id === exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
+  const editLabel = traits.mannequin ? '모형 맞추기' : '직접 고치기'
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -999,17 +977,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 글 ──
-  // The two input versions are on screen (side by side) only while no run is going or waiting.
-  const internalUpstream = stage.upstream.find((item) => !item.asset)
-  const upstreamShown = stage.state === 'upstream-changed' && !!internalUpstream && !going && !waiting
-  const next = nextVersion(stage)
-  // The draft or the picked candidate may be exactly the latest version: then it is 확정, not 확정 전.
-  const isLatest = latest !== null &&
-    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
-  const sameAsLatest = stage.state === 'confirmed' && isLatest
   // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
   // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
-  const rigAutoCheck = (partsStage || directionParts || stage.def.id === RIG_STAGES[0]) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
+  const rigAutoCheck = (partsStage || directionParts || traits.joints) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
     checkRun?.state !== 'failed' && stage.draft ? stage.draft.documentHash : null
   useEffect(() => {
     if (!rigAutoCheck || autoChecked.current.has(rigAutoCheck)) return
@@ -1017,53 +987,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     void runCheck(false, rigAutoCheck)
   }, [rigAutoCheck])
   const chip = stageChip(stage, run, stages)
-  const titleLine = (() => {
-    if (stage.def.candidates) {
-      const n = stage.design?.candidates.length ?? 0
-      if (sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
-      return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
-    }
-    if (scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
-    if (sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
-    if (stage.draft) {
-      const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, p.labels) ?? '빈 그림'}에서 시작`
-      return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
-    }
-    return latest ? `v${latest.version} 확정` : '아직 결과 없음'
-  })()
-  const messageLine = (() => {
-    if (p.message) return p.message
-    if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · 대기열에 있습니다. ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}`
-    if (run && going) {
-      if (stage.def.candidates && run.task.kind !== 'check') {
-        return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
-      }
-      return run.worker.type === 'app'
-        ? `실행 ${run.number} · ${stage.def.label} 스크립트가 돌고 있습니다. 끝나면 결과를 보고 받아들이거나 버립니다.`
-        : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`
-    }
-    if (run && waiting) {
-      return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${run.message ? ` · 남긴 말: ${run.message}` : ''} · 받아들이기 전에는 작업본이 바뀌지 않습니다.`
-    }
-    if (upstreamShown && internalUpstream) {
-      const c = internalUpstream
-      const name = p.labels.get(c.stageId) ?? c.stageId
-      return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
-    }
-    if (stopped?.state === 'canceled') {
-      if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
-      return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
-    }
-    if (stopped?.state === 'failed') {
-      // 3D renders fail with a fixed headline; what to do next (e.g. 「전체 렌더를 다시 실행해 주세요」) is in the detail.
-      const detail = scene && stopped.failure?.detail ? ` · ${stopped.failure.detail}` : ''
-      return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}${detail}`
-    }
-    const lastRun = runs.find((r) => r.runId === latest?.runId)
-    if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
-    // A 3D stage has no 「다시 요청」 card, so the pixel redo reason (「새 그림을 가져와…」) is not its message.
-    return stage.inputCopyWarnings?.join(' ') || (scene ? '' : stage.redoWhy ?? '')
-  })()
+  const shownTitle = titleLine(situation)
+  const shownMessage = messageLine(situation, p.message, runs)
 
   // ── 그림 ──
   const resultMarks: Mark[] = [
@@ -1119,7 +1044,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (waiting && result && result.afterPreview) {
-      const pinned = scriptWaiting ? run.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
+      const pinned = scriptWaiting ? run?.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
       const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
       const before = stage.draft?.preview ?? inputPreview ?? result.beforePreview ?? null
       const beforeLabel = stage.draft ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
@@ -1146,7 +1071,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           leftMarks={[]}
           rightMarks={marks}
           backdrop={backdrop}
-          caption={p.graph.method === 'paint' || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
+          caption={traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
         />
       )
     }
@@ -1173,7 +1098,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (sceneRenderStage) {
-      const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => stage.def.id === SCENE_STAGES.render ? {
+      const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => traits.sceneRender ? {
         why,
         secondary,
         onMake: (set: SceneSetView, cut: SceneCutKey) => {
@@ -1233,7 +1158,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const c = internalUpstream
       const name = p.labels.get(c.stageId) ?? c.stageId
       const times = frameTimeChange(c)
-      return p.graph.method === 'paint' || scene
+      return traits.paint || scene
         ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} 새 판 v${c.latest.version} 비교`
         : c.note ?? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
     }
@@ -1287,22 +1212,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
 
-  const confirmText = (() => {
-    if (stage.def.candidates) {
-      const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
-      return picked
-        ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${graph.method === 'paint' ? '02 다듬기를' : '02 픽셀을'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
-        : '시안을 하나 고르면 확정할 수 있습니다.'
-    }
-    if (scene) {
-      const after = stage.def.id === SCENE_STAGES.render ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
-        : stage.def.id === SCENE_STAGES.motion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
-      return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${confirmOffWords(stage.checksOff)}`
-    }
-    const nextLabel = stage.def.autoNext ? p.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
-    if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${confirmOffWords(stage.checksOff)}`
-    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${confirmOffWords(stage.checksOff)}`
-  })()
+  const confirmWords = confirmText(situation, confirmOffWords(stage.checksOff))
   const zoom = (() => {
     if (chosen) {
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
@@ -1327,9 +1237,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The one thing to press now goes to the top of 「할 일」. When it is 확정, the confirm card below is hidden so the
   // button is not there twice; otherwise the card's button is a plain one and the orange button is the next action.
   // A 몸 틀 draft or a recheck shows its own line on its card; 「할 일」 keeps what it said, so nothing moves.
-  const sideRun = going && !!run && (run.task.kind === 'body' || run.task.kind === 'check')
-  const confirmable = !!stage.draft && !isLatest && stage.confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
-    (!going || sideRun) && !waiting && stage.state !== 'upstream-changed'
   const workerLine = worker.type === 'cli'
     ? <WorkerLine text={`${workerScope(worker)}로 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
     : null
@@ -1344,20 +1251,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : aiJoints ? 'AI가 관절을 놓는 중' : `${workerLabel(r.worker)}가 작업본의 사본에서 고치는 중`
   // M20 5: the run taken as an underlay this visit; 「할 일」 then leads to the editor to paint over it.
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
-  const nextAction = ((): {
-    node: React.ReactNode; primary: boolean; edit: boolean; confirm?: boolean; accept?: boolean; send?: boolean
-    /** 「렌더 실행」 is in 「할 일」 (M20 1). */
-    render?: boolean
-    /** 「게임에 보내기」 is in 「할 일」, so the send card below is not drawn (M20 3). */
-    toGame?: boolean
-  } | null => {
-    // Only a character's side shows 「할 일」; other assets keep their cards as they were.
-    if (graph.kind !== 'character' || stage.heldWhy || pictureSet) return null
-    if (run && going && !sideRun) {
-      const queued = run.state === 'queued'
-      return {
-        primary: false, edit: false,
-        node: (
+  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor })
+  const { following } = situation
+  // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
+  const nextNode = ((): React.ReactNode => {
+    switch (step?.kind) {
+      case 'running': {
+        const { run } = step
+        const queued = run.state === 'queued'
+        return (
           <NextAction chip={{ text: queued ? '실행 기다림' : '작업 중', tone: queued ? 'wait' : 'work' }} title={queued ? '실행 대기 중' : runWhat(run)}
             time={queued ? null : elapsedText(run.startedAt, now)}
             text={`실행 ${run.number} · ${workerScope(run.worker)}.${queued ? ` ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}` : ''}${run.worker.type === 'cli' && !stage.def.candidates ? ' AI는 작업본의 사본에서 일합니다. 기다리는 동안 직접 고쳐도 됩니다.' : ''}`}>
@@ -1365,20 +1267,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
           </NextAction>
         )
       }
-    }
-    if (run && waiting && !stage.def.candidates) {
-      // Blocked rig or finishing values take 「칸만 받기」 with its own words: that stays on the result card.
-      const plain = !scene && !paintRefine && !!result && !resultError && !result.rig?.blocked && (result.finish?.takeable ?? true)
-      return {
-        primary: plain, edit: false, accept: plain,
-        node: (
+      case 'review': {
+        const { plain } = step
+        return (
           <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
             text={!plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
-              : result.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
+              : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
               : joints ? `${jointsText}. 두 그림의 관절 점과 뼈 선을 견주어 보세요. 주황 점이 자리가 바뀐 관절이고, 왼쪽의 속이 빈 주황 점이 옮기기 전 자리입니다. 받아들이면 작업본에 들어가고, 확정은 그 뒤에 따로 합니다.`
               : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 아래 결과 카드에서 먼저 골라 주세요. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
                 : '왼쪽 비교를 보고 정합니다. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.'}>
-            {plain && result.canTakeUnderlay ? (
+            {plain && result?.canTakeUnderlay ? (
               // M20 5: the three ways a result can go, side by side with what each does.
               <ul className="todo-next-choices">
                 <li>
@@ -1403,19 +1301,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
           </NextAction>
         )
       }
-    }
-    if (stage.state === 'upstream-changed') return {
-      primary: false, edit: false,
-      node: <NextAction chip={{ text: '앞 단계가 바뀜', tone: 'changed' }} title="어느 판을 쓸지 정할 차례"
+      case 'upstream': return <NextAction chip={{ text: '앞 단계가 바뀜', tone: 'changed' }} title="어느 판을 쓸지 정할 차례"
         text="앞 단계에 새 판이 생겼습니다. 아래에서 지금 판을 그대로 쓸지, 새 판에서 다시 시작할지 고르세요." />
-    }
-    if (stage.def.candidates && stage.design?.candidates.length && !stage.design.pickedId) return {
-      primary: false, edit: false,
-      node: <NextAction title="시안을 고르세요" text="왼쪽 시안 가운데 하나를 누르면 고릅니다. 고른 시안을 확정하면 다음 단계가 그 시안으로 시작합니다." />
-    }
-    if (aiJoints && stage.draft && !isLatest && !(jointsRun?.state === 'done' && jointsRun.decision === 'accepted')) return {
-      primary: true, edit: true,
-      node: (
+      case 'pick-candidate': return <NextAction title="시안을 고르세요" text="왼쪽 시안 가운데 하나를 누르면 고릅니다. 고른 시안을 확정하면 다음 단계가 그 시안으로 시작합니다." />
+      case 'place-joints': return (
         <NextAction text="AI가 손질 그림을 보고 관절을 놓습니다. 직접 놓아도 됩니다.">
           <div className="todo-next-buttons">
             <button type="button" className="btn-primary" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 관절 놓기</button>
@@ -1426,10 +1315,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <p className="hint">{definitions}</p>
         </NextAction>
       )
-    }
-    if (firstRun && !going && !waiting && !(sceneRenderStage || scene || paintRefine || stage.methodScript)) return {
-      primary: true, edit: false, send: true,
-      node: (
+      case 'first-run': return (
         <NextAction text={stage.def.candidates ? '요청 글로 시안을 받습니다. 받은 시안 가운데 하나를 골라 확정합니다.' : `${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다. 고를 것은 아래 「${stage.def.label} 실행」 칸에 있습니다.`}>
           <div className="todo-next-buttons">
             <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send()}>{stage.def.candidates ? '시안 받기' : '실행'}</button>
@@ -1439,46 +1325,39 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <p className="hint">{definitions}</p>
         </NextAction>
       )
-    }
-    if (sceneRenderStage && sceneRender.empty && !going && !waiting) return {
-      primary: true, edit: false, render: true,
-      node: (
+      case 'render': return (
         <NextAction title="렌더할 차례입니다"
-          text={`앱이 화면 밖에서 방향마다 렌더합니다. 입력 판과 계획은 아래 「${stage.def.id === SCENE_STAGES.motion ? '동작' : '정지'} 세트 렌더」 칸에서 고릅니다. 결과를 비교한 뒤 작업본에 넣습니다.`}>
+          text={`앱이 화면 밖에서 방향마다 렌더합니다. 입력 판과 계획은 아래 「${traits.sceneMotion ? '동작' : '정지'} 세트 렌더」 칸에서 고릅니다. 결과를 비교한 뒤 작업본에 넣습니다.`}>
           <div className="todo-next-buttons">
             <button type="button" className="btn-primary" disabled={sceneRender.why !== null} onClick={sceneRender.send}>{sceneRender.label}</button>
           </div>
           {sceneRender.why ? <p className="hint hint-warn">{sceneRender.why}</p> : null}
         </NextAction>
       )
-    }
-    if (underlaid && onEditor) return {
-      primary: true, edit: true,
-      node: (
-        <NextAction title="밑바탕으로 받았습니다"
+      case 'underlay': {
+        const underlaid = step.run
+        return (
+          <NextAction title="밑바탕으로 받았습니다"
           text={`실행 ${underlaid.number} 결과를 따라 칠할 밑바탕으로 두었습니다. 작업본 그림은 그대로입니다. 편집기에서 밑바탕을 보며 칠합니다.`}>
           <div className="todo-next-buttons">
-            <button type="button" className="btn-primary" disabled={editWhy !== null} onClick={onEditor}>편집기에서 따라 칠하기</button>
+            <button type="button" className="btn-primary" disabled={editWhy !== null} onClick={onEditor ?? undefined}>편집기에서 따라 칠하기</button>
           </div>
           {editWhy ? <p className="hint hint-warn">{editWhy}</p> : null}
         </NextAction>
-      )
-    }
-    // U2 (6): right after 받아들이기 the to-do says where the result went.
-    const taken = aiJoints ? jointsRun : run
-    const justTaken = taken?.state === 'done' && taken.decision === 'accepted' ? taken : null
-    if (confirmable) return {
-      primary: true, edit: !!onEditor, confirm: true,
-      node: (
-        <NextAction title={justTaken ? '작업본에 넣었습니다' : scene && !latest ? '기본값 그대로 확정해도 됩니다' : '확정할 차례입니다'}
-          text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmText : '바꿀 것이 있으면 손질 화면에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmText}`}>
+        )
+      }
+      case 'confirm': {
+        const { justTaken } = step
+        return (
+          <NextAction title={justTaken ? '작업본에 넣었습니다' : scene && !latest ? '기본값 그대로 확정해도 됩니다' : '확정할 차례입니다'}
+          text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmWords : '바꿀 것이 있으면 손질 화면에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmWords}`}>
           <div className="todo-next-buttons">
             {onEditor ? <button type="button" className="btn" disabled={p.busy || editWhy !== null} onClick={onEditor}>
-              {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
+              {editLabel}
             </button> : null}
             <button type="button" className="btn-primary" disabled={p.busy || going} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
           </div>
-          {scene && stage.def.id === SCENE_STAGES.model && !latest ? (
+          {scene && traits.sceneModel && !latest ? (
             <div className="todo-next-buttons">
               <button type="button" className="btn" disabled={p.busy || going} onClick={() => void startDefaultRender()}>기본값으로 렌더까지</button>
             </div>
@@ -1493,19 +1372,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </>
           ) : null}
         </NextAction>
-      )
-    }
-    if (sendable) {
-      // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
-      const at = stages.findIndex((s) => s.def.id === stage.def.id)
-      const following = stages[at + 1] ?? null
-      const sent = sendable.exportVersion
-      const why = sent ? null : stage.sendWhy ? stage.sendWhy
-        : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
-        : game ? null : '내보내기 상태를 읽는 중입니다…'
-      return {
-        primary: !sent || !!following, edit: false, toGame: true,
-        node: (
+        )
+      }
+      case 'send': {
+        // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
+        const { version: sendable, sent } = step
+        const why = sent ? null : stage.sendWhy ? stage.sendWhy
+          : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
+          : game ? null : '내보내기 상태를 읽는 중입니다…'
+        return (
           <NextAction title={sent ? '게임에 보냈습니다' : '게임에 보낼 차례입니다'}
             text={sent ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sent)}). 내보내기 폴더에 썼습니다.`
               : `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
@@ -1520,16 +1395,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
           </NextAction>
         )
       }
-    }
-    if (sameAsLatest && latest) {
-      // U2 (6): after confirming, the next stage is one press away.
-      const at = stages.findIndex((s) => s.def.id === stage.def.id)
-      const following = stages[at + 1] ?? null
-      // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.
-      const renderDone = stage.def.id === SCENE_STAGES.render
-      return {
-        primary: !!following && !renderDone, edit: false,
-        node: (
+      case 'confirmed': {
+        const { latest, renderDone } = step
+        return (
           <NextAction title={`${stage.def.label} v${latest.version}${josa(latest.version, '을', '를')} 확정했습니다`}
             text={renderDone ? '다음 단계가 이 판으로 시작합니다. 이 렌더로 픽셀 캐릭터를 만들려면 그림 아래에서 방향과 컷을 고르고 「이 그림으로 픽셀 캐릭터 만들기」를 누르세요.'
               : following ? `다음 단계가 이 판으로 시작합니다. 다음은 ${following.def.label} 단계입니다.` : '이 단계에서 할 일은 끝났습니다.'}>
@@ -1541,16 +1409,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
           </NextAction>
         )
       }
+      default: return null
     }
-    return null
   })()
-  const confirmNote = nextAction?.render || stage.confirmWhy === '이미 확정한 판입니다.' ? null : stage.confirmWhy
-  const editInTodo = !!nextAction?.edit || todos.groups.some(({ must, rows: [first] }) =>
+  const confirmNote = step?.kind === 'render' || stage.confirmWhy === '이미 확정한 판입니다.' ? null : stage.confirmWhy
+  const editInTodo = !!step?.edit || todos.groups.some(({ must, rows: [first] }) =>
     must && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
   // M20 3: with no confirm or send card at the bottom, 직접 고치기 stays in the cards' flow unless 「할 일」 has it.
   const editOnly = onEditor && !editInTodo ? (
     <>
-      <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}</button>
+      <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{editLabel}</button>
       {editWhy ? <p className="hint why-slot">{editWhy}</p> : null}
     </>
   ) : null
@@ -1566,7 +1434,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       </section>
     )
     // A character's 할 일 shows the run's time and 실행 취소 (U2-2); other assets keep the run card.
-    if (run && going) return graph.kind === 'character' && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
+    if (run && going) return traits.character && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (paintRefine && waiting) return <section className="card">
       <h3>다시 그린 그림</h3>
       <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기에서 비교</button>
@@ -1594,18 +1462,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onDiscard={() => void discard()}
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
           directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}
-          model={stage.def.id === MANNEQUIN_STAGE}
-          buttonsAbove={!!nextAction?.accept}
+          model={traits.mannequin}
+          buttonsAbove={step?.kind === 'review' && step.plain}
         />
       )
     }
     if (sceneRenderStage && stage.state !== 'upstream-changed') return (
       <>
         {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
-        {sceneRender.card(!!nextAction?.render)}
+        {sceneRender.card(step?.kind === 'render')}
       </>
     )
-    if (scene && stage.def.id === SCENE_STAGES.model) return (
+    if (scene && traits.sceneModel) return (
       <section className="card">
         <h3>01 모델은 직접 고칩니다</h3>
         <p className="hint">모델의 축, 배율, 바닥은 손질 화면에서 고칩니다. AI는 모델을 바꾸지 않습니다.</p>
@@ -1619,7 +1487,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           onSend={(payload) => void sendSceneEdit(payload)} />
       </>
     )
-    if (stage.methodScript && p.graph.method === 'paint') return (
+    if (stage.methodScript && traits.paint) return (
       <>
         {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
         {internalUpstream && <section className="card">
@@ -1634,7 +1502,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.
-    if (stage.def.id === MANNEQUIN_STAGE) return (
+    if (traits.mannequin) return (
       <>
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
         <section className="card">
@@ -1656,7 +1524,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
     </section>
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={!!nextAction?.send} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
       <RedoCard stage={stage} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
@@ -1674,7 +1542,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">
-          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · {graph.method === 'paint' ? '2D 그림' : scene ? '3D' : '픽셀'}{size && !(scene && size.width === 1 && size.height === 1) ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}${graph.method === 'paint' || scene ? 'px' : '칸'}` : ''}
+          {KIND_CARDS.find((card) => card.id === graph.kind)?.label ?? graph.kind} · {traits.paint ? '2D 그림' : scene ? '3D' : '픽셀'}{size && !(scene && size.width === 1 && size.height === 1) ? stage.def.candidates ? ` · 시안 ${size.width}×${size.height}px` : ` · ${size.width}×${size.height}${traits.paint || scene ? 'px' : '칸'}` : ''}
           {game?.profile && !game.profile.changed ? ` · ${game.profile.text}` : ''}
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
@@ -1700,15 +1568,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
       </div>
       <div className="asset-actions">
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
-        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+        {characterExtras && (traits.exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {characterExtras && traits.exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
-        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === exportStage) && p.graph.mannequinAddable ? (
+        {characterExtras && (traits.touch || traits.exportStage) && p.graph.mannequinAddable ? (
           <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
-        {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === '04-touch' || stage.def.id === MANNEQUIN_STAGE) && p.graph.partRigAddable ? (
+        {characterExtras && (traits.touch || traits.mannequin) && p.graph.partRigAddable ? (
           <AddPartRig root={root} assetId={assetId} custom={!!p.graph.mannequinAddable} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
       </div>
@@ -1718,9 +1586,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
             {chip ? <StateChip chip={chip} /> : null}
-            <span className="hint">{titleLine}</span>
+            <span className="hint">{shownTitle}</span>
           </div>
-          <p ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || messageLine ? 0 : -1}>{stage.heldWhy ?? messageLine}</p>
+          <p ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}>{stage.heldWhy ?? shownMessage}</p>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (
@@ -1783,8 +1651,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
         </main>
         <aside className="stage-side">
-          {graph.kind === 'character' ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
-            next={nextAction?.node} nextPrimary={!!nextAction?.primary} onLook={(todo) => {
+          {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
+            next={nextNode} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
               if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
               setSelectedCheck(todo.focus.checkKey)
@@ -1792,7 +1660,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             }} /> : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           <div ref={checksPanel} tabIndex={-1}>
-            <ChecksCard stage={stage} folded={graph.kind === 'character'} selected={selectedCheck}
+            <ChecksCard stage={stage} folded={traits.character} selected={selectedCheck}
               inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={(id) => {
               setSelectedCheck(selectedCheck === id ? null : id)
               setPassReason('')
@@ -1849,7 +1717,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
             </div>
           ) : null}
-          {(partsStage || directionParts || stage.def.id === RIG_STAGES[0]) && stage.draft ? (
+          {(partsStage || directionParts || traits.joints) && stage.draft ? (
             <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => p.onStage(MANNEQUIN_STAGE)} />
           ) : null}
           {partsStage && stage.draft ? (
@@ -1875,7 +1743,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               ) : null}
             </section>
           ) : null}
-          {aiJoints && !nextAction?.edit && !going && !waiting ? (
+          {aiJoints && !step?.edit && !going && !waiting ? (
             <section className="card rig-actions" aria-label="AI로 관절 놓기">
               <RunChoiceFields pick={pickedWorker} />
               <div>
@@ -1907,10 +1775,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint">그림 세트는 다른 에셋의 입력으로만 씁니다.</p>
             </section>
           ) : null}
-          {scene && (stage.def.id === exportStage || stage.def.id === SCENE_STAGES.motion) ? (
+          {scene && (traits.exportStage || traits.sceneMotion) ? (
             <section className="card">
               <button type="button" className="btn" disabled>게임에 보내기</button>
-              <p className="hint">{stage.def.id === SCENE_STAGES.motion ? '05 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
+              <p className="hint">{traits.sceneMotion ? '05 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
           {stage.confirmReason ? (
@@ -1921,13 +1789,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 onChange={(event) => setConfirmReason(event.target.value)} />
             </section>
           ) : null}
-          {stage.def.id === MANNEQUIN_STAGE && sameAsLatest ? (
+          {traits.mannequin && sameAsLatest ? (
             <section className="card">
               <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
                 onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
-          {sendable ? (nextAction?.toGame ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
+          {sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               stage={stage}
               text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
@@ -1945,7 +1813,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               editWhy={editWhy}
               error={sendError?.version === sendable.version ? sendError.text : null}
             />
-          ) : nextAction?.confirm ? null : graph.kind === 'character' && stage.confirmWhy !== null ? (
+          ) : step?.kind === 'confirm' ? null : traits.character && stage.confirmWhy !== null ? (
             // M20 3: nothing to confirm, so no card fixed at the bottom over 다시 요청: why, in the cards' flow,
             // unless 「할 일」 says it already (확정했습니다, 렌더할 차례입니다).
             !confirmNote && !editOnly ? null : <section className="card confirm-note">
@@ -1955,13 +1823,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : (
             <ConfirmCard
               stage={stage}
-              text={confirmText}
+              text={confirmWords}
               label={confirmLabel(stage, next)}
               why={stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭을 적어 주세요.' : null)}
               busy={p.busy}
-              primary={!nextAction?.primary}
+              primary={!step?.primary}
               onConfirm={() => void confirm()}
-              onEdit={editInTodo && graph.kind === 'character' ? null : onEditor}
+              onEdit={editInTodo && traits.character ? null : onEditor}
               editWhy={editWhy}
             />
           )}
@@ -2239,10 +2107,6 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
 }
 
 /** The draft is exactly this confirmed version (확정 직후, or nothing changed since). */
-function isLatestDraft(stage: StageView, latest: StageView['versions'][number]): boolean {
-  return stage.draft?.matchesLatest ?? (latest.documentHash === stage.draft?.documentHash)
-}
-
 function formatDay(iso: string): string {
   const d = new Date(iso)
   return `${d.getMonth() + 1}월 ${d.getDate()}일`

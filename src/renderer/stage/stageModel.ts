@@ -1,0 +1,293 @@
+import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
+import type { RunResult, RunView } from '../../shared/runs'
+import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
+import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
+import { wordJosa } from '../../shared/korean'
+import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, ro, stageRun, workerLabel } from './words'
+
+// The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
+// next step that follow. StageScreen gathers the values with hooks and draws; the order of every `if` here is the
+// order the screen has always used, so the first case that holds still wins.
+
+/** What kind of stage the screen shows, read once from the asset's graph and the stage's id. */
+export interface StageTraits {
+  character: boolean
+  paint: boolean
+  scene: boolean
+  pictureSet: boolean
+  /** A paint asset's 01: 시안 from the method's own request. */
+  paintDesign: boolean
+  /** A paint asset's 02 다듬기, opened in the 2D editor. */
+  paintRefine: boolean
+  pixel02: boolean
+  /** A pixel character's 02, where the design's grid is probed and the picture size chosen. */
+  pixelGridStage: boolean
+  touch: boolean
+  directions: boolean
+  joints: boolean
+  /** A 직접 구성 05 the AI joints. */
+  aiJoints: boolean
+  /** A 05 started from the 모형: the 모형 version fitted to the picked 04 goes with the run. */
+  jointsFromModel: boolean
+  parts: boolean
+  /** A direction's 08, cut and checked like 06. */
+  directionParts: boolean
+  mannequin: boolean
+  sceneModel: boolean
+  sceneRender: boolean
+  sceneMotion: boolean
+  /** 3D 04 and 05: the scene's render script runs as the app's off-screen render job. */
+  sceneRenderStage: boolean
+  /** The stage the game bundle is made from. */
+  exportStage: boolean
+}
+
+export function stageTraits(graph: StageGraph, def: StageView['def']): StageTraits {
+  const id = def.id
+  const character = graph.kind === 'character'
+  const paint = graph.method === 'paint'
+  const scene = graph.method === SCENE_METHOD
+  const pixel02 = graph.method === 'pixel' && id === '02-pixel'
+  const joints = id === RIG_STAGES[0]
+  return {
+    character, paint, scene,
+    pictureSet: graph.method === 'picture-set',
+    paintDesign: paint && !!def.candidates,
+    paintRefine: paint && id === PAINT_EDITOR_STAGE,
+    pixel02,
+    pixelGridStage: pixel02 && character,
+    touch: id === '04-touch',
+    directions: id === DIRECTIONS_STAGE,
+    joints,
+    aiJoints: joints && !!graph.aiJoints,
+    jointsFromModel: id === '05-joints' && def.inputs.includes(MANNEQUIN_STAGE),
+    parts: id === RIG_STAGES[1],
+    directionParts: id.startsWith('08-parts-'),
+    mannequin: id === MANNEQUIN_STAGE,
+    sceneModel: id === SCENE_STAGES.model,
+    sceneRender: id === SCENE_STAGES.render,
+    sceneMotion: id === SCENE_STAGES.motion,
+    sceneRenderStage: scene && (id === SCENE_STAGES.render || id === SCENE_STAGES.motion),
+    exportStage: id === (graph.exportStage ?? '04-touch')
+  }
+}
+
+export function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
+  if (!ref) return null
+  return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
+}
+
+export function isLatestDraft(stage: StageView, latest: StageVersionRow): boolean {
+  return stage.draft?.matchesLatest ?? (latest.documentHash === stage.draft?.documentHash)
+}
+
+/**
+ * Where the stage and its runs stand. These hold together: a check or 몸 틀 run can go (`sideRun`) while the draft is
+ * confirmable, so they stay separate values, not one phase.
+ */
+export interface StageSituation {
+  stage: StageView
+  traits: StageTraits
+  labels: Map<string, string>
+  /** M12e: a 시안 request to Codex and agy shows both runs. */
+  batch: RunView[]
+  /** The run the screen follows: the first of the batch still going, else the stage's going or waiting run. */
+  run: RunView | null
+  going: boolean
+  waiting: boolean
+  scriptWaiting: boolean
+  /** The newest run, when it failed or was canceled and nothing newer is going. */
+  stopped: RunView | null
+  /** A check or 몸 틀 run going beside the draft, not instead of it. */
+  sideRun: boolean
+  /** A kind stage opens with a copy of its input as the draft; the core says whether it still needs its first run. */
+  firstRun: boolean
+  latest: StageVersionRow | null
+  next: number
+  /** The draft or the picked candidate is exactly the latest version: then it is 확정, not 확정 전. */
+  isLatest: boolean
+  sameAsLatest: boolean
+  upstream: UpstreamChange | undefined
+  /** The two input versions are on screen (side by side) only while no run is going or waiting. */
+  upstreamShown: boolean
+  /** 게임에 보내기: the confirmed version the draft is, or the latest. */
+  sendable: StageVersionRow | null
+  confirmable: boolean
+  /** The stage after this one, which 「다음 단계로」 opens. */
+  following: StageView | null
+}
+
+export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>): StageSituation {
+  const traits = stageTraits(graph, stage.def)
+  const batch = stage.def.candidates ? designBatch(stage, runs) : []
+  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
+  const going = run !== null && !isEnded(run)
+  const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
+  const latest = stage.versions.at(-1) ?? null
+  const isLatest = latest !== null &&
+    (stage.def.candidates ? latest.candidateId === stage.design?.pickedId : isLatestDraft(stage, latest))
+  const upstream = stage.upstream.find((item) => !item.asset)
+  const sendable = !traits.pictureSet && !traits.scene && latest && traits.exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
+  const sideRun = going && !!run && (run.task.kind === 'body' || run.task.kind === 'check')
+  const at = stages.findIndex((s) => s.def.id === stage.def.id)
+  return {
+    stage, traits, labels, batch, run, going, waiting,
+    scriptWaiting: waiting && run.worker.type === 'app',
+    stopped: run || batch.length ? null : lastStoppedRun(stage, runs),
+    sideRun,
+    firstRun: !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)),
+    latest,
+    next: nextVersion(stage),
+    isLatest,
+    sameAsLatest: stage.state === 'confirmed' && isLatest,
+    upstream,
+    upstreamShown: stage.state === 'upstream-changed' && !!upstream && !going && !waiting,
+    sendable,
+    confirmable: !!stage.draft && !isLatest && stage.confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
+      (!going || sideRun) && !waiting && stage.state !== 'upstream-changed',
+    following: stages[at + 1] ?? null
+  }
+}
+
+export function titleLine(s: StageSituation): string {
+  const { stage, latest, next } = s
+  if (stage.def.candidates) {
+    const n = stage.design?.candidates.length ?? 0
+    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
+    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
+  }
+  if (s.scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
+  if (s.sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
+  if (stage.draft) {
+    const startedFrom = stage.draft.startedFrom ?? null
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
+    return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
+  }
+  return latest ? `v${latest.version} 확정` : '아직 결과 없음'
+}
+
+/** The line under the title: a message the screen was given, else what the runs and the input say. */
+export function messageLine(s: StageSituation, message: string | null, runs: RunView[]): string {
+  const { stage, run, stopped } = s
+  if (message) return message
+  if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · 대기열에 있습니다. ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}`
+  if (run && s.going) {
+    if (stage.def.candidates && run.task.kind !== 'check') {
+      return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
+    }
+    return run.worker.type === 'app'
+      ? `실행 ${run.number} · ${stage.def.label} 스크립트가 돌고 있습니다. 끝나면 결과를 보고 받아들이거나 버립니다.`
+      : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`
+  }
+  if (run && s.waiting) {
+    return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${run.message ? ` · 남긴 말: ${run.message}` : ''} · 받아들이기 전에는 작업본이 바뀌지 않습니다.`
+  }
+  if (s.upstreamShown && s.upstream) {
+    const c = s.upstream
+    const name = s.labels.get(c.stageId) ?? c.stageId
+    return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+  }
+  if (stopped?.state === 'canceled') {
+    if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
+    return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
+  }
+  if (stopped?.state === 'failed') {
+    // 3D renders fail with a fixed headline; what to do next (e.g. 「전체 렌더를 다시 실행해 주세요」) is in the detail.
+    const detail = s.traits.scene && stopped.failure?.detail ? ` · ${stopped.failure.detail}` : ''
+    return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}${detail}`
+  }
+  const lastRun = runs.find((r) => r.runId === s.latest?.runId)
+  if (lastRun?.message) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${lastRun.message}`
+  // A 3D stage has no 「다시 요청」 card, so the pixel redo reason (「새 그림을 가져와…」) is not its message.
+  return stage.inputCopyWarnings?.join(' ') || (s.traits.scene ? '' : stage.redoWhy ?? '')
+}
+
+/** What 확정 does, said on the confirm card and in 「할 일」. `offWords` names the checks left off (confirmOffWords). */
+export function confirmText(s: StageSituation, offWords: string): string {
+  const { stage, next, traits } = s
+  if (stage.def.candidates) {
+    const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
+    return picked
+      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${traits.paint ? '02 다듬기를' : '02 픽셀을'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+      : '시안을 하나 고르면 확정할 수 있습니다.'
+  }
+  if (traits.scene) {
+    const after = traits.sceneRender ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
+      : traits.sceneMotion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
+    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+  }
+  const nextLabel = stage.def.autoNext ? s.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
+  if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
+  return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+}
+
+/**
+ * The one thing to press now, at the top of 「할 일」 (U2: 3, 27, 30). Only a character's side shows it.
+ * `primary`: the button is orange. `edit`: 「할 일」 holds 직접 고치기 (or 직접 놓기, 편집기에서 따라 칠하기).
+ */
+export type NextStep = { primary: boolean; edit: boolean } & (
+  | { kind: 'running'; run: RunView }
+  /** `plain`: the result can be taken here; blocked rig or finishing values take 「칸만 받기」 on the result card. */
+  | { kind: 'review'; run: RunView; plain: boolean }
+  | { kind: 'upstream' }
+  | { kind: 'pick-candidate' }
+  | { kind: 'place-joints' }
+  | { kind: 'first-run' }
+  | { kind: 'render' }
+  | { kind: 'underlay'; run: RunView }
+  /** `justTaken`: right after 받아들이기, the to-do says where the result went (U2 6). */
+  | { kind: 'confirm'; justTaken: RunView | null }
+  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion'] }
+  | { kind: 'confirmed'; latest: StageVersionRow; renderDone: boolean }
+)
+
+export interface NextStepInput {
+  result: RunResult | null
+  resultError: string | null
+  /** The newest AI joints run of a 직접 구성 05. */
+  jointsRun: RunView | null
+  /** The render stage's set has no render yet. */
+  renderEmpty: boolean
+  /** The run taken as an underlay this visit. */
+  underlaid: RunView | null
+  /** The stage opens in the editor (직접 고치기). */
+  canEdit: boolean
+}
+
+export function nextStep(s: StageSituation, input: NextStepInput): NextStep | null {
+  const { stage, run, traits } = s
+  if (!traits.character || stage.heldWhy || traits.pictureSet) return null
+  if (run && s.going && !s.sideRun) return { kind: 'running', run, primary: false, edit: false }
+  if (run && s.waiting && !stage.def.candidates) {
+    const { result } = input
+    const plain = !traits.scene && !traits.paintRefine && !!result && !input.resultError && !result.rig?.blocked && (result.finish?.takeable ?? true)
+    return { kind: 'review', run, plain, primary: plain, edit: false }
+  }
+  if (stage.state === 'upstream-changed') return { kind: 'upstream', primary: false, edit: false }
+  if (stage.def.candidates && stage.design?.candidates.length && !stage.design.pickedId) return { kind: 'pick-candidate', primary: false, edit: false }
+  const { jointsRun } = input
+  if (traits.aiJoints && stage.draft && !s.isLatest && !(jointsRun?.state === 'done' && jointsRun.decision === 'accepted')) {
+    return { kind: 'place-joints', primary: true, edit: true }
+  }
+  if (s.firstRun && !s.going && !s.waiting && !(traits.sceneRenderStage || traits.scene || traits.paintRefine || stage.methodScript)) {
+    return { kind: 'first-run', primary: true, edit: false }
+  }
+  if (traits.sceneRenderStage && input.renderEmpty && !s.going && !s.waiting) return { kind: 'render', primary: true, edit: false }
+  if (input.underlaid && input.canEdit) return { kind: 'underlay', run: input.underlaid, primary: true, edit: true }
+  const taken = traits.aiJoints ? jointsRun : run
+  if (s.confirmable) {
+    return { kind: 'confirm', justTaken: taken?.state === 'done' && taken.decision === 'accepted' ? taken : null, primary: true, edit: input.canEdit }
+  }
+  if (s.sendable) {
+    const sent = s.sendable.exportVersion
+    return { kind: 'send', version: s.sendable, sent, primary: !sent || !!s.following, edit: false }
+  }
+  if (s.sameAsLatest && s.latest) {
+    // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.
+    const renderDone = traits.sceneRender
+    return { kind: 'confirmed', latest: s.latest, renderDone, primary: !!s.following && !renderDone, edit: false }
+  }
+  return null
+}
