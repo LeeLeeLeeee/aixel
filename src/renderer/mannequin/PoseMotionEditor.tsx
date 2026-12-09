@@ -8,7 +8,7 @@ import { Matrix4, Vector3, type Object3D } from 'three'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
-  CONTROL_PART, DIRECTION_AZIMUTH, ELEVATION_RANGE, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
+  CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
@@ -21,8 +21,10 @@ import {
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
-import { DragField, NumberField, OnOff } from '../scene/SceneFields'
+import { OnOff } from '../scene/SceneFields'
 import { createMannequinView, type MannequinView, type Orbit, type RingTurn } from './mannequinView'
+import { StepChips, stepFor, type Step } from '../common/StepChips'
+import { ReadRow } from './ReadRow'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
@@ -31,6 +33,23 @@ import './poseMotion.css'
 const ROOT = 'root'
 const ZOOM_BOX = 200
 const DIRECTION_WORDS: Record<string, string> = { s: '앞', sw: '왼앞', w: '왼옆', nw: '왼뒤', n: '뒤', ne: '오른뒤', e: '오른옆', se: '오른앞' }
+/** M15a: values picked from named steps instead of number fields. */
+const MS_STEPS: Step<number>[] = [80, 90, 100, 120, 150, 200].map((n) => ({ text: String(n), value: n }))
+// 보통 is each default motion's own value (물고기 헤엄 15°, 물결 0.45; 탈것 0.021 키 a cut).
+const WAVE_SIZE: Step<number>[] = [{ text: '작게', value: 8 }, { text: '보통', value: 15 }, { text: '크게', value: 30 }]
+const WAVE_CYCLES: Step<number>[] = [1, 2, 3].map((n) => ({ text: `${n}번`, value: n }))
+const WAVE_GROW: Step<number>[] = [{ text: '같게', value: 0 }, { text: '조금 크게', value: 0.45 }, { text: '두 배', value: 1 }]
+const TRAVEL_STEPS: Step<number>[] = [{ text: '뒤로', value: -0.021 }, { text: '멈춤', value: 0 }, { text: '느리게', value: 0.01 }, { text: '보통', value: 0.021 }, { text: '빠르게', value: 0.04 }]
+const SHEET_ELEVATIONS: Step<number>[] = [0, 20, 30, 40, 50].map((n) => ({ text: `${n}°`, value: n }))
+/** One pixel of a cut's grip is this many ms; a drag stops on whole 10 ms. */
+const MS_PER_PIXEL = 2
+
+/** A 조절값's steps: its ends, 0 and 1 (the saved pose) and the half way, within its range. */
+function controlSteps(k: { min: number; max: number }): Step<number>[] {
+  const values = [...new Set([k.min, 0, 0.5, 1, k.max].filter((n) => n >= k.min && n <= k.max))].sort((a, b) => a - b)
+  return values.map((n) => ({ text: numberText(n), value: n }))
+}
+
 const VIEW_PRESETS = [{ label: '옆모습', direction: 'e', elevation: 0 }, { label: '쿼터뷰', direction: 'se', elevation: 30 }, { label: '탑다운', direction: 's', elevation: 50 }] as const
 
 function message(error: unknown): string {
@@ -90,6 +109,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const [name, setName] = useState('')
   const [conflict, setConflict] = useState<string | null>(null)
   const [viewSize, setViewSize] = useState({ width: 0, height: 0 })
+  const [msDrag, setMsDrag] = useState<{ id: string; ms: number } | null>(null)
+  const grip = useRef<{ id: string; from: number; x: number; ms: number } | null>(null)
+  // 「직접 적기」 is for the cut it was opened on.
   const live = useRef<HTMLCanvasElement>(null)
   const liveBox = useRef<HTMLDivElement>(null)
   const small = useRef<HTMLCanvasElement>(null)
@@ -393,7 +415,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   }
   const fields = (
     <>
-      {[{ title: '돌리기 · 범위 안에서', list: keys.filter((k) => k.unit === '°') }, { title: part ? '이 자세에서 옮기기' : '몸 전체 옮기기', list: keys.filter((k) => k.unit === '키') }].map((group) => group.list.length ? (
+      {[{ title: '돌리기 · 3D 보기의 고리를 끌어 돌립니다', list: keys.filter((k) => k.unit === '°') }, { title: `${part ? '이 자세에서 옮기기' : '몸 전체 옮기기'} · 「옮기기」 손잡이로 끕니다`, list: keys.filter((k) => k.unit === '키') }].map((group) => group.list.length ? (
         <div key={group.title} className="mq-group">
           <span className="mq-group-label">{group.title}</span>
           {group.title.startsWith('돌리기') ? (
@@ -408,11 +430,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           ) : null}
           {group.list.filter((k) => !motion || !k.key.endsWith('.spin')).map((k) => {
             const unit = k.key === 'root.y' && motion?.rootYCells ? '칸' : k.unit
-            return <div key={k.key} className="mq-row">
-              <DragField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={k.unit === '°' ? 1 : 0.005} unit={unit}
-                disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
-              <span className="dim-text mq-range">{rangeText(k).replace(k.unit, unit)}</span>
-            </div>
+            return <ReadRow key={k.key} label={k.label} value={`${numberText(shown[k.key] ?? 0)}${unit}`} range={rangeText(k).replace(k.unit, unit)} />
           })}
         </div>
       ) : <p key={group.title} className="dim-text">{partLabel}는 돌리지 않습니다. 옮기기나 아래 부위를 씁니다.</p>)}
@@ -420,13 +438,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
         // M11f: the body plan's 조절값, keyed like angles (a key without one blends from 0).
         <div className="mq-group" role="group" aria-label="조절값">
           <span className="mq-group-label">조절값 · 값 1이 저장한 자세</span>
-          {controls.map((k) => (
-            <div key={k.key} className="mq-row">
-              <NumberField label={k.label} value={current[k.key] ?? 0} min={k.min} max={k.max} step={0.05} unit=""
-                disabledWhy={fieldWhy} onProblem={setProblem} onPreview={(n) => previewValue(k.key, n)} onCommit={(n) => commitValue(k.key, n)} />
-              <span className="dim-text mq-range">{rangeText(k)}</span>
-            </div>
-          ))}
+          {controls.map((k) => {
+            const steps = controlSteps(k)
+            const now = current[k.key] ?? 0
+            return <StepChips key={k.key} label={k.label} steps={steps} value={now} disabledWhy={fieldWhy} stacked original format={numberText}
+              onPreview={(n) => previewValue(k.key, n)} onPick={(n) => commitValue(k.key, n)} />
+          })}
           <p className="dim-text pm-why">{stops.length ? `범위 끝: ${stops.join(', ')}` : '\u00a0'}</p>
         </div>
       ) : null}
@@ -549,6 +566,37 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     edit(next, reason)
     if (select !== undefined) setCutId(select)
   }
+  const setMs = (id: string, ms: number): void => {
+    if (!motion) return
+    const at = motion.cuts.findIndex((c) => c.id === id)
+    const before = motion.cuts[at]
+    if (!before || before.ms === ms) return
+    setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === id ? { ...c, ms } : c)) }, `컷 ${at + 1} · ${before.ms}ms → ${ms}ms`)
+  }
+  // M15a: a cut's time is dragged from the grip at its right end; the drag is one edit when let go.
+  const gripStart = (c: MotionDoc['cuts'][number], event: React.PointerEvent<HTMLElement>): void => {
+    event.stopPropagation()
+    if (cutWhy) return setProblem(cutWhy)
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    grip.current = { id: c.id, from: c.ms, x: event.clientX, ms: c.ms }
+    setMsDrag({ id: c.id, ms: c.ms })
+  }
+  const gripMove = (event: React.PointerEvent<HTMLElement>): void => {
+    const g = grip.current
+    if (!g) return
+    const raw = Math.round((g.from + (event.clientX - g.x) * MS_PER_PIXEL) / 10) * 10
+    const ms = Math.min(MS_LIMIT.max, Math.max(MS_LIMIT.min, raw))
+    setProblem(ms !== raw ? `컷 시간은 ${MS_LIMIT.min}–${MS_LIMIT.max}ms에서 멈춥니다 · 끝에서 멈췄습니다` : null)
+    grip.current = { ...g, ms }
+    setMsDrag({ id: g.id, ms })
+  }
+  const gripEnd = (): void => {
+    const g = grip.current
+    grip.current = null
+    setMsDrag(null)
+    if (g) setMs(g.id, g.ms)
+  }
   const addCut = (): void => {
     if (!motion || !cut) return
     const added = { id: newCutId(motion.cuts), label: '', ms: cut.ms }
@@ -599,8 +647,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
             style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { pickCut(i); setPreview(null); setProblem(null) }}>
             <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
-            <span className="pm-cut-line">{c.ms}ms · {key ? `키 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
+            <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? `키 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
             <span className="pm-cut-line dim-text">{key?.note ?? ''}</span>
+            <span className="pm-cut-grip" title="좌우로 끌어 이 컷의 시간을 바꿉니다 (10ms씩)" aria-label={`컷 ${i + 1} 시간 끌기`}
+              onPointerDown={(e) => gripStart(c, e)} onPointerMove={gripMove} onPointerUp={gripEnd} onPointerCancel={gripEnd} onClick={(e) => e.stopPropagation()} />
           </button>
         )
       })}
@@ -608,15 +658,15 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   ) : null
 
   const keyPanel = motion && cut ? (
-    <footer className="sc-footer pm-row">
+    <footer className="sc-footer pm-row pm-wrap" aria-label="컷 값">
       <label className="pm-inline">이름
         <input key={`${cut.id}-${cut.label}`} className="pm-text" defaultValue={cut.label} disabled={!!cutWhy} aria-label="컷 이름"
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
           onBlur={(e) => { const label = e.currentTarget.value.trim(); if (label !== cut.label) setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === cut.id ? { ...c, label } : c)) }, `컷 ${cutIndex + 1} 이름 「${label}」`) }} />
       </label>
-      <div className="pm-ms">
-        <NumberField label="시간" value={cut.ms} min={MS_LIMIT.min} max={MS_LIMIT.max} integer unit="ms" disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined}
-          onCommit={(ms) => setCuts({ ...motion, cuts: motion.cuts.map((c) => (c.id === cut.id ? { ...c, ms } : c)) }, `컷 ${cutIndex + 1} · ${cut.ms}ms → ${ms}ms`)} />
+      <div className="pm-ms pm-ms-chips">
+        <StepChips key={cut.id} label="시간 ms" steps={MS_STEPS} value={cut.ms} disabledWhy={cutWhy} now={stepFor(MS_STEPS, cut.ms) ? '' : `${cut.ms}ms`}
+          onPick={(ms) => setMs(cut.id, ms)} typed={{ min: MS_LIMIT.min, max: MS_LIMIT.max, unit: 'ms', onTyped: (ms) => setMs(cut.id, ms) }} />
       </div>
       <label className="pm-inline">보간
         <select value={ease} disabled={!!cutWhy || !isKey} aria-label="보간"
@@ -627,18 +677,20 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       <button type="button" className="ed-btn-sm pm-key-jump" disabled={!previousKey || playing} hidden={!previousKey}
         onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>키 컷 {previousKeyIndex + 1}로</button>
       <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '키 풀기' : '키로 만들기'}</button>
-      <span className="sc-footer-label">컷</span>
-      <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
-      <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
-      <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
-      <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
+      <span className="pm-chain">
+        <span className="sc-footer-label">컷</span>
+        <button type="button" className="ed-btn-sm" disabled={!!addWhy} onClick={addCut}>뒤에 더하기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={removeCut}>지우기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
+        <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
+      </span>
       <span className="sc-footer-why">{cutWhy ?? ([[isKey ? '키 풀기' : '키로 만들기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
         .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
     </footer>
   ) : null
 
   const automatic = motion ? (
-    <footer className="sc-footer pm-row" aria-label="자동 값">
+    <footer className="sc-footer pm-row pm-wrap" aria-label="자동 값">
       <span className="sc-footer-label">자동 값</span>
       <label className="pm-inline">바닥
         <select value={motion.ground ?? ''} disabled={!!cutWhy} onChange={(event) => {
@@ -658,7 +710,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           edit({ ...motion, waves: next ? [...others, next] : others }, `${label} 물결 바꾸기`)
         }
         return (
-          <div className="pm-row" key={chain.name}>
+          <div className="pm-row pm-chain" key={chain.name}>
             <OnOff label={`${label} 물결`} on={!!wave} disabledWhy={cutWhy}
               set={(on) => update(on ? { chain: chain.name, axis: axes[0], amplitude: 15, cycles: 1, grow: 0 } : null)} />
             {wave ? <>
@@ -666,24 +718,21 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
                 onChange={(e) => update({ ...wave, axis: e.target.value === 'side' ? 'side' : 'bend' })}>
                 {axes.map((axis) => <option key={axis} value={axis}>{axis === 'side' ? '옆 휨' : '위아래 휨'}</option>)}
               </select>
-              {([{ key: 'amplitude', label: '크기', min: -180, max: 180, unit: '°' }, { key: 'cycles', label: '횟수', min: 1, max: 24, unit: '회' },
-                { key: 'grow', label: '증가율', min: 0, max: 8, unit: '' }] as const).map(({ key, label: field, min, max, unit }) => (
-                <div className="pm-ms" key={key}>
-                  {key === 'amplitude' ? <DragField label={`${label} ${field}`} value={wave[key]} min={min} max={max} step={1} unit={unit}
-                    disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} /> :
-                    <NumberField label={`${label} ${field}`} value={wave[key]} min={min} max={max} unit={unit} integer={key === 'cycles'}
-                      disabledWhy={cutWhy} onProblem={setProblem} onPreview={() => undefined} onCommit={(value) => update({ ...wave, [key]: value })} />}
-                </div>
-              ))}
+              <StepChips label={`${label} 크기`} steps={WAVE_SIZE} value={Math.abs(wave.amplitude)} disabledWhy={cutWhy} original
+                now={stepFor(WAVE_SIZE, Math.abs(wave.amplitude)) ? '' : `${numberText(Math.abs(wave.amplitude))}°`}
+                onPick={(n) => update({ ...wave, amplitude: wave.amplitude < 0 ? -n : n })} />
+              <OnOff label="반대로" on={wave.amplitude < 0} disabledWhy={cutWhy} set={(on) => update({ ...wave, amplitude: on ? -Math.abs(wave.amplitude) : Math.abs(wave.amplitude) })} />
+              <StepChips label="횟수" steps={WAVE_CYCLES} value={wave.cycles} disabledWhy={cutWhy} original
+                now={stepFor(WAVE_CYCLES, wave.cycles) ? '' : `${wave.cycles}번`} onPick={(n) => update({ ...wave, cycles: n })} />
+              <StepChips label="끝으로" steps={WAVE_GROW} value={wave.grow} disabledWhy={cutWhy} original
+                now={stepFor(WAVE_GROW, wave.grow) ? '' : `끝 ${numberText(1 + wave.grow)}배`} onPick={(n) => update({ ...wave, grow: n })} />
             </> : null}
           </div>
         )
       })}
       {template.chainKinds?.some((chain) => chain.kind === 'wheel') ? <>
-        <div className="pm-ms">
-          <NumberField label="컷마다 이동" value={motion.travel} min={-2} max={2} unit="키" disabledWhy={cutWhy}
-            onProblem={setProblem} onPreview={() => undefined} onCommit={(travel) => edit({ ...motion, travel }, '바퀴 이동 거리 바꾸기')} />
-        </div>
+        <StepChips label="컷마다 이동" steps={TRAVEL_STEPS} value={motion.travel} disabledWhy={cutWhy} original
+          now={`${numberText(motion.travel)}키`} onPick={(travel) => edit({ ...motion, travel }, '바퀴 이동 거리 바꾸기')} />
         <span className="dim-text">바퀴는 이동 거리에 따라 돕니다 · 무늬 {template.chainKinds.filter((chain) => chain.kind === 'wheel').map((chain) => chain.phases).join(', ')}장</span>
       </> : null}
     </footer>
@@ -742,10 +791,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]} ({d})</option>)}
         </select>
       </label>
-      <div className="pm-ms">
-        <DragField label="내려다보기" value={sheetView.elevation} min={ELEVATION_RANGE[0]} max={ELEVATION_RANGE[1]} step={1} unit="°" onProblem={setProblem} onPreview={() => undefined}
-          onCommit={(elevation) => setSheetView((v) => ({ ...v, elevation }))} />
-      </div>
+      <StepChips label="내려다보기" steps={SHEET_ELEVATIONS} value={sheetView.elevation} now=""
+        onPick={(elevation) => setSheetView((v) => ({ ...v, elevation }))} />
       <label className="pm-inline">모형
         <select value={previewModel?.assetId ?? ''} aria-label="미리보기 모형" onChange={(e) => setPreviewId(e.target.value || null)}>
           <option value="">{template.label} 기본 체형</option>

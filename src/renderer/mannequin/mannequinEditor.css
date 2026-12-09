@@ -50,3 +50,28 @@
 .mq-elevation { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: transparent; border: 1px solid #333333; border-radius: 4px; color: #d4d4d4; font-size: 12px; cursor: pointer; }
 .mq-elevation:disabled { cursor: default; color: #a3a3a3; }
 .mq-elevation canvas { max-width: 100%; image-rendering: pixelated; }
+
+/* M15a: values are read, not typed or slid. A row says the value and its range; the handle is named in the group title. */
+.mq-read { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0 4px; font-size: 12px; }
+.mq-read output { font-variant-numeric: tabular-nums; color: #e5e5e5; }
+.mq-read .mq-range { min-width: 6.5em; }
+/* A value picked from named steps (common StepChips, stacked): five chips stay on one line in the narrow panel. */
+.mq-group .step-chips-stacked { padding: 0 4px; font-size: 12px; }
+.mq-group .step-chips-stacked .step-chips-options { flex-wrap: nowrap; gap: 3px; min-width: 0; }
+.mq-group .step-chips-stacked button { padding: 1px 6px; font-size: 11px; white-space: nowrap; }
+/* 배율과 바닥 기준점: two handles over the large 04 overlay. */
+.mq-handles { position: relative; flex: none; }
+.mq-handle {
+  position: absolute; transform: translate(-50%, -50%); width: 18px; height: 18px; padding: 0; margin: 0;
+  border: 0; background: none; cursor: grab; touch-action: none; color: #ffffff;
+}
+.mq-handle:disabled { cursor: default; opacity: 0.5; }
+.mq-handle-ground::before, .mq-handle-ground::after {
+  content: ''; position: absolute; background: #ffffff; box-shadow: 0 0 0 1px #14161b;
+}
+.mq-handle-ground::before { left: 0; right: 0; top: 8px; height: 2px; }
+.mq-handle-ground::after { top: 0; bottom: 0; left: 8px; width: 2px; }
+.mq-handle-scale {
+  border: 1px solid #ffffff; border-radius: 4px; background: rgba(20, 22, 27, 0.85); font-size: 12px; line-height: 16px; cursor: ns-resize;
+}
+.mq-handle-help { margin: 0; min-height: calc(2 * 1.45em); overflow-wrap: anywhere; }

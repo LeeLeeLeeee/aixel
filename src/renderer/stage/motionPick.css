@@ -1,0 +1,16 @@
+/* M15a 동작 고르기: values are named chips, and points on the large preview drag them. */
+.pick-main-box { position: relative; inline-size: 200px; block-size: 200px; }
+.pick-handle {
+  position: absolute; transform: translate(-50%, -50%); inline-size: 12px; block-size: 12px; padding: 0; margin: 0;
+  border: 2px solid #ffffff; border-radius: 50%; background: rgba(20, 22, 27, 0.6); box-shadow: 0 0 0 1px #14161b;
+  cursor: grab; touch-action: none;
+}
+.pick-handle-root { border-radius: 2px; cursor: ns-resize; }
+.pick-handle:disabled { cursor: default; opacity: 0.5; }
+.pick-grab { block-size: 2lh; margin: 0; overflow: hidden; }
+
+.pick-chips-row .step-chips { flex-wrap: nowrap; gap: 4px; }
+.pick-chips-row .step-chips-label { flex: none; width: 6em; font-size: 13px; color: inherit; }
+.pick-chips-row .step-chips-now { min-width: 0; margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Five values and 기본값으로 without scrolling; the column below has room, so nothing moves. */
+.motion-pick .pick-values { block-size: 236px; }

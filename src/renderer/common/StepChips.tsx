@@ -5,17 +5,29 @@ export interface Step<T> {
   text: string
 }
 
+/** The chip a value matches; like the chips, only an exact match counts. */
+export function stepFor<T>(steps: readonly Step<T>[], value: T): Step<T> | null {
+  return steps.find((step) => step.value === value) ?? null
+}
+
+/** Steps in order of first appearance, without two of the same value (rounded presets may meet). */
+export function uniqueSteps<T>(steps: readonly Step<T>[]): Step<T>[] {
+  return steps.filter((step, i) => steps.findIndex((other) => other.value === step.value) === i)
+}
+
 /**
  * Named presets with an optional 「직접 적기」 field. Only an exact match selects a chip.
  * The typed box takes the button's place at the same size, so nothing moves when it opens.
  */
 export function StepChips<T extends string | number>({
-  label, steps, value, onPick, disabled, disabledWhy, now, format, original, stacked, pickCurrent, typed
+  label, steps, value, onPick, onPreview, disabled, disabledWhy, now, format, original, stacked, pickCurrent, typed
 }: {
   label: string
   steps: readonly Step<T>[]
   value: T
   onPick: (value: T) => void
+  /** Pointing at another chip shows its value (null when the pointer leaves); only a click saves. */
+  onPreview?: (value: T | null) => void
   disabled?: boolean
   disabledWhy?: string | null
   /** The words after the chips; by default the step's text, or the value when it is off the steps. */
@@ -62,7 +74,9 @@ export function StepChips<T extends string | number>({
     <>
       {steps.map((s, i) => (
         <button key={i} type="button" className={stacked ? 'ed-btn-sm' : 'pill pill-sm'} aria-pressed={s.value === value}
-          disabled={locked} title={disabledWhy ?? undefined} onClick={() => {
+          disabled={locked} title={disabledWhy ?? undefined}
+          onPointerEnter={onPreview && s.value !== value ? () => onPreview(s.value) : undefined}
+          onPointerLeave={onPreview ? () => onPreview(null) : undefined} onClick={() => {
             setWhy(null)
             if (pickCurrent || s.value !== value) onPick(s.value)
           }}>{s.text}</button>
