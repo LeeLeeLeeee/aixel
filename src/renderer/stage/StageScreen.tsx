@@ -228,6 +228,7 @@ interface BodyProps extends StageScreenProps {
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
+  const stagePage = useRef<HTMLDivElement>(null)
   // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
   const [checksOpen, setChecksOpen] = useState(false)
   const [checksRevision, setChecksRevision] = useState(0)
@@ -874,7 +875,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     p.setBusy(true)
     try {
       const result = await renderWithDefaults(target, stage.draft.documentHash)
-      p.onStage(result.stageId, result.message)
+      if (stagePage.current) p.onStage(result.stageId, result.message)
     } finally {
       sending.current = false
       p.setBusy(false)
@@ -1668,7 +1669,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
 
   return (
-    <div className="app" data-method={graph.method}>
+    <div ref={stagePage} className="app" data-method={graph.method}>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
