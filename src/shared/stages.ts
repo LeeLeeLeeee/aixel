@@ -78,6 +78,8 @@ export interface StageGraph {
   mannequinNeedsBody?: boolean
   /** M12c. 「부위 리그 더하기」 may add 05 and 06 on the 모형's body (a character drawn without a part rig). */
   partRigAddable?: boolean
+  /** M12d 이어서. 05 「AI로 관절 놓기」: a 직접 구성 rig without a 모형, whose 05 nobody can joint by hand (게). */
+  aiJoints?: boolean
   /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
   partsBody?: PartsBodyStatus
 }

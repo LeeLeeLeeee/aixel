@@ -676,6 +676,26 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
+  const aiJoints = stage.def.id === RIG_STAGES[0] && !!p.graph.aiJoints
+  const jointsRun = aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
+  const jointsWhy = !aiJoints ? null : !stage.draft ? '먼저 「실행」으로 05 작업본을 만든 뒤 AI로 관절을 놓습니다'
+    : jointsRun && !isEnded(jointsRun) ? 'AI가 04를 보고 관절을 놓는 중입니다' : p.busy ? '처리하는 중입니다…' : pickedWorker.why
+  const runJoints = async (): Promise<void> => {
+    if (!stage.draft || sending.current || jointsWhy) return
+    sending.current = true
+    p.setBusy(true)
+    try {
+      saveTool(pickedTool)
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'stage' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft.documentHash
+      })
+      p.setMessage(started.ok ? started.message : started.error)
+    } finally {
+      sending.current = false
+      p.setBusy(false)
+    }
+  }
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
     if (!stage.draft || sending.current || pickedWorker.why) return
     sending.current = true
@@ -1433,6 +1453,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
                 </>
               ) : null}
+            </section>
+          ) : null}
+          {aiJoints ? (
+            <section className="card rig-actions" aria-label="AI로 관절 놓기">
+              <RunChoiceFields pick={pickedWorker} />
+              <div>
+                <button type="button" className="btn btn-sm" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 관절 놓기</button>
+              </div>
+              <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 04를 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
             </section>
           ) : null}
           {partsBody ? (

@@ -8,6 +8,7 @@ import { importPicture } from '../../src/core/importPicture'
 import { parsePixelDocument, PIXEL_SCHEMA_VERSION, type PixelDocument, type RigPartLayer, type RigSkeleton } from '../../src/core/methods/pixel/document'
 import { writeRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { prepareStageRun } from '../../src/core/stages/runs'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -98,6 +99,17 @@ describe('M12d 뼈 목록 쓰기 (D3)', () => {
     ]
     const out = await callTool(ctx, 'rig_set_skeleton', { baseHash: base, reason: '한쪽 부위', bones })
     expect(out.text).toContain('뼈 3개')
+  })
+
+  it('직접 구성 05의 AI 실행은 AI 작업본에 뼈 목록 쓰기 안내를 받는다 (이어서: 05 카드 「AI로 관절 놓기」)', async () => {
+    const { stage } = await joints('custom')
+    const asset = (stage as unknown as { asset: { lib: { root: string }; meta: { assetId: string } } }).asset
+    const prepared = await prepareStageRun({
+      target: { root: asset.lib.root, assetId: asset.meta.assetId, stageId: '05-joints' }, task: { kind: 'stage' },
+      worker: { type: 'cli', choice: { tool: 'claude', account: null, model: null, effort: null } }, seenDraftHash: documentHash((await stage.readDraft()).document)
+    })
+    expect(prepared.aiDraft).toBeTruthy()
+    expect(prepared.prompt).toContain('rig_set_skeleton')
   })
 
   it('두발과 네발의 05는 뼈 목록을 쓰지 않는다', async () => {
