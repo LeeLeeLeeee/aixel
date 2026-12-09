@@ -4,6 +4,7 @@ import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type 
 import type { StageView } from '../../shared/stages'
 import { StepChips } from '../common/StepChips'
 import { useAssetRuns } from '../common/TopBar'
+import { draftConfirmWhy } from '../common/useDraftEditor'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
 import { Single, Slider } from '../stage/Picture'
 import { useFocusCount } from '../useFocus'
@@ -518,9 +519,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const runWords = !run ? '' : run.state === 'queued' ? 'AI 대기 중' : run.state === 'running' ? 'AI 실행 중' :
     waitingId ? 'AI 결과 대기 중' : run.state === 'failed' ? 'AI 실행 실패' : ''
   const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
-  const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
-    stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' :
-      stage.confirmReason ? '단계 화면에서 까닭을 적고 확정해 주세요.' : stage.confirmWhy
+  const confirmWhy = draftConfirmWhy(busy, seenHash, stage)
   const confirm = async (): Promise<void> => {
     if (confirmWhy || !view) return
     await perform(async () => {

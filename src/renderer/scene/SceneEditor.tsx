@@ -9,6 +9,7 @@ import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { StepChips } from '../common/StepChips'
 import { useAssetRuns } from '../common/TopBar'
+import { draftConfirmWhy } from '../common/useDraftEditor'
 import { useFocusCount } from '../useFocus'
 import { OnOff, SizeChoices } from './SceneFields'
 import { clamp, DragHandle } from './DragHandle'
@@ -359,10 +360,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
   const runWords = !run ? '' : run.state === 'queued' ? 'AI 대기 중' : run.state === 'running' ? 'AI 실행 중' :
     run.state === 'done' && run.decision === 'waiting' ? 'AI 결과 대기 중' : run.state === 'failed' ? 'AI 실행 실패' : ''
-  const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
-    pending ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' :
-      stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' :
-        stage.confirmReason ? '단계 화면에서 까닭을 적고 확정해 주세요.' : stage.confirmWhy
+  const confirmWhy = draftConfirmWhy(busy, seenHash, stage, pending !== null)
   const confirm = (): void => {
     if (confirmWhy || !view) return
     void perform(async () => {
