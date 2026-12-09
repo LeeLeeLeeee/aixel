@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
@@ -189,6 +189,12 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
     conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : []
   }
+  const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
+  const pictureIssueCount = blockingIssues.filter(isPictureRigIssue).length
+  const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) &&
+    !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
+    sameSource(used, settings.source) &&
+    (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   return {
     ...(model && { model }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
@@ -202,10 +208,9 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
-    canConfirm: !!review && (!rig || !!rigFailures && rigFailures.every(({ notice }) => notice)) &&
-      !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
-      sameSource(used, settings.source) &&
-      (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
+    canConfirm: readyToConfirm && blockingIssues.length === 0,
+    pictureIssueCount,
+    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length
   }
 }
 
@@ -366,16 +371,19 @@ export async function recordMotionReview(stage: StageStore<PixelDocument>, hash:
   await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
 }
 
-export async function confirmMotion(target: StageTarget, seenHash: string): Promise<MotionView> {
+export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const view = await openMotion(target)
-    if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
-    if (!view.canConfirm || view.draftHash !== seenHash) throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
+    const canConfirm = leavePictureIssues ? view.canConfirmWithIssues : view.canConfirm
+    if (!canConfirm || view.draftHash !== seenHash) {
+      if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
+      throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
+    }
     const doc = (await stage.readDraft()).document
     await stage.commitVersion('human', undefined, seenHash, (current) => {
       if (documentHash(current.document) !== documentHash(doc)) throw new Error('확정하려던 사이 작업본이 바뀌었습니다')
-    })
+    }, undefined, undefined, leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined)
   })
   return openMotion(target)
 }

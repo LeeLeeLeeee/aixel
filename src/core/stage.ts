@@ -63,6 +63,8 @@ export interface VersionFile<D> {
   candidateId?: string
   candidateCount?: number
   confirmNote?: ConfirmNote
+  /** A person confirmed this motion version with these picture-quality findings still open. */
+  pictureIssueOverride?: { accepted: true; count: number }
   outputChange?: UpstreamChange['outputChange']
   runId?: string
 }
@@ -387,6 +389,8 @@ export class StageStore<D = unknown> {
     const hash = asString(raw.documentHash, `v${n}.json documentHash`)
     if (!this.matchesDocumentHash(document, hash)) throw new Error(`v${n}.json: 문서가 기록한 해시와 다릅니다`)
     const confirmNote = raw.confirmNote === undefined ? undefined : asRecord(raw.confirmNote, `v${n}.json confirmNote`)
+    const pictureIssueOverride = raw.pictureIssueOverride === undefined ? undefined : asRecord(raw.pictureIssueOverride, `v${n}.json pictureIssueOverride`)
+    if (pictureIssueOverride && pictureIssueOverride.accepted !== true) throw new Error(`v${n}.json: 잘못된 그림 검사 확정 기록`)
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -401,6 +405,7 @@ export class StageStore<D = unknown> {
         reason: asString(confirmNote.reason, 'confirmNote.reason'),
         checks: asArray(confirmNote.checks, 'confirmNote.checks').map((id) => asString(id, 'confirmNote.checks'))
       } }),
+      ...(pictureIssueOverride && { pictureIssueOverride: { accepted: true as const, count: asInt(pictureIssueOverride.count, 'pictureIssueOverride.count', 1) } }),
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
@@ -419,7 +424,7 @@ export class StageStore<D = unknown> {
    * the method (pixel: colours outside the palette) also stops it, worked out on the draft under the lock.
    */
   async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void,
-    candidateCount?: number, confirmNote?: ConfirmNote): Promise<VersionFile<D>> {
+    candidateCount?: number, confirmNote?: ConfirmNote, pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
@@ -460,6 +465,7 @@ export class StageStore<D = unknown> {
         ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
         ...(candidateCount === undefined ? {} : { candidateCount }),
         ...(confirmNote && { confirmNote }),
+        ...(pictureIssueOverride && { pictureIssueOverride }),
         ...(outputChange && { outputChange }),
         ...(draft.origin?.runId ? { runId: draft.origin.runId } : {})
       }
