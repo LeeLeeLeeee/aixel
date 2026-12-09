@@ -177,6 +177,8 @@ export function Editor({
   const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
   const [jointDrag, setJointDrag] = useState<{ kind: 'pivot' | 'end' | 'tip'; name: string; x: number; y: number } | null>(null)
   const moving = useRef<Map<string, { x: number; y: number }>>(new Map())
+  /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
+  const stopPress = useRef(false)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
   const [zoom, setZoom] = useState(0)
@@ -637,9 +639,12 @@ export function Editor({
 
   const onCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point): void => {
     if (!view) return
-    // A press on the playing picture stops the play; it draws nothing, since the cut shown is not the one edited.
-    if (playAt !== null) {
+    // A press on the playing picture stops the play; the whole press, up to the pointer coming up, does nothing else
+    // with any tool, since the cut shown is not the one edited.
+    if (kind === 'down') stopPress.current = playAt !== null
+    if (stopPress.current) {
       if (kind === 'down') setPlayAt(null)
+      if (kind === 'up') stopPress.current = false
       return
     }
     if (finishOpen || dither) {
@@ -830,8 +835,10 @@ export function Editor({
     const area = { x, y, width, height }
     const box = stageRef.current
     const room = box ? { w: box.clientWidth - 48, h: box.clientHeight - CANVAS_TOP - drawerH - 48 } : { w: 600, h: 300 }
-    const close = Math.floor(Math.min(room.w / width, room.h / height))
-    setZoom(Math.max(zoom, Math.min(24, close)))
+    const close = Math.max(1, Math.floor(Math.min(room.w / width, room.h / height)))
+    // Larger up to 24 times, but never so large that the area no longer fits: a cell at the picture's edge would stay
+    // off screen.
+    setZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
     setSpot({ checkId: id, area, key: Date.now() })
   }
   const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
@@ -866,13 +873,19 @@ export function Editor({
         }
         return
       }
+      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f' || key === 'd')
+      const changesCells = (mod && (key === 'v' || key === 'x')) || key in ARROWS || key === 'delete' || key === 'backspace' || shiftArea
+      // While playing, the cut on screen is not the one edited: a key that changes cells (or undoes) only stops the play.
+      if (playAt !== null && (changesCells || (mod && key === 'z'))) {
+        e.preventDefault()
+        setPlayAt(null)
+        return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
+      }
       if (mod && key === 'z') {
         e.preventDefault()
         return e.shiftKey ? redo() : undo()
       }
       if (mod && key === 'c') return void copy()
-      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f' || key === 'd')
-      const changesCells = (mod && (key === 'v' || key === 'x')) || key in ARROWS || key === 'delete' || key === 'backspace' || shiftArea
       if (compare && changesCells) {
         // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
         if (!(key in ARROWS)) setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })

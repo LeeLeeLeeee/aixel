@@ -74,7 +74,9 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
     const [sx, sy, rx, ry] = [Math.floor(w * 0.35), Math.floor(h * 0.6), Math.floor(w * 0.5), Math.floor(h * 0.5)]
     await writeFile(join(stage.dir, 'checks', `${judged}.json`), JSON.stringify({ documentHash: judged, proposals: [], checks: [
       check('m18b-stray', '떨어진 점', [{ x: sx, y: sy }, { x: sx + 1, y: sy }], draft.document.frames[2].id),
-      check('m18b-ring', '둘레와 색이 다른 칸', [{ x: rx, y: ry }, { x: rx + 1, y: ry }, { x: rx, y: ry + 1 }, { x: rx + 1, y: ry + 1 }], draft.document.frames[0].id)
+      check('m18b-ring', '둘레와 색이 다른 칸', [{ x: rx, y: ry }, { x: rx + 1, y: ry }, { x: rx, y: ry + 1 }, { x: rx + 1, y: ry + 1 }], draft.document.frames[0].id),
+      // 리뷰 중간 3: a check at the picture's top-left corner, on cut 3.
+      check('m18b-corner', '모서리 칸', [{ x: 0, y: 0 }, { x: 1, y: 0 }], draft.document.frames[2].id)
     ] }))
 
     const userData = join(temp, 'user')
@@ -118,6 +120,24 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await expect.soft(history).toContainText(edits)
       expect.soft((await picture()).equals(still), '멈춘 뒤 그림은 고치던 컷 그대로여야 합니다').toBe(true)
 
+      // 리뷰 중간 2: an edit key while playing only stops the play; the hidden cut's selection stays as it was.
+      await page.keyboard.press('m')
+      await page.mouse.move(box.x + box.width / 2 - 15, box.y + box.height / 2 - 15)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 + 15, box.y + box.height / 2 + 15)
+      await page.mouse.up()
+      await expect(page.locator('.ed-sel')).toBeVisible()
+      const unplayed = documentHash((await stage.readDraft()).document)
+      await play.click()
+      await expect(chip).toHaveText(/재생 중 · 컷 [2-9]/)
+      await page.keyboard.press('Delete')
+      await expect(play).toHaveAttribute('aria-pressed', 'false')
+      await expect(page.locator('.ed-msg')).toContainText('재생을 멈췄습니다')
+      await shot(page, 'play-delete')
+      await page.waitForTimeout(800)
+      expect(documentHash((await stage.readDraft()).document), '재생 중 Delete는 칸을 지우지 않아야 합니다').toBe(unplayed)
+      await page.keyboard.press('Escape')
+
       // 그 칸 보기: the check's cells come up larger, above the open checks drawer.
       await page.getByRole('button', { name: /^검사/ }).click()
       const drawer = page.locator('.ed-drawer')
@@ -130,7 +150,9 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       const mark = page.locator('.ed-mark').first()
       await expect(mark).toBeVisible()
       const seen = async (): Promise<void> => {
-        const m = await mark.boundingBox()
+        // The orange box is drawn 2px outside the cells; the cells inside it must show.
+        const box = await mark.boundingBox()
+        const m = box && { x: box.x + 2, y: box.y + 2, width: box.width - 4, height: box.height - 4 }
         const d = await drawer.boundingBox()
         const s = await page.locator('.ed-scroll').boundingBox()
         if (!m || !d || !s) throw new Error('no mark')
@@ -149,6 +171,20 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await expect(drawer.locator('.ed-check-row[aria-pressed="true"]')).toContainText('떨어진 점')
       await seen()
       await shot(page, 'checks-other-cut')
+
+      // 리뷰 중간 3: zoomed in to 48 times, the check at the picture's corner on another cut still comes into view.
+      await drawer.getByRole('button', { name: '둘레와 색이 다른 칸 그 칸 보기' }).click()
+      await expect(chip).toHaveText(/^컷 1 ·/)
+      await page.locator('.ed-scroll').evaluate((element) => {
+        for (let i = 0; i < 60; i++) element.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true }))
+      })
+      await expect(page.locator('.ed-zoom span')).toHaveText('48배')
+      await drawer.getByRole('button', { name: '모서리 칸 그 칸 보기' }).click()
+      await expect(chip).toHaveText(/^컷 3 ·/)
+      await expect(drawer.locator('.ed-check-row[aria-pressed="true"]')).toContainText('모서리 칸')
+      await expect.poll(zoomOf).toBeLessThan(48)
+      await seen()
+      await shot(page, 'checks-zoomed-edge')
     } finally {
       await app.close()
     }
