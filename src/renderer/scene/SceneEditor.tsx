@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3, type SceneProjection } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_BROKEN, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
 import type { EditorTarget } from '../../shared/editor'
-import type { StageView } from '../../shared/stages'
 import { createSceneViewer } from '../sceneRender/viewer'
 import { pixelPoint, radial, sceneCamera, vec } from '../sceneRender/camera'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { StepChips } from '../common/StepChips'
-import { useAssetRuns } from '../common/TopBar'
-import { useFocusCount } from '../useFocus'
+import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
 import { OnOff, SizeChoices } from './SceneFields'
 import { clamp, DragHandle } from './DragHandle'
 import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
@@ -52,10 +50,6 @@ type Pending = { field: SceneEditField; after: SceneDocument[SceneEditField] } |
 type PreviewState = { hash: string; state: 'reading' | 'drawing' | 'stored' | 'failed'; error?: string }
 type Viewer = ReturnType<typeof createSceneViewer>
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function editOf<K extends SceneEditField>(hash: string, reason: string, field: K, after: SceneDocument[K]): SceneEditorEdit {
   return { type: 'edit', hash, reason, field, after } as SceneEditorEdit
 }
@@ -72,10 +66,6 @@ export function SceneEditor(props: MethodEditorProps): React.JSX.Element {
 
 function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProps & { target: EditorTarget; stageId: string }): React.JSX.Element {
   const [view, setView] = useState<SceneEditorView | null>(null)
-  const [stage, setStage] = useState<StageView | null>(null)
-  const [busy, setBusy] = useState(false)
-  const busyRef = useRef(false)
-  const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const items = ITEMS[stageId]
   const [item, setItem] = useState<Item>(items[0][0])
@@ -104,11 +94,10 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const png = useRef<HTMLCanvasElement>(null)
   const viewers = useRef<{ live: Viewer; png: Viewer } | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
-  const reading = useRef(0)
   const requested = useRef(new Map<string, string | null>())
-  const focus = useFocusCount()
-  const runs = useAssetRuns(target.root, target.assetId).filter((run) => run.target.stageId === stageId)
-  const run = runs.find((r) => r.state === 'queued' || r.state === 'running' || r.decision === 'waiting') ?? runs[0]
+  const { busy, busyRef, error, perform, publish, runWords, versionWords, confirmWhy, confirm } = useDraftEditor({
+    target, stageId, view, open: window.aixelScene.open, show: setView, pending: pending !== null
+  })
 
   const doc = view?.document ?? null
   const shown = useMemo(() => doc && pending ? { ...doc, [pending.field]: pending.after } as SceneDocument : doc, [doc, pending])
@@ -117,37 +106,6 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const dirId = shown ? (direction && shown.camera.directions.some(({ id }) => id === direction) ? direction : shown.camera.baseDirection) : null
   const dir = shown?.camera.directions.find(({ id }) => id === dirId) ?? null
   const fields = useMemo(() => new Set(items.map(([id]) => id)), [items])
-
-  const publish = useCallback(async (snapshot?: SceneEditorView): Promise<void> => {
-    const read = ++reading.current
-    const answer = snapshot ? { ok: true as const, value: snapshot } : await window.aixelScene.open(target)
-    if (read !== reading.current) return
-    if (!answer.ok) throw new Error(answer.error)
-    setView(answer.value)
-  }, [target])
-  const refresh = useCallback(() => {
-    if (busyRef.current) return
-    void publish().catch((e: unknown) => setError(message(e)))
-  }, [publish])
-  useEffect(() => {
-    refresh()
-    return () => { reading.current++ }
-  }, [focus, refresh])
-  useEffect(() => window.aixelStages.onStageChanged((changed) => {
-    if (changed.assetId !== target.assetId || changed.def.id !== stageId) return
-    setStage(changed)
-    refresh()
-  }), [target, stageId, refresh])
-  // The stage view says whether this draft can be confirmed (the same confirmWhy as the stage screen).
-  const seenHash = view?.hash ?? null
-  useEffect(() => {
-    if (!seenHash) return
-    let active = true
-    void window.aixelStages.openStage({ ...target, stageId }).then((result) => {
-      if (active && result.stage) setStage(result.stage)
-    })
-    return () => { active = false }
-  }, [target, stageId, seenHash])
 
   // The stored preview (library rows, stage screen) is drawn off-screen per settings hash; the editor asks once per hash.
   const settingsHash = view?.settingsHash ?? null
@@ -204,7 +162,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         await viewers.current.png.load(view.document, buffer.slice(0))
         if (active) setModelState({ hash: modelHash, error: null })
       } catch (e) {
-        if (active) setModelState({ hash: modelHash, error: `3D 모델을 화면에 열지 못했습니다. ${message(e)}` })
+        if (active) setModelState({ hash: modelHash, error: `3D 모델을 화면에 열지 못했습니다. ${errorMessage(e)}` })
       }
     })()
     return () => { active = false }
@@ -276,7 +234,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
       setCapture({ width: shot.width, height: shot.height, bounds, anchor: point })
       setCaptureError(null)
     } catch (e) {
-      setCaptureError(message(e))
+      setCaptureError(errorMessage(e))
     }
   }, [ready, shown, take, cut, dir, camera, liveSize, ground, anchor, checks])
 
@@ -292,21 +250,6 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     return () => clearTimeout(timer)
   }, [playing, take, cut])
 
-  async function perform(operation: () => Promise<void>): Promise<void> {
-    if (busyRef.current) return
-    busyRef.current = true
-    setBusy(true)
-    setError('')
-    try {
-      await operation()
-    } catch (e) {
-      setError(message(e))
-      try { await publish() } catch { /* Keep the action's error visible. */ }
-    } finally {
-      busyRef.current = false
-      setBusy(false)
-    }
-  }
   function save<K extends SceneEditField>(field: K, after: SceneDocument[K], reason: string): void {
     if (!view) return
     setPending(null)
@@ -356,22 +299,6 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     setOrbit({ ...orbit, azimuth: (orbit.azimuth - dx * 0.5 + 360) % 360, elevation: Math.max(-89, Math.min(89, orbit.elevation + dy * 0.5)) })
   }
 
-  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
-  const runWords = !run ? '' : run.state === 'queued' ? 'AI 대기 중' : run.state === 'running' ? 'AI 실행 중' :
-    run.state === 'done' && run.decision === 'waiting' ? 'AI 결과 대기 중' : run.state === 'failed' ? 'AI 실행 실패' : ''
-  const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
-    pending ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' :
-      stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' :
-        stage.confirmReason ? '단계 화면에서 까닭을 적고 확정해 주세요.' : stage.confirmWhy
-  const confirm = (): void => {
-    if (confirmWhy || !view) return
-    void perform(async () => {
-      const result = await window.aixelStages.confirmStage({ ...target, stageId }, view.hash)
-      if (result.stage) setStage(result.stage)
-      if (!result.ok) throw new Error(result.error)
-      await publish()
-    })
-  }
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoId ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
   const playWhy = !take ? '컷 계획을 읽는 중입니다.' : take.frames.length < 2 ? '정지 계획은 컷이 하나입니다.' : null
@@ -752,7 +679,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         <span className="ed-run-text">{runWords}</span>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={onStage}>단계 화면으로</button>}
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
-        <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
+        <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => void confirm()}>판 확정</button>
       </EditorHeader>
       <div className="ed-body">
         <nav className="ed-tools" aria-label="고칠 항목">
