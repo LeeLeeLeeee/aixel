@@ -332,7 +332,7 @@ JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림에서 �
       repeatOnce: true,
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
-방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? '부위 리그 자세' : '틀을 따라 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
+방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "몸통, 앞팔, 전체 등", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`

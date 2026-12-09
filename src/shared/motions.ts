@@ -163,6 +163,11 @@ export interface MotionList {
   models?: { options: ModelMotionOption[]; why: string | null; addModel?: boolean; addBody?: boolean }
   /** M11d-2 「동작 고르기」: characters with a 모형. */
   pick?: PickInfo
+  /**
+   * M20 (6): a character without a part rig has no 기본 동작. `model`: 04's 「모형 단계 더하기」 first, then 「부위 리그
+   * 더하기」; `rig`: the 모형 is there, 「부위 리그 더하기」 alone.
+   */
+  addRig?: 'model' | 'rig'
 }
 
 // ── M11d-2 동작 고르기 ─────────────────────────────────────

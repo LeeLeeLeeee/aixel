@@ -14,6 +14,8 @@ export interface CharacterTodo {
   stage: string
   cut?: string
   problem: string
+  /** M20 (17): a stopped run's own error words (a Python error, a path), folded under 「자세히」. */
+  detail?: string
   remedy: string
   focus: TodoFocus
   runId?: string

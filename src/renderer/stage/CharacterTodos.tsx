@@ -12,18 +12,20 @@ const EMPTY: CharacterTodosView = { rows: [], stageLabels: {}, changedAt: {}, po
 interface TodoGroup {
   key: string
   must: boolean
+  /** M20 (7): a group of the open stage or motion; the others fold under one line. */
+  here: boolean
   label: string
   rows: CharacterTodo[]
 }
 
-function groupRows(rows: CharacterTodo[]): TodoGroup[] {
+function groupRows(rows: CharacterTodo[], current: string | null): TodoGroup[] {
   const groups = new Map<string, TodoGroup>()
   for (const row of rows) {
     const must = row.status !== 'notice'
     const key = `${row.stageId}|${must ? 'must' : 'look'}|${row.group?.key ?? row.id}`
     const group = groups.get(key)
     if (group) group.rows.push(row)
-    else groups.set(key, { key, must, label: row.group?.label ?? row.problem, rows: [row] })
+    else groups.set(key, { key, must, here: row.stageId === current, label: row.group?.label ?? row.problem, rows: [row] })
   }
   return [...groups.values()]
 }
@@ -80,7 +82,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
     })
     return () => { live = false }
   }, [root, assetId, focus, changed, revision, runChange, enabled])
-  return { groups: enabled ? groupRows(todoRows(view, runs, current)) : [], error, loading }
+  return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
 export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary = false }: {
@@ -95,13 +97,12 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
   nextPrimary?: boolean
 }): React.JSX.Element {
   const { groups, error, loading } = todos
+  const [otherOpen, setOtherOpen] = useState(false)
   const byRun = new Map(runs.map((run) => [run.runId, run]))
-  const must = groups.filter((group) => group.must)
-  const look = groups.filter((group) => !group.must)
-  const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))
-  const lookCount = look.reduce((sum, { rows }) => sum + rows.length, 0)
+  const here = groups.filter((group) => group.here)
+  const other = groups.filter((group) => !group.here)
 
-  const show = (item: TodoGroup, index: number): React.JSX.Element => {
+  const show = (item: TodoGroup, index: number, lead: boolean, onLook?: (todo: CharacterTodo) => void): React.JSX.Element => {
     const { key, must: open, label, rows } = item
     const first = rows[0]
     const cuts = cutNumbers(rows)
@@ -119,6 +120,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
     const body = (
       <>
         {detail ? <p className="todo-group-detail">{detail}</p> : null}
+        {rows.length === 1 && first.detail ? <details className="todo-raw"><summary>자세히</summary><p>{first.detail}</p></details> : null}
         {picks.length ? (
           <div className="todo-picks">
             {picks.map(({ row, text, look: point }) => (
@@ -127,7 +129,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
           </div>
         ) : null}
         <div>
-          <button type="button" className={open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'} onClick={() => onOpen(first)}>{groupAction(item)}</button>
+          <button type="button" className={lead && open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'} onClick={() => onOpen(first)}>{groupAction(item)}</button>
         </div>
         {run ? <RunLoginHelp run={run} actionsOnly /> : null}
       </>
@@ -153,26 +155,47 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
     )
   }
 
-  return (
-    <section className="character-todos" aria-label="할 일">
-      <h2>할 일</h2>
-      <div className="character-todos-scroll">
-        {next ? <div className="todo-next">{next}</div> : null}
-        {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
+  /** The must and look lists of some groups; only the open stage's or motion's first must group takes the orange button. */
+  const lists = (items: TodoGroup[], lead: boolean): React.JSX.Element => {
+    const must = items.filter((group) => group.must)
+    const look = items.filter((group) => !group.must)
+    const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))
+    const lookCount = look.reduce((sum, { rows }) => sum + rows.length, 0)
+    // 「칸 보기」 points at the picture on this screen, so only the open stage's rows have it.
+    const pointer = lead ? onLook : undefined
+    return (
+      <>
         {must.length ? (
           <>
             <p className="todo-heading"><span className="chip chip-mine">확정 전에 꼭 고칠 것 {must.length}묶음{mustCuts.size ? ` · ${mustCuts.size}컷에 걸침` : ''}</span></p>
-            <ul className="character-todos-list">{must.map(show)}</ul>
+            <ul className="character-todos-list">{must.map((group, index) => show(group, index, lead, pointer))}</ul>
             {must.some(({ rows }) => rows.length > 1) ? <p className="hint">작은 컷 버튼은 그 컷 하나를 엽니다. 묶음 아래 버튼은 묶음의 첫 컷부터 엽니다.</p> : null}
-            {must.some(({ rows }) => rows.some(({ focus }) => focus.kind === 'check' && focus.checkKey && focus.cell)) && onLook
+            {must.some(({ rows }) => rows.some(({ focus }) => focus.kind === 'check' && focus.checkKey && focus.cell)) && pointer
               ? <p className="hint">칸 버튼을 누르면 왼쪽 그림과 아래 「고른 곳 확대」에서 그 칸을 가리킵니다. 편집기는 열리지 않습니다.</p> : null}
           </>
         ) : null}
         {look.length ? (
           <>
             <p className="todo-heading"><span className="chip chip-wait">확정해도 되지만 보면 좋은 것 {lookCount}개</span></p>
-            <ul className="character-todos-list">{look.map(show)}</ul>
+            <ul className="character-todos-list">{look.map((group, index) => show(group, index, lead, pointer))}</ul>
           </>
+        ) : null}
+      </>
+    )
+  }
+
+  return (
+    <section className="character-todos" aria-label="할 일">
+      <h2>할 일</h2>
+      <div className="character-todos-scroll">
+        {next ? <div className="todo-next">{next}</div> : null}
+        {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
+        {lists(here, true)}
+        {other.length ? (
+          <details className="todo-other" open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
+            <summary>다른 동작과 단계에 밀린 일 {other.length}묶음 · {otherOpen ? '접기' : '보기'}</summary>
+            {lists(other, false)}
+          </details>
         ) : null}
         {!groups.length && !next && !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : '이 단계에서 할 일은 끝났습니다.'}</p> : null}
       </div>

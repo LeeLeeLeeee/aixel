@@ -55,3 +55,12 @@
 .todo-result { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 8px; background: #ffffff0d; }
 .todo-result img { inline-size: 72px; block-size: 72px; object-fit: contain; image-rendering: pixelated; background: #0a0a0a; border-radius: 6px; }
 .todo-result > div { display: grid; gap: 4px; justify-items: start; }
+/* M20 (7): other stages' and motions' groups fold under one line below the open one's. */
+.todo-other { display: grid; gap: 8px; margin-block-start: 12px; }
+.todo-other > summary { cursor: pointer; color: var(--muted, #b8bcc4); }
+/* M20 (17): a stopped run's own error words, under the plain sentence. */
+.todo-group .todo-raw { display: block; min-width: 0; }
+.todo-group .todo-raw > summary { display: inline; cursor: pointer; color: var(--muted, #b8bcc4); text-decoration: underline; }
+.todo-raw p { overflow-wrap: anywhere; font-size: 12px; color: var(--muted, #b8bcc4); }
+/* A remedy naming an account folder (a long path) wraps inside the column. */
+.todo-group .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

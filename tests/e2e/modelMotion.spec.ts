@@ -399,6 +399,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         { frameId, text, cell: { frameId, x: 31, y: 11, partId: null } }
       ])
       await record(issue)
+      // M20 (7): another motion's rows fold under one line; open it first.
+      await todos.getByText(/^다른 동작과 단계에 밀린 일 \d+묶음 · 보기$/).click()
       const issueRow = todo('옆걸음 (오른쪽 위) · 컷 2', '컷 2에서 튀는 칸')
       await issueRow.click()
       // The timeline is folded under the picture until it is opened (U4-1).

@@ -4,6 +4,18 @@ import { runAccountText, runLoginText } from '../common/runLogin'
 
 const ORDER = { block: 0, decision: 1, notice: 2 } as const
 
+/** M20 (17): words in a program's own voice (「FileNotFoundError: …」, a file path), not the app's. */
+const RAW_ERROR = /\b\w+(?:Error|Exception)\b|Traceback|\[Errno|(?:^|[\s'"(])\/(?:private|tmp|Users|var|home)\//
+
+/**
+ * M20 (17): a stopped run's plain sentence and the words to fold under 「자세히」. The CLI's own last line is always
+ * folded; a reason in a program's own voice (a thrown error passed on as it was) is folded too, under `plain`.
+ */
+export function failureWords(reason: string | null | undefined, detail: string | null | undefined, plain: string): { reason: string; detail: string | null } {
+  if (reason && RAW_ERROR.test(reason)) return { reason: plain, detail: [reason, detail].filter(Boolean).join('\n') }
+  return { reason: reason || plain, detail: detail || null }
+}
+
 function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[] {
   const seen = new Set<string>()
   return runs.flatMap((run): CharacterTodo[] => {
@@ -25,7 +37,10 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     const action = task.kind === 'check' ? '그림 검토' : job === 'draw-short' ? '새 모양 그리기' : task.kind === 'redo' ? '다시 요청' : 'AI 실행'
     return [{
       id: run.runId, stageId, stage, status: 'block', focus: { kind: 'status' }, runId: run.runId,
-      problem: [`${action} 중 멈췄습니다.`, run.failure?.reason, run.failure?.detail].filter(Boolean).join(' '),
+      ...(() => {
+        const words = failureWords(run.failure?.reason, run.failure?.detail, '')
+        return { problem: [`${action} 중 멈췄습니다.`, words.reason].filter(Boolean).join(' '), ...(words.detail && { detail: words.detail }) }
+      })(),
       remedy: login || `${runAccountText(run)} 원인을 확인한 뒤 다시 하기`
     }]
   })

@@ -141,3 +141,16 @@
 .motion-plan input.step-chips-type { width: 72px; }
 .motion-plan-cut { display: flex; flex-direction: column; gap: 4px; }
 .motion-plan .motion-plan-cut .step-chips-label { min-width: 64px; }
+/* M20 (8, 17): the two ways' lines under 만드는 방법, and a run's own error words under 「자세히」. */
+.motion-ways { margin: 0; }
+.motion-error-detail { font-size: 12px; color: var(--muted, #b8bcc4); }
+.motion-error-detail > summary { cursor: pointer; }
+/* M20 (8): the status slot beside the title; the plan's time reads on the chips' line, so four cuts and the button fit. */
+.motion-heading { align-items: start; }
+.motion-heading > .motion-status-slot { flex: 1; min-width: 0; margin-bottom: 0; }
+.motion-plan .step-chips { flex-wrap: nowrap; }
+.motion-plan .step-chips-now { white-space: nowrap; }
+.motion-plan .step-chips { gap: 4px; }
+.motion-plan-why { flex: 1 1 10rem; min-width: 0; margin: 0; }
+/* M20 (6): the 기본 동작 note and 직접 설계 stacked with room between. */
+.motion-request + .motion-request { margin-top: 16px; }
