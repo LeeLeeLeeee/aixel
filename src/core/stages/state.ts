@@ -31,6 +31,7 @@ import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, 
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { partNamesIn } from '../methods/pixel/rigNames'
 import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
@@ -351,9 +352,11 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
     }
   }
   // 07 checks saved before they had names show as `n-height`; use the same words as the stage.
-  return stage.stageId === DIRECTIONS_STAGE
-    ? { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
-    : saved
+  if (stage.stageId === DIRECTIONS_STAGE) return { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
+  // U5: rig checks saved with part ids (`arm_l_lo (29, 37)`) show part names. A 다른 모델의 검토 line (`look-`) keeps its
+  // id: 「이 부위만 다시」 reads the part from it.
+  if (stage.stageId === JOINTS || stage.stageId === PARTS || isDirectionParts(stage.stageId)) return { ...saved, checks: saved.checks.map((check) => (check.id.startsWith('look-') ? check : { ...check, text: partNamesIn(check.text) })) }
+  return saved
 }
 
 async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {

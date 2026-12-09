@@ -26,18 +26,24 @@ interface Props {
 const OTHER_LAYER_WHY = '다른 레이어를 고치는 중이라 잠김 · 부위를 누르면 풀림'
 
 const STAGE_WORDS: Record<EditorRig['stage'], string> = {
-  joints: '05 관절',
-  parts: '06 부위',
-  directions: '07 방향',
+  joints: '관절 단계',
+  parts: '부위 단계',
+  directions: '방향 그림 단계',
   motion: '캐릭터 동작',
   other: '부위'
 }
 
-/** The part rig side panel: the part tree, then the chosen part (parent, anchor, order, shapes, hidden cells, ramps) and the cut's pose. */
+/**
+ * The part rig side panel. U5 (사용성 26): the chosen part's name and main settings (parent, 붙는 점, 도는 점, this cut's
+ * order) sit above the part tree, so picking a part never leaves them under the bottom edge; the tree scrolls in the space
+ * left, then the cut's pose and the part's shapes, hidden cells and ramps.
+ */
 export function RigPanel(props: Props): React.JSX.Element {
   const { rig, selected } = props
+  const facts = rig.stage !== 'joints' && selected ? selected : null
   return (
     <>
+      {facts ? <PartMain {...props} part={facts} /> : null}
       <section className="ed-side-sec ed-side-grow" style={{ minHeight: 220 }}>
         <div className="ed-side-head">
           <h2>부위 {rig.parts.length}</h2>
@@ -66,32 +72,27 @@ export function RigPanel(props: Props): React.JSX.Element {
             )
           })}
         </ul>
-        {rig.needsRebuild ? <p className="dim-text ed-layer-why">앵커나 기준점이 바뀌어 다시 지어야 할 컷: {rig.needsRebuild}</p> : null}
+        {rig.needsRebuild ? <p className="dim-text ed-layer-why">붙는 점이나 도는 점이 바뀌어 다시 지어야 할 컷: {rig.needsRebuild}</p> : null}
       </section>
       {rig.stage === 'joints' ? (
         <section className="ed-side-sec">
           <div className="ed-side-head">
             <h2>관절 {rig.joints.length}</h2>
           </div>
-          <p className="dim-text ed-layer-why">관절 도구로 점 가까이를 눌러 끌어 옮깁니다. 앵커, 앞뒤 순서, 모양은 06 부위에서 고칩니다</p>
+          <p className="dim-text ed-layer-why">점에 마우스를 올리면 관절 이름이 나옵니다. 관절 도구로 점 가까이를 눌러 끌어 옮깁니다. 붙는 점, 앞뒤 순서, 모양은 부위 단계에서 고칩니다</p>
         </section>
-      ) : selected ? (
-        <PartFacts {...props} part={selected} />
       ) : null}
       {rig.stage === 'motion' ? <PoseSection {...props} /> : null}
+      {facts ? <PartMore {...props} part={facts} /> : null}
     </>
   )
 }
 
-function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
+/** The chosen part's name and main settings, above the tree. */
+function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
-  const n = rig.parts.length
-  const visible = rig.parts.filter((p) => p.frameOrder !== null).length
-  const backWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === 0 ? '맨 뒤 부위입니다' : null
-  const frontWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === visible - 1 ? '맨 앞 부위입니다' : null
-  const ramps = rig.ramps.filter((r) => part.ramps.length === 0 || part.ramps.includes(r.name))
   return (
-    <section className="ed-side-sec">
+    <section className="ed-side-sec" aria-label="고른 부위">
       <div className="ed-side-head">
         <h2>고른 부위 · {part.name}</h2>
         <span className="dim-text">{props.rigActive ? '' : OTHER_LAYER_WHY}</span>
@@ -100,28 +101,46 @@ function PartFacts(props: Props & { part: EditorRigPart }): React.JSX.Element {
       <dl className="ed-rig-facts">
         <dt>부모</dt>
         <dd>{part.parentName ?? '없음 · 맨 위 부위'}</dd>
-        <dt>앵커</dt>
-        <dd>
-          <span>({part.anchor.x}, {part.anchor.y}) · {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮김</span>
-          {part.parentName ? <span className="dim-text">부모 부위에 붙는 점</span> : null}
-        </dd>
-        <dt>기준점</dt>
-        <dd>
-          <span>({part.pivot.x}, {part.pivot.y}) · {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮김</span>
-          <span className="dim-text">{part.parentName ? '이 부위가 도는 점' : '몸 전체가 도는 점'}</span>
-        </dd>
+        <dt>붙는 점</dt>
+        <dd>({part.anchor.x}, {part.anchor.y}) <span className="dim-text">{part.parentName ? '부모에 붙는 자리' : '맨 위 부위의 자리'}</span></dd>
+        <dt>도는 점</dt>
+        <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
+        {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
+          <dt>이 컷 순서</dt>
+          <dd>
+            <span>{part.frameOrder === null ? '이 컷에 없음' : `뒤에서 ${part.frameOrder + 1}번째`}</span>
+            <button type="button" className="ed-btn-sm" aria-label="이 컷에서 뒤로" disabled={part.frameOrder === null || part.frameOrder === 0} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder - 1, scope: 'frame' })}>뒤로</button>
+            <button type="button" className="ed-btn-sm" aria-label="이 컷에서 앞으로" disabled={part.frameOrder === null || part.frameOrder >= rig.parts.filter((p) => p.frameOrder !== null).length - 1} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder + 1, scope: 'frame' })}>앞으로</button>
+            <button type="button" className="ed-btn-sm" aria-label="이 컷 순서 되돌리기" disabled={!props.orderChanged} onClick={() => act({ type: 'rigResetOrder', frameId: props.frameId })}>되돌리기</button>
+          </dd>
+        </> : null}
+      </dl>
+      <p className="dim-text ed-layer-why">붙는 점(주황 동그라미)과 도는 점(청록 네모)은 {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮깁니다</p>
+      </fieldset>
+    </section>
+  )
+}
+
+/** The rest of the chosen part, under the tree: layer spreading, the order of every cut, shapes, hidden cells, ramps. */
+function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
+  const { rig, part, act } = props
+  const n = rig.parts.length
+  const visible = rig.parts.filter((p) => p.frameOrder !== null).length
+  const backWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === 0 ? '맨 뒤 부위입니다' : null
+  const frontWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === visible - 1 ? '맨 앞 부위입니다' : null
+  const ramps = rig.ramps.filter((r) => part.ramps.length === 0 || part.ramps.includes(r.name))
+  return (
+    <section className="ed-side-sec" aria-label="고른 부위의 모양과 색">
+      <div className="ed-side-head">
+        <h2>{part.name}의 모양과 색</h2>
+      </div>
+      <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
+      <dl className="ed-rig-facts">
         {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
           <dt>층 펼치기</dt>
           <dd>
             <label>범위 <select aria-label="부위 순서 변경 범위" value={props.scope} onChange={(e) => props.onScope(e.target.value === 'all' ? 'all' : 'frame')}><option value="frame">이 컷만</option><option value="all">모든 컷</option></select></label>
             <span className="dim-text">Option(Alt)을 누른 채 그림을 끌면 층이 펼쳐집니다</span>
-          </dd>
-          <dt>이 컷 순서</dt>
-          <dd>
-            <span>{part.frameOrder === null ? '이 컷에 없음' : `뒤에서 ${part.frameOrder + 1}번째`}</span>
-            <button type="button" className="ed-btn-sm" disabled={part.frameOrder === null || part.frameOrder === 0} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder - 1, scope: 'frame' })}>이 컷에서 뒤로</button>
-            <button type="button" className="ed-btn-sm" disabled={part.frameOrder === null || part.frameOrder >= rig.parts.filter((p) => p.frameOrder !== null).length - 1} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder + 1, scope: 'frame' })}>이 컷에서 앞으로</button>
-            <button type="button" className="ed-btn-sm" disabled={!props.orderChanged} onClick={() => act({ type: 'rigResetOrder', frameId: props.frameId })}>이 컷 순서 되돌리기</button>
           </dd>
         </> : null}
         <dt>모든 컷의 기본 순서</dt>

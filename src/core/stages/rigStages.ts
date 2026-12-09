@@ -10,6 +10,7 @@ import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../met
 import { encodePng, type Rgba } from '../png'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
+import { partNamesIn } from '../methods/pixel/rigNames'
 import { MODEL_JOINT_GAP, modelFolderJson, modelJointGaps, modelOverlap, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
@@ -38,8 +39,10 @@ export function readRigChecks(raw: unknown): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
     const check = asRecord(item, '리그 검사 항목')
     const id = asString(check.id, '리그 검사 이름')
+    // U5: Python writes part ids (`fl_l_lo (19, 17)`); the screen shows part names (checks.json keeps the ids). A `look-`
+    // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
-      asString(check.detail, '리그 검사 내용'), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : partNamesIn(asString(check.detail, '리그 검사 내용')), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })

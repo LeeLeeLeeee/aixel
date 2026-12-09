@@ -73,7 +73,7 @@ describe('M11f 몸 틀 편집', () => {
     expect(plan.parts.map((p) => p.id)).toEqual(expect.arrayContaining(['tail_5', 'wing_l_1', 'wing_r_1', 'wing_l_2', 'wing_r_2', 'wing_l_web', 'wing_r_web']))
     expect(plan.parts.find((p) => p.id === 'wing_r_2')!.parent).toBe('wing_r_1')
     expect(plan.chainKinds!.map((c) => c.name)).toEqual(['fl_l', 'fl_r', 'hl_l', 'hl_r', 'tail', 'wing_l', 'wing_r'])
-    expect(testPoses(plan).map((t) => t.label)).toEqual(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', 'tail 휨 1'])
+    expect(testPoses(plan).map((t) => t.label)).toEqual(['서기', '왼 앞다리 끝까지 굽히기', '오른 앞다리 끝까지 굽히기', '왼 뒷다리 끝까지 굽히기', '오른 뒷다리 끝까지 굽히기', '꼬리 끝까지 굽히기', '왼 날개 끝까지 굽히기', '오른 날개 끝까지 굽히기', '꼬리 휨 1'])
     // The wing starts at the chest's side, the right one mirrored.
     registerBodyPlans([{ ...plan, id: '~t-dragon' }])
     const geo = templateGeometry({ ...plan, id: '~t-dragon' }, {})
@@ -84,10 +84,10 @@ describe('M11f 몸 틀 편집', () => {
   it('사슬 종류가 맞지 않거나 빈 사슬, 짝 없는 좌우 사슬은 글로 거절한다', () => {
     const doc = builtInBodyPlanSource('quadruped', 1)!
     const chain = (c: Partial<NewChain>) => () => editStructure(doc, { type: 'chain', chain: { kind: 'limb', name: 'x', parts: [], web: [], spread: 'even', pair: false, ...c } })
-    expect(chain({ parts: [] })).toThrow('사슬을 만들 수 없습니다: 두 마디 다리 사슬에 넣을 부위를 골라 주세요')
-    expect(chain({ parts: ['chest', 'tail_1'] })).toThrow('사슬을 만들 수 없습니다: 두 마디 다리 x는 부모와 자식인 두 부위입니다')
+    expect(chain({ parts: [] })).toThrow('사슬을 만들 수 없습니다: 두 마디 사슬에 넣을 부위를 골라 주세요')
+    expect(chain({ parts: ['chest', 'tail_1'] })).toThrow('사슬을 만들 수 없습니다: 두 마디 사슬은 부모와 자식인 두 부위입니다: 가슴, 꼬리 1')
     expect(chain({ kind: 'segments', parts: ['tail_1'] })).toThrow('여러 마디는 2–8마디입니다')
-    expect(chain({ kind: 'segments', parts: ['tail_1', 'tail_3'] })).toThrow('여러 마디 x의 마디는 앞 마디의 자식으로 이어집니다')
+    expect(chain({ kind: 'segments', parts: ['tail_1', 'tail_3'] })).toThrow('여러 마디 꼬리 1–꼬리 3의 마디는 앞 마디의 자식으로 이어집니다')
     expect(chain({ kind: 'wing', parts: ['fl_l_up', 'fl_l_lo'] })).toThrow('날개 사슬에는 막 부위도 골라 주세요')
     expect(chain({ kind: 'segments', parts: ['tail_1', 'tail_2'], pair: true })).toThrow('좌우 짝 사슬은 왼쪽 부위(_l)로 만듭니다')
     expect(() => editStructure(doc, { type: 'control', id: 'c', label: '빈', pair: false, pose: {} })).toThrow('조절값을 만들 수 없습니다: 자세에서 돌린 각도가 없습니다')
@@ -105,14 +105,14 @@ describe('M11f 몸 틀 편집', () => {
     expect(onlyPlan.parts.find((p) => p.id === 'tail_5')!.parent).toBe('tail_3')
     expect(onlyPlan.chainKinds!.find((c) => c.name === 'tail')).toMatchObject({ parts: ['tail_1', 'tail_2', 'tail_3', 'tail_5'] })
     expect(onlyPlan.controls![0].at).toEqual({ 'tail_5.bend': 30 })
-    expect(only.reason).toBe('부위 빼기: 꼬리 4 · 함께 고침: 사슬 tail, 조절값 꼬리 말기')
+    expect(only.reason).toBe('부위 빼기: 꼬리 4 · 함께 고침: 사슬 꼬리, 조절값 꼬리 말기')
     // With its children: the wing chain and the 미끄러짐 go, on both sides.
     const wing = editStructure(doc, { type: 'removePart', part: 'wing_l_1', children: true })
     const wingPlan = readBodyPlan(wing.document, '용')
     expect(wingPlan.parts.some((p) => p.id.startsWith('wing_'))).toBe(false)
     expect(wingPlan.chainKinds!.some((c) => c.kind === 'wing')).toBe(false)
     expect(wingPlan.contactWays).toEqual({ fl_l_foot: 'plant', fl_r_foot: 'plant', hl_l_foot: 'plant', hl_r_foot: 'plant' })
-    expect(wing.reason).toBe('부위 빼기: 날개 1 외 자식 2개 · 함께 고침: 사슬 wing_l, 닿는 곳 wing_l_2')
+    expect(wing.reason).toBe('부위 빼기: 날개 1 외 자식 2개 · 함께 고침: 사슬 왼 날개, 닿는 곳 날개 2')
   })
 
   it('좌우 접기 조절값: 키 검사, 보간, 합치기와 범위 끝, 뒤집기가 한곳의 규칙을 쓴다', () => {
@@ -122,12 +122,12 @@ describe('M11f 몸 틀 편집', () => {
     const plan = { ...readBodyPlan(doc, '용'), id: '~t-fold' }
     registerBodyPlans([plan])
     const ref = { template: plan.id, templateVersion: plan.version }
-    expect(plan.controls!.map((c) => [c.id, c.label, c.mirror])).toEqual([['wing_fold_l', '왼 날개 접기', 'wing_fold_r'], ['wing_fold_r', '오른 날개 접기', 'wing_fold_l'], ['tail_bend', 'tail 휨', undefined]])
+    expect(plan.controls!.map((c) => [c.id, c.label, c.mirror])).toEqual([['wing_fold_l', '왼 날개 접기', 'wing_fold_r'], ['wing_fold_r', '오른 날개 접기', 'wing_fold_l'], ['tail_bend', '꼬리 휨', undefined]])
     // The right twin: the right parts' angles, the middle part's turn across the body the other way; the right pose value is left out.
     expect(plan.controls![1].at).toEqual({ 'wing_r_1.sweep': -40, 'wing_r_2.bend': 120, 'chest.twist': -10 })
     // 리뷰 10: the key, range and 짝 of each control in one place.
     expect(poseKeys(plan).filter((k) => k.key.startsWith('@')).map((k) => [k.key, k.label, k.min, k.max, k.mirror.key])).toEqual([
-      ['@wing_fold_l', '왼 날개 접기', 0, 1, '@wing_fold_r'], ['@wing_fold_r', '오른 날개 접기', 0, 1, '@wing_fold_l'], ['@tail_bend', 'tail 휨', -1, 1, '@tail_bend']
+      ['@wing_fold_l', '왼 날개 접기', 0, 1, '@wing_fold_r'], ['@wing_fold_r', '오른 날개 접기', 0, 1, '@wing_fold_l'], ['@tail_bend', '꼬리 휨', -1, 1, '@tail_bend']
     ])
     expect(poseValueProblem(plan, '@wing_fold_l', 0.5)).toBeNull()
     expect(poseValueProblem(plan, '@wing_fold_l', 2)).toBe('조절값 왼 날개 접기는 0–1입니다')
@@ -154,7 +154,7 @@ describe('M11f 몸 틀 편집', () => {
     const max = (id: string) => even.parts.find((p) => p.id === id)!.angles[0].max
     // 고르게: the same angle on each, as far as the smallest range end; 끝으로 갈수록 크게: 1:2:3, the last at its end.
     const m = Math.min(max('tail_1'), max('tail_2'), max('tail_3'))
-    expect(bend(even)).toMatchObject({ label: 'tail 휨', min: -1, max: 1, chain: 'tail' })
+    expect(bend(even)).toMatchObject({ label: '꼬리 휨', min: -1, max: 1, chain: 'tail' })
     expect(Object.values(bend(even).at)).toEqual([m, m, m])
     const k = Math.min(max('tail_1'), max('tail_2') / 2, max('tail_3') / 3)
     expect(Object.values(bend(tip).at)).toEqual([1, 2, 3].map((w) => Math.round(w * k * 10) / 10))
@@ -170,6 +170,24 @@ describe('M11f 몸 틀 편집', () => {
     expect(Object.keys(bend(cut).at)).toEqual([`tail_1.${name.name}`, `tail_2.${name.name}`])
     const gone = editStructure(chained, { type: 'removeChain', name: 'tail' })
     expect(readBodyPlan(gone.document, '꼬리').controls).toBeUndefined()
+  })
+
+  it('같은 부위를 쓰는 휨은 사슬 이름으로 구별하고 같은 자세 키를 쓴다', () => {
+    const doc = builtInBodyPlanSource('quadruped', 1)!
+    const add = (document: Raw, name: string, spread: NewChain['spread']) => editStructure(document, {
+      type: 'chain', chain: { kind: 'segments', name, parts: ['tail_1', 'tail_2', 'tail_3'], web: [], spread, pair: false }
+    }).document
+    const one = add(doc, 'curve_a', 'even')
+    const both = add(one, 'curve_b', 'tip')
+    const bends = (document: Raw) => poseKeys(readBodyPlan(document, '꼬리'))
+      .filter(({ key }) => key.startsWith('@')).map(({ key, label }) => [key, label])
+    expect(bends(one)).toEqual([['@curve_a_bend', '꼬리 1–꼬리 3 휨']])
+    expect(bends(both)).toEqual([
+      ['@curve_a_bend', '꼬리 1–꼬리 3 휨 (curve_a)'],
+      ['@curve_b_bend', '꼬리 1–꼬리 3 휨 (curve_b)']
+    ])
+    expect(bends(editStructure(both, { type: 'removeChain', name: 'curve_a' }).document))
+      .toEqual([['@curve_b_bend', '꼬리 1–꼬리 3 휨']])
   })
 
   it('리뷰 3: 치수를 바꾼 부위를 자식만 남기고 빼도 자식은 제자리에 있다', () => {
@@ -248,7 +266,7 @@ describe('M11f 몸 틀 편집', () => {
       expect(first.undoReason).toBeNull()
       await expect(actBodyPlan(lib, id, { type: 'undo', hash: first.hash })).rejects.toThrow('되돌릴 편집이 없습니다.')
       const bad = await act(id, { type: 'chain', chain: { kind: 'limb', name: 'x', parts: ['chest', 'tail_1'], web: [], spread: 'even', pair: false } }).catch((e: Error) => e.message)
-      expect(bad).toBe('사슬을 만들 수 없습니다: 두 마디 다리 x는 부모와 자식인 두 부위입니다')
+      expect(bad).toBe('사슬을 만들 수 없습니다: 두 마디 사슬은 부모와 자식인 두 부위입니다: 가슴, 꼬리 1')
       expect((await openBodyPlan(lib, id)).hash).toBe(first.hash)
     })
 

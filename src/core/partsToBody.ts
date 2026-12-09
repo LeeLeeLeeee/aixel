@@ -144,7 +144,7 @@ export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, sou
     const [a, b] = chain.bones.map((bone) => map.get(bone))
     return !a || !b || !Object.values(plan.chains).some(([up, lo]) => up === a && lo === b)
   }).map(([name]) => name)
-  checks.push({ id: 'chains', ok: chains.length === 0, text: chains.length ? `몸 틀에 같은 두 마디 다리가 없는 05 IK 사슬: ${chains.map((name) => plainLabel(name) || name).join(', ')}` : '05 IK 사슬마다 같은 두 마디 다리가 있습니다' })
+  checks.push({ id: 'chains', ok: chains.length === 0, text: chains.length ? `몸 틀에 같은 두 마디 사슬이 없는 05 IK 사슬: ${chains.map((name) => plainLabel(name) || name).join(', ')}` : '05 IK 사슬마다 같은 두 마디 사슬이 있습니다' })
   const contacts = Object.keys(plan.contactWays ?? {}).length || plan.contacts.length
   const chainCount = plan.chainKinds?.length ?? Object.keys(plan.chains).length
   const summary = `초안: 부위 ${plan.parts.length}개, 사슬 ${chainCount}개, 닿는 곳 ${contacts}개 · 모형 칸 ${share}%가 04 위 · 떨어진 부위 ${detached.length}개 · 이어진 06 부위 ${total - unmet.length}/${total}`

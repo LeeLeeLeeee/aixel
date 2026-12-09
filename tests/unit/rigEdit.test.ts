@@ -262,7 +262,7 @@ describe('editor rig screen', () => {
     await session.act({ type: 'rigOrder', partId: 'arm_near_up', before: 1, after: 0 })
     await expect(session.act({ type: 'rigPaint', shapeId: 'torso.base', cells: [{ x: 0, y: 2, before: DARK, after: RED }] })).rejects.toThrow(/보이는 칸/)
     const view = await session.view()
-    expect(view.history.map((h) => h.reason)).toEqual(['가까운 위팔을 뒤로', '가까운 위팔 앵커를 (2, 2)에서 (2, 3)로 옮김'])
+    expect(view.history.map((h) => h.reason)).toEqual(['가까운 위팔을 뒤로', '가까운 위팔 붙는 점을 (2, 2)에서 (2, 3)로 옮김'])
     expect((await rigLayer(stage)).parts.find((p) => p.id === 'arm_near_up')?.anchor).toEqual({ x: 2, y: 3 })
     await session.undo()
     expect((await rigLayer(stage)).parts.map((p) => p.id)).toEqual(['torso', 'arm_near_up'])

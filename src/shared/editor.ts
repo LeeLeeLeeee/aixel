@@ -141,6 +141,9 @@ export interface EditorRigJoint {
   name: string
   x: number
   y: number
+  /** U5: the bone whose pivot this point is joined to by a bone line (a pivot's parent, a chain's last bone, a tip's
+   * own bone), or null for the top bone. */
+  from: string | null
 }
 
 export interface EditorRig {

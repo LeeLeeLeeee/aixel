@@ -33,7 +33,7 @@ interface Props {
   /** Interaction layers live above the drawing hit area and stay within the picture. */
   overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
-  onCell: (kind: 'down' | 'move' | 'up', cell: Point, buttons: number) => void
+  onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point) => void
   onWheelZoom: (delta: 1 | -1) => void
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
   onHover?: (cell: Point | null) => void
@@ -56,6 +56,11 @@ export function typesText(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable || target.closest('textarea, select, [role="dialog"]')) return true
   return target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'radio'
+}
+
+export function canvasPoint(event: { clientX: number; clientY: number }, hit: Element): Point {
+  const rect = hit.getBoundingClientRect()
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top }
 }
 
 /** The zoomed canvas: layers, grid, selection, before/after slider and the cursor cell chip. */
@@ -152,10 +157,9 @@ export function Canvas(props: Props): React.JSX.Element {
     return now.reduce((n, hex, i) => n + (hex !== view.compare?.cells[i] ? 1 : 0), 0)
   }, [view, layers])
 
-  const cellOf = (e: React.PointerEvent): Point => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const x = Math.floor((e.clientX - rect.left) / zoom)
-    const y = Math.floor((e.clientY - rect.top) / zoom)
+  const cellOf = (pointer: Point): Point => {
+    const x = Math.floor(pointer.x / zoom)
+    const y = Math.floor(pointer.y / zoom)
     return { x: flip ? view.width - 1 - x : x, y }
   }
 
@@ -170,10 +174,12 @@ export function Canvas(props: Props): React.JSX.Element {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (startPan(e)) return
     if (e.button !== 0) return
-    props.onCell('down', cellOf(e), e.buttons)
+    const pointer = canvasPoint(e, e.currentTarget)
+    props.onCell('down', cellOf(pointer), pointer)
   }
   const onMove = (e: React.PointerEvent): void => {
-    const cell = cellOf(e)
+    const pointer = canvasPoint(e, e.currentTarget)
+    const cell = cellOf(pointer)
     setCursor(cell)
     props.onHover?.(cell)
     const box = scrollRef.current
@@ -182,14 +188,16 @@ export function Canvas(props: Props): React.JSX.Element {
       box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
       return
     }
-    if (e.buttons & 1) props.onCell('move', cell, e.buttons)
+    if (e.buttons & 1) props.onCell('move', cell, pointer)
   }
   const onUp = (e: React.PointerEvent): void => {
     if (pan.current) {
       pan.current = null
       return
     }
-    if (e.button === 0) props.onCell('up', cellOf(e), e.buttons)
+    if (e.button !== 0) return
+    const pointer = canvasPoint(e, e.currentTarget)
+    props.onCell('up', cellOf(pointer), pointer)
   }
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null

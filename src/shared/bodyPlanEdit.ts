@@ -12,6 +12,7 @@ import {
   type ChainSpec, type ContactWay, type Expr, type JointKind, type MannequinPose, type MannequinTemplate, type ShapeSpec, type Vec3Expr
 } from './mannequin'
 import { exprValue, rawGeometry, type Prim } from './mannequinModel'
+import { chainLabel, partLabel } from './partNames'
 import type { Vector3 } from 'three'
 
 type Raw = Record<string, unknown>
@@ -20,7 +21,7 @@ export type PartShape = 'box' | 'capsule' | 'sphere' | 'cylinder' | 'flat'
 export const PART_SHAPES: readonly PartShape[] = ['capsule', 'box', 'sphere', 'cylinder', 'flat']
 export const SHAPE_WORDS: Record<PartShape, string> = { capsule: '캡슐', box: '상자', sphere: '공', cylinder: '원통', flat: '납작 모양' }
 export const JOINT_WORDS: Record<JointKind, string> = { bend: '굽힘', ball: '공 관절', head: '머리', spine: '척추', fixed: '고정', wheel: '바퀴', wing: '날개 뿌리' }
-export const CHAIN_WORDS: Record<ChainSpec['kind'], string> = { limb: '두 마디 다리', segments: '여러 마디', wing: '날개', fin: '지느러미', wheel: '바퀴', rigid: '단단한 부품' }
+export const CHAIN_WORDS: Record<ChainSpec['kind'], string> = { limb: '두 마디', segments: '여러 마디', wing: '날개', fin: '지느러미', wheel: '바퀴', rigid: '단단한 부품' }
 export const CONTACT_WORDS: Record<ContactWay, string> = { plant: '디딤', slide: '미끄러짐', roll: '구름' }
 export type Reach = 'down' | 'forward' | 'back' | 'out' | 'up'
 export const REACH_WORDS: Record<Reach, string> = { down: '아래', forward: '앞', back: '뒤', out: '옆', up: '위' }
@@ -71,6 +72,10 @@ export interface Edited {
 }
 
 const ID = /^[a-z][a-z0-9_]{0,39}$/
+/** U5: a written part's name, and a chain's, for undo steps and refusals (ids stay in the plan). */
+const labelIn = (parts: readonly Raw[], id: string): string => String(parts.find((p) => p.id === id)?.label ?? partLabel(id))
+const chainIn = (parts: readonly Raw[], c: Raw): string =>
+  chainLabel(String(c.name), [...((c.parts as string[] | undefined) ?? []), ...(typeof c.part === 'string' ? [c.part] : [])].map((id) => labelIn(parts, id)))
 const round = (n: number): number => Math.round(n * 1e9) / 1e9
 const clone = <T>(v: T): T => structuredClone(v)
 
@@ -294,7 +299,7 @@ function removePart(document: Raw, partId: string, children: boolean): Edited {
     const list = (c.parts as string[] | undefined) ?? []
     const uses = [...list, ...((c.web as string[] | undefined) ?? []), ...(typeof c.part === 'string' ? [c.part] : [])].some(isGone)
     if (!uses) return [c]
-    fixed.push(`사슬 ${String(c.name)}`)
+    fixed.push(`사슬 ${chainIn(parts, c)}`)
     if (c.kind === 'segments') {
       const left = list.filter((id) => !isGone(id))
       return left.length >= 2 && linked(left) ? [{ ...c, parts: left }] : []
@@ -307,7 +312,7 @@ function removePart(document: Raw, partId: string, children: boolean): Edited {
   })
   out.contacts = (out.contacts as Raw[]).filter((c) => {
     if (!isGone(String(c.part))) return true
-    fixed.push(`닿는 곳 ${String(c.part)}`)
+    fixed.push(`닿는 곳 ${labelIn(parts, String(c.part))}`)
     return false
   })
   out.controls = ((out.controls as Raw[] | undefined) ?? []).flatMap((c) => {
@@ -327,13 +332,14 @@ function removePart(document: Raw, partId: string, children: boolean): Edited {
 function addChain(document: Raw, c: NewChain): Edited {
   const out = toParts(clone(document))
   if (!CHAIN_KINDS.includes(c.kind)) throw new Error(`모르는 사슬 종류 ${c.kind}`)
-  const name = c.name.trim()
+  let name = c.name.trim()
   if (!ID.test(name)) throw new Error('사슬 이름은 영문 소문자로 시작하고 영문 소문자, 숫자, _만 씁니다')
   if (!c.parts.length) throw new Error(`${CHAIN_WORDS[c.kind]} 사슬에 넣을 부위를 골라 주세요`)
   if (c.kind === 'wing' && !c.web.length) throw new Error('날개 사슬에는 막 부위도 골라 주세요')
   const all = [...c.parts, ...(c.kind === 'wing' ? c.web : [])]
   if (c.pair && !all.some((id) => /_l(?=_|$)/.test(id))) throw new Error('좌우 짝 사슬은 왼쪽 부위(_l)로 만듭니다')
   if (c.pair && !/_l(?=_|$)/.test(name) && /_r(?=_|$)/.test(name)) throw new Error('좌우 짝 사슬 이름은 왼쪽(_l)으로 적습니다')
+  if (c.pair && !/_l(?=_|$)/.test(name)) name = `${name}_l`
   const pair = c.pair ? { pair: true } : {}
   const spec: Raw = (() => {
     switch (c.kind) {
@@ -348,15 +354,16 @@ function addChain(document: Raw, c: NewChain): Edited {
     }
   })()
   out.chains = [...(out.chains as Raw[]), spec]
-  return { document: out, reason: `사슬 만들기: ${CHAIN_WORDS[c.kind]} ${name}` }
+  return { document: out, reason: `사슬 만들기: ${CHAIN_WORDS[c.kind]} ${chainIn(out.parts as Raw[], spec)}` }
 }
 
 function removeChain(document: Raw, name: string): Edited {
   const out = toParts(clone(document))
   const chains = out.chains as Raw[]
-  if (!chains.some((c) => c.name === name)) throw new Error(`사슬이 없습니다: ${name}`)
+  const gone = chains.find((c) => c.name === name)
+  if (!gone) throw new Error(`사슬이 없습니다: ${name}`)
   out.chains = chains.filter((c) => c.name !== name)
-  return { document: out, reason: `사슬 빼기: ${name}` }
+  return { document: out, reason: `사슬 빼기: ${chainIn(out.parts as Raw[], gone)}` }
 }
 
 function setContact(document: Raw, partId: string, way: ContactWay | null): Edited {
@@ -598,7 +605,7 @@ export function testPoses(plan: MannequinTemplate): { id: string; label: string;
       if (!angle) continue
       pose[`${id}.${angle.name}`] = Math.abs(angle.max) >= Math.abs(angle.min) ? angle.max : angle.min
     }
-    if (Object.keys(pose).length) out.push({ id: `chain:${chain.name}`, label: `${chain.name} 끝까지 굽히기`, pose })
+    if (Object.keys(pose).length) out.push({ id: `chain:${chain.name}`, label: `${chainLabel(chain.name, ids.map((id) => partDef(plan, id)?.label ?? partLabel(id)))} 끝까지 굽히기`, pose })
   }
   for (const c of plan.controls ?? []) out.push({ id: `control:${c.id}`, label: `${c.label} 1`, pose: { [controlKey(c.id)]: c.max >= 1 ? 1 : c.max } })
   return out
