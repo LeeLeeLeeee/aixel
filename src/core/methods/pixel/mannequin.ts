@@ -229,14 +229,14 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   // share of the picture it covers says little; the share of the model off the picture shows a wrong view or joint.
   const share = inside ? Math.round((onPicture / inside) * 100) : 0
   checks.push({ id: 'overlap', level: 'warn', ok: share >= ON_PICTURE_MIN,
-    text: share >= ON_PICTURE_MIN ? `모형 칸의 ${share}%가 04 그림 위에 있습니다`
-      : `모형 칸의 ${share}%만 04 그림 위에 있습니다. 보는 방향, 배율, 관절 위치를 확인해 주세요` })
+    text: share >= ON_PICTURE_MIN ? `모형 칸의 ${share}%가 손질 그림 위에 있습니다`
+      : `모형 칸의 ${share}%만 손질 그림 위에 있습니다. 보는 방향, 크기, 관절 위치를 확인해 주세요` })
   const box = opaqueBox(picture)
   if (box && mBottom >= 0) {
     const topDiff = mTop - box.top
     const bottomDiff = mBottom - box.bottom
-    checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 04와 같은 줄' : `머리 꼭대기가 04보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
-    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? '발 줄이 04와 같은 줄' : `발 줄이 04보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
+    checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
+    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? '발 줄이 손질 그림과 같은 줄' : `발 줄이 손질 그림보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
   }
   return checks
 }

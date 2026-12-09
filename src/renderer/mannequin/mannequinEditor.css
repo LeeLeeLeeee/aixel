@@ -75,3 +75,16 @@
   border: 1px solid #ffffff; border-radius: 4px; background: rgba(20, 22, 27, 0.85); font-size: 12px; line-height: 16px; cursor: ns-resize;
 }
 .mq-handle-help { margin: 0; min-height: calc(2 * 1.45em); overflow-wrap: anywhere; }
+/* U6: 「더 보기」 holds the PNG save, the overlay toggles and the body plan buttons; it opens over the editor, so nothing moves. */
+.mq-more { position: relative; flex: none; }
+.mq-more-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 360px; display: flex; flex-direction: column; gap: 12px;
+  padding: 12px; background: #171717; border: 1px solid #333333; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.mq-more-sec { display: flex; flex-direction: column; gap: 6px; }
+.mq-more-sec .mq-group-label { padding: 0; }
+.mq-more-sec .pm-why, .mq-more-sec .mq-line { margin: 0; }
+/* The two handles take the keyboard: the focused one shows a ring. */
+.mq-handle:focus-visible { outline: 2px solid #fb794d; outline-offset: 2px; }
+.mq-overlay-side .mq-handle-help { font-size: 12px; color: #d4d4d4; }
+.mq-overlay-side .mq-handle-help.dim-text { color: #a3a3a3; }

@@ -182,7 +182,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         await shot(page, `${body.key}-model`)
         await button('판 확정').click()
         await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
-        await button('단계 보기').click()
+        await button('단계 화면으로').click()
         for (const [title, stageId] of [['05 관절', '05-joints'], ['06 부위', '06-parts']] as const) {
           await page.locator(`.strip-box[title="${title}"]`).click()
           await expect(page.locator('.stage-title h1')).toHaveText(title)

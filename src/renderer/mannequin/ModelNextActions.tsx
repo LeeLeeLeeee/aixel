@@ -8,7 +8,7 @@ export function ModelNextActions({ rigged, parts, onStage, onMotions }: {
   onStage: (stageId: string) => void
   onMotions: () => void
 }): React.JSX.Element {
-  if (!rigged) return <p className="dim-text">부위 리그 없음 · 단계 보기에서 더합니다</p>
+  if (!rigged) return <p className="dim-text">부위 리그 없음 · 단계 화면의 「부위 리그 더하기」로 더합니다</p>
   return (
     <div className="sc-actions" role="group" aria-label="모형 확정 다음 단계">
       {parts && parts.versions.length > 0 && parts.state !== 'upstream-changed' ? (

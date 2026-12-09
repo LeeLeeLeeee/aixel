@@ -571,7 +571,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     <div className="app ed-app pe-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? '2D 그림'} stage="02 다듬기" onBack={onBack}>
         <span className="ed-run-text">{runWords}</span>
-        {onStage && <button type="button" className="ed-toggle pe-head-btn" onClick={onStage}>단계 보기</button>}
+        {onStage && <button type="button" className="ed-toggle pe-head-btn" onClick={onStage}>단계 화면으로</button>}
         <ToggleButton label="전후 비교" on={compare} w={120} set={() => { setComparison(null); setShowResult(null); setCompare(!compare) }} />
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => void confirm()}>판 확정</button>

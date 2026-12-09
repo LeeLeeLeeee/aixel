@@ -99,6 +99,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       // 자세 PNG 저장: 1x and 4x over the 04 picture, through the save dialog (answered here with a path).
       const savePngs = async (prefix: string): Promise<void> => {
         const out = shots ?? temp
+        // U6: the PNG save is in 「더 보기」.
+        await page.getByRole('button', { name: /^더 보기/ }).click()
         for (const [name, label] of [[`${prefix}-pose-1x.png`, '자세 PNG 저장 · 1배'], [`${prefix}-pose-4x.png`, '4배']] as const) {
           const file = join(out, name)
           await app.evaluate(({ dialog }, path) => {
@@ -107,6 +109,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
           await button(label).click()
           await expect(page.locator('.mq-line')).toHaveText(`저장함: ${file}`)
         }
+        await page.keyboard.press('Escape')
+        await expect(button('4배')).toHaveCount(0)
         const one = decodePng(await readFile(join(out, `${prefix}-pose-1x.png`)))
         const four = decodePng(await readFile(join(out, `${prefix}-pose-4x.png`)))
         expect([four.width, four.height]).toEqual([one.width * 4, one.height * 4])
@@ -123,8 +127,18 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
       await expect(page.locator('.mq-check').first()).toBeVisible()
-      await expect(button('04에 맞추기')).toBeInViewport()
-      await expect(page.locator('#mq-fit-help')).toHaveText('04에 맞추기는 배율과 바닥 줄을 04 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
+      // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save, the toggles and the body plan buttons wait in 「더 보기」.
+      for (const name of ['손질 그림에 맞추기', '크기', '바닥 기준점', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()
+      for (const name of ['자세 PNG 저장 · 1배', '새 판 받기']) await expect(button(name)).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /^관절 점/ })).toHaveCount(0)
+      await page.getByRole('button', { name: /^더 보기/ }).click()
+      await expect(button('자세 PNG 저장 · 1배')).toBeVisible()
+      await expect(page.getByRole('button', { name: /^관절 점/ })).toBeVisible()
+      await expect(button('새 판 받기')).toBeVisible()
+      await shot(page, '02b-more-menu')
+      await page.keyboard.press('Escape')
+      await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
+      await expect(page.locator('#mq-fit-help')).toHaveText('손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
       await shot(page, '02-editor-opened')
 
       // Nothing moves when a part is picked.
@@ -266,8 +280,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
 
       // 몸 전체: 04에 맞추기, 04 방향, then confirm and read back.
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
-      await button('04에 맞추기').click()
-      await button('04 방향').click()
+      await button('손질 그림에 맞추기').click()
+      await button('손질 그림 방향').click()
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
       const kept = await savedFit(lib, biped)
       await button('판 확정').click()
@@ -277,7 +291,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(next.getByRole('button', { name: '06 부위' })).toBeVisible()
       await shot(page, '08-confirmed')
       await savePngs('biped')
-      await button('단계 보기').click()
+      await button('단계 화면으로').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
@@ -286,7 +300,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       expect(mannequinLayer(version!.document)!.layer.mannequin).toEqual(kept)
       await shot(page, '09-reopened')
 
-      const headerButtons = ['단계 보기', '04에 맞추기', '판 확정'].map(button)
+      const headerButtons = ['단계 화면으로', '손질 그림에 맞추기', '판 확정'].map(button)
       const positions = () => Promise.all(headerButtons.map((item) => item.boundingBox()))
       for (const width of [1440, 900]) {
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
@@ -330,12 +344,12 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
       await expect(page.locator('.mq-parts')).toContainText('꼬리')
-      await button('04 방향').click()
+      await button('손질 그림 방향').click()
       await shot(page, '10-quadruped-opened')
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       // The model was fitted when the stage began: 04에 맞추기 says so instead of saving nothing.
-      await button('04에 맞추기').click()
-      await expect(page.locator('.mq-problem')).toHaveText('배율과 바닥 기준점이 이미 04 그림에 맞춰져 있습니다.')
+      await button('손질 그림에 맞추기').click()
+      await expect(page.locator('.mq-problem')).toHaveText('크기와 바닥 기준점이 이미 손질 그림에 맞춰져 있습니다.')
       // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
       await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
       await setRest(lib, quad, 'tail_1.raise', 30)

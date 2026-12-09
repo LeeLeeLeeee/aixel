@@ -31,7 +31,7 @@ export interface PoseSetDoc {
 
 export type Ease = 'step' | 'linear' | 'smooth'
 export const EASES: readonly Ease[] = ['step', 'linear', 'smooth']
-export const EASE_WORDS: Record<Ease, string> = { step: '끊김', linear: '고르게', smooth: '부드럽게' }
+export const EASE_WORDS: Record<Ease, string> = { step: '바로 바뀜', linear: '고르게', smooth: '부드럽게' }
 
 export interface MotionCut {
   id: string
