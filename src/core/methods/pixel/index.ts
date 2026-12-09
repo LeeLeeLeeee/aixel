@@ -27,7 +27,7 @@ export const pixelMethod: DrawingMethod<PixelDocument> = {
   applyChange: applyCellsChange,
 
   async commitBlockers(doc, ctx) {
-    return (await checkPixelDocument(doc, ctx)).filter((f) => f.blocking).map((f) => `${f.label} (${f.x},${f.y}) ${f.frameId}`)
+    return (await checkPixelDocument(doc, ctx, undefined, { stray: false })).filter((f) => f.blocking).map((f) => `${f.label} (${f.x},${f.y}) ${f.frameId}`)
   },
 
   async renderPreview(doc, ctx, opts) {

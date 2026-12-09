@@ -12,9 +12,10 @@ import { getMethod } from '../core/method'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { probePixelGrid } from '../core/stages/runs'
+import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/checkSettings'
 import { passRigLook } from '../core/stages/rigLook'
 import {
-  addDirections, addMannequin, addPartRig, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, setAssetFinish, setFinish, setOutline, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -234,6 +235,35 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.outline, async (_event, target: AssetTarget, required: boolean) => {
     try {
       await setOutline(target, required)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.checkSettings, async (_event, target: AssetTarget) => {
+    try {
+      return { ok: true, view: await assetCheckSettings(target) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.setCheckSettings, async (_event, target: AssetTarget, off: string[]) => {
+    try {
+      return { ok: true, view: await setAssetCheckSettings(target, off) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.libraryCheckDefaults, async (_event, root: string) => {
+    try {
+      return { ok: true, off: await readLibraryCheckDefaults((await openLibrary(root)).root) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.setLibraryCheckDefaults, async (_event, root: string, off: string[] | null) => {
+    try {
+      await writeLibraryCheckDefaults((await openLibrary(root)).root, off)
       return { ok: true }
     } catch (error) {
       return { ok: false, error: messageOf(error) }

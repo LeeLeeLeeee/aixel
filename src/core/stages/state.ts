@@ -38,6 +38,8 @@ import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/ma
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
+import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
+import { checkIsOff, type CheckSettingsView } from '../../shared/checkSettings'
 
 const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -46,11 +48,20 @@ export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
 type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs'> & { inputs?: InputRef[] }
 
+/** M19: a check a script skipped because the asset had turned it off (`input.json` `skip`). */
+export interface SkippedCheck {
+  id: string
+  label: string
+  level: StageCheck['level']
+}
+
 interface StageArtifacts {
   checks: StageCheck[]
   proposals: StageView['proposals']
   /** M6a. Left by a finishing script beside its checks. */
   kind?: KindArtifacts
+  /** M19: checks skipped when these were worked out. */
+  skipped?: SkippedCheck[]
 }
 
 export function store(ctx: StageContext): StageStore<PixelDocument> {
@@ -376,6 +387,29 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  */
 export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
+  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs), await readCheckSettings(ctx.asset))
+}
+
+/**
+ * M19: leaves out the rows of checks the asset turned off, and the proposals of those rows. A check skipped when the
+ * results were worked out but on now has no result yet: it gets a row saying so. 다시 검사 works it out where the stage
+ * has one; 02 and 03 have none, so there it waits for the next run.
+ */
+function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: readonly string[]): StageArtifacts {
+  const trial = checkTrial()
+  const checks = artifacts.checks.filter((check) => !checkIsOff(ctx.id, check, off, trial))
+  const shown = new Set(checks.map(({ proposalId }) => proposalId))
+  const dropped = new Set(artifacts.checks.flatMap(({ proposalId }) => proposalId && !shown.has(proposalId) ? [proposalId] : []))
+  const recheck = ctx.def.editable || KIND_JUDGED_STAGES.includes(ctx.id)
+  const waiting = (artifacts.skipped ?? []).filter((check) => !checkIsOff(ctx.id, check, off, trial) && !checks.some(({ id }) => id === check.id))
+  checks.push(...waiting.map(({ id, label, level }) => ({
+    ...rigCheck(id, false, recheck ? '꺼져 있을 때 검사해 아직 결과가 없습니다. 다시 검사해 주세요.' : '꺼져 있을 때 실행해 아직 결과가 없습니다. 다음 실행 때 검사합니다.', level),
+    label, amount: recheck ? '다시 검사 필요' : '다음 실행 때 검사'
+  })))
+  return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)) }
+}
+
+async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
   const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
   const own = artifacts !== null
   let saved = artifacts ?? { checks: [], proposals: [] }
@@ -395,11 +429,13 @@ export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs:
       // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
       const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
       const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
-      saved = { checks, proposals }
+      saved = { checks, proposals, skipped: original.skipped }
     }
   }
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
-  const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs })
+  const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, {
+    stray: !checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
+  })
   const checks: StageCheck[] = []
   const frameIndices = new Map(doc.frames.map(({ id }, index) => [id, index]))
   const frameLabels = doc.frames.map((_, index) => {
@@ -505,7 +541,7 @@ export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs:
   checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
   checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
   checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
-  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind }
+  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, skipped: saved.skipped }
 }
 
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */
@@ -620,6 +656,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, confirmNote: version.confirmNote, candidateId: version.candidateId ?? null,
+        ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}),
         exported: exportVersion !== null, exportVersion,
         preview: await picture(version.document),
         directionPictures: ctx.id === DIRECTIONS_STAGE
@@ -633,6 +670,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
+    checksOff: ctx.id === DESIGN ? [] : offRowsFor(ctx.id, await readCheckSettings(ctx.asset)),
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
@@ -749,9 +787,10 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
       const view = await viewMethodStage(asset, def)
       if (view.confirmWhy) throw new Error(view.confirmWhy)
       const checked = confirmNote(view, note)
+      const off = offRowsFor(def.id, await readCheckSettings(asset)).map(({ key }) => key)
       await store.commitVersion('human', undefined, seenHash, (current) => {
         if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-      }, view.design?.candidates.at(-1)?.number, checked)
+      }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
       return viewMethodStage(asset, def)
     })
   }
@@ -764,9 +803,11 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     const view = await viewStage(ctx)
     if (view.confirmWhy) throw new Error(view.confirmWhy)
     const checked = confirmNote(view, note)
+    // M19: the same settings the view above judged with (both read under the graph lock).
+    const off = offRowsFor(ctx.id, await readCheckSettings(ctx.asset)).map(({ key }) => key)
     await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
       if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    }, view.design?.candidates.at(-1)?.number, checked)
+    }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
     // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
     if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
       const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
@@ -897,3 +938,26 @@ export async function undoFinish(target: StageTarget, draftHash: string): Promis
   return viewStage(ctx)
 }
 
+
+/** M19: stage ids the asset's checks may show on (its graph, and motions for a character). */
+async function checkStageIds(asset: AssetHandle): Promise<string[]> {
+  const ids = (await stageGraph(asset)).stages.map(({ id }) => id)
+  return asset.meta.kind === 'character' ? [...ids, 'motion:*'] : ids
+}
+
+/** M19: the asset's check settings for the settings list. */
+export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<CheckSettingsView> {
+  const asset = await stageAsset(target)
+  return checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root))
+}
+
+/** M19: replaces the asset's keys turned off. Under the graph lock, so a confirm judges and records one setting. */
+export async function setAssetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>, off: string[]): Promise<CheckSettingsView> {
+  const first = await stageAsset(target)
+  await graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    await refuseHeld(asset.dir, 'edit')
+    await writeCheckSettings(asset, off)
+  })
+  return assetCheckSettings(target)
+}

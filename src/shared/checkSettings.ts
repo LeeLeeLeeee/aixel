@@ -110,8 +110,10 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'direction-alpha', label: '방향마다 반투명 칸', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-alpha'] },
   // 다른 모델의 검토
   { key: 'look', label: '부위 검토', group: 'look', offable: 'now', stages: ['06-parts'], ids: ['look', 'look-*', 'passed-look-*'], note: '끄면 부위 단계 「다시 검사」를 막습니다' },
-  // 그림·장면 알림 (C). In the fit stage `paint-edge` asks for a reason to confirm: C treats it there as `blocks`.
-  { key: 'paint-edge', label: '그림이 가장자리에 닿음', group: 'paint-scene', offable: 'now', blocks: 'after-test', stages: ANY, ids: ['paint-edge'], why: TESTED_WHY },
+  // 그림·장면 알림 (C). In the fit stage `paint-edge` asks for a reason to confirm, so it has its own key there (first:
+  // the first row that matches wins).
+  { key: 'paint-edge-fit', label: '크기 맞춤에서 그림이 가장자리에 닿음', group: 'tested', offable: 'after-test', stages: ['04-fit'], ids: ['paint-edge'], why: TESTED_WHY },
+  { key: 'paint-edge', label: '그림이 가장자리에 닿음', group: 'paint-scene', offable: 'now', stages: ANY, ids: ['paint-edge'] },
   { key: 'material-unlit', label: '무조명 재질', group: 'paint-scene', offable: 'now', stages: ANY, ids: ['material-unlit-*'] },
   // 동작 알림 (C): a notice on a model's motion, a block elsewhere.
   { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.contact'], why: TESTED_WHY },

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { copyLibraryCheckDefaults } from './checkSettings'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/finish'
@@ -221,6 +222,7 @@ export async function createAsset(
   if (!initialize) {
     await mkdir(assetPaths.blobs(dir), { recursive: true })
     await writeJsonAtomic(assetPaths.meta(dir), meta)
+    await copyLibraryCheckDefaults(lib.root, dir)
     return asset
   }
 
@@ -232,6 +234,8 @@ export async function createAsset(
   try {
     await mkdir(assetPaths.blobs(staged))
     await writeJsonAtomic(assetPaths.meta(staged), meta)
+    // M19: a migrated asset (reserved) keeps every check on, as it was in the game.
+    if (!reserved) await copyLibraryCheckDefaults(lib.root, staged)
     await initialize({ ...asset, dir: staged, blobs: new BlobStore(assetPaths.blobs(staged)) })
     // The hold goes in last, so the migration's own stage writes above are not refused.
     if (reserved) {

@@ -1,4 +1,6 @@
 import { BODY_TOOLS } from './bodyTools'
+import { checkTrial, readCheckSettings } from '../checkSettings'
+import { checkIsOff } from '../../shared/checkSettings'
 import { mannequinLibraryTools } from './mannequinLibraryTools'
 import { getMethod } from '../method'
 import { z } from 'zod'
@@ -388,7 +390,8 @@ const checksTool = defineTool({
     const t = await target(ctx, args.asset)
     const doc = args.version === undefined ? (await t.stage.readDraft()).document : await versionDoc(t, args.version)
     const frames = args.frame === undefined ? undefined : [frameOf(doc, args.frame)]
-    const findings = await checkPixelDocument(doc, t.ctx, frames)
+    const off = await readCheckSettings(t.asset)
+    const findings = await checkPixelDocument(doc, t.ctx, frames, { stray: !checkIsOff(t.versions.stageId, { id: 'stray', level: 'notice' }, off, checkTrial()) })
     if (findings.length === 0) return { text: '찾은 문제가 없습니다', images: [] }
     const blocking = findings.filter((f) => f.blocking).length
     const lines = findings.slice(0, 200).map((f) => `${f.blocking ? '막음' : '알림'} ${f.check} ${f.frameId} (${f.x},${f.y}) ${f.label}`)
