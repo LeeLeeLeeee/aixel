@@ -711,9 +711,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   // M19 (review 5): the AI review is what 「다른 모델의 검토」 and 「방향 그림」 turn off; the app's own checks still run.
-  const reviewOff = (stage.checksOff ?? []).find(({ key }) => key === (partsStage ? 'look' : 'directions')) ?? null
-  const reviewOffWhy = reviewOff && (partsStage || directionStage)
-    ? `${reviewOff.label} 검사를 꺼 두어 요청하지 않습니다. 위 「검사」에서 켜면 요청할 수 있습니다` : null
+  // Read from the asset's setting, not the stage's checksOff: that lists only rows the stage left out, none before a review.
+  const reviewKey = partsStage ? 'look' : directionStage ? 'directions' : null
+  const reviewOffWhy = reviewKey && checkSettings.view?.off.includes(reviewKey)
+    ? `${settingByKey(reviewKey)?.label ?? reviewKey} 검사를 꺼 두어 요청하지 않습니다. 위 「검사」에서 켜면 요청할 수 있습니다` : null
   const fixWhy = rigBusyWhy ?? reviewOffWhy ?? pickedWorker.why
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
