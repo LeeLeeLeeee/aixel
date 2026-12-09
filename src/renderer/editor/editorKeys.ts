@@ -1,6 +1,7 @@
-export const TOOL_KEYS = { pencil: 'b', eraser: 'e', picker: 'i', fill: 'g', swap: 'r', select: 'm' } as const
+export const TOOL_KEYS = { pencil: 'b', eraser: 'e', picker: 'i', fill: 'g', swap: 'r', select: 'm', finish: '' } as const
 
-export type DrawingTool = keyof typeof TOOL_KEYS
+type KeyboardTool = keyof typeof TOOL_KEYS
+export type DrawingTool = Exclude<KeyboardTool, 'finish'>
 export type Popup = 'palette' | 'tools'
 
 export interface EditorKey {
@@ -23,7 +24,7 @@ type EditorKeyAction =
   | { type: 'underlay' | 'closePopup' | 'stopPlayback' | 'compareWarning' | 'undo' | 'redo' | 'copy' | 'cut'
       | 'fillArea' | 'dither' | 'cancelDrag' | 'deselect' | 'clearArea' | 'clearOutsideArea' }
   | { type: 'togglePopup'; popup: Popup }
-  | { type: 'tool'; tool: DrawingTool }
+  | { type: 'tool'; tool: KeyboardTool }
   | { type: 'paste'; inPlace: boolean }
   | { type: 'flipArea'; axis: 'x' | 'y' }
   | { type: 'moveArea'; dx: number; dy: number }
@@ -54,7 +55,8 @@ const bindings: KeyBinding[] = [
   { key: 'p', ...unmodified, inPopup: true, run: { type: 'togglePopup', popup: 'palette' } },
   { key: 't', ...unmodified, inPopup: true, run: { type: 'togglePopup', popup: 'tools' } },
   { key: 'escape', inPopup: true, when: (state) => state.popup !== null, run: { type: 'closePopup' } },
-  ...(Object.keys(TOOL_KEYS) as DrawingTool[]).map((tool): KeyBinding => ({
+  // Keep the tool lookup for an event with an empty key as well.
+  ...(Object.keys(TOOL_KEYS) as KeyboardTool[]).map((tool): KeyBinding => ({
     key: TOOL_KEYS[tool], mod: false, inPopup: true, when: (state) => state.popup !== 'palette', run: { type: 'tool', tool }
   })),
   { key: 'z', mod: true, stopsPlayback: true, preventDefault: true, run: ({ shift }) => ({ type: shift ? 'redo' : 'undo' }) },

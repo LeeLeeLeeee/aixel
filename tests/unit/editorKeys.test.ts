@@ -27,6 +27,7 @@ describe('editor shortcuts', () => {
     ['g', {}, { type: 'tool', tool: 'fill' }, false],
     ['r', {}, { type: 'tool', tool: 'swap' }, false],
     ['m', {}, { type: 'tool', tool: 'select' }, false],
+    ['', {}, { type: 'tool', tool: 'finish' }, false],
     ['z', { mod: true }, { type: 'undo' }, true],
     ['z', { mod: true, shift: true }, { type: 'redo' }, true],
     ['c', { mod: true }, { type: 'copy' }, false],
