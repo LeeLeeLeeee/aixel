@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { writeExportBundle } from '../../src/core/exportBundle'
-import { createLibrary, openLibrary, readCharacterElevation, saveCharacterElevation, type Library } from '../../src/core/library'
+import { createLibrary, openLibrary, readCharacterElevation, saveCharacterElevation } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { InputRef } from '../../src/core/stage'
@@ -97,14 +97,13 @@ const rigIn = (doc: PixelDocument): RigPartLayer => findRigLayer(doc)!
  */
 describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 내보내기 (M10f)', () => {
   let root: string
-  let lib: Library
   let assetId: string
   const target = (stageId: string) => ({ root, assetId, stageId })
 
   beforeAll(async () => {
     registerBuiltinMethods()
     root = await mkdtemp(join(tmpdir(), 'aixel-m10f-'))
-    lib = await createLibrary(root)
+    await createLibrary(root)
     await import('../../src/core/fsx').then(({ writeJsonAtomic }) => writeJsonAtomic(join(root, 'profiles', 'q.json'), {
       schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
       palette: null, style: null, characters: [], items: []

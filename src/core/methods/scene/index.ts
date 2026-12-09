@@ -1,7 +1,7 @@
 import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../../../shared/scene'
 import type { StageDef } from '../../../shared/stages'
 import { hashJson } from '../../hash'
-import type { DrawingMethod, MethodContext } from '../../method'
+import type { DrawingMethod } from '../../method'
 import { StageStore } from '../../stage'
 import { asRecord } from '../../json'
 import { assertSceneAiChange, assertSceneAiPaths } from './allowedEdits'
