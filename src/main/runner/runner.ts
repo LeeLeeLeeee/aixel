@@ -141,17 +141,25 @@ interface Live<P, S> {
   folder: string
   workDir: string
   prepared: P | null
-  token: string | null
-  child: ChildProcess | null
-  abort: AbortController | null
-  lines: RunLogLine[]
-  outputBytes: number
-  end: LineEvent['end'] | null
-  lastError: string | null
-  lastStderr: string | null
-  /** Picture-only review: the pictures this process was asked to look at, the ones Claude opened, and Read errors. */
-  looking: Looking | null
-  spawnError: string | null
+  process: {
+    token: string | null
+    child: ChildProcess | null
+    abort: AbortController | null
+    killTimer: NodeJS.Timeout | null
+  }
+  output: {
+    lines: RunLogLine[]
+    bytes: number
+    end: LineEvent['end'] | null
+    lastError: string | null
+    lastStderr: string | null
+    spawnError: string | null
+  }
+  tool: {
+    looking: Looking | null
+    /** agy: its conversations, when it started, how many pictures to copy and where from (agy keeps them itself). */
+    agy?: { sessions: Set<string>; since: number; count: number; exact: boolean; brain: string; login: boolean }
+  }
   cancelRequested: boolean
   publishing?: boolean
   methodSave?: Promise<void>
@@ -159,9 +167,6 @@ interface Live<P, S> {
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
-  killTimer: NodeJS.Timeout | null
-  /** agy: its conversations, when it started, how many pictures to copy and where from (agy keeps them itself). */
-  agy?: { sessions: Set<string>; since: number; count: number; exact: boolean; brain: string; login: boolean }
 }
 
 /**
@@ -298,8 +303,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const note = (l: Live<P, S>, text: string): void => {
     const line = { at: now(), text: oneLine(text, 300) }
-    l.lines.push(line)
-    if (l.lines.length > MEMORY_LINES) l.lines.shift()
+    l.output.lines.push(line)
+    if (l.output.lines.length > MEMORY_LINES) l.output.lines.shift()
     l.record.view.progress = { ...l.record.view.progress, lastLine: line.text, lastLineAt: line.at }
     try {
       appendFileSync(join(l.folder, 'activity.log'), `${line.at}\t${line.text}\n`)
@@ -309,11 +314,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const writeOutput = (l: Live<P, S>, line: string): void => {
-    if (l.outputBytes >= OUTPUT_MAX) return
+    const { output } = l
+    if (output.bytes >= OUTPUT_MAX) return
     const row = `${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)} …[잘림]` : line}\n`
-    l.outputBytes += Buffer.byteLength(row)
+    output.bytes += Buffer.byteLength(row)
     try {
-      appendFileSync(join(l.folder, 'output.log'), l.outputBytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
+      appendFileSync(join(l.folder, 'output.log'), output.bytes >= OUTPUT_MAX ? '[기록 상한에 도달해 이후 출력은 저장하지 않습니다]\n' : row)
     } catch {
       /* the folder is gone (asset removed); called from the CLI's output stream, so it must not throw */
     }
@@ -330,22 +336,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       folder,
       workDir: join(folder, 'work'),
       prepared: null,
-      token: null,
-      child: null,
-      abort: null,
-      lines: [],
-      outputBytes: 0,
-      end: null,
-      lastError: null,
-      lastStderr: null,
-      looking: null,
-      spawnError: null,
+      process: { token: null, child: null, abort: null, killTimer: null },
+      output: { lines: [], bytes: 0, end: null, lastError: null, lastStderr: null, spawnError: null },
+      tool: { looking: null },
       cancelRequested: false,
       scriptResult: null,
       busy: false,
       ended: endedPromise,
-      resolveEnded,
-      killTimer: null
+      resolveEnded
     }
     if (ended(record.view.state)) resolveEnded()
     return l
@@ -721,14 +719,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const standalone = !!stageCli && !stageCli.withMcp
     if (editorSelection && standalone) throw new Error('이 단계에서는 고른 칸을 다시 요청할 수 없습니다')
     if (method) {
-      l.token = issueMethodKey(l, method).token
+      l.process.token = issueMethodKey(l, method).token
     } else if (!standalone && prepared) {
       const cuts = editorSelection ? [editorSelection.frameId]
         : task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : prepared.editableCuts
       const scope = editorSelection && task.kind === 'redo' && task.redo.kind === 'painted'
         ? { cells: true, finish: null, durations: false, painted: task.redo.cells, layerId: editorSelection.layerId }
         : prepared.scope
-      l.token = opts.keys.issue({
+      l.process.token = opts.keys.issue({
         runId: view.runId,
         libraryRoot: view.target.root,
         assets: [view.target.assetId],
@@ -763,7 +761,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       prompt: prompt.join('\n\n'),
       cwd: l.workDir,
       mcpUrl: standalone ? '' : await opts.mcpUrl(),
-      token: l.token ?? '',
+      token: l.process.token ?? '',
       write: designRun || stageCli?.write ? [l.workDir] : [],
       commands: choice.tool === 'claude' ? [stageCli?.command ?? designRun?.command].filter((command) => command !== undefined) : [],
       design: designRun !== null,
@@ -786,18 +784,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (choice.tool === 'agy') {
       const count = designRun?.count ?? stageCli?.draws
       if (!count) return finishFailed(l, 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다. 이 요청은 도구로 칸을 고치거나 그림을 검토하니 Codex나 Claude를 골라 주세요.', null)
-      l.agy = { sessions: new Set(), since: Date.now(), count, exact: !designRun, brain: agyBrain(env), login: false }
+      l.tool.agy = { sessions: new Set(), since: Date.now(), count, exact: !designRun, brain: agyBrain(env), login: false }
     }
     const toolArgs = choice.tool === 'claude' ? claudeArgs : choice.tool === 'agy' ? agyArgs : codexArgs
-    if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
+    if (choice.tool === 'codex' && l.process.token) env[KEY_ENV] = l.process.token
     if (l.cancelRequested) return finishCanceled(l)
     const startProcess = (first?: string | null): void => {
-      if (l.killTimer) clearTimeout(l.killTimer)
-      l.killTimer = null
-      l.end = null
-      l.lastError = null
-      l.lastStderr = null
-      l.spawnError = null
+      if (l.process.killTimer) clearTimeout(l.process.killTimer)
+      l.process.killTimer = null
+      l.output.end = null
+      l.output.lastError = null
+      l.output.lastStderr = null
+      l.output.spawnError = null
       if (stageCli?.repeatOnce) {
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: first === undefined ? 0 : 1, total: 2 } }
         note(l, first === undefined ? '첫 번째 그림 검토를 시작합니다.' : '두 번째 그림 검토를 시작합니다.')
@@ -808,14 +806,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         note(l, `부위 그림 검토 ${answers.length + 1}/${groupReviews.length}`)
       }
       const shown = group ? { ...spec, ...group } : spec
-      l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set(), failed: new Map() } : null
+      l.tool.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set(), failed: new Map() } : null
       const args = toolArgs(shown)
       // A picture agy writes is newer than this (a second's slack for the file system's clock).
-      if (l.agy) l.agy.since = Date.now() - 1000
+      if (l.tool.agy) l.tool.agy.since = Date.now() - 1000
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-      l.child = child
+      l.process.child = child
       const finish = (): void => {
-        if (l.child !== child) return
+        if (l.process.child !== child) return
         if (groupReviews && answers.length < groupReviews.length - 1) {
           void finishProcess(l, (answer) => {
             answers.push(answer)
@@ -834,21 +832,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         writeOutput(l, line)
         let changed = false
         for (const e of read(line)) {
-          if (e.session) l.agy?.sessions.add(e.session)
-          if (e.end && !l.agy?.login) {
-            l.end = e.end
+          if (e.session) l.tool.agy?.sessions.add(e.session)
+          if (e.end && !l.tool.agy?.login) {
+            l.output.end = e.end
             if (l.cancelRequested && !l.record.view.lateResultRefused) {
               l.record.view = { ...l.record.view, lateResultRefused: true }
               note(l, '취소한 뒤에 온 결과라 받지 않았습니다.')
             }
           }
-          if (e.error) l.lastError = e.error
-          if (e.opened && l.looking) {
+          if (e.error) l.output.lastError = e.error
+          if (e.opened && l.tool.looking) {
             const file = resolve(l.workDir, e.opened)
-            l.looking.opened.add(file)
-            l.looking.failed.delete(file)
+            l.tool.looking.opened.add(file)
+            l.tool.looking.failed.delete(file)
           }
-          if (e.readFailed) l.looking?.failed.set(resolve(l.workDir, e.readFailed.path), e.readFailed.error)
+          if (e.readFailed) l.tool.looking?.failed.set(resolve(l.workDir, e.readFailed.path), e.readFailed.error)
           if (e.denied) addRefused(l, `권한 없음: ${e.denied}`)
           if (e.activity) {
             note(l, e.activity)
@@ -859,17 +857,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       })
       splitLines(child.stderr!, (line) => {
         writeOutput(l, `[stderr] ${line}`)
-        if (line.trim()) l.lastStderr = oneLine(line, 300)
+        if (line.trim()) l.output.lastStderr = oneLine(line, 300)
         // agy without a login waits a minute for a browser login no one does here: stop it and say so.
-        if (l.agy && !l.agy.login && /^Authentication required/i.test(line.trim())) {
-          l.agy.login = true
-          l.end = { ok: false, message: 'agy 로그인이 필요합니다 (Authentication required).' }
+        if (l.tool.agy && !l.tool.agy.login && /^Authentication required/i.test(line.trim())) {
+          l.tool.agy.login = true
+          l.output.end = { ok: false, message: 'agy 로그인이 필요합니다 (Authentication required).' }
           note(l, 'agy 로그인이 필요해 멈춥니다.')
           terminate(l)
         }
       })
       child.on('error', (error: NodeJS.ErrnoException) => {
-        l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
+        l.output.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
         if (child.pid === undefined) finish()
       })
       // Anything the CLI left running in its group would keep the pipes open.
@@ -885,17 +883,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const terminate = (l: Live<P, S>): void => {
-    const child = l.child
+    const child = l.process.child
     if (!child) return
     signalGroup(child, 'SIGTERM')
-    l.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
+    l.process.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
   }
 
   const runScript = async (l: Live<P, S>, prepared: P): Promise<void> => {
     const run = opts.bridge.runPixelStage
     if (!run) return finishFailed(l, '단계 스크립트를 돌릴 단계 정보가 없습니다', null)
     const abort = new AbortController()
-    l.abort = abort
+    l.process.abort = abort
     note(l, `단계 스크립트를 시작합니다: ${l.record.request.worker.type === 'app' ? l.record.request.worker.name : ''}`)
     emit(l)
     try {
@@ -923,7 +921,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   // ---------- ending ----------
 
   const cutKey = async (l: Live<P, S>): Promise<void> => {
-    if (l.token) await opts.keys.revoke(l.token)
+    if (l.process.token) await opts.keys.revoke(l.process.token)
   }
 
   const publishClosed = (l: Live<P, S>): void => {
@@ -933,7 +931,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const close = async (l: Live<P, S>, patch: Partial<RunView>, line: string): Promise<void> => {
-    if (l.killTimer) clearTimeout(l.killTimer)
+    if (l.process.killTimer) clearTimeout(l.process.killTimer)
     l.record.view = { ...l.record.view, stopping: false, ahead: null, endedAt: now(), ...patch }
     note(l, line)
     await save(l)
@@ -977,7 +975,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await withMethodRunLock(asset, target.stageId, async () => {
       if (l.cancelRequested) return finishCanceled(l)
       const key = issueMethodKey(l, method)
-      l.token = key.token
+      l.process.token = key.token
       const isLive = () => !l.cancelRequested && opts.keys.isLive(key.token)
       const guard = async () => {
         if (!isLive()) throw new Error('취소한 실행의 결과는 받지 않습니다.')
@@ -1012,32 +1010,32 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.busy = true
     try {
       if (l.cancelRequested) return await finishCanceled(l)
-      if (l.record.method && l.token) await opts.keys.seal(l.token)
+      if (l.record.method && l.process.token) await opts.keys.seal(l.process.token)
       await cutKey(l)
-      const code = l.child?.exitCode ?? null
-      const signal = l.child?.signalCode ?? null
-      if (l.spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', l.spawnError)
-      if (l.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(l.end.message ?? l.lastError, l.looking))
+      const code = l.process.child?.exitCode ?? null
+      const signal = l.process.child?.signalCode ?? null
+      if (l.output.spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', l.output.spawnError)
+      if (l.output.end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(l.output.end.message ?? l.output.lastError, l.tool.looking))
       if (code !== 0) {
         const how = signal ? `신호 ${signal}로 끝났습니다` : `끝 코드 ${code ?? '없음'}로 끝났습니다`
-        return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(l.lastError ?? l.lastStderr, l.looking))
+        return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(l.output.lastError ?? l.output.lastStderr, l.tool.looking))
       }
-      if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(l.lastStderr, l.looking))
-      const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
-      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
-      if (l.agy) {
-        const copied = await collectAgyPictures(l.agy.brain, l.agy.sessions, l.agy.since, join(l.workDir, 'out'), l.agy.count, l.agy.exact)
+      if (!l.output.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(l.output.lastStderr, l.tool.looking))
+      const blind = l.tool.looking && notSeen(l.tool.looking, l.record.request.worker, l.output.end.message)
+      if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.tool.looking))
+      if (l.tool.agy) {
+        const copied = await collectAgyPictures(l.tool.agy.brain, l.tool.agy.sessions, l.tool.agy.since, join(l.workDir, 'out'), l.tool.agy.count, l.tool.agy.exact)
         if (l.cancelRequested) return await finishCanceled(l)
-        if (copied === 0) return await finishFailed(l, 'agy가 그림을 만들지 않고 끝났습니다.', oneLine(l.end.message || '받은 그림이 없습니다.', 350))
+        if (copied === 0) return await finishFailed(l, 'agy가 그림을 만들지 않고 끝났습니다.', oneLine(l.output.end.message || '받은 그림이 없습니다.', 350))
         note(l, `agy 그림 ${copied}장을 가져왔습니다.`)
       }
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
-        repeat(l.end.message)
+        repeat(l.output.end.message)
         return
       }
       const { view, request } = l.record
-      if (l.record.method) return await finishMethod(l, l.record.method, l.end.message)
+      if (l.record.method) return await finishMethod(l, l.record.method, l.output.end.message)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)
         const fromCandidate = request.task.kind === 'redo' ? request.task.design?.fromCandidate ?? undefined : undefined
@@ -1045,7 +1043,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (outputs.length === 0) {
           const missing = '실행 폴더의 out에 시안 PNG가 없습니다.'
           if (tool === 'codex') {
-            const detail = l.end.message || l.lastError || missing
+            const detail = l.output.end.message || l.output.lastError || missing
             return await finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(detail, 350))
           }
           return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing)
@@ -1065,14 +1063,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         )
         l.record.candidateIds = added.map((c) => c.id)
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
-        return await finishDone(l, l.end.message, 'accepted')
+        return await finishDone(l, l.output.end.message, 'accepted')
       }
       const guard = (): void => {
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
       const notes: string[] = []
       const document = l.prepared && await opts.bridge.completeStageCli?.(
-        l.prepared, l.workDir, l.end.message, guard, first, view.runId, (note) => notes.push(note)
+        l.prepared, l.workDir, l.output.end.message, guard, first, view.runId, (note) => notes.push(note)
       )
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
@@ -1086,8 +1084,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
       }
       const summary = reviewCount ? '부위마다 그림을 따로 두 번 검토했습니다.'
-        : first === undefined ? l.end.message : view.target.stageId === '06-poses'
-        ? [first && `첫 번째 검토\n${first}`, l.end.message && `두 번째 검토\n${l.end.message}`].filter(Boolean).join('\n\n')
+        : first === undefined ? l.output.end.message : view.target.stageId === '06-poses'
+        ? [first && `첫 번째 검토\n${first}`, l.output.end.message && `두 번째 검토\n${l.output.end.message}`].filter(Boolean).join('\n\n')
         : '그림을 따로 두 번 검토했습니다.'
       await finishDone(l, notes.length ? [summary, ...notes].filter(Boolean).join('\n') : summary, l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
@@ -1119,11 +1117,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     // The key goes first: from here on the run writes nothing, and a save under way finishes before this resolves.
     await cutKey(l)
     await save(l)
-    l.abort?.abort()
+    l.process.abort?.abort()
     if (termDelay > 0) note(l, `열쇠를 끊었습니다. ${Math.round(termDelay / 1000)}초 뒤 프로그램을 끝냅니다.`)
     if (termDelay > 0) await Promise.race([l.ended, sleep(termDelay)])
-    if (l.child) terminate(l)
-    else if (!l.abort) await finishCanceled(l)
+    if (l.process.child) terminate(l)
+    else if (!l.process.abort) await finishCanceled(l)
     await Promise.race([l.ended, sleep(grace + 3000)])
     return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다` }
   }
@@ -1400,7 +1398,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const log = async (runId: string): Promise<RunLog | null> => {
     const l = runs.get(runId)
     if (!l) return null
-    let lines = l.lines
+    let lines = l.output.lines
     if (lines.length === 0) {
       try {
         lines = (await readFile(join(l.folder, 'activity.log'), 'utf8'))
