@@ -15,7 +15,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { getMethod } from '../method'
 import { chooseMethodUpstream, ensureMethodInput, viewMethodStage } from './methodStage'
-import { checkPixelDocument } from '../methods/pixel/checks'
+import { checkPixelDocument, type CheckFinding } from '../methods/pixel/checks'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
@@ -23,14 +23,14 @@ import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
-import { directionInputChange, drawnPicture, flipNotice } from './directionParts'
+import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, type KindFinish } from '../../shared/kinds'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
-import { rigLookChecks } from './rigLook'
-import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { rigCheck } from './rigStages'
+import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
@@ -41,7 +41,7 @@ import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 
-const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
+export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
 
 export type PixelDraft = DraftFile<PixelDocument>
@@ -414,32 +414,50 @@ function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: rea
 }
 
 async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
-  const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
-  const own = artifacts !== null
-  let saved = artifacts ?? { checks: [], proposals: [] }
-  const input = inputs.find(({ stageId }) => stageId === CLEAN)
-  // 04 uses the 03 checks until 다시 검사 has judged this very draft (its own file under the draft's hash).
-  if (ctx.id === TOUCH && input && !own) {
-    const original = await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash)
-    if (original) {
-      const image = await body(ctx.asset, doc)
-      const proposals = original.proposals.flatMap((proposal) => {
-        const layer = doc.layers.find(({ id }) => id === proposal.layerId)
-        if (layer?.kind !== 'pixel' || doc.frames[0].id !== proposal.frameId) return []
-        const cells = proposal.cells.filter(({ x, y, before, after }) =>
-          x < image.width && y < image.height && pixelAt(image, x, y) === before && (after === null || doc.palette.includes(after)))
-        return cells.length ? [{ ...proposal, cells }] : []
-      })
-      // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
-      const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
-      const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
-      saved = { checks, proposals, skipped: original.skipped }
-    }
-  }
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
+  const { found, own } = await savedChecks(ctx, doc, inputs)
+  const rule = stageCheckRule(ctx.id)
+  const saved = rule.redo ? { ...found, checks: found.checks.filter(({ id }) => id !== rule.redo) } : found
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
-  const findings = await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff })
-  const checks: StageCheck[] = []
+  const checks = [
+    ...await rule.before?.(ctx, doc, inputs, saved, own) ?? [],
+    ...cutChecks(doc, await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff }), saved.checks),
+    ...await rule.after?.(ctx, doc, saved) ?? [],
+    ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
+    ...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id),
+    ...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id),
+    ...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id)
+  ]
+  const skipped = [...saved.skipped ?? [], ...strayOff ? [{ id: 'stray', label: '떨어진 점', level: 'notice' as const }] : []]
+  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, ...skipped.length ? { skipped } : {} }
+}
+
+/**
+ * The script results saved for this very draft (`own`). Without them 04 uses the 03 results until 다시 검사 has judged
+ * this draft: the proposals that still fit, and on an edited draft the 03 rows judged again where they block.
+ */
+async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<{ found: StageArtifacts; own: boolean }> {
+  const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
+  if (artifacts) return { found: artifacts, own: true }
+  const input = inputs.find(({ stageId }) => stageId === CLEAN)
+  const original = ctx.id === TOUCH && input ? await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash) : null
+  if (!input || !original) return { found: { checks: [], proposals: [] }, own: false }
+  const image = await body(ctx.asset, doc)
+  const proposals = original.proposals.flatMap((proposal) => {
+    const layer = doc.layers.find(({ id }) => id === proposal.layerId)
+    if (layer?.kind !== 'pixel' || doc.frames[0].id !== proposal.frameId) return []
+    const cells = proposal.cells.filter(({ x, y, before, after }) =>
+      x < image.width && y < image.height && pixelAt(image, x, y) === before && (after === null || doc.palette.includes(after)))
+    return cells.length ? [{ ...proposal, cells }] : []
+  })
+  // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
+  const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
+  const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
+  return { found: { checks, proposals, skipped: original.skipped }, own: false }
+}
+
+/** 팔레트 (unless the saved results have it) and 떨어진 점, one row per cut, named by the cut's tag and number. */
+function cutChecks(doc: PixelDocument, findings: CheckFinding[], saved: StageCheck[]): StageCheck[] {
   const frameIndices = new Map(doc.frames.map(({ id }, index) => [id, index]))
   const frameLabels = doc.frames.map((_, index) => {
     if (doc.frames.length === 1) return ''
@@ -447,66 +465,11 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
     const start = tag ? frameIndices.get(tag.from) ?? 0 : 0
     return ` · ${tag ? tag.name + ' ' : ''}${index - start + 1}번 컷`
   })
-  if (ctx.id === JOINTS) {
-    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'rigBody') }
-    checks.push(rigBodyCheck(ctx, doc))
-    // Joints moved by hand have no 05 checks under their hash yet: say so, block, and open 다시 검사 (흠 17).
-    if (!own && rigLayer(doc)) checks.push({
-      ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
-      amount: '다시 검사 필요'
-    })
-    const model = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
-    const skeleton = rigLayer(doc)?.skeleton
-    const fit = model && skeleton ? mannequinLayer((await readPinned(ctx.asset, model)).document)?.layer.mannequin : undefined
-    if (skeleton && fit) {
-      checks.push(modelJointsCheck(skeleton, fit))
-      const touch = inputs.find(({ stageId }) => stageId === TOUCH)
-      if (touch) checks.push(modelOverlapCheck(fit, await body(ctx.asset, (await readPinned(ctx.asset, touch)).document), doc.frames[0].id))
-    }
-  }
-  if (ctx.id === PARTS) {
-    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
-    checks.push(...await rigLookChecks(store(ctx).dir, doc))
-    const joints = inputs.find(({ stageId }) => stageId === JOINTS)
-    const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
-    if (!touch) checks.push(rigCheck('recompose', false, '05 관절 판에서 사용한 04 기준 그림이 없습니다.', 'block'))
-    else {
-      const source = await readPinned(ctx.asset, touch)
-      const cells = changedCells(await body(ctx.asset, source.document), await body(ctx.asset, doc))
-      checks.push({
-        ...rigCheck('recompose', cells.length === 0, cells.length ? '04 기준 그림과 다른 칸을 고쳐 주세요.' : '04 기준 그림과 모든 칸이 같습니다.', 'block'),
-        amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
-      })
-    }
-    if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({
-      ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
-    })
-  }
-  // M10f: a direction's 08 puts back its 07 picture cell for cell, as 06 does the 04 picture.
-  const direction = partsStageDirection(ctx.id)
-  if (direction) {
-    saved = { ...saved, checks: saved.checks.filter(({ id }) => id !== 'recompose') }
-    const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
-    const picture = pictureRef && await drawnPicture(ctx.asset, (await readPinned(ctx.asset, pictureRef)).document, direction).catch(() => null)
-    if (!picture) checks.push(rigCheck('recompose', false, `07 판에서 ${direction} 방향 그림을 찾을 수 없습니다.`, 'block'))
-    else {
-      const cells = changedCells(picture, await body(ctx.asset, doc))
-      checks.push({
-        ...rigCheck('recompose', cells.length === 0, cells.length ? `07 ${direction} 그림과 다른 칸을 고쳐 주세요.` : `07 ${direction} 그림과 모든 칸이 같습니다.`, 'block'),
-        amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
-      })
-    }
-    if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({
-      ...rigCheck('crumbs', false, '이 작업본의 부스러기를 다시 검사해 주세요.', 'block'), amount: '다시 검사 필요'
-    })
-  }
-  if (ctx.id === DIRECTIONS_STAGE) {
-    const notice = await flipNotice(ctx.asset, doc, inputs)
-    if (notice) checks.push(notice)
-  }
-  if (!saved.checks.some(({ id }) => id === 'palette')) {
+  const cellsOf = (frameId: string, check: string) => findings.filter((cell) => cell.frameId === frameId && cell.check === check).map(({ x, y }) => ({ x, y }))
+  const checks: StageCheck[] = []
+  if (!saved.some(({ id }) => id === 'palette')) {
     for (const [index, frame] of doc.frames.entries()) {
-      const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'palette').map(({ x, y }) => ({ x, y }))
+      const cells = cellsOf(frame.id, 'palette')
       checks.push({
         id: 'palette', label: `팔레트${frameLabels[index]}`, level: 'block', ok: cells.length === 0,
         text: cells.length ? '팔레트에 없는 색을 팔레트 안의 색으로 바꿔 주세요.' : '팔레트에 있는 색만 썼습니다.',
@@ -516,7 +479,7 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
     }
   }
   for (const [index, frame] of doc.frames.entries()) {
-    const cells = findings.filter((cell) => cell.frameId === frame.id && cell.check === 'stray').map(({ x, y }) => ({ x, y }))
+    const cells = cellsOf(frame.id, 'stray')
     checks.push({
       id: 'stray', label: `떨어진 점${frameLabels[index]}`, level: 'notice', ok: cells.length === 0,
       text: cells.length ? '주변 여덟 칸이 모두 투명한 점이 있습니다.' : '떨어진 점이 없습니다.',
@@ -524,28 +487,7 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
       frameId: frame.id, candidateId: null, proposalId: null
     })
   }
-  if (ctx.id === TOUCH && !saved.checks.some(({ id }) => id === 'body')) {
-    const image = await body(ctx.asset, doc)
-    const occupied = image.data.some((value, i) => i % 4 === 3 && value > 0)
-    checks.push({
-      id: 'body', label: '기준 그림', level: 'block', ok: occupied,
-      text: occupied ? '기준 그림이 있습니다.' : '확정할 기준 그림을 그려 주세요.',
-      amount: occupied ? '1장' : '0장', cells: [], cellCount: 0, frameId: doc.frames[0].id, candidateId: null, proposalId: null
-    })
-  }
-  if (isTileKindStage(ctx.id)) {
-    const panel = ctx.def.kindPanel
-    const sourceHash = doc.finish?.kind === 'wall' ? documentHash({ ...doc, finish: undefined }) : null
-    if (doc.finish?.kind !== panel || (sourceHash && sourceHash !== saved.kind?.tileSourceHash)) {
-      checks.push(rigCheck('tileFinish', false, '05 마무리를 실행하고 결과를 받아들여 주세요.', 'block'))
-    }
-  }
-  checks.push(...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id))
-  checks.push(...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id))
-  checks.push(...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id))
-  checks.push(...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id))
-  const skipped = [...saved.skipped ?? [], ...strayOff ? [{ id: 'stray', label: '떨어진 점', level: 'notice' as const }] : []]
-  return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, ...skipped.length ? { skipped } : {} }
+  return checks
 }
 
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */
