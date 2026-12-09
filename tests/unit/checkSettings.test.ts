@@ -54,6 +54,7 @@ describe('검사 목록표', () => {
     expect(rowOffKey(CLEAN, { id: 'floor', level: 'block' })).toBeNull()
     expect(rowOffKey('04-fit', { id: 'paint-edge', level: 'block' })).toBeNull()
     expect(skipPatterns(CLEAN, ['clusters', 'strayPixels', 'floor', 'locked.palette'])).toEqual(['clusters', '*.clusters', 'strayPixels'])
+    expect(skipPatterns(CLEAN, ['stray'])).toEqual(['stray'])
     expect(skipPatterns('04-fit', ['paint-edge-fit'], true)).toEqual(['paint-edge'])
   })
 })

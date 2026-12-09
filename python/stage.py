@@ -501,7 +501,14 @@ def main(run_dir):
             rule = spec.get("outline", "darkest")
             if dither is not None:
                 protected = dither if protected is None else protected | dither
-            image, counts = clean.clean(source, colors, rule, protected_cells=protected)
+            # A check turned off also turns off the fix that changes the same cells, so the picture keeps what the person
+            # chose to keep. Not recorded as skipped: the check itself records that (stray: the app works it out).
+            off = {fix for check, fix in (("stray", "dots"), ("strayPixels", "specks"), ("clusters", "fragments"))
+                   if any(fnmatchcase(check, pattern) for pattern in skips.patterns)}
+            if "specks" in off:  # the cells 둘레와 색이 다른 칸 points at also stay out of the fragment pass
+                strays = quality.stray_cells(source, pixel.darkest(colors) if rule == "darkest" else None, dither)
+                protected = strays if protected is None else protected | strays
+            image, counts = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
             print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" else "떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)
