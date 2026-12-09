@@ -178,6 +178,19 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '넣기' }).click()
     await expect(page.getByRole('button', { name: '#2a5a7b', exact: true })).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'editor-touch.png') })
+
+    // Paste reports the result even when the destination already has the copied color.
+    await page.getByRole('button', { name: '사각형 선택' }).click()
+    await page.mouse.click(...at(0, 1))
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.mouse.click(...at(0, 2))
+    const beforePaste = await page.locator('.ed-history-row').count()
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(page.locator('.ed-history-row')).toHaveCount(beforePaste + 1)
+    await expect(page.locator('.ed-msg')).toHaveText('1칸을 붙였습니다')
+    await page.keyboard.press('ControlOrMeta+v')
+    await expect(page.locator('.ed-msg')).toHaveText('붙여넣을 칸에 바뀔 내용이 없습니다')
+    await expect(page.locator('.ed-history-row')).toHaveCount(beforePaste + 1)
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })

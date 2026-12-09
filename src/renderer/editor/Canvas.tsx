@@ -85,7 +85,11 @@ export function Canvas(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) setSpace(true)
+      if (e.code !== 'Space' || e.defaultPrevented) return
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"]'))) return
+      // Space is reserved for panning here, even when a canvas toolbar button still has focus.
+      e.preventDefault()
+      setSpace(true)
     }
     const up = (e: KeyboardEvent): void => {
       if (e.code === 'Space') setSpace(false)

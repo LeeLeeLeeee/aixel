@@ -430,9 +430,11 @@ export function Editor({
     const outside = colorsOutside(clip, view.palette)
     if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 붙이지 않았습니다: ${outside.slice(0, 4).join(', ')}`, refused: true })
     const at = selection ? { x: selection.x, y: selection.y } : clip.origin
+    const edits = pasteEdits(gridOf(view, layer), clip, at)
     setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
     setTool('select')
-    applyCells(layer, pasteEdits(gridOf(view, layer), clip, at))
+    setNote({ text: edits.length ? `${edits.length}칸을 붙였습니다` : '붙여넣을 칸에 바뀔 내용이 없습니다', refused: false })
+    applyCells(layer, edits)
   }
 
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
