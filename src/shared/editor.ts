@@ -13,7 +13,7 @@ export interface EditorLayer {
   id: string
   name: string
   kind: EditorLayerKind
-  /** Word shown in the layer chip: 그림, 이펙트, 밑그림, 부위. */
+  /** Word shown in the layer chip: 그림, 이펙트, 밑바탕, 부위. */
   kindLabel: string
   visible: boolean
   /** Why the drawing tools cannot change this layer, or null when they can. */

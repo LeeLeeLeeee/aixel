@@ -245,7 +245,7 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
           새 이펙트
         </button>
         <button type="button" className="ed-btn-sm" onClick={props.onAddReference}>
-          밑그림 깔기
+          밑바탕 깔기
         </button>
         <button type="button" className="ed-btn-sm" disabled={!active || active.referenceDeleteWhy !== null} onClick={() => active && props.onDeleteReference(active)}>
           밑바탕 지우기

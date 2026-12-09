@@ -64,11 +64,11 @@ export function registerEditorIpc(): void {
     run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)
       if (!win) throw new Error('창이 없습니다')
-      const picked = await dialog.showOpenDialog(win, { title: '밑그림으로 깔 PNG 고르기', properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] })
+      const picked = await dialog.showOpenDialog(win, { title: '밑바탕으로 깔 PNG 고르기', properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] })
       const path = picked.filePaths[0]
       if (picked.canceled || !path) return null
       await s.addReference(path)
-      return '밑그림을 맨 아래에 깔았습니다'
+      return '밑바탕을 맨 아래에 깔았습니다'
     })
   )
   ipcMain.handle(EDITOR_IPC.commit, (e, target: EditorTarget, docHash: string) =>

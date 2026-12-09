@@ -17,6 +17,8 @@ interface Props {
   look: Look
   fadeAbove: string | null
   compare: boolean
+  underlayView: boolean
+  underlayDiff?: number[]
   selection: Rect | null
   /** Squares on cells (a picked check, a proposal), with an optional label on the first. */
   marks: { cell: Point; label: string | null }[]
@@ -70,7 +72,7 @@ export function Canvas(props: Props): React.JSX.Element {
     one.height = view.height
     const oneCtx = one.getContext('2d')
     if (!oneCtx) return
-    drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove })
+    drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove, underlayView: props.underlayView })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
     if (props.onion) {
@@ -84,11 +86,15 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.globalAlpha = 1
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
     } else ctx.drawImage(one, 0, 0, width, height)
+    if (props.underlayDiff?.length) {
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.72)'
+      for (const i of props.underlayDiff) ctx.fillRect(i % view.width * zoom, Math.floor(i / view.width) * zoom, zoom, zoom)
+    }
     if (!props.grid || zoom < 4) return
     ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
     for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
     for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus])
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff])
 
   useEffect(() => {
     const canvas = beforeRef.current
@@ -268,6 +274,7 @@ export function Canvas(props: Props): React.JSX.Element {
         </div>
       </div>
       {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}
+      {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 칸 {props.underlayDiff.length}개</span> : null}
       <span className="ed-cursor mono">
         {inside ? `칸 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '칸 밖'}
         {seen ? <span aria-hidden="true" className="ed-chip" style={{ background: seen }} /> : null}

@@ -40,7 +40,7 @@ interface Built {
   reason?: string
   select?: string
 }
-const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑그림', 'rig-part': '부위' }
+const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
 const BEFORE_MISMATCH = '칸의 지금 색이 before와 달라'
@@ -56,7 +56,7 @@ function whoLabel(author: Author): string {
 }
 
 function lockedWhy(layer: Layer, rigOn: boolean): string | null {
-  if (layer.kind === 'reference') return '밑그림 레이어는 밑에 깔아 보기만 하고 고치지 않습니다'
+  if (layer.kind === 'reference') return '따라 칠할 때 쓰는 밑바탕 레이어입니다'
   if (layer.kind === 'rig-part' && !rigOn) return '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다'
   return null
 }
@@ -375,7 +375,7 @@ export class EditorSession {
     decodePng(bytes)
     const ref = await this.asset.blobs.put(bytes, 'png')
     const name = basename(pngPath, extname(pngPath)).normalize('NFC')
-    await this.applyHuman(async (doc) => ({ changes: addReferenceLayer(doc, ref, name).changes, reason: `밑그림 깔기: ${name}` }))
+    await this.applyHuman(async (doc) => ({ changes: addReferenceLayer(doc, ref, name).changes, reason: `밑바탕 깔기 · ${name}` }))
   }
 
   private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>): Promise<Built> {

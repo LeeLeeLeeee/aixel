@@ -9,8 +9,9 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -60,6 +61,26 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(DARK)
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference').map((layer) => layer.name)).toEqual([expect.stringContaining('칠한 곳만 다시')])
 
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
+    await expect(highlight).toBeVisible()
+    await expect(page.getByText('켜고 따라 칠하기', { exact: true })).toBeVisible()
+    const underlayView = page.getByRole('button', { name: /^밑바탕 보기/ })
+    await underlayView.click()
+    await expect(underlayView).toHaveAttribute('aria-pressed', 'true')
+    const underlayShot = decodePng(await page.locator('canvas.ed-layer').screenshot({ scale: 'css' }))
+    const shownX = Math.floor(5.5 * underlayShot.width / 24)
+    const shownY = Math.floor(8.5 * underlayShot.height / 16)
+    expect(underlayShot.data[(shownY * underlayShot.width + shownX) * 4]).toBeGreaterThan(150)
+    await underlayView.click()
+    await expect(highlight).toBeVisible()
+    await expect(highlight).toHaveCount(0, { timeout: 7000 })
+    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await expect(page.locator('.ed-hit')).toBeVisible()
+    await expect(highlight).toHaveCount(0)
+    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+
     // A second image exercises nearest-palette mapping, transparent cells, and an image above the AI result.
     const reference = blankImage(24, 16)
     setPixel(reference, 0, 1, '#96a662')
@@ -74,9 +95,10 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     const removeReference = page.getByRole('button', { name: '밑바탕 지우기' })
     await page.getByRole('button', { name: 'swatch', exact: true }).click()
     await expect(removeReference).toBeDisabled()
-    await expect(page.locator('.ed-layer-why')).toHaveText('단계에서 쓰는 밑그림은 지울 수 없습니다')
+    await expect(page.locator('.ed-layer-why')).toHaveText('단계에서 쓰는 밑바탕은 지울 수 없습니다')
     await page.getByRole('button', { name: '밑바탕 · 시험 · 실행 r-test', exact: true }).click()
     await expect(removeReference).toBeEnabled()
+    await expect(page.getByRole('button', { name: '밑바탕 깔기' })).toBeVisible()
     await page.getByRole('button', { name: '몸', exact: true }).click()
     const eyes = page.locator('button.ed-eye[aria-label^="밑바탕"]')
     await expect(eyes).toHaveCount(2)
@@ -129,7 +151,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, undone, 'f1')).cells.slice(24, 29)).toEqual([null, null, null, null, null])
 
     // The editor's reason request also returns through the shared underlay acceptance path.
-    await page.getByRole('button', { name: 'AI에게 다시 요청' }).click()
+    await page.getByRole('button', { name: 'AI에게 다시 요청', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'AI에게 다시 요청' })
     await dialog.getByLabel('고칠 이유').fill('편집기에서 요청')
     await dialog.locator('.run-choice .run-pick select').first().selectOption('codex')
@@ -141,6 +163,46 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await expect(accept).toHaveCount(0)
     draft = await touch.readDraft()
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(4)
+
+    // An attempted change outside the rectangle is rejected, while a cell inside changes.
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 4, y: 8, before: DARK, after: RED }], [{ x: 5, y: 8, before: DARK, after: RED }]] }))
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
+    await expect(page.locator('.ed-hit')).toBeVisible()
+    await page.mouse.move(...at(5, 8))
+    await page.mouse.down()
+    await page.mouse.move(...at(6, 9))
+    await page.mouse.up()
+    await expect(page.locator('.ed-sel')).toBeVisible()
+    await page.getByRole('button', { name: 'AI에게 다시 요청', exact: true }).click()
+    const scope = dialog.getByLabel('범위')
+    await expect(scope.locator('option:checked')).toHaveText('고른 곳만')
+    await scope.selectOption('reason')
+    await expect(dialog.getByText(/범위: 그림 전체/)).toBeVisible()
+    await scope.selectOption('painted')
+    await expect(dialog.getByText(/고른 곳 4칸 · 지금 컷 · 몸 레이어/)).toBeVisible()
+    await dialog.getByLabel('고칠 이유').fill('고른 헬멧 칸 하나를 붉게')
+    await dialog.getByRole('button', { name: '다시 요청' }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: '단계 화면에서 확인' }).click()
+    await expect(accept).toBeVisible({ timeout: 40_000 })
+    await expect(page.getByText(/바뀐 칸 1개 · (고른|칠한) 곳 밖에서 바뀐 칸 0개/)).toBeVisible()
+    const selected = await page.evaluate(async ({ root, assetId }) => {
+      const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+      const run = (await aixelRuns.assetRuns(root, assetId)).find(({ decision }) => decision === 'waiting')
+      if (!run) throw new Error('기다리는 실행이 없습니다')
+      return { runId: run.runId, reply: await aixelRuns.runResult(run.runId) }
+    }, { root: lib.root, assetId })
+    expect(selected.reply).toMatchObject({
+      ok: true,
+      result: { aiCells: [{ frameId: 'f1', layerId: 'body', x: 5, y: 8, ai: RED }], outsidePainted: [] }
+    })
+    const { request } = JSON.parse(await readFile(join(touch.asset.dir, 'runs', selected.runId, 'run.json'), 'utf8')) as { request: RunStartRequest }
+    expect(request.editorSelection).toEqual({ frameId: 'f1', layerId: 'body' })
+    expect(request.task).toMatchObject({ kind: 'redo', redo: { kind: 'painted', cells: [{ x: 5, y: 8 }, { x: 6, y: 8 }, { x: 5, y: 9 }, { x: 6, y: 9 }] } })
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
 
     // Reopen a fresh run record: the server refuses it as an underlay, so the button must stay hidden.
     await page.getByRole('tab', { name: '이유만 적고 다시' }).click()

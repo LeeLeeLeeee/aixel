@@ -286,9 +286,9 @@ function rigTakeChanges(mine: PixelDocument, ai: PixelDocument): EditChange[] {
   return out
 }
 
-/** The first frame drawn as a PNG data URL, for the before/after slider. */
-export async function previewDataUrl(doc: PixelDocument, ctx: MethodContext): Promise<string> {
+/** The shown frame drawn as a PNG data URL, for the before/after slider. */
+export async function previewDataUrl(doc: PixelDocument, ctx: MethodContext, frameId = doc.frames[0].id): Promise<string> {
   // 모형: the guide over the picture, so the slider shows what the run changed in the model.
-  const image = await modelPreview(doc, ctx) ?? await renderFrame(doc, ctx, doc.frames[0].id, PREVIEW_KINDS)
+  const image = await modelPreview(doc, ctx) ?? await renderFrame(doc, ctx, frameId, PREVIEW_KINDS)
   return `data:image/png;base64,${encodePng(image).toString('base64')}`
 }

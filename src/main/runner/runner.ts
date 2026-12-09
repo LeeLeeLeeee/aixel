@@ -494,6 +494,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
+    if (request.editorSelection && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'painted')) return '고른 칸을 다시 요청해 주세요'
     if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 06 자세, 04 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (worker.type === 'app') {
@@ -598,11 +599,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     let baseHash: string | null = null
     let aiDraft: string | null = null
     const draftStart = prepared.aiDraft
+    const selection = request.editorSelection
+    if (selection && (draftStart?.from !== 'draft' || prepared.scope?.cells === false)) return refuse('이 단계에서는 고른 칸을 다시 요청할 수 없습니다')
     if (draftStart) {
       const doc = draftStart.from === 'document' ? draftStart.document : prepared.draft?.document
       if (!doc) return refuse('AI 작업본을 만들 작업본이 없습니다')
       if (draftStart.from === 'draft' && request.seenDraftHash !== null && documentHash(doc) !== request.seenDraftHash) {
         return refuse('보고 있던 작업본과 지금 작업본이 다릅니다. 화면을 새로 보고 다시 실행해 주세요')
+      }
+      if (selection && (!doc.frames.some(({ id }) => id === selection.frameId) ||
+        (prepared.editableCuts && !prepared.editableCuts.includes(selection.frameId)) ||
+        !doc.layers.some((layer) => layer.id === selection.layerId && layer.visible && (layer.kind === 'pixel' || layer.kind === 'fx')))) {
+        return refuse('선택한 컷과 그림 레이어를 다시 확인해 주세요')
       }
       baseHash = await createAiDraft(prepared.asset, target.stageId, runId, doc)
       aiDraft = openAiDraft(prepared.asset, target.stageId, runId).stageId
@@ -687,12 +695,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     if (l.cancelRequested) return finishCanceled(l)
-    const { task } = request
+    const { task, editorSelection } = request
     const standalone = !!stageCli && !stageCli.withMcp
+    if (editorSelection && standalone) throw new Error('이 단계에서는 고른 칸을 다시 요청할 수 없습니다')
     if (method) {
       l.token = issueMethodKey(l, method).token
     } else if (!standalone && prepared) {
-      const cuts = task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : prepared.editableCuts
+      const cuts = editorSelection ? [editorSelection.frameId]
+        : task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : prepared.editableCuts
+      const scope = editorSelection && task.kind === 'redo' && task.redo.kind === 'painted'
+        ? { cells: true, finish: null, durations: false, painted: task.redo.cells, layerId: editorSelection.layerId }
+        : prepared.scope
       l.token = opts.keys.issue({
         runId: view.runId,
         libraryRoot: view.target.root,
@@ -701,7 +714,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         permission: l.record.aiDraft || prepared.bodyPlan ? 'edit' : 'read',
         ...(l.record.aiDraft ? { aiDraft: l.record.aiDraft } : {}),
         ...(prepared.bodyPlan ? { bodyPlan: { id: prepared.bodyPlan, assetId: view.target.assetId } } : {}),
-        ...(prepared.scope ? { scope: prepared.scope } : {}),
+        ...(scope ? { scope } : {}),
         ...(cuts ? { cuts } : {}),
         ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})
       }).token
@@ -718,8 +731,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const accountVariable = ACCOUNT_ENV[choice.tool]
     const accountOverride = accountVariable && env[accountVariable]
     if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
+    const prompt = method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? ''
     const spec: LaunchSpec = {
-      prompt: method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '',
+      prompt: editorSelection ? `${prompt}\n\n고른 칸만 고칩니다. 컷 ID ${editorSelection.frameId}, 레이어 ID ${editorSelection.layerId}를 사용하세요.` : prompt,
       cwd: l.workDir,
       mcpUrl: standalone ? '' : await opts.mcpUrl(),
       token: l.token ?? '',
@@ -1096,7 +1110,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.record.method) return methodResult(asset, view, l.record.method, l.workDir, l.record.aiDraft, l.record.candidateIds)
     const ctx = { blobs: asset.blobs }
     const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
-    const preview = (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
+    const frameId = l.record.request.editorSelection?.frameId
+    const preview: typeof previewDataUrl = frameId
+      ? (doc, ctx) => previewDataUrl(doc, ctx, frameId)
+      : (isMotionStage(view.target.stageId) && opts.bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
@@ -1228,9 +1245,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const aiDraft = await aiStore.readDraft()
       if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
       if (request.destination === 'underlay') {
-        const source = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
+        const selection = l.record.request.editorSelection
+        const source = selection ? '고른 곳만 다시'
+          : view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? '칠한 곳만 다시' : 'AI에게 다시 요청'
         const ctx = { blobs: asset.blobs }
-        const png = encodePng(await renderFrame(aiDraft.document, ctx, aiDraft.document.frames[0].id, PREVIEW_KINDS, true))
+        const png = encodePng(await renderFrame(aiDraft.document, ctx, selection?.frameId ?? aiDraft.document.frames[0].id, PREVIEW_KINDS, true))
         await opts.bridge.withStageAcceptance(prepared, view.runId, () => takeUnderlay({
           stage: new StageStore<PixelDocument>(asset, view.target.stageId), ctx, png, draftHash: request.draftHash,
           source: `${source} · ${view.number}번`, runId: view.runId, guard

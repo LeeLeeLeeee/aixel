@@ -425,7 +425,7 @@ function parseLayer(value: unknown, what: string, frameIds: Set<string>): Layer 
       if (!base.name.startsWith('fx.')) throw new Error(`${what}: 이펙트 레이어 이름은 fx.<이름> 꼴입니다`)
       return { ...base, kind: 'fx', cels: parseCels(raw.cels, `${what}.cels`, frameIds) }
     case 'reference':
-      if (raw.source !== undefined && raw.source !== 'user') throw new Error(`${what}: 모르는 밑그림 출처 ${String(raw.source)}`)
+      if (raw.source !== undefined && raw.source !== 'user') throw new Error(`${what}: 모르는 밑바탕 출처 ${String(raw.source)}`)
       return { ...base, kind: 'reference', image: blob(raw.image, `${what}.image`), x: asInt(raw.x, `${what}.x`), y: asInt(raw.y, `${what}.y`), ...(raw.source === 'user' ? { source: 'user' as const } : {}) }
     case 'rig-part':
       return parseRigLayer(raw, base, what, frameIds)

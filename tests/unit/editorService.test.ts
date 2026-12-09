@@ -125,7 +125,7 @@ describe('editor session', () => {
     view = await session.view()
     expect(view.layers.map((l) => l.name)).toEqual(['옛 손질본', 'fx.불똥', '몸'])
     expect(view.layers[2].visible).toBe(false)
-    expect(view.layers[0].lockedWhy).toContain('밑그림')
+    expect(view.layers[0].lockedWhy).toContain('밑바탕')
     expect(view.layers[0].cells[0]).toBe('#96a662')
   })
 
@@ -156,7 +156,7 @@ describe('editor session', () => {
     await session.undo()
     view = await session.view()
     expect(view.layers[1]).toMatchObject({ id: top.id, visible: false })
-    await expect(session.act({ type: 'deleteReference', layerId: 'body' })).rejects.toThrow('밑그림만')
+    await expect(session.act({ type: 'deleteReference', layerId: 'body' })).rejects.toThrow('밑바탕만')
   })
 
   it('receives an ordinary PNG without inventing an AI run', async () => {
