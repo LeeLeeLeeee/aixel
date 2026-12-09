@@ -183,6 +183,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '사각형 선택' }).click()
     await page.mouse.click(...at(0, 1))
     await page.keyboard.press('ControlOrMeta+c')
+    // Esc lets go of the area (and its action row, which may sit over the next cell) before picking a new one.
+    await page.keyboard.press('Escape')
     await page.mouse.click(...at(0, 2))
     const beforePaste = await page.locator('.ed-history-row').count()
     await page.keyboard.press('ControlOrMeta+v')
