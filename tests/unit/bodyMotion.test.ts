@@ -6,7 +6,9 @@ import { shortPose } from '../../src/core/stages/shortShapes'
 import { blankImage } from '../../src/core/png'
 import { motionForBody, motionMatch, motionPose, wheelRadius } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
-import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
+import { plantedParts, previewFit } from '../../src/shared/mannequinMotion'
 import vehicle from '../../src/shared/bodies/vehicle.v1.json'
 import fish from '../../src/shared/bodies/fish.v1.json'
 import { partLowest, posedModel } from '../../src/shared/mannequinModel'
@@ -156,5 +158,29 @@ describe('몸에 맞는 기본 동작', () => {
       expect(shapes).toHaveLength(1)
       expect(shapes[0].wheel).toBeUndefined()
     }
+  })
+})
+
+describe('다리 많은 몸의 기본 걷기 (M12d 설계 9-4)', () => {
+  it('네발에 가운데 다리 한 쌍을 더한 여섯 다리 몸: 걷기가 생기고, 컷마다 디딘 발이 셋 이상이며 세 발씩 두 무리가 번갈아 딛는다', () => {
+    let doc = builtInBodyPlanSource('quadruped', 1)!
+    const edits: BodyPlanStructureEdit[] = [
+      { type: 'addPart', part: { parent: 'spine', id: 'ml_l_up', label: '가운데다리 위', shape: 'capsule', kind: 'ball', length: 0.22, thick: 0.05, way: 'down', attach: 0.5, pair: true, bind: null } },
+      { type: 'addPart', part: { parent: 'ml_l_up', id: 'ml_l_lo', label: '가운데다리 아래', shape: 'capsule', kind: 'bend', length: 0.22, thick: 0.04, way: 'down', attach: 1, pair: true, bind: null } },
+      { type: 'chain', chain: { kind: 'limb', name: 'ml_l', parts: ['ml_l_up', 'ml_l_lo'], web: [], spread: 'even', pair: true } },
+      { type: 'contact', part: 'ml_l_lo', way: 'plant' }
+    ]
+    for (const e of edits) doc = editStructure(doc, e).document
+    const plan = readBodyPlan({ ...doc, id: 'six-legs', version: 1, label: '여섯 다리' }, '여섯 다리')
+    registerBodyPlans([plan])
+    const [walk] = bodyMotionDefaults([{ id: 'six-legs', label: '여섯 다리', version: 1, builtIn: false, problem: null, from: null, parts: 0,
+      confirmed: { label: '여섯 다리', parts: 0 }, broken: [] }]).filter(({ id }) => id.startsWith('six-legs'))
+    expect(walk.doc.name).toBe('걷기')
+    expect(walk.doc.requires).toHaveLength(6)
+    const fit = previewFit({ template: 'six-legs', templateVersion: 1 }, { azimuth: 270, elevation: 0 })
+    const planted = walk.doc.cuts.map(({ id }) => plantedParts(fit, walk.doc.keys[id].pose).sort())
+    for (const feet of planted) expect(feet.length).toBeGreaterThanOrEqual(3)
+    // The two groups: each side's front and back legs with the other side's middle leg.
+    expect(planted.map((feet) => feet.join())).toEqual(expect.arrayContaining(['fl_l_foot,hl_l_foot,ml_r_lo', 'fl_r_foot,hl_r_foot,ml_l_lo']))
   })
 })
