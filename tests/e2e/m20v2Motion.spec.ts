@@ -3,7 +3,7 @@
 // 「자세히」 아래로 접힌다(17). 「새 동작」을 열면 다른 동작의 밀린 일은 한 줄로 접힌다(7).
 // AIXEL_E2E_SHOTS: 완료 기준 장면을 1440×900으로 찍는다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -38,7 +38,7 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     // The AI stops with a Python error of its own, a file path in it.
-    await writeFile(join(temp, 'claude'), `#!/bin/sh\nprintf '%s\\n' "${RAW.replace(/"/g, '\\"')}" >&2\nexit 1\n`, { mode: 0o755 })
+    await writeFile(join(temp, 'claude'), `#!/bin/sh\necho run >> '${join(temp, 'calls')}'\nprintf '%s\\n' "${RAW.replace(/"/g, '\\"')}" >&2\nexit 1\n`, { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, CLAUDE_CONFIG_DIR: join(temp, 'claude-config'), PATH: `${temp}${delimiter}${process.env.PATH ?? ''}` }
@@ -112,6 +112,11 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /걷기/ }).click()
       await expect(todos.getByText(/확정 전에 꼭 고칠 것 1묶음/)).toBeVisible()
       await expect(todos.getByText(/다른 동작과 단계에 밀린 일/)).toBeHidden()
+
+      // A stop that is not a login one is sent again as the same request: a second AI run starts.
+      await todos.getByRole('button', { name: '같은 요청 다시 보내기' }).click()
+      await expect.poll(async () => (await readFile(join(temp, 'calls'), 'utf8')).trim().split('\n').length, { timeout: 30000 }).toBe(2)
+      await expect(todos.getByText('다시 보낼 멈춘 실행을 찾지 못했습니다.')).toHaveCount(0)
     } finally {
       await app.close()
     }

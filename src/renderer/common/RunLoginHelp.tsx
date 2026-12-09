@@ -34,7 +34,7 @@ export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
       <div className="run-login-actions">
         {compact ? <span className="hint">위 동작 상태의 안내에 따라 로그인하세요.</span>
           : <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>}
-        <button type="button" className="btn btn-sm" disabled={sending} onClick={() => void retry()}>다시 하기</button>
+        <button type="button" className="btn btn-sm" disabled={sending} onClick={() => void retry()}>{login ? '다시 하기' : '같은 요청 다시 보내기'}</button>
         <span className="run-login-result" role="status" tabIndex={error ? 0 : undefined}>{error ?? (sending ? '요청을 다시 보내는 중입니다…' : '')}</span>
       </div>
     </div>

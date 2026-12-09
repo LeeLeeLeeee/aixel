@@ -25,7 +25,7 @@ import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { josa } from '../../shared/korean'
-import { modelProblem, runNeedsLogin, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, previewDataUrl, readAiBase, removeAiDraft, takeRun } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
@@ -677,7 +677,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const retry = async (runId: string): Promise<RunActResult> => {
     const previous = runs.get(runId)?.record
-    if (!previous || !runNeedsLogin(previous.view)) return refuse('다시 보낼 로그인 실패 실행을 찾지 못했습니다.')
+    // Any stopped AI run is sent again as it was: after a login, or after its cause was fixed.
+    if (!previous || previous.view.state !== 'failed' || previous.view.worker.type !== 'cli') return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
     // A 둘 다 request is one batch (rooted at its first run): the other AI's runs in it do not count as more recent,
     // so each AI can be logged in to and retried in turn.
