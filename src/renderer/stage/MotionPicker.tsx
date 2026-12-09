@@ -104,7 +104,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
-  const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
+  const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.later.length || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
   const direction = pick.directions[Math.min(dirIndex, pick.directions.length - 1)] ?? null
   const parts = pick.ready.find(({ stageId }) => stageId === '06-parts')
   const dirReady = (dir: Direction | null): boolean => dir === null ? !!parts?.version : !!pick.ready.find(({ stageId }) => stageId === `08-parts-${dir}`)?.version
@@ -291,7 +291,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {pick.jobs.map((j) => (
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
-              <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
+              <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
               {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (

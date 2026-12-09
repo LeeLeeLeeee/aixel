@@ -285,6 +285,8 @@ export interface MotionView extends MotionSummary {
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
   canConfirm: boolean
+  pictureIssueCount: number
+  canConfirmWithIssues: boolean
   /** A rig pose review that said no to building this plan from this draft state: 「그래도 짓기」 can pass it. */
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
@@ -326,7 +328,7 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
-  confirm(target: StageTarget, seenHash: string): Promise<MotionView>
+  confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean): Promise<MotionView>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
