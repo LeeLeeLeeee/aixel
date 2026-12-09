@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { assetBodyPlan } from '../../shared/bodyPlan'
 import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -152,8 +153,11 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   }))
   const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick
   // U1 (2): no 모형 stage yet, and one can be added: the screen sends the person to 04, where 「모형 단계 더하기」 is.
+  // A 직접 구성 rig with no 몸 틀 has no 모형 to add yet: the screen sends the person to 06 to make the 몸 틀 first.
   const offered = asset.meta.partRig ? await modelOptions(asset) : undefined
-  const models = offered && !asset.meta.mannequin && !mannequinProblem(asset.meta) ? { ...offered, addModel: true } : offered
+  const models = !offered || asset.meta.mannequin ? offered
+    : !assetBodyPlan(asset.meta) ? { ...offered, addBody: true }
+    : !mannequinProblem(asset.meta) ? { ...offered, addModel: true } : offered
   const pick = await pickInfo(asset)
   return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }) }
 }

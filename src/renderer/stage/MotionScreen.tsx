@@ -5,7 +5,7 @@ import { sentText } from '../../shared/api'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
-import { DIRECTION_WORDS, directionPartsLabel, type Direction } from '../../shared/rig'
+import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -104,7 +104,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
                 onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
-                : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={onBase} onCreate={async (request) => {
+                : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={onBase} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   onOpen(created.stageId)
                 }} /> : null}
@@ -180,7 +180,7 @@ function NewMotion({ sourceVersion, design, folded, onCreate }: { sourceVersion:
 }
 
 /** 「모형 동작에서」 (M10d): a confirmed library motion becomes this character's rig motion plan. */
-function ModelMotion({ models, motions, onAddModel, onCreate }: { models: NonNullable<MotionList['models']>; motions: MotionSummary[]; onAddModel: () => void; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
+function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { models: NonNullable<MotionList['models']>; motions: MotionSummary[]; onAddModel: () => void; onAddBody: () => void; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
   const [motionId, setMotionId] = useState(models.options[0]?.id ?? '')
   const [nameOverride, setNameOverride] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -212,7 +212,12 @@ function ModelMotion({ models, motions, onAddModel, onCreate }: { models: NonNul
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
         <button className="btn btn-primary motion-main-btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
       </fieldset>
-      {models.addModel ? (
+      {models.addBody ? (
+        <div className="motion-actions">
+          <p id="model-motion-why" className="hint hint-warn">이 캐릭터는 몸 틀이 없어 모형을 아직 만들 수 없습니다. 부위 단계의 「부위로 몸 틀 초안 만들기」로 몸 틀을 먼저 만들고, 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」로 모형을 만든 뒤 확정하면 내 동작을 옮길 수 있습니다.</p>
+          <button type="button" className="btn btn-sm" onClick={onAddBody}>부위 단계 열기</button>
+        </div>
+      ) : models.addModel ? (
         <div className="motion-actions">
           <p id="model-motion-why" className="hint hint-warn">이 캐릭터에는 아직 모형 단계가 없습니다. 손질 단계 화면 위 줄의 「모형 단계 더하기」로 더하고 모형을 확정하면 내 동작을 옮길 수 있습니다.</p>
           <button type="button" className="btn btn-sm" onClick={onAddModel}>모형 단계 더하기로 가기</button>

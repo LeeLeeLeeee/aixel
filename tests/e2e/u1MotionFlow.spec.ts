@@ -1,5 +1,6 @@
 // U1 동작 흐름: 고른 컷이 편집기에 열리고, 편집기 경로의 「라이브러리」는 라이브러리로, 모형이 없으면 경고 옆 버튼이
-// 손질 단계 화면(「모형 단계 더하기」)으로 보낸다. 동작 고르기의 체크 상자는 제 글자 바로 앞에 있다.
+// 손질 단계 화면(「모형 단계 더하기」)으로 보낸다. 몸 틀이 없는 직접 구성 리그는 부위 단계(「부위로 몸 틀 초안 만들기」)로
+// 보낸다. 동작 고르기의 체크 상자는 제 글자 바로 앞에 있다.
 // AIXEL_E2E_SHOTS: 완료 기준 장면을 1440×900으로 찍는다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -125,6 +126,53 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       await offer.getByRole('button', { name: '모형 단계 더하기로 가기' }).click()
       await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
       await shot(page, '3-touch-add-model')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('U1: 몸 틀이 없는 직접 구성 리그는 「내 동작에서」가 부위 단계로 보낸다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-u1-custom-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, 'base.png')
+    const sample = blankImage(6, 6)
+    setPixel(sample, 2, 2, LIGHT)
+    await writeFile(png, encodePng(sample))
+    const { assetId } = await importPicture(lib, png, { name: '게', palette: [DARK, RED, LIGHT] })
+    const meta = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'custom' }))
+    const asset = await openAsset(lib, assetId)
+    const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+    const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: 6, height: 6, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
+    const base = new StageStore<PixelDocument>(asset, '06-parts')
+    await base.createDraft(doc, 'tool:test')
+    await base.commitVersion('human')
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '게', exact: true }).click()
+      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: '동작', exact: true }).click()
+      const offer = page.getByRole('form', { name: '내 동작에서' })
+      await expect(offer).toContainText('이 캐릭터는 몸 틀이 없어 모형을 아직 만들 수 없습니다')
+      await expect(offer).not.toContainText('모형 단계를 먼저 확정해 주세요')
+      await expect(offer.getByRole('button', { name: '모형 단계 더하기로 가기' })).toHaveCount(0)
+      await shot(page, '4-no-body')
+      await offer.getByRole('button', { name: '부위 단계 열기' }).click()
+      const make = page.getByRole('region', { name: '부위로 몸 틀' }).getByRole('button', { name: '부위로 몸 틀 초안 만들기' })
+      await expect(make).toBeVisible()
+      await make.scrollIntoViewIfNeeded()
+      await shot(page, '4-parts-body')
     } finally {
       await app.close()
     }
