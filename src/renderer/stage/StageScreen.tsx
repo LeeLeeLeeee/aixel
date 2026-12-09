@@ -1297,6 +1297,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
+        {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
+          onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? `게임에 보낸 판 v${game.exported.exportVersion}` : '아직 안 보냄') : '읽는 중'}
           {gameError ? (
@@ -1305,8 +1307,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
-        {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
-          onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
+      </div>
+      <div className="asset-actions">
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
         {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
