@@ -1382,11 +1382,12 @@
 .ed-region {
   position: absolute;
   z-index: 7;
-  height: 30px;
+  width: max-content;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 0 4px;
+  padding: 3px 4px;
   background: rgba(23, 23, 23, 0.94);
   border-radius: 6px;
   white-space: nowrap;
@@ -1415,8 +1416,8 @@
   font-size: 11px;
 }
 .ed-region-col {
-  height: auto;
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   padding: 4px;
 }

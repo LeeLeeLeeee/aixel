@@ -1978,7 +1978,7 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
           <span className="asset-finish-opt">
             <select className="input input-sm" aria-label="안티에일리어싱 최소 길이" value={now.antialias.minRun} disabled={busy}
               onChange={(e) => void save({ ...now, antialias: { minRun: Number(e.currentTarget.value) } })}>
-              {[2, 3, 4].map((n) => <option key={n} value={n}>{n}칸 넘게 이어진 꺾임만</option>)}
+              {[2, 3, 4].map((n) => <option key={n} value={n}>{n}칸 이상 이어진 꺾임만</option>)}
             </select>
           </span>
         ) : null}
