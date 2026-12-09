@@ -5,10 +5,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
-import { keyRootY, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
+import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
-  CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
+  CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, ROOT_MOVE, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
@@ -65,13 +65,12 @@ interface DragStart {
   standIn: Vector3
   /** World → the part's parent frame (rotation only), for moving a part. */
   toParent: Matrix4
-  /** A rootYCells motion: the key's own root.y (cells) and cells per 키 unit; null for any other pose. */
-  rootCells: { kept: number | undefined; perUnit: number } | null
+  /** The pose as the key keeps it (`pose` is as the screen shows it, see keptPose), and for a rootYCells motion its cells per 키 unit. */
+  kept: MannequinPose
+  cellsPerUnit: number | null
+  /** The key pose the drag has made so far, saved when it ends. */
+  last: MannequinPose | null
 }
-
-/** What the key keeps for a pose the handles moved: for a rootYCells motion root.y goes back into cells once. */
-const forKey = (start: DragStart, pose: MannequinPose): { pose: MannequinPose; stopped: boolean } =>
-  start.rootCells ? keyRootY(pose, start.pose['root.y'], start.rootCells.kept, start.rootCells.perUnit) : { pose, stopped: false }
 
 export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   root: string
@@ -242,9 +241,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const model = useMemo(() => posedModel(baseFit, sampled, ground), [baseFit, sampled, ground])
   const latest = useRef(fit)
   latest.current = fit
-  // A rootYCells key keeps root.y in picture cells; the view and the handles work on it in 키 units (motionPose).
-  const rootCells = useRef<DragStart['rootCells']>(null)
-  rootCells.current = motion?.rootYCells ? { kept: shown['root.y'], perUnit: rootCellsPerUnit(baseFit) } : null
+  // The key pose and, for a rootYCells motion, its cells per 키 unit: a drag saves into these (keptPose).
+  const keyNow = useRef({ kept: shown, cellsPerUnit: null as number | null })
+  keyNow.current = { kept: shown, cellsPerUnit: motion?.rootYCells ? rootCellsPerUnit(baseFit) : null }
   // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
   const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => motionPose(baseFit, motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [baseFit, motion, poseSet])
   // A character's 모형 keeps its 04 canvas in every view. The frame depends on the poses only, not on the cut shown,
@@ -273,8 +272,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       const name = ringRef.current
       const angle = (def ? def.angles : rootAngles()).find((a) => a.name === name)
       if (!name || !angle || turned.axis !== angle.axis) return
-      const { rest, stopped } = ringValue({ ...now, rest: start.pose }, pid, name, start.pose[`${pid ?? ROOT}.${name}`] ?? 0, turned.degrees, turned.snap)
-      setPreview(forKey(start, rest).pose)
+      const key = `${pid ?? ROOT}.${name}`
+      const { rest, stopped } = ringValue({ ...now, rest: start.pose }, pid, name, start.pose[key] ?? 0, turned.degrees, turned.snap)
+      start.last = keptPose(start.kept, start.pose, rest, [key], start.cellsPerUnit).pose
+      setPreview(start.last)
       setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
       return
     }
@@ -282,9 +283,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     const delta = new Vector3().setFromMatrixPosition(standIn.matrixWorld).sub(start.standIn)
     // Every value comes from the pose taken when the drag began (the 모형 editor builds on its current fit instead).
     const { rest, stopped } = def ? partMove(start.pose, start.pose, def, delta.applyMatrix4(start.toParent)) : rootMove(start.pose, start.pose, delta)
-    const kept = forKey(start, rest)
+    const axes = (['x', 'y', 'z'] as const).map((axis) => `${pid ?? ROOT}.${axis}`)
+    const kept = keptPose(start.kept, start.pose, rest, axes, start.cellsPerUnit)
+    start.last = kept.pose
     setPreview(kept.pose)
-    const why = kept.stopped ? '몸 전체 바닥에서 띄우기는 0–2칸입니다' : stopped
+    // A rootYCells height has its own range in cells; below the floor the common root words would say 「배」.
+    const cellsStop = !def && start.cellsPerUnit !== null && (kept.stopped || (start.pose['root.y'] ?? 0) + delta.y < ROOT_MOVE.y[0])
+    const why = cellsStop ? '몸 전체 바닥에서 띄우기는 0–2칸입니다' : stopped
     setProblem(why ? `${why} · 끝에서 멈췄습니다` : null)
   }, [])
 
@@ -297,14 +302,14 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       const world = pid ? posed.world.get(pid) ?? parent : parent
       dragStart.current = {
         pose: now.rest, standIn: new Vector3().setFromMatrixPosition(world), toParent: new Matrix4().extractRotation(parent).invert(),
-        rootCells: rootCells.current
+        ...keyNow.current, last: null
       }
     },
     drag: onDrag,
     dragEnd: () => {
       const start = dragStart.current
       dragStart.current = null
-      if (start && !lockRef.current) commitRef.current(forKey(start, latest.current.rest).pose)
+      if (start && !lockRef.current) commitRef.current(start.last ?? start.kept)
     }
   })
   const { viewer, viewSize } = viewport

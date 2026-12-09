@@ -4,7 +4,7 @@ import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { shortPose } from '../../src/core/stages/shortShapes'
 import { blankImage } from '../../src/core/png'
-import { keyRootY, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
+import { keptPose, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
@@ -189,31 +189,42 @@ describe('다리 많은 몸의 기본 걷기 (M12d 설계 9-4)', () => {
   })
 })
 
-// M23 fix: a handle drag on a rootYCells key turns root.y between cells and 키 units once each way.
-describe('keyRootY', () => {
+// M23 fix: a handle drag saves only what it moved, back in the key's own units (cells for a rootYCells height).
+describe('keptPose', () => {
   const fit = previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 })
   const perUnit = rootCellsPerUnit(fit)
   const motion: MotionDoc = {
     kind: 'motion', name: 't', template: 'humanoid', templateVersion: 1, cuts: [{ id: 'c1', label: '1', ms: 100 }],
     keys: { c1: { pose: { 'root.y': 1.5, 'leg_l_lo.bend': 30 }, ease: 'linear' } }, loop: false, rootYCells: true, travel: 0, hit: null
   }
+  const kept = motion.keys.c1.pose
   const shown = motionPose(fit, motion, 0)
+  const root = ['root.x', 'root.y', 'root.z']
+  const r3 = (n: number) => Math.round(n * 1000) / 1000
 
-  it('keeps the key\'s height when the drag did not move it', () => {
+  it('keeps an axis the drag did not move, even after the handles rounded it, and leaves absent ones absent', () => {
     expect(shown['root.y']).toBeCloseTo(1.5 / perUnit)
-    expect(keyRootY({ ...shown, 'leg_l_lo.bend': 60 }, shown['root.y'], 1.5, perUnit)).toEqual({ pose: { 'root.y': 1.5, 'leg_l_lo.bend': 60 }, stopped: false })
+    const moved = { ...shown, 'root.x': 0.2, 'root.y': r3(shown['root.y']), 'root.z': 0 }
+    expect(keptPose(kept, shown, moved, root, perUnit)).toEqual({ pose: { 'root.y': 1.5, 'leg_l_lo.bend': 30, 'root.x': 0.2 }, stopped: false })
   })
 
   it('turns a moved height into cells once, within the key\'s 0–2 cells', () => {
-    const up = (by: number) => keyRootY({ ...shown, 'root.y': shown['root.y'] + by }, shown['root.y'], 1.5, perUnit)
+    const up = (by: number) => keptPose(kept, shown, { ...shown, 'root.y': shown['root.y'] + by }, root, perUnit)
     expect(up(0.2 / perUnit).pose['root.y']).toBeCloseTo(1.7, 3)
     expect(up(0.2 / perUnit).stopped).toBe(false)
     expect(up(0.1)).toEqual({ pose: { 'root.y': 2, 'leg_l_lo.bend': 30 }, stopped: true })
+    expect(keptPose({}, {}, { 'root.y': 0.5 / perUnit }, root, perUnit).pose).toEqual({ 'root.y': 0.5 })
   })
 
-  it('keeps a key with no height without one, and a moved one from the floor in cells', () => {
-    expect(keyRootY({ 'leg_l_lo.bend': 60 }, undefined, undefined, perUnit).pose).toEqual({ 'leg_l_lo.bend': 60 })
-    expect(keyRootY({ 'root.y': 0, 'leg_l_lo.bend': 60 }, undefined, undefined, perUnit).pose).toEqual({ 'root.y': 0, 'leg_l_lo.bend': 60 })
-    expect(keyRootY({ 'root.y': 0.5 / perUnit }, undefined, undefined, perUnit).pose).toEqual({ 'root.y': 0.5 })
+  it('leaves automatic angles out of the key and moves a waved value by the turn only', () => {
+    const screen = { 'body_2.side': -14.9, 'root.x': 0 }
+    expect(keptPose({}, screen, { ...screen, 'root.x': 0.2 }, root, null).pose).toEqual({ 'root.x': 0.2 })
+    expect(keptPose({ 'body_2.side': 5 }, { 'body_2.side': -9.9 }, { 'body_2.side': 0 }, ['body_2.side'], null).pose).toEqual({ 'body_2.side': 14.9 })
+  })
+
+  it('saves a motion without automatic values as the handles gave it', () => {
+    expect(keptPose({ 'root.y': 0.2 }, { 'root.y': 0.2 }, { 'root.x': 0.216, 'root.y': 0.292, 'root.z': 0.181 }, root, null).pose)
+      .toEqual({ 'root.x': 0.216, 'root.y': 0.292, 'root.z': 0.181 })
+    expect(keptPose({ 'arm_l_up.x': 0.03 }, { 'arm_l_up.x': 0.03 }, {}, ['arm_l_up.x', 'arm_l_up.y', 'arm_l_up.z'], null).pose).toEqual({})
   })
 })
