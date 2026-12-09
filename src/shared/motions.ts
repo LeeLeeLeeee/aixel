@@ -157,7 +157,7 @@ export interface MotionList {
   sourceVersion: number | null
   designInput?: PictureSetPick
   /** Rig characters: confirmed library motions and how they fit the character's 모형. */
-  models?: { options: ModelMotionOption[]; why: string | null }
+  models?: { options: ModelMotionOption[]; why: string | null; addModel?: boolean }
   /** M11d-2 「동작 고르기」: characters with a 모형. */
   pick?: PickInfo
 }

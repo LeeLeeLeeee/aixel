@@ -164,7 +164,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
       await button('모형 두발').click()
       await button('동작').first().click()
-      const picker = page.getByRole('region', { name: '동작 고르기' })
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
       await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기')
       await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()

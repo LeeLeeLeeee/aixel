@@ -187,7 +187,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
         : !shape.attached ? '모양 붙여 다시 짓기'
           : 'AI가 먼저 그리기 또는 편집기에서 모양 손질'
       rows.push({ ...base, id: `${stage.stageId}:shape:${group.key}`, status: 'decision', cut: shape.cuts.join(', '),
-        problem: `새로 그릴 모양 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key } })
+        problem: `꺾여서 다시 그릴 부위 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key } })
     }
   }
   // A confirmed motion keeps its draft: its old checks and notices have nothing left to do.

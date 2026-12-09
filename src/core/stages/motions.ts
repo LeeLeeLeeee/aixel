@@ -16,7 +16,7 @@ import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
-import { PARTS, stageAsset, TOUCH } from './character'
+import { mannequinProblem, PARTS, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts } from './modelMotion'
 import { modelOptions, modelUpdate } from './modelOffer'
@@ -151,7 +151,9 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
     }
   }))
   const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick
-  const models = asset.meta.partRig ? await modelOptions(asset) : undefined
+  // U1 (2): no 모형 stage yet, and one can be added: the screen sends the person to 04, where 「모형 단계 더하기」 is.
+  const offered = asset.meta.partRig ? await modelOptions(asset) : undefined
+  const models = offered && !asset.meta.mannequin && !mannequinProblem(asset.meta) ? { ...offered, addModel: true } : offered
   const pick = await pickInfo(asset)
   return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }) }
 }

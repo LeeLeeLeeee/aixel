@@ -107,7 +107,7 @@ function Screens(): React.JSX.Element {
     return (
       <Editor
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
-        onBack={motionStageId ? () => motion() : toLibrary}
+        onBack={toLibrary}
         onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
         issueCell={screen.issueCell}
@@ -130,7 +130,7 @@ function Screens(): React.JSX.Element {
         onLibrary={toLibrary}
         onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
-        onEditor={(stageId, issueCell) => setScreen({ kind: 'editor', assetId, stageId, issueCell })}
+        onEditor={(stageId, issueCell, frameId) => setScreen({ kind: 'editor', assetId, stageId, issueCell, frameId })}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
         onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
       />

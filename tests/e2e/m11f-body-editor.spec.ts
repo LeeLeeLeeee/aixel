@@ -348,7 +348,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         }
         await button('용 시험').click()
         await button('동작').first().click()
-        const picker = page.getByRole('region', { name: '동작 고르기' })
+        const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
         for (const clip of made) {
           const title = `동작/${clip}`
           try {
@@ -376,7 +376,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
               await button('받아들이기').click()
             }
             await expect(edit).toBeVisible()
-            const attach = page.getByRole('region', { name: '새로 그릴 모양' }).getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
+            const attach = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' }).getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
             if (await attach.count() && await attach.isEnabled()) {
               await attach.click()
               await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })

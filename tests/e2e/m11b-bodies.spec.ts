@@ -259,7 +259,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
 
       await button('자동차 시험').click()
       await button('동작').first().click()
-      const picker = page.getByRole('region', { name: '동작 고르기' })
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('option', { name: /^날갯짓\s/ }).click()
       await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
       await expect(button('이 캐릭터에 짓기')).toBeDisabled()
@@ -310,7 +310,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
                 await button('받아들이기').click()
               }
               await expect(edit).toBeVisible()
-              const attach = page.getByRole('region', { name: '새로 그릴 모양' })
+              const attach = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
                 .getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
               if (await attach.count() && await attach.isEnabled()) {
                 await attach.click()

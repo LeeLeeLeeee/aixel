@@ -46,7 +46,7 @@ describe('새로 그릴 모양 판정과 묶음 (M10e)', () => {
     }
     expect(plan.cuts[0].short).toEqual({})
     for (const group of upper) expect(plan.cuts[1].short[group.bone]).toBe(group.key)
-    expect(plan.cuts[1].notes.some((n) => n.startsWith('새로 그릴 모양'))).toBe(true)
+    expect(plan.cuts[1].notes.some((n) => n.startsWith('꺾여서 다시 그릴 부위'))).toBe(true)
   })
 
   it('손끝이 카메라를 향하면(화면 길이 2칸 미만) 카메라 쪽 묶음이고 앞 컷의 각도를 쓴다', () => {

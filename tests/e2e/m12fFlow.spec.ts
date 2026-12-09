@@ -42,7 +42,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
-      return { app, page, picker: page.getByRole('region', { name: '동작 고르기' }) }
+      return { app, page, picker: page.getByRole('region', { name: '기본 동작으로 만들기' }) }
     }
     const reviewAndConfirm = async (page: Page) => {
       const card = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
