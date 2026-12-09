@@ -94,8 +94,9 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
             reference = plan_checks.built_reference(
                 plan, outline_rules.Rig(built, pristine=not data.get("reconstructed")),
                 outline_rules.Rig(built) if trusted else None, set(trusted))
+        line = pixel.darkest(sorted(palette)) if request.get("outline", "darkest") == "darkest" else None
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
-            reference, drawn, keep, palette, original, pixel.darkest(sorted(palette)), outline_counts=built is None,
+            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None,
         )
         for issue in failures_drawn:
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures

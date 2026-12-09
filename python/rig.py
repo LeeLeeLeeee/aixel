@@ -190,10 +190,10 @@ def direction_fit(root, out, scratch, args):
     (staged / f"{name}.png").replace(out / f"{name}.png")
 
 
-def direction_check(root, out, _scratch, _args):
+def direction_check(root, out, _scratch, args):
     base = pixel.load_rgba(root / "base.png")
     colors = directions.palette(base)
-    line = pixel.darkest(colors) if colors else None
+    line = pixel.darkest(colors) if colors and args.get("outline", "darkest") == "darkest" else None
     pictures = [Image.fromarray(base)]
     names = ["base"]
     checks = []

@@ -327,7 +327,7 @@ async function keepCleanupAfterPaint(
   const changed = new Set(cells.filter(({ x, y, before }) => pixelAt(image, x, y) !== before).map(({ x, y }) => `${x},${y}`))
   const images = new Map([[shapeId, image]])
   const patches = { ...before.cutCleanup }
-  for (const [id, placements] of Object.entries(before.frames)) {
+  for (const [id, placements] of Object.entries(after.frames)) {
     const painted = placements.filter((p) => p.shapeId === shapeId)
     if (!painted.length) continue
     const cleanup = currentCutCleanup(before, id)
@@ -372,7 +372,7 @@ export async function paintShape(
   layerId: string,
   shapeId: string,
   cells: ShapeCell[],
-  opts: { mode: 'setup' | 'motion'; setupFrameId?: string }
+  opts: { mode: 'setup' | 'motion'; setupFrameId?: string; growOutline?: boolean }
 ): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, layerId)
   const shape = shapeOf(layer, shapeId)
@@ -381,24 +381,37 @@ export async function paintShape(
   const outside = cells.filter((c) => c.after !== null && !palette.has(c.after))
   if (outside.length > 0) throw new Error(`팔레트 밖 색은 쓸 수 없습니다: ${[...new Set(outside.map((c) => c.after))].join(', ')}`)
   const image = decodePng(await ctx.blobs.get(shape.image))
-  const off = cells.filter((c) => c.x < 0 || c.y < 0 || c.x >= image.width || c.y >= image.height)
+  const border = opts.mode === 'motion' && opts.growOutline ? 1 : 0
+  const inside = (x: number, y: number, pad: number) => x >= -pad && y >= -pad && x < image.width + pad && y < image.height + pad
+  const off = cells.filter(({ x, y }) => !inside(x, y, border))
   if (off.length > 0) throw new Error(`모양 그림 밖 칸입니다: ${off.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
-  const wrong = cells.filter((c) => pixelAt(image, c.x, c.y) !== c.before)
-  if (wrong.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${wrong.slice(0, 6).map((c) => `(${c.x}, ${c.y}) 지금 ${pixelAt(image, c.x, c.y) ?? '투명'}`).join(', ')}`)
+  const current = (x: number, y: number) => inside(x, y, 0) ? pixelAt(image, x, y) : null
+  const wrong = cells.filter((c) => current(c.x, c.y) !== c.before)
+  if (wrong.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${wrong.slice(0, 6).map((c) => `(${c.x}, ${c.y}) 지금 ${current(c.x, c.y) ?? '투명'}`).join(', ')}`)
   if (opts.mode === 'setup') {
     const frameId = opts.setupFrameId ?? doc.frames[0].id
     const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId)
     const visible = cells.filter((c) => !hidden.has(`${c.x},${c.y}`))
     if (visible.length > 0) throw new Error(`이 칸은 보이는 칸이라 06에서 바꿀 수 없습니다(합친 그림이 달라짐): ${visible.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
   }
-  for (const c of cells) setPixel(image, c.x, c.y, c.after)
-  const ref = await ctx.blobs.put(encodePng(image), 'png')
+  const grown = border ? grow(image, Math.min(...cells.map((c) => c.x)), Math.min(...cells.map((c) => c.y)), Math.max(...cells.map((c) => c.x)), Math.max(...cells.map((c) => c.y))) : { image, dx: 0, dy: 0 }
+  const { dx, dy } = grown
+  const shifted = cells.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy }))
+  for (const c of shifted) setPixel(grown.image, c.x, c.y, c.after)
+  const ref = await ctx.blobs.put(encodePng(grown.image), 'png')
   const nextShape: RigShape = { ...shape, image: ref }
+  let frames = layer.frames
+  if (dx || dy) {
+    nextShape.pivot = shiftPoint(shape.pivot, dx, dy)
+    if (shape.anchors) nextShape.anchors = Object.fromEntries(Object.entries(shape.anchors).map(([id, p]) => [id, { x: p.x + dx, y: p.y + dy }]))
+    frames = Object.fromEntries(Object.entries(layer.frames).map(([id, placements]) =>
+      [id, placements.map((p) => p.shapeId === shapeId ? { ...p, x: p.x - dx, y: p.y - dy } : p)]))
+  }
   if (opts.mode === 'motion') nextShape.touched = true
   if (opts.mode === 'setup' && shape.hidden) nextShape.hidden = { ...shape.hidden, state: 'hand' }
   const shapes = layer.shapes.map((s) => (s.id === shapeId ? nextShape : s))
-  const next = { ...layer, shapes }
-  if (opts.mode === 'motion') await keepCleanupAfterPaint(ctx, layer, next, shapeId, image, cells)
+  const next = { ...layer, shapes, frames }
+  if (opts.mode === 'motion') await keepCleanupAfterPaint(ctx, layer, next, shapeId, grown.image, shifted)
   return layerChange(doc, index, next)
 }
 

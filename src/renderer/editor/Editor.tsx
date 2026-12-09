@@ -20,6 +20,7 @@ import {
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { OutlineDialog } from './OutlineDialog'
 import { RigPanel } from './RigPanel'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
@@ -45,7 +46,7 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
-const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[] = [
+const TOOLS: { id: Tool | 'outline'; label: string; key: string; d: string; hint: string }[] = [
   { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
   { id: 'eraser', label: '지우개', key: 'e', d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
   { id: 'picker', label: '스포이트', key: 'i', d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
@@ -63,7 +64,8 @@ const TOOLS: { id: Tool; label: string; key: string; d: string; hint: string }[]
     key: 'm',
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 화살표로 한 칸씩 옮김, ⌘C ⌘V 복사와 붙여넣기, Delete 지우기, Esc 풀기'
-  }
+  },
+  { id: 'outline', label: '외곽선 그리기', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 바깥 둘레 한 칸' }
 ]
 
 const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
@@ -108,6 +110,7 @@ export function Editor({
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [tool, setTool] = useState<Tool>('pencil')
+  const [outlineOpen, setOutlineOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
@@ -263,14 +266,14 @@ export function Editor({
   }, [act, frameId, issueCell, view])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
-  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string): void => {
+  const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string): void => {
     if (!view || cells.length === 0) return
     const cut = frameId ?? view.frameId
     if (cut === view.frameId) {
       const next = withEdits(gridOf(view, layers.get(layer.id) ?? layer), cells)
       setView({ ...view, layers: view.layers.map((l) => (l.id === layer.id ? { ...l, cells: next.cells } : l)) })
     }
-    act({ type: 'cells', layerId: layer.id, cells, frameId: cut })
+    act({ type: 'cells', layerId: layer.id, cells, frameId: cut, reason })
   }
 
   const drawable = (): EditorLayer | null => {
@@ -283,7 +286,7 @@ export function Editor({
       return null
     }
     if (active.kind === 'rig-part') {
-      setNote({ text: '부위 모양은 연필과 지우개로만 고칩니다', refused: true })
+      setNote({ text: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다', refused: true })
       return null
     }
     return active
@@ -297,6 +300,29 @@ export function Editor({
     const edits = strokeEdits({ width: view.width, height: view.height, cells: part.cells }, samples, paint)
     if (edits.length === 0) return
     act({ type: 'rigPaint', shapeId: placed.shapeId, cells: edits.map((c) => ({ x: c.x - placed.x, y: c.y - placed.y, before: c.before, after: c.after })) })
+  }
+
+  const outlineBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
+    : !active ? '그릴 레이어를 먼저 골라 주세요'
+    : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
+      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 04 손질에서 그려 주세요'
+      : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+
+  const selectTool = (id: Tool | 'outline'): void => {
+    if (id !== 'outline') return setTool(id)
+    if (outlineBlocker) return setNote({ text: outlineBlocker, refused: true })
+    setOutlineOpen(true)
+  }
+
+  const applyOutline = (edits: CellEdit[]): void => {
+    setOutlineOpen(false)
+    if (!view || !active || outlineBlocker) return
+    const placed = rigActive ? part?.placed : null
+    if (placed) {
+      act({ type: 'rigPaint', outline: true, shapeId: placed.shapeId, cells: edits.map((c) => ({ ...c, x: c.x - placed.x, y: c.y - placed.y })) })
+      return
+    }
+    applyCells(active, edits, view.frameId, `외곽선 그리기 · ${edits.length}칸`)
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, t: RigTool, r: EditorRig): void => {
@@ -478,7 +504,7 @@ export function Editor({
         return
       }
       const t = TOOLS.find((x) => x.key === key)
-      if (t) setTool(t.id)
+      if (t) selectTool(t.id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -532,6 +558,16 @@ export function Editor({
 
   return (
     <div className="app ed-app">
+      {outlineOpen && active && !outlineBlocker ? (
+        <OutlineDialog
+          grid={rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)}
+          options={{ palette: view.palette, rect: selection ?? undefined, otherParts: rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined }}
+          paint={paintColor}
+          target={`${rigActive && part ? part.name : active.name}${selection ? ' · 사각형 선택 안' : ''}`}
+          onApply={applyOutline}
+          onClose={() => setOutlineOpen(false)}
+        />
+      ) : null}
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
         {onStage ? (
           <>
@@ -571,7 +607,7 @@ export function Editor({
               aria-pressed={tool === t.id}
               className="ed-tool"
               style={{ background: tool === t.id ? '#262626' : 'transparent', color: tool === t.id ? '#ffffff' : '#a3a3a3' }}
-              onClick={() => setTool(t.id)}
+              onClick={() => selectTool(t.id)}
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
                 <path d={t.d} />

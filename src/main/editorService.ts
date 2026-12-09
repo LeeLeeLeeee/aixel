@@ -435,8 +435,10 @@ export class EditorSession {
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
       case 'rigPaint': {
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
-        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc) })
-        return { changes, reason: `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸 ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
+        if (action.outline && kind !== 'motion') throw new Error('기준 그림의 외곽선은 04 손질에서 그려 주세요')
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.outline })
+        const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
+        return { changes, reason: action.outline ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }

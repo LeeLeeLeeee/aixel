@@ -61,6 +61,7 @@ export interface StageGraph {
   kind: string
   method: string
   stages: StageDef[]
+  outline?: boolean
   /**
    * M6a. The stage whose confirmed version is sent to the game and shown in the library list: a kind's last stage, a
    * character's bundle stage (06 부위 with a part rig, else 04 손질). Missing: the drawing method's `exportStage`.
@@ -383,6 +384,7 @@ export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
+  setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -435,6 +437,7 @@ export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
+  outline: 'stages:outline',
   open: 'stages:open',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',

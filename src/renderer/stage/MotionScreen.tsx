@@ -539,6 +539,7 @@ function MotionDetail({
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
+              {view.outlineRequired !== undefined && <p className="hint">외곽선 {view.outlineRequired ? '필수' : '선택'}</p>}
               {view.review ? (
                 <>
                   <p className="hint">{RUN_TOOL_LABELS[view.review.tool]} 검토</p>

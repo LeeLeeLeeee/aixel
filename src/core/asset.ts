@@ -20,6 +20,8 @@ export interface AssetMeta {
   kind: AssetKind
   /** Drawing method id (`pixel`, later `painting`, `3d`). */
   method: string
+  /** Omitted on older assets, which keep their darkest-colour outline checks. */
+  outline?: boolean
   name: string
   createdAt: string
   profile: { gameId: string; version: number } | null
@@ -71,6 +73,14 @@ export interface AssetMeta {
   migration?: MigrationHold
 }
 
+export function outlineRule(meta: Pick<AssetMeta, 'outline'>): 'darkest' | null {
+  return meta.outline === false ? null : 'darkest'
+}
+
+export function supportsOutline(meta: AssetMeta): boolean {
+  return meta.method === 'pixel' && ['character', 'item', 'prop', 'effect'].includes(meta.kind)
+}
+
 export function isAssetKind(value: unknown): value is AssetKind {
   return typeof value === 'string' && (ASSET_KINDS as readonly string[]).includes(value)
 }
@@ -104,6 +114,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     profile: profile === null ? null : { gameId: asString(profile.gameId, 'profile.gameId'), version: asInt(profile.version, 'profile.version', 1) },
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
+    ...(raw.outline === undefined ? {} : { outline: asBool(raw.outline, 'meta.json outline') }),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),

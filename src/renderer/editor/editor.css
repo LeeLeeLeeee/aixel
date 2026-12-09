@@ -1289,3 +1289,16 @@
   padding: 0;
   min-width: 0;
 }
+
+.ed-outline {
+  width: min(350px, calc(100% - 32px));
+  padding: 18px;
+  background: #202020;
+  color: #f5f5f5;
+  border: 1px solid #555;
+}
+.ed-outline::backdrop { background: #0008; }
+.ed-outline h2 { margin: 0; font-size: 16px; }
+.ed-outline label { display: grid; grid-template-columns: 68px 1fr; align-items: center; margin-block: 8px; }
+.ed-outline select { min-width: 0; }
+.ed-outline-actions { display: flex; justify-content: flex-end; gap: 8px; }

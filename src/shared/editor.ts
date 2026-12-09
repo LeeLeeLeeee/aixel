@@ -188,7 +188,7 @@ export type EditorAction =
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
   | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot'; before: { x: number; y: number }; after: { x: number; y: number } }
   | { type: 'rigOrder'; partId: string; before: number; after: number }
-  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[] }
+  | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; outline?: true }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }

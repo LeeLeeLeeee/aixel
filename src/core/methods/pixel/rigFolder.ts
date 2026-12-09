@@ -50,7 +50,7 @@ export interface RigPyRequest {
   mode: RigPyMode
   /** Hash of the stage version or draft these files were written from; echoed back in `RigPyResult`. */
   sourceHash: string
-  args: Record<string, string | number | boolean | string[]>
+  args: Record<string, string | number | boolean | string[] | null>
 }
 
 /** `out/result.json`, always written (also on failure) as the last thing Python does. */

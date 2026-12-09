@@ -5,6 +5,7 @@ import { DIRECTION_AZIMUTH, type MannequinFit } from '../../shared/mannequin'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
+import { outlineRule } from '../asset'
 import { documentHash } from '../stage'
 import { AGY_ONE_DIRECTION } from '../../shared/runs'
 import { agyDrawSteps } from './agyDraw'
@@ -140,7 +141,7 @@ export async function completeRigStageCli(
   await assertStageInputs(prepared)
   const source = documentHash(baseDocument)
   if (task.kind === 'check') {
-    const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath })
+    const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath }, { outline: outlineRule(asset.meta) })
     const checks = readRigChecks(await result.json('checks.json'))
     if (message?.trim()) checks.push(rigCheck('directions', false, message.trim()))
     await graphLock(asset, async () => {

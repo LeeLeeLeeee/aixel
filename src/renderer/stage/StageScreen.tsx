@@ -1252,6 +1252,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </button>
           ) : null}
         </span>
+        {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
+          onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
         {!pictureSet && !scene && graph.kind === 'character' && (stage.def.id === exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
         {!pictureSet && !scene && graph.kind === 'character' && stage.def.id === exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
@@ -1764,4 +1766,31 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
       })}
     </div>
   )
+}
+
+function OutlineSetting({ root, assetId, required, onSaved, setMessage }: {
+  root: string
+  assetId: string
+  required: boolean
+  onSaved: () => void
+  setMessage: (text: string) => void
+}) {
+  const [pending, setPending] = useState<boolean | null>(null)
+  useEffect(() => setPending(null), [root, assetId, required])
+  const save = async (next: boolean) => {
+    setPending(next)
+    try {
+      const result = await window.aixelStages.setOutline({ root, assetId }, next)
+      if (result.ok) return onSaved()
+      setMessage(result.error)
+    } catch (error) {
+      setMessage(String(error))
+    }
+    setPending(null)
+  }
+  return <label className="asset-outline">
+    <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
+      onChange={(event) => void save(event.currentTarget.checked)} />
+    <span>외곽선 {(pending ?? required) ? '필수' : '선택'}</span>
+  </label>
 }

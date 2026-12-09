@@ -235,15 +235,14 @@ def inspect(image, spec, colors, recovered=None, grid=None):
         checks.append(check("density", "원본 격자", not density["warning"],
                             f"변환 전 그림의 키는 {recovered}칸입니다.", f"{density['ratio']:.0%}"))
     if spec["stageId"] == "03-clean" and colors and count:
-        line = pixel.darkest(colors)
-        clumps = quality.clump_cells(image, line)
+        line = pixel.darkest(colors) if spec.get("outline", "darkest") == "darkest" else None
+        if line is not None:
+            clumps = quality.clump_cells(image, line)
+            checks.append(check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
+                                "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps))
         strays = quality.stray_cells(image, line)
-        checks.extend((
-            check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
-                  "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps),
-            check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
-                  "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays),
-        ))
+        checks.append(check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
+                            "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays))
     return checks
 
 
@@ -349,7 +348,7 @@ def tidy(image, line, protected):
         return [n for n in around(img, y, x) if n is not None and n != line and n not in protected]
 
     thinned = image.copy()
-    for _ in range(8):
+    for _ in range(8 if line is not None else 0):
         changed = False
         for by, bx in zip(*np.nonzero(quality.clump_cells(thinned, line))):
             for y, x in ((by, bx), (by, bx + 1), (by + 1, bx), (by + 1, bx + 1)):
@@ -392,11 +391,11 @@ def near_merge(image, protected):
     return merged, pairs
 
 
-def inspect_proposals(image, colors, checks):
+def inspect_proposals(image, colors, checks, outline="darkest"):
     """정리 제안 the person takes or skips cell by cell in the editor; the check rows they belong to point at them."""
     if len(colors) < 2:
         return []
-    line = pixel.darkest(colors)
+    line = pixel.darkest(colors) if outline == "darkest" else None
     used = Counter(clean.key(px) for px in image[image[..., 3] > 0])
     protected = {c for c, k in used.items() if k <= clean.ACCENT_SHARE * sum(used.values())}
     thinned, recoloured = tidy(image, line, protected)
@@ -435,7 +434,7 @@ def main(run_dir):
         print("지금 작업본을 검사합니다", flush=True)
         judged = {**spec, "stageId": "03-clean"}
         checks = inspect(source, judged, colors)
-        proposals = inspect_proposals(source, colors, checks) if source[..., 3].any() else []
+        proposals = inspect_proposals(source, colors, checks, spec.get("outline", "darkest")) if source[..., 3].any() else []
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": proposals},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
@@ -458,8 +457,9 @@ def main(run_dir):
             for cell in spec["cells"]:
                 protected[cell["y"], cell["x"]] = False
         if spec["stageId"] == "03-clean" and not tile:
-            image, counts = clean.clean(source, colors, "darkest", protected_cells=protected)
-            print("외곽선과 떨어진 색을 정리했습니다", flush=True)
+            rule = spec.get("outline", "darkest")
+            image, counts = clean.clean(source, colors, rule, protected_cells=protected)
+            print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" else "떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
@@ -468,7 +468,7 @@ def main(run_dir):
         checks, proposals = [*tile_inspect(image, spec, colors), *notes], []
     else:
         checks = inspect(image, spec, colors, recovered, grid)
-        proposals = inspect_proposals(image, colors, checks) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
+        proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest")) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
         "palette": colors, "checks": checks, "proposals": proposals, "grid": grid, "cleaned": counts,

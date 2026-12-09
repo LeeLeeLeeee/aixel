@@ -7,7 +7,7 @@ import { REPEAT_LABELS } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
-import { openAsset } from '../asset'
+import { openAsset, outlineRule } from '../asset'
 import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
@@ -541,7 +541,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
   await writeJsonAtomic(join(runDir, 'input.json'), {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
-    palette: inputPalette,
+    palette: inputPalette, outline: outlineRule(ctx.asset.meta),
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { isMotionStage, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionSummary, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
-import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
+import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
@@ -201,6 +201,7 @@ export async function openMotion(target: StageTarget): Promise<MotionView> {
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
     rigFailures,
+    ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
     canConfirm: !!review && (!rig || !!rigFailures && rigFailures.every(({ notice }) => notice)) &&
       !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
@@ -344,7 +345,8 @@ const reviewKey = (hash: string, source: InputRef): string => `v${source.version
 function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): string {
   // Earlier takes are kept as hidden reference layers when a result is accepted.
   const body = { ...document, layers: document.layers.filter((layer) => layer.kind !== 'reference') }
-  return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}.json`)
+  const mode = outlineRule(stage.asset.meta) === null ? '-no-outline' : ''
+  return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}${mode}.json`)
 }
 
 export async function readRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef): Promise<RigMotionIssue[] | undefined> {

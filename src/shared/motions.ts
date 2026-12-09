@@ -271,6 +271,7 @@ export interface PoseOverride extends PoseReview {
 }
 
 export interface MotionView extends MotionSummary {
+  outlineRequired?: boolean
   request: MotionRequest
   plan: MotionPlan
   reference: string
