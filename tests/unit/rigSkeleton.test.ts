@@ -80,13 +80,24 @@ describe('M12d 뼈 목록 쓰기 (D3)', () => {
 
     const now = documentHash(doc)
     const bad = [
-      { bones: [...CRAB.bones.slice(0, 4), { ...CRAB.bones[4], id: 'claw_far_upper' }, { ...CRAB.bones[5], parent: 'claw_far_upper' }], err: 'near와 far만 다르게' },
       { bones: [...CRAB.bones.slice(0, 1), { ...CRAB.bones[1], tip: { x: 13, y: -1 } }], err: '캔버스' },
       { bones: [{ ...CRAB.bones[2], parent: 'nobody' }, ...CRAB.bones], err: '앞에 없습니다' },
       { bones: [...CRAB.bones, { id: 'tail', parent: null, pivot: { x: 1, y: 1 } }], err: '뿌리 뼈는 하나' }
     ]
     for (const { bones, err } of bad) await expect(callTool(ctx, 'rig_set_skeleton', { baseHash: now, reason: '틀림', bones })).rejects.toThrow(err)
     expect(documentHash((await stage.readDraft()).document)).toBe(now)
+  })
+
+  it('짝 없는 한쪽 뼈 둘(가까운 더듬이, 먼 집게)은 짝으로 보지 않고 받음 (리뷰 중간 3)', async () => {
+    const { stage, ctx } = await joints('custom')
+    const base = documentHash((await stage.readDraft()).document)
+    const bones = [
+      { id: 'body', parent: null, pivot: { x: 12, y: 9 }, side: 'centre' },
+      { id: 'antenna_near', parent: 'body', pivot: { x: 10, y: 6 }, tip: { x: 9, y: 3 }, side: 'near' },
+      { id: 'claw_far', parent: 'body', pivot: { x: 15, y: 8 }, tip: { x: 19, y: 6 }, side: 'far' }
+    ]
+    const out = await callTool(ctx, 'rig_set_skeleton', { baseHash: base, reason: '한쪽 부위', bones })
+    expect(out.text).toContain('뼈 3개')
   })
 
   it('두발과 네발의 05는 뼈 목록을 쓰지 않는다', async () => {

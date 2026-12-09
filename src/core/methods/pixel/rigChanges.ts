@@ -584,12 +584,11 @@ export interface SkeletonSpec {
 
 const BONE_ID = /^[a-z][a-z0-9_]{0,39}$/
 const sideWord = (id: string): 'near' | 'far' | null => (id.split('_').includes('near') ? 'near' : id.split('_').includes('far') ? 'far' : null)
-const otherSide = (id: string): string => id.split('_').map((w) => (w === 'near' ? 'far' : w === 'far' ? 'near' : w)).join('_')
 
 /**
  * M12d (design-m12d 1-6): a 직접 구성 05 skeleton written whole, for a body the app has no template of (게, 문어).
  * Every cell on the canvas, parents first and one root; a pair bone says `near` or `far` in its name and its other
- * side differs by that word only (a leg drawn on one side is still `leg_near_up`). A slot per bone, made anew.
+ * side differs by that word only (a leg drawn on one side is still `leg_near_up`, with no twin). A slot per bone, made anew.
  */
 export function setSkeleton(doc: PixelDocument, layerId: string, spec: SkeletonSpec): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
@@ -609,14 +608,8 @@ export function setSkeleton(doc: PixelDocument, layerId: string, spec: SkeletonS
     if (bone.side && bone.side !== 'centre' && bone.side !== word) problems.push(`${bone.id}: 옆이 ${bone.side}이면 이름에 ${bone.side}를 넣습니다`)
     if (word && bone.side === 'centre') problems.push(`${bone.id}: 이름에 ${word}가 있으면 옆은 ${word}입니다`)
   }
-  const ids = new Set(spec.bones.map((b) => b.id))
-  // A bone drawn on one side only has no twin; a near and a far bone without twins on the same parent are a pair
-  // whose names differ by more than near and far.
-  const single = spec.bones.filter((b) => sideWord(b.id) && !ids.has(otherSide(b.id)))
-  for (const near of single.filter((b) => sideWord(b.id) === 'near')) {
-    const far = single.find((b) => sideWord(b.id) === 'far' && (b.parent === near.parent || (near.parent !== null && b.parent === otherSide(near.parent))))
-    if (far) problems.push(`${near.id}, ${far.id}: 짝이면 ${otherSide(near.id)}처럼 near와 far만 다르게 씁니다`)
-  }
+  // A bone drawn on one side only has no twin (리뷰 중간 3: a near 더듬이 and a far 집게 are two such bones, not a
+  // misnamed pair); only twins are paired, by their names.
   for (const bone of spec.bones) {
     if (bone.tip && spec.bones.some((b) => b.parent === bone.id)) problems.push(`${bone.id}: 자식 뼈가 있는 뼈에는 끝 칸을 주지 않습니다`)
   }
