@@ -1289,3 +1289,112 @@
   padding: 0;
   min-width: 0;
 }
+
+/* M13a: the palette and tool windows by the mouse, and the selected area's action row. */
+.ed-pop-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.ed-pop {
+  position: fixed;
+  z-index: 41;
+  max-width: 320px;
+  padding: 8px 10px 10px;
+  background: #171717;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+}
+.ed-pop-head {
+  margin: 0 0 6px;
+  color: #d4d4d5;
+}
+.ed-pop-foot {
+  margin: 6px 0 0;
+  color: #8f8f8f;
+}
+.ed-pop-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 32px);
+  gap: 4px;
+}
+.ed-pop-swatch {
+  width: 32px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ed-pop-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+.ed-pop-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #d4d4d5;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-pop-tool:hover,
+.ed-pop-tool[aria-pressed='true'] {
+  background: #262626;
+  color: #ffffff;
+}
+.ed-pop-tool svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.ed-pop-key {
+  margin-left: auto;
+  color: #8f8f8f;
+  font-size: 11px;
+}
+.ed-region {
+  position: absolute;
+  z-index: 2;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  background: rgba(23, 23, 23, 0.94);
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ed-region-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #e5e5e5;
+  font: inherit;
+  cursor: pointer;
+}
+.ed-region-btn:hover:not(:disabled) {
+  background: #333333;
+}
+.ed-region-btn:disabled {
+  color: #737373;
+  cursor: default;
+}
+.ed-region-key {
+  margin-left: 4px;
+  color: #8f8f8f;
+  font-size: 11px;
+}

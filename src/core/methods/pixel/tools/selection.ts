@@ -68,3 +68,36 @@ export function clearRect(grid: Grid, rect: Rect): CellEdit[] {
   }
   return editsFor(grid, wanted)
 }
+
+/** Clears every cell outside the rectangle (영역 밖만 지우기). */
+export function clearOutside(grid: Grid, rect: Rect): CellEdit[] {
+  const wanted: { x: number; y: number; color: null }[] = []
+  for (let y = 0; y < grid.height; y++) {
+    for (let x = 0; x < grid.width; x++) {
+      if (x < rect.x || y < rect.y || x >= rect.x + rect.width || y >= rect.y + rect.height) wanted.push({ x, y, color: null })
+    }
+  }
+  return editsFor(grid, wanted)
+}
+
+/** Mirrors the rectangle's cells in place: `x` swaps left and right, `y` swaps top and bottom. Transparent cells move too. */
+export function flipRect(grid: Grid, rect: Rect, axis: 'x' | 'y'): CellEdit[] {
+  const wanted: { x: number; y: number; color: string | null }[] = []
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    for (let x = rect.x; x < rect.x + rect.width; x++) {
+      const sx = axis === 'x' ? rect.x + rect.width - 1 - (x - rect.x) : x
+      const sy = axis === 'y' ? rect.y + rect.height - 1 - (y - rect.y) : y
+      wanted.push({ x, y, color: cellAt(grid, sx, sy) })
+    }
+  }
+  return editsFor(grid, wanted)
+}
+
+/** Paints every cell of the rectangle with one colour (고른 색으로 채우기). */
+export function fillRect(grid: Grid, rect: Rect, color: string): CellEdit[] {
+  const wanted: { x: number; y: number; color: string }[] = []
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    for (let x = rect.x; x < rect.x + rect.width; x++) wanted.push({ x, y, color })
+  }
+  return editsFor(grid, wanted)
+}
