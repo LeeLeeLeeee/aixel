@@ -1546,6 +1546,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const confirmNote = nextAction?.render || stage.confirmWhy === '이미 확정한 판입니다.' ? null : stage.confirmWhy
   const editInTodo = !!nextAction?.edit || todos.groups.some(({ must, rows: [first] }) =>
     must && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
+  // M20 3: with no confirm or send card at the bottom, 직접 고치기 stays in the cards' flow unless 「할 일」 has it.
+  const editOnly = onEditor && !editInTodo ? (
+    <>
+      <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}</button>
+      {editWhy ? <p className="hint why-slot">{editWhy}</p> : null}
+    </>
+  ) : null
   const action = (() => {
     if (pictureSet) return (
       <section className="card">
@@ -1919,7 +1926,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
-          {sendable ? (nextAction?.toGame ? null :
+          {sendable ? (nextAction?.toGame ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               stage={stage}
               text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
@@ -1940,14 +1947,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : nextAction?.confirm ? null : graph.kind === 'character' && stage.confirmWhy !== null ? (
             // M20 3: nothing to confirm, so no card fixed at the bottom over 다시 요청: why, in the cards' flow,
             // unless 「할 일」 says it already (확정했습니다, 렌더할 차례입니다).
-            !confirmNote && !(onEditor && !editInTodo) ? null : <section className="card confirm-note">
+            !confirmNote && !editOnly ? null : <section className="card confirm-note">
               {confirmNote ? <p className="confirm-text">{confirmNote}</p> : null}
-              {onEditor && !editInTodo ? (
-                <>
-                  <button type="button" className="btn" disabled={editWhy !== null} onClick={onEditor}>{stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}</button>
-                  {editWhy ? <p className="hint why-slot">{editWhy}</p> : null}
-                </>
-              ) : null}
+              {editOnly}
             </section>
           ) : (
             <ConfirmCard
