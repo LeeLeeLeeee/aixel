@@ -21,6 +21,7 @@ import {
   type AngleDef, type Axis, type BodyValueDef, type ChainSpec, type ContactWay, type ControlSpec, type Expr, type JointKind,
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
+import { chainLabel, partLabel } from './partNames'
 
 /** What a document names its body plan by. */
 export interface BodyPlanRef {
@@ -233,7 +234,8 @@ function chainBends(chains: readonly ChainSpec[], parts: readonly PartDef[], own
     const at = Object.fromEntries(c.parts.map((pid, i) => [`${pid}.${(angles[i] as AngleDef).name}`, Math.round(weight[i] * k * 10) / 10]))
     const other = /_l(?=_|$)/.test(c.name) ? rightName(c.name) : /_r(?=_|$)/.test(c.name) ? c.name.replace(/_r(?=_|$)/, '_l') : null
     const mirror = other && segments.some((o) => o.name === other) ? id(other) : null
-    out.push({ id: cid, label: `${c.name} 휨`, min: -1, max: 1, at, chain: c.name, ...(mirror ? { mirror } : {}) })
+    const names = c.parts.map((pid) => parts.find((p) => p.id === pid)?.label ?? partLabel(pid))
+    out.push({ id: cid, label: `${chainLabel(c.name, names)} 휨`, min: -1, max: 1, at, chain: c.name, ...(mirror ? { mirror } : {}) })
   }
   return out
 }
@@ -342,7 +344,7 @@ function chain(c: Raw, at: string, text: (v: unknown, at: string) => string, lis
   switch (kind) {
     case 'limb': {
       const two = ids(c.parts, `${at}.parts`)
-      if (two.length !== 2) fail(`${at}: 두 마디 다리는 두 부위입니다`)
+      if (two.length !== 2) fail(`${at}: 두 마디 사슬은 두 부위입니다`)
       return { kind, name, parts: [two[0], two[1]] }
     }
     case 'segments': {
@@ -368,26 +370,29 @@ function chain(c: Raw, at: string, text: (v: unknown, at: string) => string, lis
  */
 function chainProblem(c: ChainSpec, parts: readonly PartDef[], fail: Fail): void {
   const parentOf = (id: string): string | null => parts.find((p) => p.id === id)?.parent ?? null
+  // U5: refusals name the chain and its parts as the editor shows them, not by id.
+  const nameOf = (id: string): string => parts.find((p) => p.id === id)?.label ?? partLabel(id)
+  const label = chainLabel(c.name, ('part' in c ? [c.part] : c.parts).map(nameOf))
   const linked = (ids: readonly string[]): boolean => ids.every((id, i) => i === 0 || parentOf(id) === ids[i - 1])
   const count = (ids: readonly string[], min: number, max: number, what: string): void => {
-    if (ids.length < min || ids.length > max) fail(`사슬 ${c.name}: ${what}는 ${min}–${max}개입니다`)
+    if (ids.length < min || ids.length > max) fail(`사슬 ${label}: ${what}는 ${min}–${max}개입니다`)
   }
   switch (c.kind) {
     case 'limb':
-      if (parentOf(c.parts[1]) !== c.parts[0]) fail(`두 마디 다리 ${c.name}는 부모와 자식인 두 부위입니다`)
+      if (parentOf(c.parts[1]) !== c.parts[0]) fail(`두 마디 사슬은 부모와 자식인 두 부위입니다: ${c.parts.map(nameOf).join(', ')}`)
       return
     case 'segments':   // 2–8 checked when the chain is read
-      if (!linked(c.parts)) fail(`여러 마디 ${c.name}의 마디는 앞 마디의 자식으로 이어집니다`)
+      if (!linked(c.parts)) fail(`여러 마디 ${label}의 마디는 앞 마디의 자식으로 이어집니다`)
       return
     case 'wing':
       count(c.parts, 2, 3, '날개 마디')
       count(c.web, 1, 2, '날개 막')
-      if (!linked(c.parts)) fail(`날개 ${c.name}의 마디는 앞 마디의 자식으로 이어집니다`)
-      if (c.web.some((id) => !c.parts.includes(parentOf(id) ?? ''))) fail(`날개 ${c.name}의 막은 날개 마디에 붙습니다`)
+      if (!linked(c.parts)) fail(`날개 ${label}의 마디는 앞 마디의 자식으로 이어집니다`)
+      if (c.web.some((id) => !c.parts.includes(parentOf(id) ?? ''))) fail(`날개 ${label}의 막은 날개 마디에 붙습니다`)
       return
     case 'fin':
       count(c.parts, 1, 2, '지느러미 부위')
-      if (!linked(c.parts)) fail(`지느러미 ${c.name}의 부위는 앞 부위의 자식으로 이어집니다`)
+      if (!linked(c.parts)) fail(`지느러미 ${label}의 부위는 앞 부위의 자식으로 이어집니다`)
       return
     case 'wheel': case 'rigid': return
   }

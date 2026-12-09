@@ -115,6 +115,8 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await tree(parent).click()
         await still()
         const form = page.getByRole('group', { name: '부위 더하기' })
+        // U5: the English id is folded under 「영문 이름」; the screen shows the name.
+        if (!await form.getByLabel('새 부위 id', { exact: true }).isVisible()) await form.locator('.bp-ids summary').click()
         await form.getByLabel('새 부위 id', { exact: true }).fill(p.id)
         await form.getByLabel('새 부위 이름', { exact: true }).fill(p.label)
         await form.getByLabel('새 부위 모양', { exact: true }).selectOption({ label: p.shape ?? '캡슐' })
@@ -142,6 +144,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       const makeChain = async (c: { kind: string; name: string; parts: string[]; web?: string[]; spread?: string; pair?: boolean }): Promise<void> => {
         const form = page.getByRole('group', { name: '사슬', exact: true })
         await form.getByLabel('사슬 종류', { exact: true }).selectOption({ label: c.kind })
+        if (!await form.getByLabel('사슬 이름', { exact: true }).isVisible()) await form.locator('.bp-ids summary').click()
         await form.getByLabel('사슬 이름', { exact: true }).fill(c.name)
         if (c.spread) await form.getByLabel('사슬 나누기', { exact: true }).selectOption({ label: c.spread })
         await form.getByLabel('사슬 좌우 짝', { exact: true }).setChecked(c.pair === true)
@@ -154,21 +157,21 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await addPart('꼬리 3', { id: 'tail_4', label: '꼬리 4', kind: '척추', length: '0.2', thick: '0.05', way: '뒤', attach: '1', bind: '꼬리 길이' })
       await addPart('꼬리 4', { id: 'tail_5', label: '꼬리 5', kind: '척추', length: '0.18', thick: '0.04', way: '뒤', attach: '1', bind: '꼬리 길이' })
       // 잘못된 사슬: refused in words, nothing changes.
-      await makeChain({ kind: '두 마디 다리', name: 'bad', parts: ['가슴', '꼬리 1'] })
-      await expect(status).toHaveText('사슬을 만들 수 없습니다: 두 마디 다리 bad는 부모와 자식인 두 부위입니다')
+      await makeChain({ kind: '두 마디', name: 'bad', parts: ['가슴', '꼬리 1'] })
+      await expect(status).toHaveText('사슬을 만들 수 없습니다: 두 마디 사슬은 부모와 자식인 두 부위입니다: 가슴, 꼬리 1')
       await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 가슴', { exact: true }).uncheck()
       await page.getByRole('group', { name: '사슬 부위' }).getByLabel('사슬 부위 꼬리 1', { exact: true }).uncheck()
       await makeChain({ kind: '여러 마디', name: 'tail', parts: [], spread: '고르게' })
       await expect(status).toHaveText('사슬을 만들 수 없습니다: 여러 마디 사슬에 넣을 부위를 골라 주세요')
       await makeChain({ kind: '여러 마디', name: 'tail', parts: ['꼬리 1', '꼬리 2', '꼬리 3', '꼬리 4', '꼬리 5'], spread: '끝으로 갈수록 크게' })
-      await expect(status).toHaveText('고침: 사슬 만들기: 여러 마디 tail')
+      await expect(status).toHaveText('고침: 사슬 만들기: 여러 마디 꼬리')
 
       // 날개: two segments and a web on each side, one wing chain for both.
       await addPart('가슴', { id: 'wing_l_1', label: '날개 1', kind: '날개 뿌리', length: '0.45', thick: '0.06', way: '옆', attach: '0.6', pair: true })
       await addPart('날개 1', { id: 'wing_l_2', label: '날개 2', kind: '굽힘', length: '0.5', thick: '0.05', way: '옆', attach: '1', pair: true })
       await addPart('날개 1', { id: 'wing_l_web', label: '날개 막', shape: '납작 모양', kind: '고정', length: '0.8', thick: '0.4', way: '옆', attach: '0.2', pair: true })
       await makeChain({ kind: '날개', name: 'wing_l', parts: ['날개 1', '날개 2'], web: ['날개 막'], pair: true })
-      await expect(status).toHaveText('고침: 사슬 만들기: 날개 wing_l')
+      await expect(status).toHaveText('고침: 사슬 만들기: 날개 왼 날개')
 
       // 조절값: the pose shown (날개 1 젖히기, 날개 2 접기) saved as 1, both sides.
       await tree('날개 1').click()
@@ -194,26 +197,27 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await still()
       await shot(page, '01-pose-1440')
       const controls = page.getByRole('group', { name: '조절값' })
+      await controls.locator('.bp-ids summary').click()
       await controls.getByLabel('조절값 id', { exact: true }).fill('wing_fold')
       await controls.getByLabel('조절값 이름', { exact: true }).fill('날개 접기')
       await controls.getByLabel('조절값 좌우 짝', { exact: true }).check()
       await controls.getByRole('button', { name: '지금 자세를 조절값으로' }).click()
       await expect(status).toHaveText('고침: 조절값 만들기: 날개 접기 (2각도, 좌우)')
-      await expect(controls).toContainText('날개 접기 (좌우) · wing_l_1.sweep -40°, wing_l_2.bend 120°')
+      await expect(controls).toContainText('날개 접기 (좌우) · 날개 1 앞으로 젖히기 -40°, 날개 2 접기 120°')
 
       // 되돌리기, 다시 하기: one step each, in words.
       await button('되돌리기').click()
       await expect(status).toHaveText('되돌림: 조절값 만들기: 날개 접기 (2각도, 좌우)')
-      await expect(controls).not.toContainText('wing_l_1.sweep')
+      await expect(controls).not.toContainText('날개 1 앞으로 젖히기 -40°')
       await button('다시 하기').click()
       await expect(status).toHaveText('다시 함: 조절값 만들기: 날개 접기 (2각도, 좌우)')
 
       // 시험 자세: 서기, every chain bent all the way, each control at 1; 1× and 4× in the same place.
       const tests = page.getByLabel('시험 자세')
-      await expect(tests.locator('option')).toHaveText(['서기', 'fl_l 끝까지 굽히기', 'fl_r 끝까지 굽히기', 'hl_l 끝까지 굽히기', 'hl_r 끝까지 굽히기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', 'wing_r 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', 'tail 휨 1', '직접 잡은 자세'])
+      await expect(tests.locator('option')).toHaveText(['서기', '왼 앞다리 끝까지 굽히기', '오른 앞다리 끝까지 굽히기', '왼 뒷다리 끝까지 굽히기', '오른 뒷다리 끝까지 굽히기', '꼬리 끝까지 굽히기', '왼 날개 끝까지 굽히기', '오른 날개 끝까지 굽히기', '왼 날개 접기 1', '오른 날개 접기 1', '꼬리 휨 1', '직접 잡은 자세'])
       // 리뷰 2: the tail chain's 휨 is listed with the controls, made from its 나누기.
-      await expect(controls).toContainText('tail 휨 −1–1 · 사슬 tail의 나누기로 만듦')
-      for (const label of ['서기', 'tail 끝까지 굽히기', 'wing_l 끝까지 굽히기', '왼 날개 접기 1', 'tail 휨 1']) {
+      await expect(controls).toContainText('꼬리 휨 −1–1 · 사슬 꼬리의 나누기로 만듦')
+      for (const label of ['서기', '꼬리 끝까지 굽히기', '왼 날개 끝까지 굽히기', '왼 날개 접기 1', '꼬리 휨 1']) {
         await tests.selectOption({ label })
         await still()
         await shot(page, `02-test-${label.replace(/ /g, '-')}`)
@@ -240,7 +244,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await tree(label).click()
         await still()
       }
-      await tests.selectOption({ label: 'wing_l 끝까지 굽히기' })
+      await tests.selectOption({ label: '왼 날개 끝까지 굽히기' })
       await still()
       await rename(long)
       await shot(page, '04-long-name-900')
@@ -298,7 +302,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
           if (!rig || rig.kind !== 'rig-part') throw new Error('no rig layer')
           const part = rig.parts[0]
           await page.locator('.ed-rig-row').filter({ has: page.getByText(part.name, { exact: true }) }).click()
-          await expect(handle).toHaveAttribute('aria-label', `${part.name} 앵커 끌기`)
+          await expect(handle).toHaveAttribute('aria-label', `${part.name} 붙는 점 끌기`)
           const bounds = await handle.boundingBox()
           if (!bounds) throw new Error('no anchor handle')
           const zoom = Number((await page.locator('.ed-zoom span').innerText()).replace('배', ''))

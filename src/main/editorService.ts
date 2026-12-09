@@ -282,9 +282,9 @@ export class EditorSession {
     const sk = layer.skeleton
     const joints = sk
       ? [
-          ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y })),
-          ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y })),
-          ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y }))
+          ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y, from: b.parent })),
+          ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y, from: c.bones[1] })),
+          ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y, from: name }))
         ]
       : []
     const pose = layer.poses?.[frameId]
@@ -461,7 +461,7 @@ export class EditorSession {
     const kind = rigStageKind(this.stage.stageId)
     switch (action.type) {
       case 'rigPoint': {
-        const word = action.which === 'anchor' ? '앵커' : '기준점'
+        const word = action.which === 'anchor' ? '붙는 점' : '도는 점'
         const keepDrawn = action.which === 'anchor' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
         return { changes: setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn }), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
       }

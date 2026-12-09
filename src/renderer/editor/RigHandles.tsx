@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
+import { jointLabel } from '../../core/methods/pixel/rigNames'
+import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
 import { cellsCanvas } from './paint'
+import './rigMarks.css'
 
 type Point = { x: number; y: number }
 type Drag = { kind: 'anchor' | 'pivot'; before: Point; current: Point; offset: Point } | { kind: 'turn'; start: number; before: number; current: number }
@@ -105,7 +107,7 @@ export function RigHandles(props: Props): React.JSX.Element {
   const pointButton = (kind: 'anchor' | 'pivot', offset: number): React.JSX.Element => {
     const value = preview?.kind === kind ? preview.current : part[kind]
     const p = pixel(value)
-    const label = kind === 'anchor' ? '앵커' : '기준점'
+    const label = kind === 'anchor' ? '붙는 점' : '도는 점'
     return <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={`${label} · 그림의 칸으로 끌기`} style={{ left: p.x + offset, top: p.y }}
       onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
   }
@@ -117,9 +119,63 @@ export function RigHandles(props: Props): React.JSX.Element {
     {rig.stage === 'motion' && part.placed ? <>
       {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />
-      <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '기준점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
+      <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '도는 점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
         onPointerDown={downTurn} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }}>↻</button>
       <span className="ed-rig-turn-label" style={{ left: turnX, top: turnY + 11 }}>{turnWhy ?? `${preview?.kind === 'turn' ? preview.current : startAngle}° · Shift 15°`}</span>
     </> : null}
   </div>
+}
+
+/**
+ * U5: the 관절 단계 skeleton under the joint dots: a faint bone line from each point to the pivot it hangs from, and the
+ * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
+ */
+export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
+  const { zoom, flip } = props
+  const ref = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState<number | null>(null)
+  const joints = props.joints.map((j) => (props.drag && props.drag.kind === j.kind && props.drag.name === j.name ? { ...j, x: props.drag.x, y: props.drag.y } : j))
+  const px = (j: { x: number; y: number }): { x: number; y: number } => ({ x: (flip ? props.width - 1 - j.x : j.x) * zoom + zoom / 2, y: j.y * zoom + zoom / 2 })
+  const placed = useRef(joints.map(px))
+  placed.current = joints.map(px)
+
+  useEffect(() => {
+    const art = ref.current?.parentElement
+    if (!art) return
+    const move = (e: PointerEvent): void => {
+      const rect = art.getBoundingClientRect()
+      const x = e.clientX - rect.left, y = e.clientY - rect.top
+      const reach = Math.max(10, zoom * 2)
+      let best: number | null = null, bestD = reach
+      placed.current.forEach((p, i) => {
+        const d = Math.hypot(p.x - x, p.y - y)
+        if (d <= bestD) { best = i; bestD = d }
+      })
+      setNear(best)
+    }
+    const leave = (): void => setNear(null)
+    art.addEventListener('pointermove', move)
+    art.addEventListener('pointerleave', leave)
+    return () => { art.removeEventListener('pointermove', move); art.removeEventListener('pointerleave', leave) }
+  }, [zoom])
+
+  const pivots = new Map(joints.filter((j) => j.kind === 'pivot').map((j) => [j.name, px(j)]))
+  const gap = 5
+  const lines = joints.flatMap((j, i) => {
+    const a = j.from ? pivots.get(j.from) : undefined
+    if (!a) return []
+    const b = px(j)
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    if (length <= gap * 2) return []
+    const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length
+    return [<line key={i} x1={a.x + ux * gap} y1={a.y + uy * gap} x2={b.x - ux * gap} y2={b.y - uy * gap} />]
+  })
+  const shown = props.drag ? null : near !== null ? joints[near] : null
+  const at = shown ? px(shown) : null
+  return (
+    <div ref={ref} className="ed-joint-bones">
+      <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">{lines}</svg>
+      {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{jointLabel(shown.kind, shown.name)}</span> : null}
+    </div>
+  )
 }

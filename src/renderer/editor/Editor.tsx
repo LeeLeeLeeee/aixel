@@ -27,11 +27,11 @@ import {
   type Rect
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
-import { partLabel } from '../../core/methods/pixel/rigNames'
+import { jointLabel } from '../../core/methods/pixel/rigNames'
 import { DitherDialog } from './DitherDialog'
 import { FinishDialog } from './FinishDialog'
 import { RigPanel } from './RigPanel'
-import { RigHandles } from './RigHandles'
+import { JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
@@ -797,13 +797,13 @@ export function Editor({
       return rig.joints.map((j) => {
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
         const at = drag ?? j
-        return { x: at.x, y: at.y, strong: drag !== null, label: drag ? `${partLabel(j.name)} (${at.x}, ${at.y})` : null }
+        return { x: at.x, y: at.y, strong: drag !== null, label: drag ? `${jointLabel(j.kind, j.name)} (${at.x}, ${at.y})` : null }
       })
     }
     const others = rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ x: p.anchor.x, y: p.anchor.y, strong: false, label: null }))
     if (!part) return others
-    const own = [{ x: part.anchor.x, y: part.anchor.y, strong: true, label: `${part.name} 앵커 (${part.anchor.x}, ${part.anchor.y})` }]
-    if (part.pivot.x !== part.anchor.x || part.pivot.y !== part.anchor.y) own.push({ x: part.pivot.x, y: part.pivot.y, strong: true, label: `기준점 (${part.pivot.x}, ${part.pivot.y})` })
+    const own = [{ x: part.anchor.x, y: part.anchor.y, strong: true, label: `${part.name} 붙는 점 (${part.anchor.x}, ${part.anchor.y})` }]
+    if (part.pivot.x !== part.anchor.x || part.pivot.y !== part.anchor.y) own.push({ x: part.pivot.x, y: part.pivot.y, strong: true, label: `도는 점 (${part.pivot.x}, ${part.pivot.y})` })
     return [...others, ...own]
   })()
   const shownSel = areaDrag ? { ...areaDrag.from, x: areaDrag.from.x + areaDrag.dx, y: areaDrag.from.y + areaDrag.dy } : selection
@@ -984,6 +984,7 @@ export function Editor({
                 paintSource={useUnderlay ? underlaySource : null}
                 onion={onion ? onionCells : null}
                 overlay={<>
+                  {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !areaDrag && !selecting ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
