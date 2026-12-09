@@ -119,14 +119,24 @@ export function Canvas(props: Props): React.JSX.Element {
         ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
       }
     }
-    if (props.underlayDiff?.length) {
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.72)'
-      for (const i of props.underlayDiff) ctx.fillRect(i % view.width * zoom, Math.floor(i / view.width) * zoom, zoom, zoom)
+    if (props.grid && zoom >= 4) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
+      for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
+      for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
     }
-    if (!props.grid || zoom < 4) return
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
-    for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
-    for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
+    for (const i of props.underlayDiff ?? []) {
+      const x = i % view.width * zoom
+      const y = Math.floor(i / view.width) * zoom
+      if (zoom < 5) {
+        ctx.fillStyle = '#73f1ff'
+        ctx.fillRect(x, y, zoom, zoom)
+        continue
+      }
+      ctx.strokeStyle = '#171717'
+      ctx.strokeRect(x + 0.5, y + 0.5, zoom - 1, zoom - 1)
+      ctx.strokeStyle = '#73f1ff'
+      ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
+    }
   }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff, props.preview, props.playCells])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the

@@ -39,7 +39,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
   const shots = process.env.AIXEL_E2E_SHOTS
   if (shots) await mkdir(shots, { recursive: true })
   const shot = async (page: Page, name: string): Promise<void> => {
-    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' })
   }
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
@@ -167,6 +167,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
       const outline = page.getByRole('dialog', { name: '외곽선 그리기' })
       await expect(outline).toBeVisible()
+      await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0)
       await expect.soft(page.locator('.ed-side .ed-palette, .ed-side h2', { hasText: '팔레트' })).toHaveCount(0)
       await expect.soft(page.locator('.ed-commit')).toHaveClass(/ed-commit-quiet/)
       const count = outline.locator('.ed-fx-count')
@@ -196,18 +197,21 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       }
       await outline.getByRole('button', { name: '취소' }).click()
       await expect(outline).toBeHidden()
+      await expect(tools.getByRole('button', { name: '사각형 선택' })).toHaveAttribute('aria-pressed', 'true')
       await expect.soft(page.locator('.ed-commit')).not.toHaveClass(/ed-commit-quiet/)
 
       // U4-3: 두 색 섞기 with two-colour rows and the same preview.
       await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^섞기/ }).click()
       const dither = page.getByRole('dialog', { name: '두 색 섞기' })
       await expect(dither).toBeVisible()
+      await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0)
       await expect.soft(dither.getByRole('radiogroup', { name: '색 조합' }).locator('.ed-fx-pair').first()).toContainText('곳')
       await dither.getByRole('group', { name: '무늬' }).getByRole('button', { name: '점점 옅게' }).click()
       await expect.soft(dither.locator('.ed-fx-count')).not.toHaveText('바뀔 칸 0개')
       await shot(page, 'U4-3-after')
       await page.keyboard.press('Escape')
       await expect(dither).toBeHidden()
+      await expect(tools.getByRole('button', { name: '사각형 선택' })).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('Escape')
 
       // U4-4: 색 바꾸기 shows the cells and their count before the click, in a fixed place above the picture.
