@@ -61,6 +61,18 @@ describe('finishEdits', () => {
     expect(finishEdits(grid, palette, { ...none, antialias: { minRun: 20 } })).toEqual([])
   })
 
+  it('skips an intermediate palette color farther from the midpoint than an endpoint', () => {
+    const ink = '#974123', fill = '#ffb46a'
+    const colors: Record<string, string> = { '#': ink, f: fill }
+    const rows = ['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........']
+    const empty = blankGrid(rows[0].length, rows.length)
+    const grid = withEdits(empty, editsFor(empty, rows.flatMap((row, y) => [...row].flatMap((char, x) => colors[char] ? [{ x, y, color: colors[char] }] : []))))
+    const settings: FinishSettings = { ...none, antialias: { minRun: 2 } }
+    // The fill may no longer be in the current palette; gray is nearer than ink, but farther than fill.
+    expect(finishEdits(grid, [ink, '#919191'], settings)).toEqual([])
+    expect(byCell(finishEdits(grid, [ink, '#cb7b47'], settings))['3,2']).toBe('#cb7b47')
+  })
+
   it('handles mirrored and vertical stairs and respects the target scope', () => {
     const rows = ['..........', '.###......', '.#ff##....', '.#ffff##..', '.########.', '..........']
     const aa: FinishSettings = { ...none, antialias: { minRun: 2 } }
@@ -156,6 +168,33 @@ describe('finishEdits', () => {
       const edits = finishEdits(original, Object.values(colors), settings)
       expect(edits.length).toBeGreaterThan(0)
       expect(finishEdits(withEdits(original, edits), Object.values(colors), settings)).toEqual([])
+    }
+  })
+
+  it('does not add spikes outside the outlined silhouette when smoothing a two-color circle', () => {
+    const colors = ['#000000', '#694c34', '#a46d42', '#999999', '#f0712a', '#ffb46a']
+    const empty = blankGrid(26, 26)
+    const fill = Array.from({ length: 26 * 26 }, (_, at) => {
+      const x = at % 26, y = Math.floor(at / 26)
+      return (x - 12.5) ** 2 + (y - 12) ** 2 <= 91.25
+        ? [{ x, y, color: y < 12 ? '#ffb46a' : '#f0712a' }] : []
+    }).flat()
+    const original = withEdits(empty, editsFor(empty, fill))
+    for (const neighbors of [4, 8] as const) for (const color of ['auto', '#000000'] as const) {
+      const outline = { neighbors, color }
+      const outlined = withEdits(original, finishEdits(original, colors, { ...none, outline }))
+      if (neighbors === 4 && color === 'auto') {
+        expect(outlined.cells.filter((pixel, at) => pixel !== null && original.cells[at] === null)).toHaveLength(58)
+      }
+      for (const shade of [false, { light: 'top-left' }] as const) for (const minRun of [2, 3]) {
+        const settings: FinishSettings = { outline, shade, antialias: { minRun } }
+        const finished = withEdits(original, finishEdits(original, colors, settings))
+        expect(finished.cells.map((pixel) => pixel !== null), JSON.stringify(settings)).toEqual(outlined.cells.map((pixel) => pixel !== null))
+        expect(finishEdits(finished, colors, settings), JSON.stringify(settings)).toEqual([])
+        if (!shade && minRun === 2) {
+          expect(finished.cells.some((pixel, at) => original.cells[at] !== null && pixel !== original.cells[at]), JSON.stringify(settings)).toBe(true)
+        }
+      }
     }
   })
 })

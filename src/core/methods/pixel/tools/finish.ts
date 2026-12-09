@@ -16,6 +16,48 @@ interface FinishScope {
 }
 
 const CARDINAL: readonly [number, number][] = [[0, -1], [-1, 0], [1, 0], [0, 1]]
+const DIAGONAL: readonly [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+
+function intermediateColor(fill: string, ink: string, palette: readonly string[]): string | null {
+  const mid = `#${[1, 3, 5].map((at) => Math.round((parseInt(fill.slice(at, at + 2), 16) + parseInt(ink.slice(at, at + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')}`
+  const color = nearestColor(mid, palette)
+  if (!color || color === fill || color === ink || nearestColor(mid, [color, fill, ink]) !== color) return null
+  return color
+}
+
+/** AA cells can hide the fill used to recognize an existing outline. */
+function aaRim(grid: Grid, palette: readonly string[], otherParts?: readonly boolean[]): Set<number> {
+  const found = new Set<number>()
+  const colorAt = (x: number, y: number) => inBounds(grid, x, y) && !otherParts?.[y * grid.width + x] ? grid.cells[y * grid.width + x] : null
+  const darker = new Map<string, string | null>()
+  const isEdge = (x: number, y: number) => CARDINAL.some(([dx, dy]) => colorAt(x + dx, y + dy) === null)
+  for (let at = 0; at < grid.cells.length; at++) {
+    const ink = grid.cells[at]
+    if (ink === null || otherParts?.[at]) continue
+    const x = at % grid.width, y = Math.floor(at / grid.width)
+    if (!isEdge(x, y)) continue
+    for (const [dx, dy] of CARDINAL) {
+      const middle = colorAt(x + dx, y + dy)
+      if (!middle || middle === ink) continue
+      let distance = 2
+      while (colorAt(x + distance * dx, y + distance * dy) === middle) distance++
+      const fill = colorAt(x + distance * dx, y + distance * dy)
+      if (!fill) continue
+      if (!darker.has(fill)) darker.set(fill, outlineDarker(fill, palette))
+      if (darker.get(fill) !== ink) continue
+      if (intermediateColor(fill, ink, palette) === middle) found.add(at)
+    }
+  }
+  // Adjacent parts of the same rim can have more than one smoothed cell behind them at a corner.
+  for (const at of found) {
+    const x = at % grid.width, y = Math.floor(at / grid.width)
+    for (const [dx, dy] of CARDINAL) {
+      const nx = x + dx, ny = y + dy
+      if (colorAt(nx, ny) === grid.cells[at] && isEdge(nx, ny)) found.add(ny * grid.width + nx)
+    }
+  }
+  return found
+}
 
 /** Three finishing effects, returned as one original-to-final change for each cell. */
 export function finishEdits(grid: Grid, palette: readonly string[], settings: FinishSettings, scope: FinishScope = {}): CellEdit[] {
@@ -49,8 +91,13 @@ function finishPass(grid: Grid, palette: readonly string[], settings: FinishSett
   const { width, height } = grid
   const { rect, otherParts } = scope
   const selected = (x: number, y: number) => inBounds(grid, x, y) && (!rect || inRect(rect, x, y)) && !otherParts?.[y * width + x]
+  const aaOutline = settings.outline && settings.antialias ? aaRim(grid, palette, otherParts) : new Set<number>()
+  const outlineOffsets = settings.outline && settings.outline.neighbors === 8 ? [...CARDINAL, ...DIAGONAL] : CARDINAL
   const outline = settings.outline ? outlineEdits(grid, {
     ...scope, palette, neighbors: settings.outline.neighbors, color: settings.outline.color === 'auto' ? null : settings.outline.color
+  }).filter(({ x, y, before }) => {
+    if (before !== null) return true
+    return !outlineOffsets.some(([dx, dy]) => inBounds(grid, x + dx, y + dy) && aaOutline.has((y + dy) * width + x + dx))
   }) : []
   if (!settings.shade && !settings.antialias) return outline
   let current = withEdits(grid, outline)
@@ -144,9 +191,8 @@ function finishPass(grid: Grid, palette: readonly string[], settings: FinishSett
           if (fill === null || ink === null) continue
           // Only blend a continuous fill; a previous AA pass already differs from its inward neighbor.
           if (partColor(tx - nx, ty - ny) !== fill || isRim(tx - nx, ty - ny)) continue
-          const mid = [1, 3, 5].map((at) => Math.round((parseInt(fill.slice(at, at + 2), 16) + parseInt(ink.slice(at, at + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')
-          const after = nearestColor(`#${mid}`, palette)
-          if (!after || after === fill || after === ink) continue
+          const after = intermediateColor(fill, ink, palette)
+          if (!after) continue
           wanted.set(ty * width + tx, { x: tx, y: ty, before: fill, after })
           break
         }
