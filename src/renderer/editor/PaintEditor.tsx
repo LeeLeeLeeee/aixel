@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
-import type { StageView } from '../../shared/stages'
 import { StepChips } from '../common/StepChips'
-import { useAssetRuns } from '../common/TopBar'
-import { draftConfirmWhy } from '../common/useDraftEditor'
+import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
 import { Single, Slider } from '../stage/Picture'
-import { useFocusCount } from '../useFocus'
 import { clamp, DragHandle } from '../scene/DragHandle'
 import { EditorHeader, ToggleButton } from './Editor'
 import type { MethodEditorProps } from './methodEditors'
@@ -45,10 +42,6 @@ type Gesture =
 
 type Loaded = { view: PaintEditorView; images: TileImages }
 type DraftEditorProps = Omit<MethodEditorProps, 'target'> & { target: PaintEditorTarget }
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 async function load(target: PaintEditorTarget, view: PaintEditorView, prior: TileImages): Promise<Loaded> {
   const doc = view.document
@@ -104,10 +97,6 @@ export function PaintEditor(props: MethodEditorProps): React.JSX.Element {
 function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.Element {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const loadedRef = useRef<Loaded | null>(null)
-  const reading = useRef(0)
-  const busyRef = useRef(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const [activeId, setActiveId] = useState('')
   const [tool, setTool] = useState<Tool>('brush')
   const [color, setColor] = useState('#ff9159')
@@ -127,7 +116,6 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [showMask, setShowMask] = useState(true)
   const [showResult, setShowResult] = useState<string | null>(null)
   const [overlap, setOverlap] = useState(false)
-  const [stage, setStage] = useState<StageView | null>(null)
   const [revision, redraw] = useState(0)
   const drawing = useRef<Gesture | null>(null)
   const transformStart = useRef(INITIAL)
@@ -136,22 +124,10 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const view = loaded?.view
   const doc = view?.document
   const layer = doc?.layers.find(({ id }) => id === activeId) ?? doc?.layers.at(-1)
-  const focus = useFocusCount()
-  const runs = useAssetRuns(target.root, target.assetId).filter((run) => run.target.stageId === target.stageId)
-  const run = runs.find((item) => item.state === 'queued' || item.state === 'running' || item.decision === 'waiting') ?? runs[0]
-  const waitingId = run?.state === 'done' && run.decision === 'waiting' ? run.runId : null
-  const resultRead = useRedrawResult(waitingId, view?.hash ?? null)
-  const result = resultRead?.result ?? null
-  const comparingRun = showResult !== null && showResult === waitingId
-
-  const publish = useCallback(async (snapshot?: PaintEditorView): Promise<void> => {
-    const read = ++reading.current
-    const answer = snapshot ? { ok: true as const, value: snapshot } : await window.aixelPaintEditor.open(target)
-    if (read !== reading.current) return
-    if (!answer.ok) throw new Error(answer.error)
+  const show = useCallback(async (snapshot: PaintEditorView, isCurrent: () => boolean): Promise<void> => {
     const prior = loadedRef.current?.images ?? new Map<string, ImageBitmap>()
-    const next = await load(target, answer.value, prior)
-    if (read !== reading.current) {
+    const next = await load(target, snapshot, prior)
+    if (!isCurrent()) {
       for (const [key, image] of next.images) if (!prior.has(key)) image.close()
       return
     }
@@ -159,35 +135,14 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     loadedRef.current = next
     setLoaded(next)
   }, [target])
-
-  const refresh = useCallback(() => {
-    if (busyRef.current || drawing.current) return
-    void publish().catch((e: unknown) => setError(message(e)))
-  }, [publish])
-
-  useEffect(() => {
-    refresh()
-    return () => { reading.current++ }
-  }, [focus, refresh])
-
-  useEffect(() => {
-    return window.aixelStages.onStageChanged((changed) => {
-      if (changed.assetId !== target.assetId || changed.def.id !== target.stageId) return
-      setStage(changed)
-      refresh()
-    })
-  }, [target, refresh])
-
-  // The stage view says whether this draft can be confirmed (the same confirmWhy as the stage screen).
-  const seenHash = loaded?.view.hash ?? null
-  useEffect(() => {
-    if (!seenHash) return
-    let live = true
-    void window.aixelStages.openStage(target).then((result) => {
-      if (live && result.stage) setStage(result.stage)
-    })
-    return () => { live = false }
-  }, [target, seenHash])
+  const inGesture = useCallback(() => drawing.current !== null, [])
+  const { busy, busyRef, error, setError, perform, publish, run, runWords, versionWords, confirmWhy, confirm } = useDraftEditor({
+    target, stageId: target.stageId, view, open: window.aixelPaintEditor.open, show, inGesture
+  })
+  const waitingId = run?.state === 'done' && run.decision === 'waiting' ? run.runId : null
+  const resultRead = useRedrawResult(waitingId, view?.hash ?? null)
+  const result = resultRead?.result ?? null
+  const comparingRun = showResult !== null && showResult === waitingId
 
   useEffect(() => () => {
     for (const image of loadedRef.current?.images.values() ?? []) image.close()
@@ -209,9 +164,9 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       if (!active) return
       if (result.ok) setComparison(result.value)
       else setError(result.error)
-    }).catch((e: unknown) => { if (active) setError(message(e)) })
+    }).catch((e: unknown) => { if (active) setError(errorMessage(e)) })
     return () => { active = false }
-  }, [target, compare, view])
+  }, [target, compare, view, setError])
 
   const selected = useMemo(() => doc && loaded && doc.selection !== null ? rasterize(doc.canvas, doc.selection, loaded.images) : null, [doc, loaded])
   const maskBounds = useMemo(() => {
@@ -271,22 +226,6 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       ctx.fillRect(mark.x, mark.y, mark.width, mark.height)
     }
   }, [loaded, doc, layer, preview, selected, selectionPreview, showMask, revision, compare, comparingRun])
-
-  async function perform(operation: () => Promise<void>) {
-    if (busyRef.current || drawing.current) return
-    busyRef.current = true
-    setBusy(true)
-    setError('')
-    try {
-      await operation()
-    } catch (e) {
-      setError(message(e))
-      try { await publish() } catch { /* Keep the action's error visible. */ }
-    } finally {
-      busyRef.current = false
-      setBusy(false)
-    }
-  }
 
   async function edit(reason: string, snapshot: PaintEditorView, changes: PaintChange[]) {
     if (!changes.length) return
@@ -516,19 +455,6 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const clearWhy = busy ? '작업본 저장 중입니다.' : doc?.selection === null ? '선택한 영역이 없습니다.' : ''
   const maskClearWhy = busy ? '작업본 저장 중입니다.' : !doc?.redrawMask ? '지울 마스크가 없습니다.' : ''
   const before = comparison?.before[baseline] ?? comparison?.before[0]
-  const runWords = !run ? '' : run.state === 'queued' ? 'AI 대기 중' : run.state === 'running' ? 'AI 실행 중' :
-    waitingId ? 'AI 결과 대기 중' : run.state === 'failed' ? 'AI 실행 실패' : ''
-  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
-  const confirmWhy = draftConfirmWhy(busy, seenHash, stage)
-  const confirm = async (): Promise<void> => {
-    if (confirmWhy || !view) return
-    await perform(async () => {
-      const result = await window.aixelStages.confirmStage(target, view.hash)
-      if (result.stage) setStage(result.stage)
-      if (!result.ok) throw new Error(result.error)
-      await publish()
-    })
-  }
   const paintFields = tool === 'brush' || tool === 'eraser' || tool === 'mask' || tool === 'unmask'
 
   function zoomBy(delta: number) {
