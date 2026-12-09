@@ -106,7 +106,9 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
       const key = `${status}:${frameId ?? ''}:${check.rule}`
       const same = ruled.get(key)
       if (same) return void (same.count += 1)
-      const label = check.text.replace(/^(?:\d+번: |컷 \d+ · )/, '')
+      // The group's title is the rule's words; counts and cell lists stay in each row's own text.
+      const words = check.text.replace(/^(?:\d+번: |컷 \d+ · )/, '')
+      const label = words.replace(/\s*(?:—.*|\d+개.*|\(.*)$/s, '') || words
       const first = { row: { ...row, id: `${stage.stageId}:rule:${key}`, group: { key: `rule:${status}:${check.rule}`, label } }, count: 1 }
       ruled.set(key, first)
       return rows.push(first.row)
