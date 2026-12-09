@@ -605,13 +605,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     } catch (error) {
       return refuse(errorText(error))
     }
+    if (prepared.workerOverride) request = { ...request, worker: prepared.workerOverride }
     const sourceRun = prepared.draft?.origin?.runId
     const producer = sourceRun ? runs.get(sourceRun)?.record.view : undefined
     if ((target.stageId === DIRECTIONS_STAGE || target.stageId === '06-parts') && request.task.kind === 'check' && request.worker.type === 'cli' &&
         producer?.worker.type === 'cli' && producer.worker.choice.tool === request.worker.choice.tool) {
       return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
     }
-    if (prepared.workerOverride) request = { ...request, worker: prepared.workerOverride }
     const runId = newRunId()
     const folder = runFolder(root, target.assetId, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up

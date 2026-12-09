@@ -1,5 +1,7 @@
 import type { SceneCheck, SceneCutKey, SceneDocument, SceneProjection, SceneRenderSettings } from '../../../shared/scene'
 import { SCENE_STAGES } from '../../../shared/scene'
+import { checkIsOff } from '../../../shared/checkSettings'
+import { readCheckSettings } from '../../checkSettings'
 import { hashJson } from '../../hash'
 import type { MethodContext } from '../../method'
 import { decodePng } from '../../png'
@@ -106,6 +108,8 @@ function checkProjection(settings: SceneRenderSettings, cut: SceneCutKey, projec
 
 export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext, { pngs = false } = {}): Promise<SceneCheck[]> {
   const checks: SceneCheck[] = []
+  const stageId = ctx.stage?.id
+  const off = ctx.checksOff ?? (ctx.stage ? await readCheckSettings(ctx.stage.asset) : [])
   try {
     const info = await inspectSceneModel(doc, ctx.blobs)
     for (const material of doc.materials) {
@@ -113,7 +117,12 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext,
       if (material.modelHash !== doc.model.blob.hash || !source) {
         checks.push(problem(`material-${material.materialIndex}`, `재질 번호 ${material.materialIndex}가 현재 모델에 없습니다.`))
       } else if (source.unlit) {
-        checks.push({ id: `material-unlit-${material.materialIndex}`, level: 'warn', text: `「${source.name}」는 무조명 재질입니다. 조명, 거칠기, 금속성을 바꿔도 그림에는 적용되지 않습니다.`, marks: [] })
+        const id = `material-unlit-${material.materialIndex}`
+        if (checkIsOff(stageId ?? SCENE_STAGES.materials, { id, level: 'notice' }, off)) {
+          ctx.onCheckSkipped?.('material-unlit')
+          continue
+        }
+        checks.push({ id, level: 'warn', text: `「${source.name}」는 무조명 재질입니다. 조명, 거칠기, 금속성을 바꿔도 그림에는 적용되지 않습니다.`, marks: [] })
       }
     }
     for (const take of doc.takes) {
@@ -128,7 +137,6 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext,
   } catch (error) {
     checks.push(problem('model', explanation(error)))
   }
-  const stageId = ctx.stage?.id
   const requiredKind = stageId === SCENE_STAGES.render ? 'still' : stageId === SCENE_STAGES.motion ? 'motion' : null
   if (stageId && !requiredKind) {
     if (doc.render) checks.push(problem('render-stage', '렌더 결과는 04 렌더나 05 동작에 저장해 주세요.'))

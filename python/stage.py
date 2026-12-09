@@ -56,6 +56,9 @@ class Skips:
     def keep(self, rows):
         return [row for row in rows if self.wants(row["id"], row["label"], row["level"])]
 
+    def report(self, checks):
+        return {"checks": checks, "skipped": self.skipped} if self.skipped else checks
+
 
 def suggested_palette(image, limit):
     pixels = image[image[..., 3] >= pixel.ALPHA, :3]
@@ -213,58 +216,61 @@ def pixelize(image, spec, run_dir):
     )
 
 
-def inspect(image, spec, colors, recovered=None, grid=None, skips=None):
+def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefix=""):
     skips = skips or Skips()
+
+    def wants(check_id, label, level="notice"):
+        return skips.wants(prefix + check_id, label, level)
     width, height = spec["width"], spec["height"]
     widened = spec.get("widenedFrom")
     alpha = image[..., 3]
     opaque = alpha > 0
-    edge = np.zeros_like(opaque)
-    edge[[0, -1], :] = opaque[[0, -1], :]
-    edge[:, [0, -1]] = opaque[:, [0, -1]]
     fit = spec.get("fit", "stand")
-    if fit == "floor":
-        edge[-1, 1:-1] = False
-    semi = opaque & (alpha != 255)
-    off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
-    drawn = pixel.figure_height(image)
     want = spec["characterHeight"]
     count = int(opaque.sum())
     checks = [
         check("body", "기준 그림", count > 0, "그림에 불투명한 칸이 있습니다." if count else "그림이 비었습니다.", f"{count}칸", level="block"),
         check("canvas", "캔버스", image.shape[:2] == (height, width), f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
-        check("padding", "투명 여백", not edge.any(), "가장자리 한 칸을 투명하게 비워 주세요." if edge.any() else "그림 둘레에 투명한 여백이 있습니다.", f"{edge.sum()}칸", level="block", mask=edge),
-        check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi),
-        check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
-        check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"),
     ]
-    if fit in ("object", "floor"):
-        checks.pop()  # Only a standing character is measured against a height.
-    checks = skips.keep(checks)
-    if fit == "floor" and skips.wants("floor", "바닥 닿음", "block"):
+    if wants("padding", "투명 여백", "block"):
+        edge = np.zeros_like(opaque)
+        edge[[0, -1], :] = opaque[[0, -1], :]
+        edge[:, [0, -1]] = opaque[:, [0, -1]]
+        if fit == "floor":
+            edge[-1, 1:-1] = False
+        checks.append(check("padding", "투명 여백", not edge.any(), "가장자리 한 칸을 투명하게 비워 주세요." if edge.any() else "그림 둘레에 투명한 여백이 있습니다.", f"{edge.sum()}칸", level="block", mask=edge))
+    if wants("alpha", "투명도", "block"):
+        semi = opaque & (alpha != 255)
+        checks.append(check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi))
+    off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
+    checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
+    if fit not in ("object", "floor") and wants("height", "캐릭터 키"):
+        drawn = pixel.figure_height(image)
+        checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
+    if fit == "floor" and wants("floor", "바닥 닿음", "block"):
         checks.append(check("floor", "바닥 닿음", opaque[-1].any(),
                             "그림의 가장 낮은 칸이 캔버스 바닥에 닿아야 합니다.",
                             "닿음" if opaque[-1].any() else "떨어짐", level="block"))
-    if widened and skips.wants("canvasWidened", "캔버스 넓힘"):
+    if widened and wants("canvasWidened", "캔버스 넓힘"):
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
                             f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
                             f"{widened['width']}×{widened['height']} → {width}×{height}"))
     dither = quality.pattern_mask(image.shape[:2], spec.get("dither"))
-    if skips.wants("clusters", "색 덩어리"):
+    if wants("clusters", "색 덩어리"):
         clusters = quality.clusters(image, dither)
         checks.append(check("clusters", "색 덩어리", not clusters["warning"],
                             f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
-    if recovered is not None and skips.wants("density", "원본 격자"):
+    if recovered is not None and wants("density", "원본 격자"):
         density = quality.density(want, recovered)
         checks.append(check("density", "원본 격자", not density["warning"],
                             f"변환 전 그림의 키는 {recovered}칸입니다.", f"{density['ratio']:.0%}"))
     if spec["stageId"] == "03-clean" and colors and count:
         line = pixel.darkest(colors) if spec.get("outline", "darkest") == "darkest" else None
-        if line is not None and skips.wants("outlineClumps", "외곽선 뭉침"):
+        if line is not None and wants("outlineClumps", "외곽선 뭉침"):
             clumps = quality.clump_cells(image, line)
             checks.append(check("outlineClumps", "외곽선 뭉침", clumps.sum() <= quality.CLUMPS_MAX,
                                 "외곽선 색으로 채운 2×2 칸을 표시합니다.", f"{clumps.sum()}곳", mask=clumps))
-        if skips.wants("strayPixels", "둘레와 색이 다른 칸"):
+        if wants("strayPixels", "둘레와 색이 다른 칸"):
             strays = quality.stray_cells(image, line, dither)
             checks.append(check("strayPixels", "둘레와 색이 다른 칸", strays.sum() <= quality.STRAYS_MAX,
                                 "주변 여덟 칸과 색이 다른 칸을 표시합니다.", f"{strays.sum()}칸", mask=strays))
@@ -319,7 +325,7 @@ def tile_pixelize(image, spec, run_dir):
     return result["placed"], colors, plain(result["grid"]), notes
 
 
-def tile_inspect(image, spec, colors):
+def tile_inspect(image, spec, colors, skips):
     """02–04 checks of the tile kinds: canvas, palette and the kind's alpha rule. No outline or height checks."""
     import kinds_wall
     from tileset_geometry import alpha_check
@@ -338,6 +344,9 @@ def tile_inspect(image, spec, colors):
         check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.",
               f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
     ]
+    label = {"material": "빈 칸", "tileset": "투명 칸", "wall": "조각 윤곽"}[kind]
+    if not skips.wants("alpha", label, "block"):
+        return checks
     if kind == "material":
         holes = alpha != 255
         checks.append(check("alpha", "빈 칸", not holes.any(), "재질은 빈 칸 없이 불투명하게 채웁니다.",
@@ -457,7 +466,7 @@ def main(run_dir):
     dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
     skips = Skips(spec)
     if spec.get("check") and tile:
-        checks = skips.keep(tile_inspect(source, spec, colors))
+        checks = tile_inspect(source, spec, colors, skips)
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": [], "skipped": skips.skipped},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
@@ -499,7 +508,7 @@ def main(run_dir):
         if protected is not None:
             image[protected] = source[protected]
     if tile:
-        checks, proposals = skips.keep([*tile_inspect(image, spec, colors), *notes]), []
+        checks, proposals = [*tile_inspect(image, spec, colors, skips), *skips.keep(notes)], []
     else:
         checks = inspect(image, spec, colors, recovered, grid, skips)
         proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither, skips) if spec["stageId"] == "03-clean" and image[..., 3].any() else []

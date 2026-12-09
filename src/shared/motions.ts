@@ -257,6 +257,8 @@ export interface RigMotionIssue {
   rule?: string
   /** A model motion's 디딤·무게 rule: shown, but the pictures-only review judges it and it does not stop confirming. */
   notice?: boolean
+  /** The check was skipped and has since been turned back on. */
+  recheck?: true
 }
 
 const LEGACY_PICTURE_RULES = new Set(['outline', 'placement', 'height', 'shape', 'joints', 'rigid', 'turned', 'keep', 'clean', 'palette', 'jitter', 'mass', 'same'])

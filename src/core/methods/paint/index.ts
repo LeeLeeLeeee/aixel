@@ -1,5 +1,7 @@
 import { paintSettingsProblem, type PaintDocument, type PaintStageId } from '../../../shared/paint'
+import { checkIsOff, checkKeyOf } from '../../../shared/checkSettings'
 import type { StageDef } from '../../../shared/stages'
+import { checkTrial, readCheckSettings } from '../../checkSettings'
 import type { DrawingMethod } from '../../method'
 import { encodePng } from '../../png'
 import { applyPaintChange } from './changes'
@@ -43,10 +45,16 @@ export const paintMethod: DrawingMethod<PaintDocument> = {
         : { kind: 'paint-fit', ...await paintFitDefaults(doc, ctx) }
     }
   },
-  async stageChecks(doc, { blobs, stage }) {
+  async stageChecks(doc, { blobs, stage, checksOff, onCheckSkipped }) {
     const stageId = PAINT_STAGES.find((id) => id === stage?.id)
     const settings = stage && stageId === FIT ? await readPaintSettings(stage.asset) : undefined
-    return checkPaintDocument(doc, blobs, { stageId, settings })
+    const skipEdge = !!stage && checkIsOff(stage.id, { id: 'paint-edge', level: 'notice' },
+      checksOff ?? await readCheckSettings(stage.asset), checkTrial())
+    const edgeKey = stageId && checkKeyOf(stageId, 'paint-edge')
+    const onEdgeSkipped = edgeKey && onCheckSkipped
+      ? () => onCheckSkipped(edgeKey)
+      : undefined
+    return checkPaintDocument(doc, blobs, { stageId, settings, skipEdge, onEdgeSkipped })
   },
   async commitBlockers(doc, ctx) {
     return (await paintMethod.stageChecks!(doc, ctx)).filter(({ level }) => level === 'block').map(({ text }) => text)

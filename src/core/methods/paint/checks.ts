@@ -39,6 +39,8 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   stageId?: PaintStageId
   settings?: PaintSettings
   clipped?: PaintRect[]
+  skipEdge?: boolean
+  onEdgeSkipped?: () => void
 }): Promise<PaintCheck[]> {
   const checks: PaintCheck[] = []
   const block = (id: string, text: string, marks: CheckMark[] = []) => checks.push({ id, level: 'block', text, marks })
@@ -56,13 +58,17 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   }
   if (checks.length) return checks
 
-  const { stageId, settings, clipped = doc.clipped } = options ?? {}
+  const { stageId, settings, clipped = doc.clipped, skipEdge, onEdgeSkipped } = options ?? {}
   if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 04 크기 맞춤에서 정해 주세요.')
-  if (stageId !== '03-remove-background' && stageId !== '04-fit') return checks
+  if (stageId !== '04-fit' && stageId !== '03-remove-background') return checks
+  if (skipEdge) onEdgeSkipped?.()
+  if (stageId === '03-remove-background' && skipEdge) return checks
 
   const image = await compositePaint(doc, blobs)
-  const edges = edgeMarks(image)
-  if (edges.length) checks.push({ id: 'paint-edge', level: 'warn', text: '그림이 캔버스 가장자리에 닿습니다. 배경과 잘린 곳을 확인해 주세요.', marks: edges })
+  if (!skipEdge) {
+    const edges = edgeMarks(image)
+    if (edges.length) checks.push({ id: 'paint-edge', level: 'warn', text: '그림이 캔버스 가장자리에 닿습니다. 배경과 잘린 곳을 확인해 주세요.', marks: edges })
+  }
   if (stageId !== '04-fit') return checks
   if (!image.data.some((alpha, i) => i % 4 === 3 && alpha > 0)) block('paint-empty', '보이는 그림이 모두 투명합니다.')
   if (clipped?.length) block('paint-clipped', '배치한 그림이 캔버스 밖에서 잘립니다.', clipped)

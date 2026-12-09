@@ -13,6 +13,7 @@ import rig2d
 import rig_outline_rules as outline_rules
 import rig_plan_checks as plan_checks
 from rig_io import part_name, read_json, run_tool, write_json
+from stage import Skips
 
 
 def rig_directory(path):
@@ -69,7 +70,9 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         raise ValueError("원본 PNG와 리그의 캔버스가 다릅니다.")
     loop = bool(data.get("loop", request.get("loop", False)))
     keep = [c.lower() for c in request.get("keep", [])]
-    failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"))
+    skips = Skips(request)
+    notices = request.get("notices", ())
+    failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"), skips=skips, notices=notices)
     contact = {"travel": plan.travel, "loop": loop}
     fixed = set(request.get("fixedFrames", []))
     fixed_contact = request.get("fixedContact", contact)
@@ -80,7 +83,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
     elif len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
         grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
                                     {**data, "ground": None, "travel": fixed_contact["travel"]})
-        ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"))
+        ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"), skips=skips, notices=notices)
         failures += [issue for issue in ground_failures
                      if issue["rule"] in ("contact", "weight", "arc") and fixed.issuperset(issue["transition"])
                      and issue not in failures]
@@ -101,7 +104,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
             actual = outline_rules.Rig(built)
             masks = [actual.dither(actual.compose(parts), image) for parts, image in zip(actual.frames(), drawn)]
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
-            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None, dither=masks,
+            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None, dither=masks, skips=skips,
         )
         for issue in failures_drawn:
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
@@ -109,7 +112,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         warnings += warnings_drawn
         diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
-    if built:
+    if built and skips.wants("drawn.outline", "외곽선", "block"):
         outline = read_json(built / "outline-check.json")
         diagnostics["outline"] = outline
         kept = None
@@ -128,6 +131,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         "fails": [issue["text"] for issue in failures], "failures": failures,
         "warnings": [issue["text"] for issue in warnings], "warningDetails": warnings,
         "contact": contact, "sheet": "sheet.png", "check": "check.json", **diagnostics,
+        **({"skipped": skips.skipped} if skips.skipped else {}),
         # Per frame of the plan: top and lowest painted row, the parts on the floor row, each part's lowest row (the
         # stage moves a model motion's body onto the floor, lifts a swinging foot off it and sets a standing one on it).
         "rows": [{"top": None if f["top"] is None else int(f["top"]), "bottom": None if f["bottom"] is None else int(f["bottom"]),
@@ -517,9 +521,10 @@ def rigbuild(request, root, out, *, known=None):
     loop = bool(data.get("loop", request.get("loop", False)))
     write_json(out / "motion.json", {"tag": tag, "loop": loop, "rest": rest, "sourceRest": source_rest, "frames": frames})
     result = render_motion(out)
-    report = outline_rules.check(out, request.get("outline", "darkest"))
-    write_json(out / "outline-check.json", report)
-    return {**result, "kept": kept, "new": made, "outlineCheck": "outline-check.json"}
+    if Skips(request).wants("drawn.outline", "외곽선", "block"):
+        write_json(out / "outline-check.json", outline_rules.check(out, request.get("outline", "darkest")))
+        result["outlineCheck"] = "outline-check.json"
+    return {**result, "kept": kept, "new": made}
 
 
 def rigwhere(request, root, out):
@@ -555,8 +560,10 @@ def rigoutline(request, root, out, *, locked=frozenset()):
     rule = request.get("outline", "darkest")
     changes = outline_rules.repair(out, locked) if rule == "darkest" else {"shapes": [], "skipped": rule}
     result = render_motion(out)
-    write_json(out / "outline-check.json", outline_rules.check(out, rule))
-    return {**result, **changes, "outlineCheck": "outline-check.json"}
+    if Skips(request).wants("drawn.outline", "외곽선", "block"):
+        write_json(out / "outline-check.json", outline_rules.check(out, rule))
+        result["outlineCheck"] = "outline-check.json"
+    return {**result, **changes}
 
 
 if __name__ == "__main__":

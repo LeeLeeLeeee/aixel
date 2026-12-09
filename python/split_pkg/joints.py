@@ -2,6 +2,7 @@
 import numpy as np
 from PIL import Image, ImageDraw
 from image_ops import label_components as label, N4
+from stage import Skips
 
 from .geometry import along, BONE, is_group, JOINT, joint_points, LIGHT, segments, sides
 from .segment import assign, held, line_mask, materials, part_bones
@@ -255,67 +256,79 @@ JOINT_LENGTH = (0.5, 2.0)       # a fitted bone this many times its skeleton.jso
 JOINT_SHARE = 0.5               # share of a bone line within 1 cell of another bone's line: one drawn limb for two
 
 
-def joint_checks(base, skeleton, sent, line, mats):
+def joint_checks(base, skeleton, sent, line, mats, skips=None):
     """05-joints/checks.json, every one an alert (ok true, severity warning when there is something to look at): the
     bone lines over the drawing, joints off the drawing, two bones of different parts along one drawn limb, a limb bone
     much longer or shorter than in skeleton.json against the drawing's scale (the median of all bones; a drawn tail or
     chest may differ from the stick figure, a knee on the foot is a mistake), and near/far pairs that disagree on which
     side is brighter. A joint
     mistake caught here costs less than one caught at the parts: asking for the joints again cuts the parts again."""
+    skips = skips or Skips()
+    bone_on_fill = skips.wants("boneOnFill", "그림 위의 뼈")
+    off_picture = skips.wants("offPicture", "그림 밖 관절")
+    shared_line = skips.wants("sharedLine", "팔다리 구분")
+    bone_length = skips.wants("boneLength", "뼈 길이")
+    compare_sides = skips.wants("sides", "앞뒤 밝기")
     h, w = base.shape[:2]
-    opaque = base[..., 3] > 0
-    seg, was = segments(skeleton), segments(sent)
+    opaque = base[..., 3] > 0 if bone_on_fill or off_picture else None
     slots = [s for s in skeleton["slots"] if s["part"]]
-    part_of = {n: s["part"] for s in slots for n in s.get("bones", [s["bone"]])}
-    bones = {b["name"]: b for b in skeleton["bones"]}
+    seg = segments(skeleton) if bone_on_fill or shared_line or bone_length else {}
     real = {n: (a, b) for n, (a, b, open_end) in seg.items() if not open_end and np.hypot(*(b - a)) >= 1}
 
     def points(a, b):
         return np.rint([a + t * (b - a) for t in np.linspace(0, 1, 11)]).astype(int)
-    on = {}
-    for n, (a, b) in real.items():
-        hits = [0 <= x < w and 0 <= y < h and opaque[y, x] for x, y in points(a, b)]
-        on[n] = float(np.mean(hits))
-    astray = [f"{n} {v:.0%}" for n, v in on.items() if v < BONE_ON]
-    off = [f"{n} ({p[0]}, {p[1]})" for n, p in joint_points(skeleton).items()
-           if not opaque[max(0, p[1] - 1):p[1] + 2, max(0, p[0] - 1):p[0] + 2].any()]
-    shared = []
-    long_ = {n: ab for n, ab in real.items() if np.hypot(*(ab[1] - ab[0])) >= 3}
-    for i, (n, (a, b)) in enumerate(long_.items()):
-        for m, (c, e) in list(long_.items())[i + 1:]:
-            if part_of.get(n) == part_of.get(m) or bones[n]["parent"] == m or bones[m]["parent"] == n:
-                continue
-            short, other = ((a, b), (c, e)) if np.hypot(*(b - a)) <= np.hypot(*(e - c)) else ((c, e), (a, b))
-            share = float(np.mean(along(points(*short).astype(float), *other, False)[0] <= 1.0))
-            if share >= JOINT_SHARE:
-                shared.append(f"{n}·{m} {share:.0%}")
-    ratio = {n: float(np.hypot(*(b - a)) / np.hypot(*(was[n][1] - was[n][0]))) for n, (a, b) in real.items()
-             if not was[n][2] and np.hypot(*(was[n][1] - was[n][0])) >= 2}
-    scale = float(np.median(list(ratio.values()))) if ratio else 1.0   # the drawing's size against the skeleton's
-    side = sides(skeleton)
-    lengths = [f"{n} {v / scale:.1f}배" for n, v in ratio.items()
-               if side[n] != "centre" and not JOINT_LENGTH[0] <= v / scale <= JOINT_LENGTH[1]]
-    pairs = sides_check(base, skeleton, slots, line, mats)
-    crossed = [p for p in pairs if p["odd"]]
 
     def inform(fine):
         return {"ok": True, "severity": "pass" if fine else "warning"}
-    return [
-        {"id": "boneOnFill", **inform(not astray), "bones": on,
-         "detail": "뼈 선이 모두 그림 위" if not astray else f"뼈 선이 그림 밖: {', '.join(astray)}"},
-        {"id": "offPicture", **inform(not off), "joints": off,
-         "detail": "그림 밖 관절 없음" if not off else f"그림 밖 관절: {', '.join(off)}"},
-        {"id": "sharedLine", **inform(not shared), "pairs": shared,
+    checks = []
+    if bone_on_fill:
+        on = {}
+        for n, (a, b) in real.items():
+            hits = [0 <= x < w and 0 <= y < h and opaque[y, x] for x, y in points(a, b)]
+            on[n] = float(np.mean(hits))
+        astray = [f"{n} {v:.0%}" for n, v in on.items() if v < BONE_ON]
+        checks.append({"id": "boneOnFill", **inform(not astray), "bones": on,
+                       "detail": "뼈 선이 모두 그림 위" if not astray else f"뼈 선이 그림 밖: {', '.join(astray)}"})
+    if off_picture:
+        off = [f"{n} ({p[0]}, {p[1]})" for n, p in joint_points(skeleton).items()
+               if not opaque[max(0, p[1] - 1):p[1] + 2, max(0, p[0] - 1):p[0] + 2].any()]
+        checks.append({"id": "offPicture", **inform(not off), "joints": off,
+                       "detail": "그림 밖 관절 없음" if not off else f"그림 밖 관절: {', '.join(off)}"})
+    if shared_line:
+        part_of = {n: s["part"] for s in slots for n in s.get("bones", [s["bone"]])}
+        bones = {b["name"]: b for b in skeleton["bones"]}
+        shared = []
+        long_ = [(n, ab) for n, ab in real.items() if np.hypot(*(ab[1] - ab[0])) >= 3]
+        for i, (n, (a, b)) in enumerate(long_):
+            for m, (c, e) in long_[i + 1:]:
+                if part_of.get(n) == part_of.get(m) or bones[n]["parent"] == m or bones[m]["parent"] == n:
+                    continue
+                short, other = ((a, b), (c, e)) if np.hypot(*(b - a)) <= np.hypot(*(e - c)) else ((c, e), (a, b))
+                share = float(np.mean(along(points(*short).astype(float), *other, False)[0] <= 1.0))
+                if share >= JOINT_SHARE:
+                    shared.append(f"{n}·{m} {share:.0%}")
+        checks.append({"id": "sharedLine", **inform(not shared), "pairs": shared,
          "detail": "뼈가 서로 다른 팔다리 위" if not shared else
-         f"두 뼈가 한 팔다리 위(그림의 한 팔다리에 두 뼈를 붙였는지 봅니다): {', '.join(shared)}"},
-        {"id": "boneLength", **inform(not lengths), "bones": lengths,
+         f"두 뼈가 한 팔다리 위(그림의 한 팔다리에 두 뼈를 붙였는지 봅니다): {', '.join(shared)}"})
+    if bone_length:
+        was = segments(sent)
+        ratio = {n: float(np.hypot(*(b - a)) / np.hypot(*(was[n][1] - was[n][0]))) for n, (a, b) in real.items()
+                 if not was[n][2] and np.hypot(*(was[n][1] - was[n][0])) >= 2}
+        scale = float(np.median(list(ratio.values()))) if ratio else 1.0
+        side = sides(skeleton)
+        lengths = [f"{n} {v / scale:.1f}배" for n, v in ratio.items()
+                   if side[n] != "centre" and not JOINT_LENGTH[0] <= v / scale <= JOINT_LENGTH[1]]
+        checks.append({"id": "boneLength", **inform(not lengths), "bones": lengths,
          "detail": "팔다리 뼈 길이가 뼈대의 0.5~2배 안(그림 크기에 맞춰 견줌)" if not lengths else
-         f"뼈대와 길이가 많이 다른 팔다리 뼈(그림 크기에 맞춰 견줌): {', '.join(lengths)}"},
-        {"id": "sides", **inform(not crossed), "pairs": pairs,
+         f"뼈대와 길이가 많이 다른 팔다리 뼈(그림 크기에 맞춰 견줌): {', '.join(lengths)}"})
+    if compare_sides:
+        pairs = sides_check(base, skeleton, slots, line, mats)
+        crossed = [p for p in pairs if p["odd"]]
+        checks.append({"id": "sides", **inform(not crossed), "pairs": pairs,
          "detail": "비교할 쌍 없음(부위가 작음)" if not pairs else "가까운 쪽·먼 쪽 밝기 방향이 모든 쌍에서 같음" if not crossed else
          "다른 쌍과 밝기 방향이 엇갈림(앞뒤가 바뀌었는지 그림으로 봅니다): " +
-         ", ".join(f"{p['near']} {p['nearLum']:.0f} 대 {p['far']} {p['farLum']:.0f}" for p in crossed)},
-    ]
+         ", ".join(f"{p['near']} {p['nearLum']:.0f} 대 {p['far']} {p['farLum']:.0f}" for p in crossed)})
+    return checks
 
 
 def side_pairs(skeleton, names):

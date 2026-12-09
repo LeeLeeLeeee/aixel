@@ -7,6 +7,7 @@ import { SCENE_METHOD } from '../../../shared/scene'
 import { assertCurrentMethodRun, methodDraftTarget } from '../../ai/methodAccess'
 import { assertLive, author, defineTool, requireEdit, save, type ToolContext } from '../../ai/toolBase'
 import type { BlobStore } from '../../blobs'
+import { readCheckSettings } from '../../checkSettings'
 import { writeFileAtomic } from '../../fsx'
 import { documentHash } from '../../stage'
 import { checkSceneDocument } from './checks'
@@ -102,7 +103,7 @@ export const scenePreviewTool = defineTool({
     if (atMs !== undefined && !plan.clip) throw new Error('시각을 고르려면 계획에 애니메이션 클립이 있어야 합니다.')
     const take: SceneTake = atMs === undefined ? plan : { ...plan, frames: [{ takenAtMs: atMs, durationMs: plan.frames[0].durationMs }] }
     const doc = atMs === undefined ? document : { ...document, takes: document.takes.map((item) => item.id === take.id ? take : item) }
-    const blocker = (await checkSceneDocument(doc, { blobs: asset.blobs })).find(({ level }) => level === 'block')
+    const blocker = (await checkSceneDocument(doc, { blobs: asset.blobs, checksOff: await readCheckSettings(asset) })).find(({ level }) => level === 'block')
     if (blocker) throw new Error(blocker.text)
     return withLiveScene(ctx, async (signal) => {
       const { png, checks } = await renderOne(doc, take, { direction, frame: frame ?? 0 }, asset.blobs, signal)
@@ -145,7 +146,7 @@ export const sceneSetTool = defineTool({
           const after = applySceneValues(before, changes)
           const edits = sceneValueChanges(before, after)
           if (!edits.length) return []
-          checks = await checkSceneDocument(after, { blobs: asset.blobs })
+          checks = await checkSceneDocument(after, { blobs: asset.blobs, checksOff: await readCheckSettings(asset) })
           const blocker = checks.find(({ level }) => level === 'block')
           if (blocker) throw new Error(blocker.text)
           const a = await renderOne(before, sceneTake(before, scope.takeId), scope.cut, asset.blobs, signal)

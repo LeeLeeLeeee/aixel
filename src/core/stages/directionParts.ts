@@ -12,8 +12,10 @@ import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mann
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
+import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../methods/pixel/document'
 import { guidePng, mannequinLayer } from '../methods/pixel/mannequin'
@@ -26,7 +28,7 @@ import { isPartsStage } from './character'
 import { characterModel } from './modelOffer'
 import { changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
-import { readRigChecks, rigCheck, rigLayer, shownSlots } from './rigStages'
+import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 
@@ -156,7 +158,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   const setup = pixelDocument(picture.width, picture.height, palette, pictureBlob)
   const source = documentHash(baseDocument)
   const py = { resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal }
-  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, py)
+  const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   options.progress?.('방향 부위를 나눕니다', 0, 1)
   const draft = prepared.draft && !prepared.draft.origin?.pending && prepared.draft.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash
     ? prepared.draft.document : undefined
@@ -176,8 +178,9 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
     await writeJsonAtomic(join(dir, 'moves.json'), moves)
     await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(fit, picture.width, picture.height))
   }
-  const output = await execute(check ? 'look-input' : 'recut')
-  let checks: StageCheck[] = readRigChecks(await output.json('checks.json'))
+  const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check })
+  const report = readRigCheckReport(await output.json('checks.json'))
+  let checks = report.checks
   const flexFile = ['review/flex-4x.png', 'look/flex-4x.png'].find((name) => output.files.includes(name))
   if (flexFile) {
     const flex = (await asset.blobs.put(await output.read(flexFile), 'png')).hash
@@ -193,11 +196,11 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
       await assertStageInputs(prepared)
       const current = await readDraft(ctx)
       if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
-      await saveStageArtifacts(ctx, document, { checks, proposals: [] })
+      await saveStageArtifacts(ctx, document, { checks, proposals: [], skipped: report.skipped })
     })
   }
   options.progress?.('방향 부위 검사를 마쳤습니다', 1, 1)
-  return { document: parsePixelDocument(document), checks, proposals: [] }
+  return { document: parsePixelDocument(document), checks, proposals: [], skipped: report.skipped }
 }
 
 const HELD = /weapon|sword|blade|dagger|axe|pick|spear|staff|bow|club|hammer|mace|gun|rifle|shield|torch|lantern|무기|칼|검|도끼|곡괭이|창|활|방패|등불/i

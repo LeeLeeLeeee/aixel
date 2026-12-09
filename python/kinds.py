@@ -9,7 +9,7 @@ import kinds_poses
 import kinds_prop
 import kinds_tileset
 import kinds_wall
-from stage import check
+from stage import Skips, check
 
 MODES = {
     "item": kinds_item.run,
@@ -45,8 +45,9 @@ def main(folder):
         image.save(out / path)
         result["review"].append({"file": path, "label": label})
 
+    skips = Skips(request)
     try:
-        checks, fields, *proposals = MODES[mode](folder, request["spec"], request["args"], review)
+        checks, fields, *proposals = MODES[mode](folder, request["spec"], request["args"], review, skips=skips)
         result.update(fields)
         if proposals:
             write_json(out / "proposals.json", proposals[0])
@@ -56,7 +57,7 @@ def main(folder):
                              "judgment": "현재 작업본을 검사하지 못했습니다.", "next": "입력 그림이나 점을 확인하고 다시 실행해 주세요."}
         checks = [check("kindFailure", "마무리 도구", False, reason, "실행 중단", level="block")]
     result["ok"] = all(row["ok"] or row["level"] != "block" for row in checks)
-    write_json(out / "checks.json", checks)
+    write_json(out / "checks.json", skips.report(checks))
     write_json(out / "result.json", result)
 
 

@@ -32,10 +32,11 @@ import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
 import { body, pixelDocument, reference } from './pictures'
 import { readRigLook } from './rigLook'
+import { runDirectionCheck, writeDirectionCheckInputs } from './rigStageCli'
 import { rigLayer, runRigStage } from './rigStages'
 import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft, type SkippedCheck } from './state'
 import { checkTrial, readCheckSettings } from '../checkSettings'
-import { skipPatterns } from '../../shared/checkSettings'
+import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
@@ -149,6 +150,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
   if (rigJob && (ctx.id !== PARTS || worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
+  const aiCheck = worker.type === 'cli' && task.kind === 'check'
+  if (ctx.id === PARTS && (aiCheck || rigJob?.job === 'fix-look') &&
+      checkIsOff(ctx.id, { id: 'look', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())) {
+    throw new Error('다른 모델의 검토 꺼 둠')
+  }
   if (task.kind === 'redo') {
     // 「이유만 적고 다시」 on drawn poses marks their points again with the reason (m6a-kinds.md 2-1, 4절).
     if (ctx.id === '06-poses' && task.redo.kind === 'painted') {
@@ -170,13 +176,16 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
   const singleEffect = ctx.id === '04-frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
   const makeEffect = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
+  const directions = ctx.id === DIRECTIONS_STAGE
+  const nativeDirectionCheck = directions && aiCheck &&
+    checkIsOff(ctx.id, { id: 'directions', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const workerOverride: PreparedStageRun['workerOverride'] = singleEffect && makeEffect
-    ? { type: 'app', job: 'script', name: '확정 그림 가져오기' } : undefined
+    ? { type: 'app', job: 'script', name: '확정 그림 가져오기' }
+    : nativeDirectionCheck ? { type: 'app', job: 'script', name: '방향 그림 검사' } : undefined
   worker = workerOverride ?? worker
   // The app's script runs 02 and 03, and on 04 only the checks again (다시 검사: no new picture, no version).
   const rigScript = ctx.id === JOINTS || ctx.id === PARTS || isDirectionParts(ctx.id)
-  const directions = ctx.id === DIRECTIONS_STAGE
-  const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH || judged : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo) || !!workerOverride)
+  const scriptStage = rigScript || (task.kind === 'check' ? ctx.id === TOUCH || judged || directions : ctx.id === PIXEL || ctx.id === CLEAN || (judged && ctx.def.runner === 'script' && !aiTileRedo) || !!workerOverride)
   if (worker.type === 'app' && (worker.job !== 'script' || !scriptStage)) {
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
@@ -530,6 +539,12 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  if (check && ctx.id === DIRECTIONS_STAGE) {
+    await assertStageInputs(prepared)
+    options.signal?.throwIfAborted()
+    await writeDirectionCheckInputs(prepared, dir)
+    return runDirectionCheck(prepared, dir, null, () => options.signal?.throwIfAborted(), options)
+  }
   if (ctx.id === JOINTS || ctx.id === PARTS) {
     await assertStageInputs(prepared)
     options.signal?.throwIfAborted()

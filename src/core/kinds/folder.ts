@@ -14,7 +14,7 @@
  *   character.png        poses-check, item (madeFor): the character's confirmed picture, for the size check
  *   out/
  *     result.json        KindPyResult (written last)
- *     checks.json        StageCheck[] (src/shared/stages.ts)
+ *     checks.json        StageCheck[], or {checks, skipped} when a check was skipped
  *     review/*.png       review pictures named in KindPyResult.review
  *     frames/<pose>.png  poses-prepare: each pose converted to the item's cells and palette
  *     proposals.json     poses-outline: Proposal[] (src/shared/stages.ts), one outline cleanup per pose
@@ -60,6 +60,7 @@ export interface KindPyRequest {
   /** Hash of the document the folder was written from; echoed in the result, checked before anything is taken in. */
   sourceHash: string
   spec: KindPySpec
+  skip?: string[]
   args: {
     /** item: the grip to check (pixel cell), or null for 손에 들지 않음 or 아직 고르지 않음. */
     grip?: [number, number] | null

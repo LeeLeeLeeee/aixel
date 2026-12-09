@@ -1,5 +1,6 @@
 import type { StageCheck, StageDef, StageView, UpstreamChoice } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
+import { offRowsFor, offRowsOf, readCheckSettings } from '../checkSettings'
 import { hashJson } from '../hash'
 import { getMethod } from '../method'
 import { bundleExportedAs } from '../sendToGame'
@@ -56,10 +57,12 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
   const changed = !!draft && (confirmedHash !== latest?.documentHash || hashJson(inputPins) !== hashJson(latest?.inputs ?? []) ||
     pickedId !== (latest?.candidateId ?? null))
   const subject = draft ?? latest
-  const ctx = { blobs: asset.blobs, stage: { asset, id: def.id } }
+  const checksOff = await readCheckSettings(asset)
+  const ctx = { blobs: asset.blobs, stage: { asset, id: def.id }, checksOff }
+  const skipped = new Set<string>()
   const checks: StageCheck[] = []
   if (subject) {
-    const rows = method.stageChecks ? await method.stageChecks(subject.document, ctx) :
+    const rows = method.stageChecks ? await method.stageChecks(subject.document, { ...ctx, onCheckSkipped: (key) => skipped.add(key) }) :
       (await method.commitBlockers?.(subject.document, ctx) ?? []).map((text, i) => ({ id: `method-check-${i}`, level: 'block' as const, text, marks: [] }))
     for (const { id, level, text, marks } of rows) {
       checks.push({
@@ -102,7 +105,8 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
       return {
         version: version.version, inputs: version.inputs, runId: version.runId ?? null, committedAt: version.committedAt,
         documentHash: version.documentHash, candidateId: version.candidateId ?? null, exported: exportVersion !== null, exportVersion,
-        confirmNote: version.confirmNote, ...(version.outputChange && { outputChange: version.outputChange }), preview: await picture(version.document)
+        confirmNote: version.confirmNote, ...(version.outputChange && { outputChange: version.outputChange }),
+        ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}), preview: await picture(version.document)
       }
     })),
     draft: draft && hash ? { documentHash: hash, matchesLatest: !changed, startedFrom: draft.origin?.startedFrom ?? null, changedCells: 0, preview: await picture(draft.document) } : null,
@@ -111,6 +115,7 @@ export async function viewMethodStage(asset: AssetHandle, def: StageDef): Promis
       confirmed: versions.flatMap(({ version, candidateId }) => candidateId ? [{ version, candidateId }] : [])
     },
     proposals: [], activeRunId: null,
+    checksOff: offRowsFor(def.id, [...skipped]),
     ...(subject && method.stageView?.(subject.document)),
     ...(draft?.origin?.inputCopyWarnings && { inputCopyWarnings: draft.origin.inputCopyWarnings }),
     ...(scriptInputs ? { methodScript: { inputs: scriptInputs } } : {}),

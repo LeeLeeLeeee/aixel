@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
-import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan, RigMotionIssue } from '../../shared/motions'
+import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan } from '../../shared/motions'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
@@ -35,7 +35,7 @@ import {
   type MotionSettings
 } from './motions'
 import { pixelDocument } from './pictures'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan } from './rigMotion'
+import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { graphLock, readPinned, versionRef } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -70,7 +70,8 @@ function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[],
 /** What still stops the cuts of a plan, said on it (reach and ground; 디딤 and 무게 are notices). */
 async function blocksIn(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string, extra: RigShape[] = []): Promise<string[]> {
   const document = probeDocument(setup, cuts, extra)
-  const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES }, folder, options)
+  const skip = await rigMotionSkip(asset, 'motion:*', true)
+  const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES, skip }, folder, options)
   return last.failures.filter(({ notice }) => !notice).map(({ text }) => text)
 }
 
@@ -111,7 +112,8 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       const bone = boneOf.get(part) ?? part
       return Object.entries(skeleton.ik).find(([, chain]) => bone === chain.bones[0] || under(bone, chain.bones[1]))?.[0]
     }
-    const probe = async () => (await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id) }, folder, options)).rows
+    const skip = await rigMotionSkip(asset, 'motion:*', true)
+    const probe = async () => (await probeRigPlan({ asset, setup, document, plan, cuts: document.frames.map(({ id }) => id), notices: MODEL_MOTION_NOTICES, skip }, folder, options)).rows
     // At the canvas edge, the visible row can stay put even after drawing the pose higher.
     const bottomForFit = (row: { bottom: number | null; unclippedBottom: number | null }) =>
       row.bottom === setup.height - 1 && row.bottom > skeleton.groundY ? row.unclippedBottom ?? row.bottom : row.bottom
@@ -471,11 +473,12 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const shaped: PixelDocument = { ...before, frames, tags, layers: before.layers.map((item, i) => (i === index ? nextLayer : item)) }
     const rebuild = [...diff.added, ...diff.posed.filter((id) => !keepHand.has(id))]
     const confirmed = (await stage.latestVersion())?.document
+    const skip = await rigMotionSkip(asset, stage.stageId, true)
     let built = shaped
     if (rebuild.length) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-take-'))
       try {
-        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES, skipCutCleanup }, folder, options, confirmed)).document
+        built = (await buildRigMotion({ asset, setup, document: shaped, plan: made.plan, cuts: rebuild, notices: MODEL_MOTION_NOTICES, skipCutCleanup, skip }, folder, options, confirmed)).document
       } finally {
         await rm(folder, { recursive: true, force: true })
       }
@@ -501,8 +504,8 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const saved = (await stage.readDraft()).document
     const folder = await mkdtemp(join(tmpdir(), 'aixel-model-inspect-'))
     try {
-      const failures: RigMotionIssue[] = await inspectRigMotion({ asset, setup, document: saved, plan: made.plan, cuts: newIds, notices: MODEL_MOTION_NOTICES }, folder, options, confirmed)
-      await recordRigMotionChecks(stage, saved, settings.source, failures)
+      const { failures, skipped } = await inspectRigMotion({ asset, setup, document: saved, plan: made.plan, cuts: newIds, notices: MODEL_MOTION_NOTICES, skip }, folder, options, confirmed)
+      await recordRigMotionChecks(stage, saved, settings.source, failures, skipped)
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

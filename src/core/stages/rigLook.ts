@@ -1,7 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RigLookAccepted, RigLookProblem } from '../../shared/rig'
+import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import type { PassRigLookRequest, StageCheck, StageTarget, StageView } from '../../shared/stages'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asArray, asRecord, asString } from '../json'
@@ -13,12 +15,16 @@ import { documentHash } from '../stage'
 import { body } from './pictures'
 import { PARTS, stageContext } from './character'
 import { runRigPython, writeRigInputs } from './rigPython'
-import { readRigChecks, rigCheck, rigLayer, setupInputs } from './rigStages'
+import { readRigCheckReport, rigCheck, rigLayer, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, saveStageArtifacts, store, viewStage } from './state'
 
 export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   const { asset, baseDocument, resourceRoot, pythonPath } = prepared
+  const off = await readCheckSettings(asset)
+  const trial = checkTrial()
+  if (checkIsOff(PARTS, { id: 'look', level: 'notice' }, off, trial)) throw new Error('다른 모델의 검토 꺼 둠')
+  const skip = skipPatterns(PARTS, off, trial)
   const layer = baseDocument && rigLayer(baseDocument)
   if (!baseDocument || !layer?.parts.length) throw new Error('검토할 06 부위 작업본을 먼저 만들어 주세요')
   const { setup } = await setupInputs(prepared)
@@ -36,7 +42,7 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
     const folder = join(dir, `review-${i + 1}`)
     await writeRigInputs(folder, files)
     await writeFile(join(folder, 'base.png'), encodePng(await body(asset, setup)))
-    const result = await runRigPython(folder, 'look-input', sourceHash, { resourceRoot, pythonPath }, { parts: group })
+    const result = await runRigPython(folder, 'look-input', sourceHash, { resourceRoot, pythonPath }, { parts: group, skip })
     const prompt = (await readFile(await result.path('look/prompt.txt'), 'utf8')) +
       '\n답은 설명 없이 {"problems":[{"part":"부위","kind":"종류","pose":"rest","severity":"visible","note":"보인 문제"}]} 형식의 JSON으로 반환하세요.'
     const images = await Promise.all(result.files.filter((name) => /^look\/(figure|parts|flex-4x)\.png$/.test(name)).sort((a, b) =>
@@ -138,7 +144,7 @@ export async function completeRigLook(
       return found && (found.severity === 'visible' || both) ? [{ ...found, both }] : []
     })
   })
-  const checks = readRigChecks(await readJson(join(dir, 'look-checks.json')))
+  const report = readRigCheckReport(await readJson(join(dir, 'look-checks.json')))
   await graphLock(asset, async () => {
     guard()
     await assertStageInputs(prepared)
@@ -150,7 +156,7 @@ export async function completeRigLook(
     const shown = problems.filter((item) => !known.has(key(item)))
     const look: RigLookJson = { rigHash: hashJson(layer), asks, problems: shown, accepted }
     await writeJsonAtomic(join(stageDir, 'look.json'), look)
-    await saveStageArtifacts(ctx, baseDocument, { checks, proposals: [] })
+    await saveStageArtifacts(ctx, baseDocument, { ...report, proposals: [] })
   })
   return null
 }

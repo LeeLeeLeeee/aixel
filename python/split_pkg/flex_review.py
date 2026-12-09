@@ -7,6 +7,7 @@ import part_checks
 import rig2d
 from image_ops import label_components as label, N4
 from rig_io import write_json
+from stage import Skips
 
 from .geometry import differ, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, sides, stack
 from .hidden_fill import stub, whole
@@ -93,7 +94,7 @@ def whole_sheet(images, names, missing, path, k=4, cols=4):
     sheet.save(path)
 
 
-def flex(rig, parts, images, slots):
+def flex(rig, parts, images, slots, *, measure=True):
     """Every limb bent far on the whole figure: the setup pose, its upper bone 60 degrees forward (+x, where a foot
     points) and 45 back, its middle joint bent 60 the way its IK chain bends, and the limb raised straight up. Parts
     were judged only still and at +/-15 degrees, so a cut shoulder or a thigh stub showed only once an attack was
@@ -105,15 +106,17 @@ def flex(rig, parts, images, slots):
     of = {n: s["part"] for s in slots for n in s.get("bones", [s["bone"]])}
     trunk = of.get(next(b["name"] for b in rig["bones"] if b["parent"] is None))
     kids = {b["name"]: [c["name"] for c in rig["bones"] if c["parent"] == b["name"]] for b in rig["bones"]}
-    top = np.full(images[0].shape[:2], -1)
-    for i, img in enumerate(images):
-        top[img[..., 3] > 0] = i
     hid = {}
-    for i, (s, img) in enumerate(zip(slots, images)):
-        mark = img.copy()
-        mark[(img[..., 3] > 0) & (top != i)] = (255, 0, 255, 255)   # not a palette colour: counted after posing
-        hid[f"{s['part']}~hidden"] = {"at": [0, 0], "img": mark}
-    marked = {s["name"]: f"{s['part']}~hidden" for s in slots}
+    marked = {}
+    if measure:
+        top = np.full(images[0].shape[:2], -1)
+        for i, img in enumerate(images):
+            top[img[..., 3] > 0] = i
+        for i, (s, img) in enumerate(zip(slots, images)):
+            mark = img.copy()
+            mark[(img[..., 3] > 0) & (top != i)] = (255, 0, 255, 255)   # not a palette colour: counted after posing
+            hid[f"{s['part']}~hidden"] = {"at": [0, 0], "img": mark}
+            marked[s["name"]] = f"{s['part']}~hidden"
     result = {}
     for name in dict.fromkeys(v for v in limb.values() if v != "body"):
         bones = [b["name"] for b in rig["bones"] if limb[b["name"]] == name]
@@ -133,6 +136,9 @@ def flex(rig, parts, images, slots):
         rows = []
         for tag, pose in poses:
             body, _, clipped = rig2d.compose(rig, parts, pose)
+            if not measure:
+                rows.append((tag, body, {}))
+                continue
             shown = rig2d.compose(rig, {**parts, **hid}, {**pose, "attach": marked})[0]
             st = rig2d.stats(body)
             gaps, n = label(np.pad(body[..., 3] == 0, 1), N4)
@@ -205,7 +211,13 @@ def bone_line_warnings(rig, slots, images, top):
     return warnings
 
 
-def review_parts(out, sent, rig, parts, base, line, mats):
+def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False):
+    skips = skips or Skips()
+    inspect_joints = skips.wants("joints", "관절 연결")
+    inspect_assignment = skips.wants("misassigned", "부위 배정")
+    inspect_hidden = skips.wants("hidden", "가려진 곳")
+    inspect_tiny = skips.wants("tinyParts", "작은 부위")
+    inspect_bones = skips.wants("boneOnPart", "부위 위의 뼈")
     canvas = rig["canvas"]
     body = rig2d.compose(rig, parts, rig2d.SETUP)[0]
     Image.fromarray(body).save(out / "recompose.png")
@@ -220,82 +232,96 @@ def review_parts(out, sent, rig, parts, base, line, mats):
         t.alpha_composite(Image.fromarray(img))
         t.resize((canvas[0] * 4, canvas[1] * 4), Image.NEAREST).save(out / "review" / f"{n}-4x.png")
     top = np.full(body.shape[:2], -1)
-    for i, img in enumerate(images):
-        top[img[..., 3] > 0] = i
-    hidden = [n for i, n in enumerate(names) if ((images[i][..., 3] > 0) & (top != i)).any()]
-    pivots = {b["name"]: b["pivot"] for b in rig["bones"]}
-    off = [f"{s['bone']} ({pivots[s['bone']][0]}, {pivots[s['bone']][1]})" for s in slots
-           if not base[max(0, pivots[s["bone"]][1] - 1):pivots[s["bone"]][1] + 2,
-                       max(0, pivots[s["bone"]][0] - 1):pivots[s["bone"]][0] + 2, 3].any()]
-    joints_image(base, rig, 4).save(out / "review" / "joints-4x.png")
-    connections, misassigned = part_checks.check(rig, names, images, mats, out / "review", line)
-    failed_joints = [j["joint"] for j in connections if not j["ok"]]
-    warnings = sum(j["severity"] == "warning" for j in connections)
-    suspect_counts = {n: sum(len(s["cells"]) for s in misassigned if s["part"] == n) for n in names}
-    was = joint_points(sent)
-    moved = {n: float(np.hypot(p[0] - was[n][0], p[1] - was[n][1])) for n, p in joint_points(rig).items() if n in was}
-    moved = {n: m for n, m in moved.items() if m}
-    far = max(moved, key=moved.get) if moved else None
+    if inspect_hidden or inspect_tiny or inspect_bones:
+        for i, img in enumerate(images):
+            top[img[..., 3] > 0] = i
+    connections, misassigned = part_checks.check(rig, names, images, mats, out / "review", line,
+                                                   inspect_joints=inspect_joints, inspect_assignment=inspect_assignment)
     lost = crumbs(images, line)
     parts_sheet(images, names, lost, out / "review" / "parts-sheet.png")
     lost_by = {n: int(m.sum()) for n, m in zip(names, lost) if m.any()}
     clusters = crumb_clusters(names, lost)
-    seen = [(int((top == i).sum()), int((top == i).any(1).sum())) for i in range(len(names))]
-    tiny = [f"{n} {px}칸 {rows}줄" for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]
-    # A part with no cell at all lost them to its neighbour, e.g. a foot after the 관절 stage joined the bone above it
-    # into the shin (2026-11-18 mouse_2): the slot is there but cannot be posed.
-    empty = [n for n, img in zip(names, images) if not img[..., 3].any()]
-    astray = bone_line_warnings(rig, slots, images, top)
-    stubs = stub(rig, slots, images)
-    missing = whole(rig, slots, images)
-    whole_sheet(images, names, missing, out / "review" / "whole-4x.png")
-    short = {n: int(m.sum()) for n, m in zip(names, missing) if m is not None and m.sum() > HIDDEN_PX}
-    bent = flex(rig, parts, images, slots)
-    if bent:
-        flex_sheet(bent, out / "review" / "flex-4x.png")
-    else:   # no limb to bend (a slime): the figure as it is, so the step's outputs are the same for every character
-        rig2d.sheet([body], out / "review" / "flex-4x.png", 4)
-    flexed = {n: [q for _, _, q in r] for n, r in bent.items()}
-    broke = [f"{n} {q['pose']} 조각 {q['pieces']}개·작은 구멍 {q['pinholes']}칸" for n, r in flexed.items() for q in r[1:]
-             if q["pieces"] > r[0]["pieces"] or q["pinholes"] > r[0]["pinholes"]]
-    rest = sent.get("rest")
-    standing = stand(rig, parts, rest, body, out / "review" / "stand-4x.png") if rest else None
     diff = differ(body, base)
 
     def inform(fine):
         return {"ok": True, "severity": "pass" if fine else "warning"}
 
-    checks = [
-        {"id": "recompose", "ok": diff == 0, "detail": f"기준 그림과 차이 {diff}px"},
-        {"id": "joints", **inform(not off and not failed_joints and not warnings), "angle": part_checks.QUALITY_LIMITS["angle"],
-         "detail": f"±{part_checks.QUALITY_LIMITS['angle']}° 연결 검사 {len(connections)}개, 실패 {len(failed_joints)}개, 주의 {warnings}개" +
-         (f", 그림 밖 관절: {', '.join(off)}" if off else ""), "joints": connections, "offPicture": off},
-        {"id": "misassigned", **inform(not misassigned),
-         "detail": "잘못 배정 의심: " + (", ".join(f"{n} {c}칸" for n, c in suspect_counts.items() if c) or "없음"),
-         "parts": suspect_counts, "suspects": misassigned},
-        {"id": "hidden", "ok": True, "detail": f"가려진 곳 채움: {', '.join(hidden) or '없음'}"},
-        {"id": "fit", "ok": True, "detail": f"관절 {len(moved)}개를 그림에 맞춤" + (f", 가장 많이 옮긴 것 {far} {moved[far]:.0f}칸" if far else "")},
-        {"id": "crumbs", "ok": not lost_by, "clusters": clusters, "detail": "부스러기 없음" if not lost_by else
-         "부스러기: " + ", ".join(f"{n} 숨기면 {k}칸" for n, k in lost_by.items())},
-        {"id": "emptyParts", **inform(not empty), "parts": empty,
-         "detail": "빈 부위 없음" if not empty else f"빈 부위: {', '.join(empty)} (이웃 조각에 칸이 모두 들어감, 조각을 합친 뒤 생길 수 있음)"},
-        {"id": "tinyParts", **inform(not tiny), "detail": f"부위 {len(names)}개, 작은 조각 없음" if not tiny else f"작은 조각: {', '.join(tiny)}"},
-        {"id": "boneOnPart", **inform(not astray), "detail": "뼈 선이 모두 제 부위 위" if not astray else
-         f"뼈 선이 제 부위 밖: {', '.join(astray)}"},
-        {"id": "stand", **inform(standing == (1, 0)),   # made, one piece, nothing outside the canvas
-         "detail": "skeleton.json에 rest가 없습니다" if standing is None else
-         f"기본 자세 변환 점검: 조각 {standing[0]}개" + (f", 그림 밖 {standing[1]}px" if standing[1] else "")},
-        {"id": "whole", **inform(not short), "parts": short,
-         "detail": "가려진 곳까지 모든 부위가 온전함" if not short else
-         "덜 채운 부위: " + ", ".join(f"{n} {c}칸" for n, c in short.items()) +
-         " — 움직이면 잘린 조각처럼 보입니다. 자동 또는 손으로 채운 뒤 review/whole-4x.png를 봅니다"},
-        {"id": "stub", **inform(not stubs), "parts": stubs,
-         "detail": "팔다리가 모두 관절에 닿음" if not stubs else
-         "관절에 닿지 않는 팔다리(토막): " + ", ".join(f"{n} {j}" for n, j in stubs) +
-         " — 관절 쪽 칸이 이웃 부위에 들어갔는지 봅니다(앞쪽 팔다리는 뿌리까지 제 것)"},
-        {"id": "flex", **inform(not broke), "limbs": flexed, "image": "review/flex-4x.png",
-         "detail": "팔다리 없음" if not bent else "크게 꺾어도 몸이 끊기거나 뚫리지 않음(review/flex-4x.png)" if not broke else
-         "크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): " + ", ".join(broke) + " — review/flex-4x.png를 봅니다"},
-    ]
-    write_json(out / "checks.json", checks)
+    checks = [{"id": "recompose", "ok": diff == 0, "detail": f"기준 그림과 차이 {diff}px"}]
+    if inspect_joints:
+        pivots = {b["name"]: b["pivot"] for b in rig["bones"]}
+        off = [f"{s['bone']} ({pivots[s['bone']][0]}, {pivots[s['bone']][1]})" for s in slots
+               if not base[max(0, pivots[s["bone"]][1] - 1):pivots[s["bone"]][1] + 2,
+                           max(0, pivots[s["bone"]][0] - 1):pivots[s["bone"]][0] + 2, 3].any()]
+        joints_image(base, rig, 4).save(out / "review" / "joints-4x.png")
+        failed = sum(not j["ok"] for j in connections)
+        warnings = sum(j["severity"] == "warning" for j in connections)
+        angle = part_checks.QUALITY_LIMITS["angle"]
+        checks.append({"id": "joints", **inform(not off and not failed and not warnings), "angle": angle,
+                       "detail": f"±{angle}° 연결 검사 {len(connections)}개, 실패 {failed}개, 주의 {warnings}개" +
+                       (f", 그림 밖 관절: {', '.join(off)}" if off else ""), "joints": connections, "offPicture": off})
+    if inspect_assignment:
+        suspect_counts = {n: sum(len(s["cells"]) for s in misassigned if s["part"] == n) for n in names}
+        checks.append({"id": "misassigned", **inform(not misassigned),
+                       "detail": "잘못 배정 의심: " + (", ".join(f"{n} {c}칸" for n, c in suspect_counts.items() if c) or "없음"),
+                       "parts": suspect_counts, "suspects": misassigned})
+    if inspect_hidden:
+        hidden = [n for i, n in enumerate(names) if ((images[i][..., 3] > 0) & (top != i)).any()]
+        checks.append({"id": "hidden", "ok": True, "detail": f"가려진 곳 채움: {', '.join(hidden) or '없음'}"})
+    if skips.wants("fit", "관절 맞춤"):
+        was = joint_points(sent)
+        moved = {n: float(np.hypot(p[0] - was[n][0], p[1] - was[n][1])) for n, p in joint_points(rig).items() if n in was}
+        moved = {n: m for n, m in moved.items() if m}
+        far = max(moved, key=moved.get) if moved else None
+        checks.append({"id": "fit", "ok": True, "detail": f"관절 {len(moved)}개를 그림에 맞춤" +
+                       (f", 가장 많이 옮긴 것 {far} {moved[far]:.0f}칸" if far else "")})
+    checks.append({"id": "crumbs", "ok": not lost_by, "clusters": clusters, "detail": "부스러기 없음" if not lost_by else
+                   "부스러기: " + ", ".join(f"{n} 숨기면 {k}칸" for n, k in lost_by.items())})
+    if skips.wants("emptyParts", "빈 부위"):
+        # A part with no cell at all lost them to its neighbour: the slot is there but cannot be posed.
+        empty = [n for n, img in zip(names, images) if not img[..., 3].any()]
+        checks.append({"id": "emptyParts", **inform(not empty), "parts": empty,
+                       "detail": "빈 부위 없음" if not empty else f"빈 부위: {', '.join(empty)} (이웃 조각에 칸이 모두 들어감, 조각을 합친 뒤 생길 수 있음)"})
+    if inspect_tiny:
+        seen = [(int((top == i).sum()), int((top == i).any(1).sum())) for i in range(len(names))]
+        tiny = [f"{n} {px}칸 {rows}줄" for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]
+        checks.append({"id": "tinyParts", **inform(not tiny),
+                       "detail": f"부위 {len(names)}개, 작은 조각 없음" if not tiny else f"작은 조각: {', '.join(tiny)}"})
+    if inspect_bones:
+        astray = bone_line_warnings(rig, slots, images, top)
+        checks.append({"id": "boneOnPart", **inform(not astray), "detail": "뼈 선이 모두 제 부위 위" if not astray else
+                       f"뼈 선이 제 부위 밖: {', '.join(astray)}"})
+    if skips.wants("stand", "기본 자세"):
+        rest = sent.get("rest")
+        standing = stand(rig, parts, rest, body, out / "review" / "stand-4x.png") if rest else None
+        checks.append({"id": "stand", **inform(standing == (1, 0)), "detail": "skeleton.json에 rest가 없습니다" if standing is None else
+                       f"기본 자세 변환 점검: 조각 {standing[0]}개" + (f", 그림 밖 {standing[1]}px" if standing[1] else "")})
+    inspect_whole = skips.wants("whole", "부위 전체")
+    missing = whole(rig, slots, images) if inspect_whole else [None] * len(images)
+    if inspect_whole or look:
+        whole_sheet(images, names, missing, out / "review" / "whole-4x.png")
+    if inspect_whole:
+        short = {n: int(m.sum()) for n, m in zip(names, missing) if m is not None and m.sum() > HIDDEN_PX}
+        checks.append({"id": "whole", **inform(not short), "parts": short,
+                       "detail": "가려진 곳까지 모든 부위가 온전함" if not short else
+                       "덜 채운 부위: " + ", ".join(f"{n} {c}칸" for n, c in short.items()) +
+                       " — 움직이면 잘린 조각처럼 보입니다. 자동 또는 손으로 채운 뒤 review/whole-4x.png를 봅니다"})
+    if skips.wants("stub", "관절 쪽 끝"):
+        stubs = stub(rig, slots, images)
+        checks.append({"id": "stub", **inform(not stubs), "parts": stubs,
+                       "detail": "팔다리가 모두 관절에 닿음" if not stubs else
+                       "관절에 닿지 않는 팔다리(토막): " + ", ".join(f"{n} {j}" for n, j in stubs) +
+                       " — 관절 쪽 칸이 이웃 부위에 들어갔는지 봅니다(앞쪽 팔다리는 뿌리까지 제 것)"})
+    if skips.wants("flex", "팔다리 굽힘"):
+        bent = flex(rig, parts, images, slots)
+        if bent:
+            flex_sheet(bent, out / "review" / "flex-4x.png")
+        else:   # keep the same output for a slime
+            rig2d.sheet([body], out / "review" / "flex-4x.png", 4)
+        flexed = {n: [q for _, _, q in r] for n, r in bent.items()}
+        broke = [f"{n} {q['pose']} 조각 {q['pieces']}개·작은 구멍 {q['pinholes']}칸" for n, r in flexed.items() for q in r[1:]
+                 if q["pieces"] > r[0]["pieces"] or q["pinholes"] > r[0]["pinholes"]]
+        checks.append({"id": "flex", **inform(not broke), "limbs": flexed, "image": "review/flex-4x.png",
+                       "detail": "팔다리 없음" if not bent else "크게 꺾어도 몸이 끊기거나 뚫리지 않음(review/flex-4x.png)" if not broke else
+                       "크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): " + ", ".join(broke) + " — review/flex-4x.png를 봅니다"})
+    write_json(out / "checks.json", skips.report(checks))
     return checks

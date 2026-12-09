@@ -10,6 +10,7 @@ from image_ops import N4, N8
 from pixel import ALPHA, darkest, detect_grid, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
 from pixel_components import components
 from rig_io import part_name, run_tool, write_json
+from stage import Skips
 
 
 def bounds(img):
@@ -167,18 +168,30 @@ def edits(drawn, base):
             for y, x in zip(*np.nonzero(changed))]
 
 
-def picture_checks(img, base, colors, line, target=None):
-    height, bottom, _ = target_of(base, target)
-    box = Image.fromarray(img).getchannel("A").getbbox()
-    actual = (box[3] - box[1]) if box else 0
-    bad = off_palette(img, colors)
-    checks = [
-        {"id": "canvas", "ok": img.shape == base.shape and bool(fits(img)), "detail": "기준 그림과 같은 캔버스, 투명 여백"},
-        {"id": "height", "ok": bool(box) and abs(actual - height) <= 1, "detail": f"키 {actual}px · 기준 {height}px"},
-        {"id": "ground", "ok": bool(box) and box[3] == bottom, "detail": f"발 줄 {box[3] - 1 if box else '없음'} · 기준 {bottom - 1}"},
-        {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 {bad}칸"},
-        {"id": "alpha", "ok": bool(np.isin(img[..., 3], (0, 255)).all()), "detail": "칸의 알파는 0 또는 255"},
-    ]
+def picture_checks(img, base, colors, line, target=None, *, skips=None, prefix=""):
+    skips = skips or Skips()
+    checks = []
+    if skips.wants(prefix + "canvas", "방향마다 캔버스"):
+        checks.append({"id": "canvas", "ok": img.shape == base.shape and bool(fits(img)),
+                       "detail": "기준 그림과 같은 캔버스, 투명 여백"})
+    compare_height = skips.wants(prefix + "height", "방향마다 키")
+    compare_ground = skips.wants(prefix + "ground", "방향마다 발 줄")
+    if compare_height or compare_ground:
+        height, bottom, _ = target_of(base, target)
+        box = Image.fromarray(img).getchannel("A").getbbox()
+        if compare_height:
+            actual = box[3] - box[1] if box else 0
+            checks.append({"id": "height", "ok": bool(box) and abs(actual - height) <= 1,
+                           "detail": f"키 {actual}px · 기준 {height}px"})
+        if compare_ground:
+            checks.append({"id": "ground", "ok": bool(box) and box[3] == bottom,
+                           "detail": f"발 줄 {box[3] - 1 if box else '없음'} · 기준 {bottom - 1}"})
+    if skips.wants(prefix + "palette", "방향마다 팔레트"):
+        bad = off_palette(img, colors)
+        checks.append({"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 {bad}칸"})
+    if skips.wants(prefix + "alpha", "방향마다 반투명 칸"):
+        checks.append({"id": "alpha", "ok": bool(np.isin(img[..., 3], (0, 255)).all()),
+                       "detail": "칸의 알파는 0 또는 255"})
     if line is not None:
         inside, total = quality.outline_mix(img, line)
         clumps = quality.clump_cells(img, line)

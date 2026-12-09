@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 
 from kinds_review import BACKGROUNDS, adjacent, backdrop, opaque_point, picture_checks, point_amount
 from pixel import load_rgba
-from stage import check
+from stage import Skips, check
 
 ANGLES = {"held": -30, "raised": 110, "swing_a": 20, "swing_b": -70}
 
@@ -71,12 +71,13 @@ def grip_sheet(img, grip=None, tip=None):
     return out
 
 
-def run(folder, spec, args, review):
+def run(folder, spec, args, review, *, skips=None):
+    skips = skips or Skips()
     img = load_rgba(folder / "picture.png")
     size, held = spec["item"]["size"], spec["item"]["held"]
     grip = args.get("grip") if held else None
     valid_grip = held and opaque_point(img, grip)
-    checks = picture_checks(img, spec, size, size, gaps_block=True)
+    checks = picture_checks(img, spec, size, size, gaps_block=True, skips=skips)
     checks.append(check("grip", "잡는 점", not held or valid_grip,
                         "잡는 점을 불투명한 칸 위에 찍어 주세요." if held else "손에 들지 않는 물건입니다.",
                         point_amount(img, grip) if held else "없음", level="block"))
@@ -92,6 +93,8 @@ def run(folder, spec, args, review):
         checks.append(check("poseLength", "자세 칸에 들어가는 길이", 0 < length <= limit,
                             "아이콘의 잡는 점부터 끝까지가 자세 칸 안에 들어가야 합니다.",
                             f"{length:.1f}px · 한도 {limit:.1f}px", level="block"))
+        if not skips.wants("weaponScale", "무기와 캐릭터 크기"):
+            return checks, {"item": {"size": size, "grip": grip}}
         if character.is_file():
             height = args.get("characterHeight")
             ratio = f" · 캐릭터 키의 {length / height:.2f}배" if height else ""

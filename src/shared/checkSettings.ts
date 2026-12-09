@@ -50,6 +50,8 @@ export interface CheckSettingDef {
   stages: readonly string[]
   /** Check ids it covers, same `*` rule (`*.clusters`, `look-*`). */
   ids: readonly string[]
+  /** Asset kinds whose settings list shows it, when a stage id it uses is shared by every kind (`02-pixel`); rows match by `stages`. */
+  kinds?: readonly string[]
   /** One line beside it in the settings list (what else goes with it). */
   note?: string
   /** Why it cannot be turned off (`never`) or not yet (`after-test`). */
@@ -60,7 +62,11 @@ const PIXEL = ['02-pixel', '03-clean', '04-touch']
 const KIND = ['05-item', '06-poses', '05-prop', '05-effect', '04-frames']
 const TILE = ['02-pixel', '05-material', '05-tileset', '05-wall']
 const RIG_PARTS = ['06-parts', '08-parts-*']
+// The settings view asks for the whole motion branch as motion:*, while a workbench uses motion-<id>.
+const MOTION = ['motion:*', 'motion-*']
 const ANY = ['*']
+/** The 3D scene method's stages (src/shared/scene.ts); no other graph uses these ids. */
+const SCENE = ['01-model', '02-materials', '03-camera', '04-render', '05-motion']
 const TESTED_WHY = '끈 채 확정하고 게임에 보내 보는 시험을 마친 뒤 끌 수 있게 합니다.'
 
 export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
@@ -74,8 +80,8 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'canvasWidened', label: '캔버스 넓힘 안내', group: 'picture', offable: 'now', stages: PIXEL, ids: ['canvasWidened'] },
   // 아이템·벽 알림
   { key: 'weaponScale', label: '무기와 캐릭터 크기', group: 'item-wall', offable: 'now', stages: ['05-item'], ids: ['weaponScale'] },
-  { key: 'wallWidth', label: '조각 폭', group: 'item-wall', offable: 'now', stages: ['02-pixel', '05-wall'], ids: ['wallWidth'] },
-  { key: 'wallOutline', label: '조각 윤곽', group: 'item-wall', offable: 'now', stages: ['02-pixel', '05-wall'], ids: ['wallOutline'] },
+  { key: 'wallWidth', label: '조각 폭', group: 'item-wall', offable: 'now', stages: ['02-pixel', '05-wall'], ids: ['wallWidth'], kinds: ['wall'] },
+  { key: 'wallOutline', label: '조각 윤곽', group: 'item-wall', offable: 'now', stages: ['02-pixel', '05-wall'], ids: ['wallOutline'], kinds: ['wall'] },
   // 관절 알림
   { key: 'boneOnFill', label: '그림 위의 뼈', group: 'joints', offable: 'now', stages: ['05-joints'], ids: ['boneOnFill'] },
   { key: 'offPicture', label: '그림 밖 관절', group: 'joints', offable: 'now', stages: ['05-joints'], ids: ['offPicture'] },
@@ -101,7 +107,7 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'mannequin-top', label: '머리 줄', group: 'mannequin', offable: 'now', stages: ['mannequin'], ids: ['mannequin-top'] },
   { key: 'mannequin-bottom', label: '발 줄', group: 'mannequin', offable: 'now', stages: ['mannequin'], ids: ['mannequin-bottom'] },
   // 방향 그림 알림
-  { key: 'directions', label: '방향 그림', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['directions'] },
+  { key: 'directions', label: '방향 그림', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['directions'], note: '끄면 「방향 검토 요청」을 막습니다' },
   { key: 'flipHand', label: '뒤집는 방향의 손', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['flipHand'] },
   { key: 'direction-canvas', label: '방향마다 캔버스', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-canvas'] },
   { key: 'direction-height', label: '방향마다 키', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-height'] },
@@ -109,15 +115,15 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'direction-palette', label: '방향마다 팔레트', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-palette'] },
   { key: 'direction-alpha', label: '방향마다 반투명 칸', group: 'directions', offable: 'now', stages: ['07-directions'], ids: ['*-alpha'] },
   // 다른 모델의 검토
-  { key: 'look', label: '부위 검토', group: 'look', offable: 'now', stages: ['06-parts'], ids: ['look', 'look-*', 'passed-look-*'], note: '끄면 부위 단계 「다시 검사」를 막습니다' },
+  { key: 'look', label: '부위 검토', group: 'look', offable: 'now', stages: ['06-parts'], ids: ['look', 'look-*', 'passed-look-*'], note: '끄면 「부위 검토 요청」을 막습니다' },
   // 그림·장면 알림 (C). In the fit stage `paint-edge` asks for a reason to confirm, so it has its own key there (first:
   // the first row that matches wins).
   { key: 'paint-edge-fit', label: '크기 맞춤에서 그림이 가장자리에 닿음', group: 'tested', offable: 'after-test', stages: ['04-fit'], ids: ['paint-edge'], why: TESTED_WHY },
-  { key: 'paint-edge', label: '그림이 가장자리에 닿음', group: 'paint-scene', offable: 'now', stages: ANY, ids: ['paint-edge'] },
-  { key: 'material-unlit', label: '무조명 재질', group: 'paint-scene', offable: 'now', stages: ANY, ids: ['material-unlit-*'] },
+  { key: 'paint-edge', label: '그림이 가장자리에 닿음', group: 'paint-scene', offable: 'now', stages: ['03-remove-background'], ids: ['paint-edge'] },
+  { key: 'material-unlit', label: '무조명 재질', group: 'paint-scene', offable: 'now', stages: SCENE, ids: ['material-unlit-*'] },
   // 동작 알림 (C): a notice on a model's motion, a block elsewhere.
-  { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.contact'], why: TESTED_WHY },
-  { key: 'plan.weight', label: '몸 중심을 받칠 발', group: 'motion', offable: 'now', blocks: 'after-test', stages: ['motion:*'], ids: ['plan.weight'], why: TESTED_WHY },
+  { key: 'plan.contact', label: '디딘 점 미끄러짐', group: 'motion', offable: 'now', blocks: 'after-test', stages: MOTION, ids: ['plan.contact'], why: TESTED_WHY },
+  { key: 'plan.weight', label: '몸 중심을 받칠 발', group: 'motion', offable: 'now', blocks: 'after-test', stages: MOTION, ids: ['plan.weight'], why: TESTED_WHY },
   // 시험 뒤 (D): blocks until a test run proves them safe.
   { key: 'floor', label: '바닥 닿음', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['floor'], why: TESTED_WHY },
   { key: 'padding', label: '투명 여백', group: 'tested', offable: 'after-test', stages: [...PIXEL, ...KIND], ids: ['padding', '*.padding'], why: TESTED_WHY },
@@ -125,8 +131,8 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'seams', label: '타일 이음새', group: 'tested', offable: 'after-test', stages: TILE, ids: ['seams', 'selfSeams', 'mixedSeams', 'neighbours'], why: TESTED_WHY },
   { key: 'tile-variants', label: '타일 변형·가장자리·비율', group: 'tested', offable: 'after-test', stages: TILE, ids: ['variants', 'edges', 'swatchVariants', 'weights', 'variants-upper', 'variants-lower'], why: TESTED_WHY },
   { key: 'pose-length', label: '무기 자세 길이·각도', group: 'tested', offable: 'after-test', stages: ['06-poses'], ids: ['*.length', '*.angle', 'lengthSpread'], why: TESTED_WHY },
-  { key: 'plan', label: '동작 계획 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['plan.reach', 'plan.ground', 'plan.arc', 'plan.side', 'plan.loop'], why: TESTED_WHY },
-  { key: 'drawn', label: '동작 그림 검사', group: 'tested', offable: 'after-test', stages: ['motion:*'], ids: ['drawn.placement', 'drawn.ground', 'drawn.height', 'drawn.joints', 'drawn.rigid', 'drawn.turned', 'drawn.keep', 'drawn.clean', 'drawn.palette', 'drawn.jitter', 'drawn.outline'], why: TESTED_WHY },
+  { key: 'plan', label: '동작 계획 검사', group: 'tested', offable: 'after-test', stages: MOTION, ids: ['plan.reach', 'plan.ground', 'plan.arc', 'plan.side', 'plan.loop'], why: TESTED_WHY },
+  { key: 'drawn', label: '동작 그림 검사', group: 'tested', offable: 'after-test', stages: MOTION, ids: ['drawn.placement', 'drawn.ground', 'drawn.height', 'drawn.joints', 'drawn.rigid', 'drawn.turned', 'drawn.keep', 'drawn.clean', 'drawn.palette', 'drawn.jitter', 'drawn.outline'], why: TESTED_WHY },
   // 끌 수 없는 검사: listed so the settings list can say why.
   { key: 'locked.empty', label: '빈 그림', group: 'locked', offable: 'never', stages: ANY, ids: ['body', '*.body', 'paint-empty', 'png-empty*', 'plan.empty'], why: '그림이 비면 다음 단계와 게임이 쓸 그림이 없습니다.' },
   { key: 'locked.size', label: '크기', group: 'locked', offable: 'never', stages: ANY, ids: ['canvas', '*.canvas', 'paint-size', 'png-size*', 'effect.size', 'fits', 'grid', 'masks'], why: '크기가 맞지 않으면 게임과 다음 단계가 그림을 읽지 못합니다.' },
