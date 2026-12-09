@@ -54,7 +54,8 @@ test('U7: new character form, send and its next step, library rows that stay put
       if (confirm) await new StageStore(await openAsset(lib, made.assetId), '04-touch').commitVersion('human')
     }
 
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const other = await createLibrary(join(temp, 'other'), '다른')
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     // 「폴더 열기」 would open Finder: the test keeps the path instead.
@@ -152,6 +153,15 @@ test('U7: new character form, send and its next step, library rows that stay put
       await exportCard.getByRole('button', { name: '폴더 열기' }).click()
       await expect.poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.at(-1))).toBe(libraryPaths.exports(lib.root))
       await expect(row(page, '나무')).toContainText('1번째 보냄')
+      // U7 리뷰 중간 1: in another library the card no longer says what was sent from this one, and has no
+      // 「폴더 열기」 that would open the other library's exports/.
+      await app.evaluate(({ dialog }, path) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+      }, other.root)
+      await page.getByRole('button', { name: '다른 라이브러리 열기' }).click()
+      await expect(page.locator('.page-head h1')).toContainText('다른 라이브러리')
+      await expect(exportCard).not.toContainText('게임에 보냈습니다')
+      await expect(exportCard.getByRole('button', { name: '폴더 열기' })).toHaveCount(0)
     }
     await app.close()
   } finally {

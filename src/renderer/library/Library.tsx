@@ -165,7 +165,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} />
-            <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+            <ExportCard key={library.root} library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
             <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
             <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
           </aside>

@@ -125,3 +125,55 @@ test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하�
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+// U7 리뷰 중간 2: 「가려진 곳 그리기」 offers only the parts the run accepts. An effect part (role fx) such as fx.head
+// is not one: before, it showed as a second 「머리」 and picking it made the whole run refuse.
+test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async () => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-u7fx-'))
+  try {
+    const root = join(temp, 'lib')
+    await createLibrary(root, 'U7 시험')
+    const lib = await openLibrary(root)
+    const { assetId } = await importPicture(lib, join(MOUSE, 'base.png'), { name: '생쥐' })
+    const metaFile = join(root, 'assets', assetId, 'meta.json')
+    await writeFile(metaFile, JSON.stringify({ ...JSON.parse(await readFile(metaFile, 'utf8')), partRig: 'quadruped' }))
+    const asset = await openAsset(lib, assetId)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    const { palette } = (await touch.readDraft()).document
+    await touch.commitVersion('human')
+    const rig = JSON.parse(await readFile(join(MOUSE, 'rig.json'), 'utf8'))
+    const parts: Record<string, RigFolderPart> = {}
+    for (const f of await readdir(join(MOUSE, 'parts'))) parts[f.replace(/\.json$/, '')] = JSON.parse(await readFile(join(MOUSE, 'parts', f), 'utf8'))
+    const { layer } = await readRigFolder({ rig, parts }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+    if (layer.kind !== 'rig-part') throw new Error('no rig layer')
+    const head = layer.parts.find((part) => part.id === 'head')!
+    const headShape = layer.shapes.find((shape) => shape.id === head.baseShape)!
+    layer.parts.push({ ...head, id: 'fx.head', name: '머리 효과', role: 'fx', baseShape: 'fx.head-base' })
+    layer.shapes.push({ ...headShape, id: 'fx.head-base', partId: 'fx.head' })
+    const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: rig.canvas[0], height: rig.canvas[1], palette, frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    await joints.createDraft(doc, 'tool:test')
+    const five = await joints.commitVersion('human')
+    const six = new StageStore<PixelDocument>(asset, PARTS)
+    await six.createDraft(doc, 'tool:test')
+    await six.commitVersion('human', [versionRef(asset, five)])
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '생쥐', exact: true }).click()
+      await page.locator('.strip-box[title="06 부위"]').click()
+      const hidden = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+      await expect(hidden.getByRole('button', { name: '머리', exact: true })).toHaveCount(1)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
