@@ -93,7 +93,8 @@ const GAP = 6
 /**
  * M13a. The area actions next to the selection, in picture pixels. It tries the right side and the left side (as a
  * column), then below and above (as a row), and takes the place that covers the fewest painted cells; past the
- * picture's edge it covers none.
+ * picture's edge it covers none. M14e: the row stays inside the part of the picture pane that is in view, and folds
+ * onto two lines when the pane is narrower than one line, so no action ends up under the side panels.
  */
 export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   sel: Rect
@@ -106,13 +107,19 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const [rowW, setRowW] = useState(740)
+  const [rowH, setRowH] = useState(ROW_H)
+  // The pane's visible span in picture pixels (the picture may be scrolled, or centred in a wider pane).
+  const [seen, setSeen] = useState<{ left: number; right: number } | null>(null)
   const colH = actions.length * 26 + 8
   const artW = width * zoom
   const selLeft = (flip ? width - sel.x - sel.width : sel.x) * zoom
   const selTop = sel.y * zoom
   const selRight = selLeft + sel.width * zoom
   const selBottom = selTop + sel.height * zoom
-  const rowLeft = Math.max(Math.min(0, artW - rowW), Math.min(selLeft, Math.max(0, artW - rowW)))
+  // A row may hang past the picture's left edge into the pane; the scroll box cuts off only what is left of its start.
+  const lo = seen ? seen.left + GAP : 0
+  const hi = seen ? seen.right - GAP : artW
+  const rowLeft = Math.max(Math.min(lo, hi - rowW), Math.min(selLeft, Math.max(lo, hi - rowW)))
   const covered = (left: number, top: number, w: number, h: number): number => {
     let n = 0
     const y0 = Math.max(0, Math.floor(top / zoom))
@@ -127,16 +134,27 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
   const places = [
     { col: true, left: selRight + GAP, top: selTop },
     { col: false, left: rowLeft, top: selBottom + GAP },
-    { col: false, left: rowLeft, top: selTop - ROW_H - GAP },
+    { col: false, left: rowLeft, top: selTop - rowH - GAP },
     { col: true, left: selLeft - COL_W - GAP, top: selTop }
   ]
-    // The left side and the top past the picture are cut off by the scroll box, so those places must stay inside.
-    .filter((p) => p.left >= 0 && p.top >= 0)
+    // The left side and the top past the picture are cut off by the scroll box, so those places must stay inside
+    // (a row is already pulled into the pane's visible span).
+    .filter((p) => (!p.col || p.left >= 0) && p.top >= 0)
   const best = (places.length > 0 ? places : [{ col: true, left: selRight + GAP, top: selTop }])
-    .map((p) => ({ ...p, n: covered(p.left, p.top, p.col ? COL_W : rowW, p.col ? colH : ROW_H) }))
+    .map((p) => ({ ...p, n: covered(p.left, p.top, p.col ? COL_W : rowW, p.col ? colH : rowH) }))
     .reduce((a, b) => (b.n < a.n ? b : a))
   useLayoutEffect(() => {
-    if (!best.col && box.current && box.current.offsetWidth !== rowW) setRowW(box.current.offsetWidth)
+    const el = box.current
+    const art = el?.offsetParent
+    const pane = art?.parentElement
+    if (el && art instanceof HTMLElement && pane) {
+      const left = pane.scrollLeft - art.offsetLeft
+      const right = left + pane.clientWidth
+      if (seen?.left !== left || seen?.right !== right) setSeen({ left, right })
+    }
+    if (best.col || !el) return
+    if (el.offsetWidth !== rowW) setRowW(el.offsetWidth)
+    if (el.offsetHeight !== rowH) setRowH(el.offsetHeight)
   })
   return (
     <div
@@ -145,7 +163,7 @@ export function RegionBar({ sel, zoom, flip, width, height, cells, actions }: {
       aria-label="고른 영역"
       aria-orientation={best.col ? 'vertical' : 'horizontal'}
       className={best.col ? 'ed-region ed-region-col' : 'ed-region'}
-      style={{ left: best.left, top: best.top, width: best.col ? COL_W : undefined }}
+      style={{ left: best.left, top: best.top, width: best.col ? COL_W : undefined, maxWidth: best.col || !seen ? undefined : Math.max(COL_W, seen.right - seen.left - 2 * GAP) }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {actions.map((a) => (

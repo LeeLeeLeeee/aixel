@@ -197,6 +197,44 @@ test('palette and tools open by the mouse; area actions each make one edit that 
     await expect(page.locator('.ed-msg')).toContainText('거절함')
     await expect(page.locator('.ed-history-row')).toHaveCount(count)
     expect(await places()).toEqual(still)
+
+    // M14e: in a pane narrower than one row of actions, the row folds onto two lines inside the pane, so the last
+    // action (섞기) is still there to click. Picking left of the block puts the row below the area. The window cannot
+    // shrink that far here, so a wider side column narrows the pane to about the 650px seen with a 1440 window.
+    await page.getByRole('button', { name: '몸', exact: true }).click()
+    await page.addStyleTag({ content: '.ed-body { grid-template-columns: 76px minmax(0, 1fr) 700px; }' })
+    await page.keyboard.press('Escape')
+    const box2 = await page.locator('.ed-hit').boundingBox()
+    const pane = await page.locator('.ed-scroll').boundingBox()
+    if (!box2 || !pane) throw new Error('no canvas')
+    const zoom2 = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+    const at2 = (x: number, y: number): [number, number] => [box2.x + x * zoom2 + zoom2 / 2, box2.y + y * zoom2 + zoom2 / 2]
+    const art = await page.locator('.ed-art').boundingBox()
+    await page.mouse.move(...at2(0, 2))
+    await page.mouse.down()
+    await page.mouse.move(...at2(1, 3))
+    await page.mouse.up()
+    await expect(bar).toBeVisible()
+    await expect(bar).toHaveAttribute('aria-orientation', 'horizontal')
+    expect(await page.locator('.ed-art').boundingBox()).toEqual(art)
+    const barBox = await bar.boundingBox()
+    if (!barBox) throw new Error('no bar')
+    expect(pane.width).toBeLessThan(793)
+    expect(barBox.height).toBeGreaterThan(40)
+    for (const b of await bar.getByRole('button').all()) {
+      const r = await b.boundingBox()
+      if (!r) throw new Error('no button')
+      expect(r.x).toBeGreaterThanOrEqual(pane.x)
+      expect(r.x + r.width).toBeLessThanOrEqual(pane.x + pane.width)
+    }
+    if (shots) await page.screenshot({ path: join(shots, 'quick-region-narrow.png') })
+    const dither = bar.getByRole('button', { name: /^섞기/ })
+    const d = await dither.boundingBox()
+    if (!d) throw new Error('no 섞기')
+    await page.mouse.click(d.x + d.width / 2, d.y + d.height / 2)
+    await expect(page.getByRole('dialog', { name: '두 색 섞기' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: '두 색 섞기' })).toHaveCount(0)
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })
