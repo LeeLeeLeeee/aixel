@@ -6,7 +6,7 @@ import {
   DIRECTION_AZIMUTH, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
-import { clampRootMove, clampShift, editWords, fitEdits, fitToPicture, ringValue } from '../../shared/mannequinHandles'
+import { clampShift, editWords, fitEdits, fitToPicture, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
 import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
@@ -295,28 +295,18 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     }
     const moved = new Vector3().setFromMatrixPosition(standIn.matrixWorld)
     if (!def) {
-      const delta = moved.clone().sub(start.standIn)
-      const from = (axis: 'x' | 'y' | 'z'): number => start.fit.rest[`root.${axis}`] ?? 0
-      const { rest, stopped } = clampRootMove(now.rest, { x: from('x') + delta.x, y: from('y') + delta.y, z: from('z') + delta.z })
+      // The current fit's other values stay (the 동작 editor builds on the drag's start pose instead).
+      const { rest, stopped } = rootMove(now.rest, start.fit.rest, moved.clone().sub(start.standIn))
       setPreview({ ...now, rest })
-      setProblem(stopped ? '몸 전체는 옆과 앞뒤로 몸 높이의 ±2배, 바닥에서 0–2배까지 옮깁니다 · 끝에서 멈췄습니다' : null)
+      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
       return
     }
     if (modeRef.current === 'nudge') {
       // 자세 옮기기: the part's own small move in its parent's frame (+x outward on both sides), within its range.
       const delta = moved.clone().sub(start.standIn).applyMatrix4(new Matrix4().extractRotation(start.parent).invert())
-      const rest = { ...now.rest }
-      let stopped = false
-      for (const axis of ['x', 'y', 'z'] as const) {
-        const key = `${def.id}.${axis}`
-        const raw = (start.fit.rest[key] ?? 0) + (axis === 'x' && def.side === 'r' ? -delta.x : delta[axis])
-        const value = Math.round(Math.min(def.move, Math.max(-def.move, raw)) * 1000) / 1000
-        if (Math.abs(raw) > def.move + 1e-9) stopped = true
-        if (value === 0) delete rest[key]
-        else rest[key] = value
-      }
+      const { rest, stopped } = partMove(now.rest, start.fit.rest, def, delta)
       setPreview({ ...now, rest })
-      setProblem(stopped ? `${def.label} 위치는 몸 높이의 ±${def.move}배 안입니다 · 끝에서 멈췄습니다` : null)
+      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
       return
     }
     const at = new Vector3().setFromMatrixPosition(local)

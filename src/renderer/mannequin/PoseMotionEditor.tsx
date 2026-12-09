@@ -11,7 +11,7 @@ import {
   CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
-import { clampRootMove, ringValue } from '../../shared/mannequinHandles'
+import { partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
 import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetClash, SheetSaved } from '../../shared/mannequinLibrary'
 import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import {
@@ -281,27 +281,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     }
     standIn.updateMatrixWorld(true)
     const delta = new Vector3().setFromMatrixPosition(standIn.matrixWorld).sub(start.standIn)
-    if (!def) {
-      const from = (axis: 'x' | 'y' | 'z'): number => start.pose[`root.${axis}`] ?? 0
-      const { rest, stopped } = clampRootMove(start.pose, { x: from('x') + delta.x, y: from('y') + delta.y, z: from('z') + delta.z })
-      setPreview(rest)
-      setProblem(stopped ? '몸 전체는 옆과 앞뒤로 몸 높이의 ±2배, 바닥에서 0–2배까지 옮깁니다 · 끝에서 멈췄습니다' : null)
-      return
-    }
-    // A part's own move, in its parent's frame (+x outward on both sides), kept within its range.
-    const local = delta.applyMatrix4(start.toParent)
-    const next = { ...start.pose }
-    let stopped = false
-    for (const axis of ['x', 'y', 'z'] as const) {
-      const key = `${def.id}.${axis}`
-      const raw = (start.pose[key] ?? 0) + (axis === 'x' && def.side === 'r' ? -local.x : local[axis])
-      const value = Math.round(Math.min(def.move, Math.max(-def.move, raw)) * 1000) / 1000
-      if (Math.abs(raw) > def.move + 1e-9) stopped = true
-      if (value === 0) delete next[key]
-      else next[key] = value
-    }
-    setPreview(next)
-    setProblem(stopped ? `${def.label} 위치는 몸 높이의 ±${def.move}배 안입니다 · 끝에서 멈췄습니다` : null)
+    // Every value comes from the pose taken when the drag began (the 모형 editor builds on its current fit instead).
+    const { rest, stopped } = def ? partMove(start.pose, start.pose, def, delta.applyMatrix4(start.toParent)) : rootMove(start.pose, start.pose, delta)
+    setPreview(rest)
+    setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
   }, [])
 
   useLayoutEffect(() => {
