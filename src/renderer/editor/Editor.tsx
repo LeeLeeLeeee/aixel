@@ -31,7 +31,7 @@ import { jointLabel } from '../../core/methods/pixel/rigNames'
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
 import { RigPanel } from './RigPanel'
-import { JointBones, jointIndexAt, RigHandles } from './RigHandles'
+import { JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
@@ -48,10 +48,10 @@ import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
+import { useRigTools, type RigTool } from './useRigTools'
 import './editor.css'
 
 type Tool = DrawingTool | RigTool
-type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
 type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
 
@@ -169,14 +169,6 @@ export function Editor({
   const [compare, setCompare] = useState(false)
   const [hiddenView, setHiddenView] = useState(false)
   const [onion, setOnion] = useState(false)
-  /** M5 rig: the chosen part, the 「어느 부위 칸인지 보기」 and 「앵커 보기」 toggles, the joint being dragged. */
-  const [partId, setPartId] = useState<string | null>(null)
-  const [boneId, setBoneId] = useState<string | null>(null)
-  const [ownerView, setOwnerView] = useState(false)
-  const [pointView, setPointView] = useState(true)
-  const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
-  const [jointDrag, setJointDrag] = useState<{ kind: 'pivot' | 'end' | 'tip'; name: string; x: number; y: number } | null>(null)
-  const moving = useRef<Map<string, { x: number; y: number }>>(new Map())
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
   const stopPress = useRef(false)
   /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
@@ -238,6 +230,19 @@ export function Editor({
     else if (result.message) setNote({ text: result.message, refused: false })
   }, [closeEffects])
 
+  /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
+  const send = useCallback(
+    (call: () => Promise<EditorResult>) => {
+      queue.current = queue.current.then(async () => accept(await call()))
+    },
+    [accept]
+  )
+  const act = useCallback((action: EditorAction) => {
+    if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
+        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
+    send(() => window.aixelEditor.editorAct(target, action))
+  }, [send, target, closeEffects])
+
   useEffect(() => {
     let closed = false
     let highlightTimer: number | undefined
@@ -293,9 +298,10 @@ export function Editor({
     if (!view) return
     // On the rig screen the rig layer comes first; plain and fx layers of the same picture may be chosen after.
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
-    if (view.rig && !view.rig.parts.some((p) => p.id === partId)) setPartId(view.rig.parts[0]?.id ?? null)
     if (color === null) setColor(view.palette[0] ?? null)
-  }, [view, activeId, color, partId])
+  }, [view, activeId, color])
+  const { rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
+    orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote })
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
     if (!view) return
@@ -361,8 +367,6 @@ export function Editor({
     return `실행 ${touchRun.number} · ${workerLabel(touchRun.worker)} 끝남 · 단계 화면에서 확인`
   })()
   const active = activeId ? (layers.get(activeId) ?? null) : null
-  const rig = view?.rig ?? null
-  const part = rig?.parts.find((p) => p.id === partId) ?? null
   /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
   const rigActive = rig !== null && activeId === rig.layerId
   const finishInput = useMemo(() => {
@@ -438,19 +442,6 @@ export function Editor({
     return true
   }
 
-  /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
-  const send = useCallback(
-    (call: () => Promise<EditorResult>) => {
-      queue.current = queue.current.then(async () => accept(await call()))
-    },
-    [accept]
-  )
-  const act = useCallback((action: EditorAction) => {
-    if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
-        action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
-    send(() => window.aixelEditor.editorAct(target, action))
-  }, [send, target, closeEffects])
-
   const openedIssue = useRef(false)
   const selectingIssueFrame = useRef(false)
   useEffect(() => {
@@ -470,7 +461,7 @@ export function Editor({
       setActiveId(view.rig.layerId)
       setPartId(owner)
     }
-  }, [act, frameId, issueCell, view])
+  }, [act, frameId, issueCell, view, setPartId])
 
   /** Saves the cells as one edit bundle on the given cut; the picture changes at once only when that cut is on screen. */
   const applyCells = (layer: EditorLayer, cells: CellEdit[], frameId?: string, reason?: string, dither?: true): void => {
@@ -602,45 +593,6 @@ export function Editor({
     onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`)
   }
 
-  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, t: RigTool, r: EditorRig): void => {
-    if (!view) return
-    const owner = r.owners[cell.y * view.width + cell.x] ?? null
-    if (t === 'part') {
-      if (kind !== 'down') return
-      if (!owner) return setNote({ text: '이 칸은 어느 부위에도 없습니다', refused: false })
-      setPartId(owner)
-      return setNote({ text: `${r.parts.find((p) => p.id === owner)?.name ?? owner} 고름`, refused: false })
-    }
-    if (t === 'anchor' || t === 'pivot') {
-      if (kind !== 'down') return
-      if (!part) return setNote({ text: '옮길 부위를 먼저 고르세요', refused: true })
-      const before = part[t]
-      if (before.x === cell.x && before.y === cell.y) return
-      return act({ type: 'rigPoint', partId: part.id, which: t, before, after: cell })
-    }
-    if (t === 'move') {
-      if (kind === 'down') moving.current = new Map()
-      if (owner && part && owner !== part.id) moving.current.set(cellKey(cell), cell)
-      if (kind !== 'up') return
-      if (!part) return setNote({ text: '칸을 받을 부위를 먼저 고르세요', refused: true })
-      const cells = [...moving.current.values()].map((c) => ({ x: c.x, y: c.y, from: r.owners[c.y * view.width + c.x] ?? '' })).filter((c) => c.from)
-      moving.current = new Map()
-      if (cells.length === 0) return setNote({ text: '옮길 칸이 없습니다. 다른 부위의 칸을 끌어 주세요', refused: false })
-      return act({ type: 'rigMoveCells', to: part.id, cells })
-    }
-    if (kind === 'down') {
-      const index = jointIndexAt(r.joints, pointer, { width: view.width, zoom, flip })
-      if (index === null) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
-      return setJointDrag({ ...r.joints[index] })
-    }
-    if (!jointDrag) return
-    if (kind === 'move') return setJointDrag({ ...jointDrag, x: cell.x, y: cell.y })
-    const before = r.joints.find((j) => j.kind === jointDrag.kind && j.name === jointDrag.name)
-    setJointDrag(null)
-    if (!before || (before.x === cell.x && before.y === cell.y)) return
-    act({ type: 'rigJoint', kind: jointDrag.kind, name: jointDrag.name, before: { x: before.x, y: before.y }, after: cell })
-  }
-
   const pick = (cell: Point): void => {
     if (!view) return
     const seen = colorSeenAt(view, layers, cell.x, cell.y)
@@ -673,7 +625,7 @@ export function Editor({
     }
     if (rig && (tool === 'part' || tool === 'anchor' || tool === 'pivot' || tool === 'move' || tool === 'joint')) {
       setActiveId(rig.layerId)
-      return onRigCell(kind, cell, pointer, tool, rig)
+      return onRigCell(kind, cell, pointer, tool)
     }
     if (tool === 'picker') {
       if (kind !== 'move') pick(cell)
