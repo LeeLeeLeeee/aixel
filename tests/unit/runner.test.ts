@@ -11,7 +11,7 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import type { Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
@@ -501,6 +501,64 @@ describe('runner: the stage functions it calls', () => {
 })
 
 describe('runner: stage runs without the aixel server (motion drawing and review)', () => {
+  it.each(['app', 'cli'] as const)('compares the joints from the start and end of a %s run after a concurrent edit', async (worker) => {
+    const s = await setup()
+    const base = (await s.stage.readDraft()).document
+    const stage = new StageStore<PixelDocument>(s.stage.asset, '05-joints')
+    const rigAt = (x: number): PixelDocument => ({
+      ...base,
+      layers: [...base.layers, {
+        id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
+        skeleton: {
+          body: 'custom', groundY: 3, height: 3,
+          bones: [
+            { id: 'root', parent: null, pivot: { x, y: 1 }, radius: 1, partId: 'root' },
+            { id: 'arm', parent: 'root', pivot: { x, y: 2 }, radius: 1, partId: 'arm' }
+          ],
+          ik: { hand: { bones: ['root', 'arm'], end: { x, y: 3 }, bend: 1 } }, tips: {}, rest: null
+        }
+      }]
+    })
+    await stage.createDraft(rigAt(worker === 'app' ? 0 : 1), 'human')
+    const runRequest = request({ ...s, stage }, 'claude', await hashOf(stage), { kind: 'stage' })
+    runRequest.target.stageId = stage.stageId
+    const readOnly = { ...runRequest, task: { kind: 'check', question: '관절' } } satisfies RunStartRequest
+    const finish = async () => {
+      await stage.replaceDraft(rigAt(3), 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+      return rigAt(2)
+    }
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (r) => r.worker.type === 'app'
+        ? { ...(await defaultBridge.prepare(readOnly)), task: r.task, baseDocument: rigAt(1) }
+        : defaultBridge.prepare(r),
+      runPixelStage: async () => ({ document: await finish() }),
+      prepareStageCli: async () => ({ prompt: '관절을 옮겨 주세요', write: true }),
+      completeStageCli: finish,
+      serializePreparedRun: (p) => p.baseDocument ?? null,
+      restorePreparedRun: async (raw) => ({ ...(await defaultBridge.prepare(readOnly)), baseDocument: parsePixelDocument(raw) }),
+      parseScriptResult: (raw) => {
+        if (raw === null || typeof raw !== 'object' || !('document' in raw)) throw new Error('bad result')
+        return { document: parsePixelDocument(raw.document) }
+      }
+    }
+    if (worker === 'app') runRequest.worker = { type: 'app', job: 'script', name: '관절' }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(runRequest)
+    if (!started.ok) throw new Error(started.error)
+    expect(await runner.settled(started.run.runId)).toMatchObject({ state: 'done', decision: 'waiting' })
+    const reopened = (await makeRunner({ bridge })).runner
+    await reopened.assetRuns(s.lib.root, s.assetId)
+    const snapshot = (x: number) => ({
+      width: base.width, height: base.height,
+      bones: [{ id: 'root', parent: null, pivot: { x, y: 1 } }, { id: 'arm', parent: 'root', pivot: { x, y: 2 } }],
+      ikEnds: [{ id: 'hand', boneId: 'arm', point: { x, y: 3 } }], tips: {}, partCount: 0
+    })
+    const result = await reopened.result(started.run.runId)
+    expect(result?.jointComparison).toEqual({ before: snapshot(1), after: snapshot(2) })
+    expect(result?.draftHash).toBe(documentHash(rigAt(3)))
+  })
+
   it('a drawn document goes into the AI draft and is taken into the stage draft', async () => {
     const s = await setup()
     const base = (await s.stage.readDraft()).document

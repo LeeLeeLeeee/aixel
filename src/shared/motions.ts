@@ -156,8 +156,11 @@ export interface MotionList {
   motions: MotionSummary[]
   sourceVersion: number | null
   designInput?: PictureSetPick
-  /** Rig characters: confirmed library motions and how they fit the character's 모형. */
-  models?: { options: ModelMotionOption[]; why: string | null }
+  /**
+   * Rig characters: confirmed library motions and how they fit the character's 모형. `addModel`: no 모형 stage yet,
+   * one can be added on 04. `addBody`: a 직접 구성 rig with no 몸 틀, which 06's 「부위로 몸 틀 초안 만들기」 makes first.
+   */
+  models?: { options: ModelMotionOption[]; why: string | null; addModel?: boolean; addBody?: boolean }
   /** M11d-2 「동작 고르기」: characters with a 모형. */
   pick?: PickInfo
 }

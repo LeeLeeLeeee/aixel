@@ -94,24 +94,38 @@ export interface AssetGameInfo {
 export type SendResult = { ok: true; version: number; exportVersion: number; message: string; olderSourceMotions?: string[] } | { ok: false; error: string }
 
 /**
- * What a send says: the 04 version, or from a motion screen that motion's version with the 04 version it goes
- * out beside, and the bundle version written.
+ * 판단 2: the bundle number is said as how many times the asset went out (「2번째 보냄」); 「v」 is only a stage's
+ * version.
+ */
+export function sendCount(exportVersion: number): string {
+  return `${exportVersion}번째 보냄`
+}
+
+/**
+ * What a send says: the base picture's version, or from a motion screen that motion's version with the base picture's
+ * version it goes out beside, and how many times the asset has gone out. What to do next is {@link SENT_NEXT}.
  */
 export function sentText(sent: { version: number; exportVersion: number; olderSourceMotions?: string[] }, motion?: { name: string; version: number }): string {
   const what = motion
     ? `${motion.name} v${motion.version}${josa(motion.version, '을', '를')} 기준 그림 v${sent.version}${josa(sent.version, '과', '와')} 함께`
     : `v${sent.version}${josa(sent.version, '을', '를')}`
-  const older = sent.olderSourceMotions?.length ? ` 옛 04 기준으로 확정한 동작도 함께 보냈습니다 (${sent.olderSourceMotions.join(', ')}).` : ''
-  return `${what} 게임에 보낸 판 v${sent.exportVersion}${ro(sent.exportVersion)} 내보내기 폴더에 썼습니다. game-workbench가 가져갈 수 있습니다.${older}`
+  const older = sent.olderSourceMotions?.length ? ` 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (${sent.olderSourceMotions.join(', ')}).` : ''
+  return `${what} 게임에 보냈습니다 (${sendCount(sent.exportVersion)}). 내보내기 폴더에 썼습니다.${older}`
 }
+
+/** 사용성 16: after a send, the step that puts it in the game. */
+export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.'
 
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number): Promise<SendResult>
   gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
+  /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
+  openFolder(target: { root: string; assetId?: string }): Promise<{ ok: true } | { ok: false; error: string }>
 }
 
 export const EXPORT_IPC = {
   send: 'export:send',
-  info: 'export:info'
+  info: 'export:info',
+  open: 'export:open'
 } as const

@@ -20,7 +20,7 @@ import type { JsonValue } from '../json'
 import { readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument, Point, RigPartLayer, RigShape, RigSkeleton } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { roundPose, shiftCut, shortLabel } from '../methods/pixel/modelPose'
+import { roundPose, shiftCut, shortLabel, shortScreenLabel } from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { turnedFrom, variantOf } from '../methods/pixel/rigFolderIo'
 import { partLabel } from '../methods/pixel/rigNames'
@@ -48,7 +48,7 @@ const rigOf = (doc: PixelDocument): RigPartLayer => {
 /** What every group needs: the 모형 and motion the plan was projected from, and the rig's skeleton and canvas. */
 async function shortContext(asset: AssetHandle, settings: MotionSettings) {
   const model = settings.model
-  if (!model?.shapes?.length) throw new Error('이 동작에는 새로 그릴 모양이 없습니다')
+  if (!model?.shapes?.length) throw new Error('이 동작에는 꺾여서 다시 그릴 부위가 없습니다')
   const original = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
   if (!original) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
   const motion = await readLibraryVersion(asset.lib, 'motion', model.motionId, model.version)
@@ -343,7 +343,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
 /** 「모양 붙여 다시 짓기」 from the motion screen. */
 export async function attachShortShapes(target: StageTarget, options: PythonOptions, skipCutCleanup?: boolean): Promise<void> {
   const { asset, stage } = await motionContext(target)
-  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '새로 그릴 모양 붙여 다시 짓기', skipCutCleanup }))
+  await graphLock(asset, () => attachShortIn(asset, stage, options, { author: 'human', reason: '꺾여서 다시 그릴 부위 모양 붙여 다시 짓기', skipCutCleanup }))
 }
 
 const png = (image: Rgba): string => pngUrl(encodePng(image))
@@ -362,7 +362,7 @@ export function shortShapeStatus(settings: MotionSettings, group: ShortGroup, la
   const attached = !!layer && group.cutIds.every((cut) => (layer.frames[cut] ?? [])
     .some((part) => part.partId === group.part && placesIt(part.shapeId)))
   return {
-    key: group.key, label: shortLabel(group), shapeId: id,
+    key: group.key, label: shortScreenLabel(group), shapeId: id,
     cuts: group.cutIds.map((cut) => (settings.model?.cutIds.indexOf(cut) ?? -1) + 1),
     made: !!stored, touched: !!stored?.touched, attached
   }
@@ -391,7 +391,7 @@ export async function shortView(asset: AssetHandle, settings: MotionSettings, dr
 /** The groups a drawing run may paint: those of `parts`, each with its shape made. */
 export function drawableGroups(settings: MotionSettings, draft: PixelDocument, parts: string[]): ShortGroup[] {
   const groups = (settings.model?.shapes ?? []).filter((g) => parts.includes(g.part))
-  if (!parts.length || parts.some((part) => !groups.some((g) => g.part === part))) throw new Error('새로 그릴 모양이 있는 부위를 골라 주세요.')
+  if (!parts.length || parts.some((part) => !groups.some((g) => g.part === part))) throw new Error('꺾여서 다시 그릴 부위를 골라 주세요.')
   const layer = rigOf(draft)
   if (groups.some((g) => !layer.shapes.some((s) => s.id === shortShapeId(g)))) throw new Error('먼저 「모양 붙여 다시 짓기」로 새 모양을 만들어 주세요.')
   return groups

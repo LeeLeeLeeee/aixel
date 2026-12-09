@@ -4,7 +4,7 @@ import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../..
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
-import { queueText } from '../stage/words'
+import { RunsMenu } from './RunsMenu'
 
 /** The library's run queue, read again whenever a run changes. */
 export function useRunQueue(root: string | null): RunQueueView | null {
@@ -70,7 +70,7 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
       ))}
       <div className="top-right">
         {children}
-        <span className="top-runs">{queue ? queueText(queue.running.length, queue.waiting.length) : ''}</span>
+        <RunsMenu root={root} queue={queue} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정
         </button>

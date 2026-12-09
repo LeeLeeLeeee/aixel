@@ -19,7 +19,7 @@ export const CHIP_WORDS: Record<ChipTone, string> = {
   mine: '내 차례',
   work: '작업 중',
   wait: '실행 기다림',
-  changed: '앞이 바뀜',
+  changed: '앞 단계가 바뀜',
   blocked: '막힘'
 }
 
@@ -281,7 +281,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
-      if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : task.rig.job === 'draw-short' ? '새로 그릴 모양 그리기' : '검토 지적 고치기'}`
+      if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : task.rig.job === 'draw-short' ? '꺾여서 다시 그릴 부위 그리기' : '검토 지적 고치기'}`
       const finish = finishTarget(stage, true)
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`

@@ -138,11 +138,11 @@ export async function addMannequin(target: StageAssetTarget, body?: { id: string
   const problem = mannequinProblem(asset.meta)
   if (problem) throw new Error(problem)
   if (!asset.meta.partRig) {
-    if (!body) throw new Error('모형의 몸 구조를 골라 주세요')
+    if (!body) throw new Error('모형의 몸 틀을 골라 주세요')
     const why = modelPlanProblem(body)
     if (why) throw new Error(why)
     asset.meta.bodyPlan = { id: body.id, version: body.version }
-  } else if (body) throw new Error('부위 리그가 있는 캐릭터는 리그의 몸 구조로 모형을 만듭니다')
+  } else if (body) throw new Error('부위 리그가 있는 캐릭터는 리그의 몸 틀로 모형을 만듭니다')
   asset.meta.mannequin = true
   await saveAssetMeta(asset)
 }
@@ -152,7 +152,7 @@ export function partRigProblem(meta: Pick<AssetMeta, 'kind' | 'method' | 'partRi
   if (meta.kind !== 'character' || meta.method !== 'pixel') return '픽셀 캐릭터만 부위 리그를 넣습니다'
   if (meta.partRig) return '이미 부위 리그가 있습니다'
   // M12d 이어서: without a 모형 the rig is 직접 구성 (a body the app has no plan of, 게), its 05 jointed by AI.
-  if (meta.mannequin && !meta.bodyPlan) return '모형 단계에서 몸 구조를 먼저 고르면 부위 리그를 더할 수 있습니다'
+  if (meta.mannequin && !meta.bodyPlan) return '모형 단계에서 몸 틀을 먼저 고르면 부위 리그를 더할 수 있습니다'
   return null
 }
 

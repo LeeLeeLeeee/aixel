@@ -60,7 +60,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
       throw new Error(`보내려던 사이 v${latest.version}${josa(latest.version, '이', '가')} 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
     const sent = await bundleExportedAs(stage, version, true)
-    if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보낸 판 v${sent}입니다.`)
+    if (sent !== null) throw new Error(`v${version}${josa(version, '은', '는')} 이미 게임에 보냈습니다 (${sent}번째 보냄).`)
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
     return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })

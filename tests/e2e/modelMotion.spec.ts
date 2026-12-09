@@ -150,7 +150,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await tab().click()
       }
       const todos = page.getByRole('region', { name: '할 일' })
-      const todo = (text: string | RegExp) => todos.getByRole('button', { name: text })
+      // U2 (12): a row is a group in 「할 일」; its last button opens it. Every piece of words must be in the group.
+      const todo = (...words: (string | RegExp)[]) => words.reduce((item, text) => item.filter({ hasText: text }), todos.getByRole('listitem')).getByRole('button').last()
       const banner = page.getByRole('group', { name: '내 동작의 새 판' })
       /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
       const take = async (words: RegExp): Promise<void> => {
@@ -164,7 +165,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
       await button('모형 두발').click()
       await button('동작').first().click()
-      const picker = page.getByRole('region', { name: '동작 고르기' })
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
       await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기')
       await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
@@ -177,7 +178,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       expect(await (await stage()).hasDraft()).toBe(false)
-      const rejectionTodo = todo(/판단 대기 · 걷기 · 컷 3 .*자세 검토가 짓기를 거절/)
+      const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', '자세 검토가 짓기를 거절')
       await rejectionTodo.click()
       await expect(page.locator('.motion-status')).toBeFocused()
       await shot(page, '02-pose-rejected')
@@ -336,7 +337,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       before = await snap()
       await nextVersion((doc) => { doc.keys.c4 = { ...doc.keys.c4, pose: { ...doc.keys.c4.pose, 'head.nod': 10 } } })
       await reopen()
-      const handTodo = todo(/판단 대기 · 걷기 · 컷 5 .*손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다/)
+      const handTodo = todo('확인 필요 · 걷기 · 컷 5', '손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다')
       await handTodo.click()
       await expect(banner.locator('[data-todo="conflict:c4"]')).toBeFocused()
       await expect(banner.getByRole('group', { name: '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.' })).toBeVisible({ timeout: 120_000 })
@@ -398,7 +399,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         { frameId, text, cell: { frameId, x: 31, y: 11, partId: null } }
       ])
       await record(issue)
-      const issueRow = todo(/막힘 · 옆걸음 \(오른쪽 위\) · 컷 2 .*컷 2에서 튀는 칸/)
+      const issueRow = todo('옆걸음 (오른쪽 위) · 컷 2', '컷 2에서 튀는 칸')
       await issueRow.click()
       await expect(page.getByRole('button', { name: '컷 2 · 편집 중', exact: true })).toBeVisible()
       await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()

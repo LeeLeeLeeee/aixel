@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos } from './CharacterTodos'
+import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
+import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunResult, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
-import { DIRECTION_WORDS, directionPartsLabel, type Direction } from '../../shared/rig'
+import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -56,7 +58,8 @@ interface Props {
   onLibrary: () => void
   onBase: () => void
   onOpen: (stageId: string | null) => void
-  onEditor: (stageId: string, cell?: RigMotionIssueCell) => void
+  /** `frameId`: the cut picked on the motion screen, so the editor opens on it. */
+  onEditor: (stageId: string, cell?: RigMotionIssueCell, frameId?: string) => void
   /** M11d-2: a stage of the character (the 준비 상태 of 「동작 고르기」). */
   onStage: (stageId: string) => void
   /** M11d-2 「키 편집으로 열기」: a library motion in the key editor, shown on this character's 모형. */
@@ -71,6 +74,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const [revision, setRevision] = useState(0)
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
+  const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   useEffect(() => {
     let live = true
     void window.aixelMotions.list({ root, assetId }).then((value) => {
@@ -103,24 +107,29 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
                 onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
-                : list.models ? <ModelMotion models={list.models} motions={list.motions} onCreate={async (request) => {
+                : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={onBase} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   onOpen(created.stageId)
                 }} /> : null}
-              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} onCreate={async (request) => {
+              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} onCreate={async (request) => {
                 const created = await window.aixelMotions.create({ root, assetId }, request)
                 onOpen(created.stageId)
               }} />
             </>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
-        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision} />
+        <CharacterTodos root={root} assetId={assetId} current={stageId} runs={runs} onOpen={props.onTodo} revision={revision}
+          next={next?.node} nextPrimary={!!next?.primary} />
       </div>
     </div>
   )
 }
 
-function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; onCreate: (request: MotionRequest) => Promise<void> }) {
+/** U1 (13): the second way in, a motion planned from words; folded under 「기본 동작으로 만들기」 when that is there. */
+const DESIGN_OWN = '동작 직접 설계하기'
+const DESIGN_OWN_LINE = '기본 동작에 없는 움직임을 글로 적고, 컷 계획부터 직접 만듭니다.'
+
+function NewMotion({ sourceVersion, design, folded, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; folded: boolean; onCreate: (request: MotionRequest) => Promise<void> }) {
   const [request, setRequest] = useState(NEW_REQUEST)
   const [direction, setDirection] = useState(design?.design.direction ?? '')
   const choices = design?.directions.filter(({ frames }) => frames.length <= 24) ?? []
@@ -134,9 +143,9 @@ function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number 
     catch (reason) { setError(messageOf(reason)) }
     finally { setBusy(false) }
   }
-  return (
-    <form className="motion-card motion-request" onSubmit={(event) => { event.preventDefault(); void create() }}>
-      <h1>새 동작</h1>
+  const form = (
+    <form className="motion-request-form" aria-label={DESIGN_OWN} onSubmit={(event) => { event.preventDefault(); void create() }}>
+      {folded ? null : <><h1>{DESIGN_OWN}</h1><p className="hint">{DESIGN_OWN_LINE}</p></>}
       <p className="hint">{sourceVersion ? `확정한 기준 그림 v${sourceVersion}에서 시작합니다.` : '동작에 쓸 기준 그림을 먼저 확정해 주세요.'}</p>
       <fieldset disabled={busy || sourceVersion === null}>
         <label>새 동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
@@ -165,10 +174,17 @@ function NewMotion({ sourceVersion, design, onCreate }: { sourceVersion: number 
       <p className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}>{error}</p>
     </form>
   )
+  if (!folded) return <section className="motion-card motion-request">{form}</section>
+  return (
+    <details className="motion-card motion-request motion-fold">
+      <summary><strong>{DESIGN_OWN}</strong> <span className="hint">{DESIGN_OWN_LINE}</span></summary>
+      {form}
+    </details>
+  )
 }
 
 /** 「모형 동작에서」 (M10d): a confirmed library motion becomes this character's rig motion plan. */
-function ModelMotion({ models, motions, onCreate }: { models: NonNullable<MotionList['models']>; motions: MotionSummary[]; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
+function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { models: NonNullable<MotionList['models']>; motions: MotionSummary[]; onAddModel: () => void; onAddBody: () => void; onCreate: (request: ModelMotionRequest) => Promise<void> }) {
   const [motionId, setMotionId] = useState(models.options[0]?.id ?? '')
   const [nameOverride, setNameOverride] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -198,9 +214,19 @@ function ModelMotion({ models, motions, onCreate }: { models: NonNullable<Motion
           {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · v{option.version} · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
         </select></label>
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
-        <button className="btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
+        <button className="btn btn-primary motion-main-btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
       </fieldset>
-      <p id="model-motion-why" className="hint hint-warn why-slot">{why ?? ''}</p>
+      {models.addBody ? (
+        <div className="motion-actions">
+          <p id="model-motion-why" className="hint hint-warn">이 캐릭터는 몸 틀이 없어 모형을 아직 만들 수 없습니다. 부위 단계의 「부위로 몸 틀 초안 만들기」로 몸 틀을 먼저 만들고, 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」로 모형을 만든 뒤 확정하면 내 동작을 옮길 수 있습니다.</p>
+          <button type="button" className="btn btn-sm" onClick={onAddBody}>부위 단계 열기</button>
+        </div>
+      ) : models.addModel ? (
+        <div className="motion-actions">
+          <p id="model-motion-why" className="hint hint-warn">이 캐릭터에는 아직 모형 단계가 없습니다. 손질 단계 화면 위 줄의 「모형 단계 더하기」로 더하고 모형을 확정하면 내 동작을 옮길 수 있습니다.</p>
+          <button type="button" className="btn btn-sm" onClick={onAddModel}>모형 단계 더하기로 가기</button>
+        </div>
+      ) : <p id="model-motion-why" className="hint hint-warn why-slot">{why ?? ''}</p>}
       <p className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}>{error}</p>
     </form>
   )
@@ -249,8 +275,12 @@ function MotionDetail({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
+  /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
+  const [sent, setSent] = useState(false)
   const [result, setResult] = useState<RunResult | null>(null)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
+  // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
+  const [cutIndex, setCutIndex] = useState(0)
   const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
@@ -367,7 +397,7 @@ function MotionDetail({
           <h1>{motionName(view)} {view.version !== null ? <span className="hint">v{view.version}</span> : null}</h1>
           <p className="hint">{sourceLabel} v{view.sourceVersion} 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
         </div>
-        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId)}>편집기에서 손질</button> : null}
+        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId, undefined, view.frames[Math.min(cutIndex, view.frames.length - 1)]?.id)}>편집기에서 손질</button> : null}
       </div>
       <section className="motion-status-slot" aria-label="동작 상태">
         <p className="motion-status motion-status-copy" role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
@@ -422,7 +452,7 @@ function MotionDetail({
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup} />
+          <MotionPreview view={view} index={cutIndex} onIndex={setCutIndex} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup} />
           {pending ? (
             <section className="motion-card" aria-label="실행 중">
               <div className="motion-actions">
@@ -545,7 +575,7 @@ function MotionDetail({
           {view.draftHash && !needsFrames ? (
             <section className="motion-card">
               <h2>그림 검토</h2>
-              {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선 효과로 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
+              {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선은 보낼 때 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
@@ -622,8 +652,10 @@ function MotionDetail({
               <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
                 const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
                 if (!answer.ok) throw new Error(answer.error)
+                setSent(true)
                 setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
               })}>게임에 보내기</button>
+              {sent ? <SentNext root={root} assetId={assetId} /> : null}
             </section>
           ) : null}
         </div>
@@ -836,10 +868,9 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   )
 }
 
-function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
-  view: MotionView; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
+function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
+  view: MotionView; index: number; onIndex: (index: number) => void; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
 }) {
-  const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const selected = Math.min(index, Math.max(0, view.frames.length - 1))
   const frame = view.frames[selected]
@@ -852,7 +883,7 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
     if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
     setPlaying(false)
     setIndex(todoFocus.cut - 1)
-  }, [todoFocus])
+  }, [todoFocus, setIndex])
   useEffect(() => {
     if (!playing || !duration) return
     const timer = setTimeout(() => {
@@ -860,7 +891,7 @@ function MotionPreview({ view, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
       else setIndex((selected + 1) % count)
     }, duration)
     return () => clearTimeout(timer)
-  }, [playing, duration, selected, count, loop])
+  }, [playing, duration, selected, count, loop, setIndex])
   return (
     <section className="motion-card" aria-label="동작 미리보기" tabIndex={-1}>
       {view.model ? <label className="motion-cleanup-option">
@@ -924,8 +955,8 @@ function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
   const state = (shape: (typeof shapes)[number]): string =>
     !shape.made ? '아직 만들지 않음 · 처음 그림을 미리 보여 줍니다' : `${shape.touched ? '그림 손질함' : '처음 그림'} · ${shape.attached ? '모든 컷에 붙임' : '아직 붙이지 않은 컷이 있음'}`
   return (
-    <section className="motion-card" aria-label="새로 그릴 모양">
-      <h2>새로 그릴 모양 {shapes.length}개</h2>
+    <section className="motion-card" aria-label="꺾여서 다시 그릴 부위">
+      <h2>꺾여서 다시 그릴 부위 {shapes.length}개</h2>
       <p className="hint">모형에서 짧아 보이거나 다른 면이 보이는 부위입니다. 묶음마다 모양 하나를 기준 자세 방향으로 그리고, 그 묶음의 컷이 같이 씁니다. 짓기가 컷마다 뼈 각도만큼 돌리고 아래 부위를 짧아진 끝에 붙입니다.</p>
       <ol className="motion-short-list">
         {shapes.map((shape) => (

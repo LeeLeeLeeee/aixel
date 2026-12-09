@@ -124,7 +124,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     }
     const short = shortParts(task)
     if (short) {
-      if (!draft || !tool) throw new Error('새로 그릴 모양은 지은 작업본에서 모델을 골라 그립니다.')
+      if (!draft || !tool) throw new Error('꺾여서 다시 그릴 부위는 지은 작업본에서 모델을 골라 그립니다.')
       drawableGroups(settings, draft.document, short)
       return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
     }

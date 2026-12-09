@@ -108,7 +108,8 @@ import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
   sendToGame: (target, version) => ipcRenderer.invoke(EXPORT_IPC.send, target, version),
-  gameInfo: (target) => ipcRenderer.invoke(EXPORT_IPC.info, target)
+  gameInfo: (target) => ipcRenderer.invoke(EXPORT_IPC.info, target),
+  openFolder: (target) => ipcRenderer.invoke(EXPORT_IPC.open, target)
 }
 
 contextBridge.exposeInMainWorld('aixelExport', exportApi)

@@ -17,7 +17,7 @@ export async function assetFinishView(asset: AssetHandle): Promise<AssetFinishVi
   return {
     settings,
     sent: sent === undefined || sameFinish(sent, settings) ? null
-      : `외곽선 효과 설정이 게임에 보낸 판과 다릅니다(보낸 판: ${finishWords(sent)}, 지금: ${finishWords(settings)}). 다음에 보낼 때 지금 설정으로 나갑니다.`
+      : `보낼 때 외곽선 설정이 지난번에 보낸 것과 다릅니다(보낸 것: ${finishWords(sent)}, 지금: ${finishWords(settings)}). 다음에 보낼 때 지금 설정으로 나갑니다.`
   }
 }
 

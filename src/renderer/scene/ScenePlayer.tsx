@@ -21,6 +21,8 @@ export function ScenePlayer(p: {
   label: string
   open: { checkId: string; marks: Mark[] } | null
   backdrop: Backdrop
+  /** U2 (15): 「이 그림으로 픽셀 캐릭터 만들기」 under the player; `why` turns it off (not a confirmed version). */
+  make?: { why: string | null; onMake: (set: SceneSetView, cut: SceneCutKey) => void }
 }): React.JSX.Element {
   const key = `${p.target.assetId}/${p.target.stageId}/${p.version ?? 'draft'}/${p.readKey}`
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -101,6 +103,18 @@ export function ScenePlayer(p: {
         </div>
         <span className="scene-player-why" title={cutWhy ?? undefined}>{status}</span>
       </div>
+      {p.make ? (
+        <div className="scene-player-make">
+          <div>
+            <p className="strong">보고 있는 그림 · {p.label}{row && cut ? ` · ${DIRECTION_WORDS[row.id]} · 컷 ${at + 1}` : ''}</p>
+            <p className="hint">{p.make.why ?? '이 그림이 새 캐릭터의 「시작할 그림」으로 들어갑니다. 3D 캐릭터는 그대로 남습니다.'}</p>
+          </div>
+          <button type="button" className="btn-primary" disabled={!!p.make.why || !set || !row || !cut}
+            onClick={() => set && row && p.make?.onMake(set, { direction: row.id, frame: at })}>
+            이 그림으로 픽셀 캐릭터 만들기
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

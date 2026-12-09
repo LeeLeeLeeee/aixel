@@ -80,6 +80,14 @@ test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하�
       await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)')
       await expect(card).toContainText('아직 몸 틀 초안이 없습니다')
       await expect(open).toBeDisabled()
+      // U7 (U5 뒤 20번): 「가려진 곳 그리기」 picks parts by name, not by typed ids.
+      const hidden = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+      const head = hidden.getByRole('button', { name: '머리', exact: true })
+      await head.click()
+      await expect(head).toHaveAttribute('aria-pressed', 'true')
+      await expect(hidden.getByRole('button', { name: 'head', exact: true })).toHaveCount(0)
+      await head.click()
+      await expect(head).toHaveAttribute('aria-pressed', 'false')
       // 06 runs the app's script: the card carries its own AI choice.
       await expect(card.getByLabel('실행할 AI')).toBeVisible()
       for (const width of [900, 1440]) {

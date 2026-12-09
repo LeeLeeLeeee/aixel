@@ -50,7 +50,7 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     const before = await listStages(target(TOUCH))
     // M12d 이어서: without a 모형 the part rig on offer is 직접 구성.
     expect(before.graph).toMatchObject({ mannequinAddable: true, mannequinNeedsBody: true, partRigAddable: true })
-    await expect(addMannequin(target(TOUCH))).rejects.toThrow('몸 구조를 골라')
+    await expect(addMannequin(target(TOUCH))).rejects.toThrow('몸 틀을 골라')
     await expect(addMannequin(target(TOUCH), { id: 'humanoid', version: 99 })).rejects.toThrow('이 앱에 없는 몸 틀')
 
     await addMannequin(target(TOUCH), plan('humanoid'))

@@ -81,13 +81,16 @@ function Tag({ side, text }: { side: 'left' | 'right'; text: string }): React.JS
 }
 
 /** Before/after: the after picture is uncovered from the centre line; drag the line or use the arrow keys. */
-export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop }: {
+export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop, beforeOverlay, afterOverlay }: {
   before: string | null
   after: string | null
   beforeLabel: string
   afterLabel: string
   marks: Mark[]
   backdrop: Backdrop
+  /** Drawn over each picture at its zoom (U2: the joints of a 관절 run). */
+  beforeOverlay?: (scale: number) => React.ReactNode
+  afterOverlay?: (scale: number) => React.ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
@@ -114,8 +117,8 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
         drag.current = false
       }}
     >
-      <Layer src={before} size={beforeSize} box={box} />
-      <Layer src={after} size={afterSize} box={box} marks={marks} style={{ clipPath: `inset(0 0 0 ${pos}%)` }} />
+      <Layer src={before} size={beforeSize} box={box}>{beforeOverlay}</Layer>
+      <Layer src={after} size={afterSize} box={box} marks={marks} style={{ clipPath: `inset(0 0 0 ${pos}%)` }}>{afterOverlay}</Layer>
       <div className="pic-line" style={{ left: `${pos}%` }}>
         <button
           type="button"
@@ -138,7 +141,7 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
 }
 
 /** Two pictures next to each other, each fitted to its half. */
-export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, rightMarks, backdrop, caption, oneToOne }: {
+export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, rightMarks, backdrop, caption, oneToOne, leftOverlay, rightOverlay }: {
   left: string | null
   right: string | null
   leftLabel: string
@@ -148,23 +151,27 @@ export function SideBySide({ left, right, leftLabel, rightLabel, leftMarks, righ
   backdrop: Backdrop
   caption: string | null
   oneToOne?: boolean
+  leftOverlay?: (scale: number) => React.ReactNode
+  rightOverlay?: (scale: number) => React.ReactNode
 }): React.JSX.Element {
   return (
     <div className={`pic pic-${backdrop} pic-split`}>
-      <Half src={left} label={leftLabel} marks={leftMarks} side="left" oneToOne={oneToOne} />
-      <Half src={right} label={rightLabel} marks={rightMarks} side="left" oneToOne={oneToOne} />
+      <Half src={left} label={leftLabel} marks={leftMarks} side="left" oneToOne={oneToOne} overlay={leftOverlay} />
+      <Half src={right} label={rightLabel} marks={rightMarks} side="left" oneToOne={oneToOne} overlay={rightOverlay} />
       {caption ? <p className="pic-caption">{caption}</p> : null}
     </div>
   )
 }
 
-function Half({ src, label, marks, side, oneToOne }: { src: string | null; label: string; marks: Mark[]; side: 'left' | 'right'; oneToOne?: boolean }): React.JSX.Element {
+function Half({ src, label, marks, side, oneToOne, overlay }: {
+  src: string | null; label: string; marks: Mark[]; side: 'left' | 'right'; oneToOne?: boolean; overlay?: (scale: number) => React.ReactNode
+}): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
   const size = useImageSize(src)
   return (
     <div ref={ref} className="pic-half">
-      <Layer src={src} size={size} box={box} marks={marks} oneToOne={oneToOne} />
+      <Layer src={src} size={size} box={box} marks={marks} oneToOne={oneToOne}>{overlay}</Layer>
       <Tag side={side} text={label} />
     </div>
   )

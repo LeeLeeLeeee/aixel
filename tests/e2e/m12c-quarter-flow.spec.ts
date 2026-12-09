@@ -66,7 +66,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       // 몸 구조 고르기: the 04 of a character without a part rig asks for the 모형's body.
       await button(name).click()
       await page.locator('.strip-box[title="04 손질"]').click()
-      const body = page.getByLabel('모형 몸 구조')
+      const body = page.getByLabel('모형 몸 틀')
       await expect(body).toBeEnabled()
       await expect(body).toHaveValue(/^humanoid@/)
       await expect(button('부위 리그 더하기')).toHaveCount(0)

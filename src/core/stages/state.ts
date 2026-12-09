@@ -629,6 +629,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
+    ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.map(({ id }) => id) : []) : [] } : {},
     upstream, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])

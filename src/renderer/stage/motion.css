@@ -19,6 +19,11 @@
 .motion-card label { display: grid; gap: 5px; }
 .motion-card label.check-line { display: flex; align-items: center; }
 .motion-request { max-width: 520px; }
+.motion-request-form { display: grid; gap: 12px; }
+.motion-fold > summary { cursor: pointer; }
+.motion-fold > summary strong { font-size: 16px; margin-right: 6px; }
+/* U1 (11): the orange main button keeps its own width beside the others. */
+.btn-primary.motion-main-btn { width: auto; height: auto; padding: 8px 18px; }
 .motion-plan { width: 100%; border-collapse: collapse; font-size: 12px; }
 .motion-plan th, .motion-plan td { padding: 4px 3px; text-align: left; }
 .motion-plan input { width: 100%; min-width: 0; }
@@ -29,7 +34,8 @@
 .motion-cuts { display: flex; overflow: auto; gap: 6px; padding: 2px; }
 .motion-cuts button { display: grid; gap: 4px; min-width: 80px; place-items: center; font-size: 11px; }
 .motion-cuts img { width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
-.motion-cleanup-option { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+/* U1 (11): beat `.motion-card label`'s grid, so the box sits right before its words. */
+.motion-card label.motion-cleanup-option { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .motion-cleanup-count { min-width: 86px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .motion-description, .motion-review { white-space: pre-wrap; overflow-wrap: anywhere; }
 .motion-review { max-height: 22rem; overflow: auto; }

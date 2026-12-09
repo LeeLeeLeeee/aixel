@@ -99,6 +99,15 @@ export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'e
   if (group.wheel) return `${partLabel(group.bone)} 무늬 ${group.wheel.phase + 1} · ${Math.round(group.wheel.degrees)}°`
   return `${partLabel(group.bone)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
 }
+
+/**
+ * U1: the group as the motion screen says it to a person, 「왼 위팔 (옆)」: no length step. `shortLabel` stays the
+ * shape's stored name and what the AI reads.
+ */
+export function shortScreenLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>): string {
+  if (group.reveal || group.wheel) return shortLabel(group)
+  return `${partLabel(group.bone)} (${FACE_WORD[group.face]}${group.endOn ? ', 카메라 쪽' : ''})`
+}
 const wrap = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180
 
 function jointAt(model: PosedModel, id: string): Vector3 {
@@ -496,7 +505,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     }) : []
     if (crossed.length) cutNotes.push(`몸 앞뒤가 바뀜(모형 기준): ${crossed.map((p) => partLabel(p.id)).join(', ')}`)
     const shortKeys = Object.values(short)
-    if (shortKeys.length) cutNotes.push(`새로 그릴 모양 ${shortKeys.length}개: ${shortKeys.map((key) => shortLabel(groups.get(key)!)).join(', ')}`)
+    if (shortKeys.length) cutNotes.push(`꺾여서 다시 그릴 부위 ${shortKeys.length}개: ${shortKeys.map((key) => shortScreenLabel(groups.get(key)!)).join(', ')}`)
     for (const key of shortKeys) if (guideAt.get(key) === index) groups.get(key)!.turn = world.get(groups.get(key)!.bone) ?? 0
     cuts.push({
       pose: { rot, world: flat, move, ik, attach: {}, order: changedOrder ? order : {} },

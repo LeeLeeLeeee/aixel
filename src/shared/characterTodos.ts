@@ -17,6 +17,8 @@ export interface CharacterTodo {
   remedy: string
   focus: TodoFocus
   runId?: string
+  /** U2 (12): rows of one kind share a key; the 할 일 list shows them as one group under the label. */
+  group?: { key: string; label: string }
 }
 
 export interface CharacterTodosView {

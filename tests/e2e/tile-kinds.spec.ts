@@ -53,6 +53,8 @@ test('tile settings and the pinned material version', async () => {
     await shot('2-wall')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     await form.locator('#new-request').fill('돌바닥이 진흙을 둘러싼 섬')
+    // U7: the name is under 「더 정하기」.
+    await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill('돌섬')
     await form.getByLabel('시점', { exact: true }).selectOption('top-down')
     await form.getByLabel('타일 구성').selectOption('16')

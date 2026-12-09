@@ -60,7 +60,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
-      const picker = page.getByRole('region', { name: '동작 고르기' })
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await expect(picker).toBeVisible()
       return { app, page, picker }
     }

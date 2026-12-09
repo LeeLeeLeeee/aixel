@@ -41,6 +41,7 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
       ...(index >= 0 && { cut: String(index + 1) }),
       problem: `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
       remedy: def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
+      group: { key: `check:${check.id}`, label: check.label },
       focus: { kind: 'check', checkKey, frameId, editor: def.editable,
         ...(point && frameId && { cell: { frameId, x: point.x, y: point.y, partId: null } }) }
     }]
@@ -105,14 +106,17 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
       const key = `${status}:${frameId ?? ''}:${check.rule}`
       const same = ruled.get(key)
       if (same) return void (same.count += 1)
-      const first = { row: { ...row, id: `${stage.stageId}:rule:${key}` }, count: 1 }
+      // The group's title is the rule's words; counts and cell lists stay in each row's own text.
+      const words = check.text.replace(/^(?:\d+번: |컷 \d+ · )/, '')
+      const label = words.replace(/\s*(?:—.*|\d+개.*|\(.*)$/s, '') || words
+      const first = { row: { ...row, id: `${stage.stageId}:rule:${key}`, group: { key: `rule:${status}:${check.rule}`, label } }, count: 1 }
       ruled.set(key, first)
       return rows.push(first.row)
     }
     if (!cell) return rows.push(row)
     const how = cell[1]
     const key = `${status}:${frameId}:outline`
-    const group = grouped.get(key) ?? { row: { ...row, id: `${stage.stageId}:check:${key}` }, hows: new Map<string, number>() }
+    const group = grouped.get(key) ?? { row: { ...row, id: `${stage.stageId}:check:${key}`, group: { key: `outline:${status}`, label: '외곽선 칸' } }, hows: new Map<string, number>() }
     if (!grouped.has(key)) {
       grouped.set(key, group)
       rows.push(group.row)
@@ -140,6 +144,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
         issues.add(id)
         rows.push({ ...base, id: `${stage.stageId}:review:${id}`, status: 'notice', cut: String(cut),
           problem: `그림 검토 · ${problem}`, remedy: '편집기에서 컷을 확인한 뒤 다시 검토',
+          group: { key: `review:${problem}`, label: `그림 검토 · ${problem}` },
           focus: { kind: 'check', frameId, editor: true } })
       }
     }
@@ -171,13 +176,13 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
     }))
     model.cutIds.forEach((id, index) => (model.cutNotes[id] ?? []).forEach((problem, note) => rows.push({
       ...base, id: `${stage.stageId}:cut:${id}:${note}`, status: 'notice', cut: String(index + 1), problem,
-      remedy: '컷 미리보기에서 자세 확인', focus: { kind: 'plan', cut: index + 1 }
+      remedy: '컷 미리보기에서 자세 확인', group: { key: `cut-note:${problem.replace(/\d+/g, '#')}`, label: problem }, focus: { kind: 'plan', cut: index + 1 }
     })))
     const conflicts = document ? await pendingHandConflicts(asset, model, document).catch(() => []) : []
     for (const { cutId, number } of conflicts) rows.push({
       ...base, id: `${stage.stageId}:conflict:${cutId}`, status: 'decision', cut: String(number),
       problem: '손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다.',
-      remedy: '손으로 놓은 컷 유지 또는 모형으로 다시 짓기', focus: { kind: 'conflict', cutId }
+      remedy: '손으로 놓은 컷 유지 또는 모형으로 다시 짓기', group: { key: 'conflict', label: '손으로 놓은 컷의 자세가 새 판에서 바뀜' }, focus: { kind: 'conflict', cutId }
     })
     const layer = document ? findRigLayer(document) : null
     for (const group of model.shapes ?? []) {
@@ -187,7 +192,8 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
         : !shape.attached ? '모양 붙여 다시 짓기'
           : 'AI가 먼저 그리기 또는 편집기에서 모양 손질'
       rows.push({ ...base, id: `${stage.stageId}:shape:${group.key}`, status: 'decision', cut: shape.cuts.join(', '),
-        problem: `새로 그릴 모양 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key } })
+        problem: `꺾여서 다시 그릴 부위 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key },
+        group: { key: `shape:${remedy}`, label: '꺾여서 다시 그릴 부위' } })
     }
   }
   // A confirmed motion keeps its draft: its old checks and notices have nothing left to do.

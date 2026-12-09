@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
@@ -47,12 +48,15 @@ export interface Recheck {
 
 export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
 
-export function ChecksCard({ stage, selected, onSelect, recheck }: {
+export function ChecksCard({ stage, selected, onSelect, recheck, folded = false }: {
   stage: StageView
   selected: string | null
   onSelect: (id: string) => void
   recheck: Recheck | null
+  /** U2 (3, 12): a character's checks start as one or two lines; their findings are grouped in 「할 일」 above. */
+  folded?: boolean
 }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
   const { failing, passing, notices } = numberChecks(stage.checks)
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => (
     <li key={checkKey(check)}>
@@ -64,10 +68,44 @@ export function ChecksCard({ stage, selected, onSelect, recheck }: {
     </li>
   )
   const total = failing.length + passing.length
+  const findings = failing.length + notices.filter(({ check }) => !check.ok).length
+  const recheckRow = recheck ? (
+    <div className="act-row">
+      <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
+        다시 검사
+      </button>
+      <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '지금 작업본으로 검사만 다시 합니다. 판은 만들지 않습니다.'}</span>
+    </div>
+  ) : null
+  if (folded && !open && stage.checks) {
+    const unfold = <button type="button" className="btn btn-sm" aria-expanded={false} onClick={() => setOpen(true)}>펼치기</button>
+    return (
+      <section className="card checks-folded">
+        {findings === 0 ? (
+          <>
+            <div className="checks-fold-line">
+              <h3>검사</h3>
+              <span>{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</span>
+              {total > 0 || notices.length > 0 ? unfold : null}
+            </div>
+            {notices.length > 0 ? <p className="hint">알리기만 하는 검사 {notices.length}개 · 지적 없음</p> : null}
+          </>
+        ) : (
+          <div className="checks-fold-line">
+            <h3>검사</h3>
+            <span>검사 {total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다</span>
+            {unfold}
+          </div>
+        )}
+        {recheckRow}
+      </section>
+    )
+  }
   return (
     <section className="card">
-      <h3>
+      <h3 className={folded ? 'checks-fold-line' : undefined}>
         검사 <span className="hint">{subjectText(stage)}</span>
+        {folded ? <button type="button" className="btn btn-sm" aria-expanded onClick={() => setOpen(false)}>접기</button> : null}
       </h3>
       {!stage.checks ? <p className="hint">아직 검사한 것이 없습니다. 작업본이나 시안이 생기면 검사합니다.</p> : null}
       {stage.checks && failing.length > 0 ? <ul className="check-list">{failing.map(row)}</ul> : null}
@@ -84,14 +122,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck }: {
           <ul className="check-list">{notices.map(row)}</ul>
         </>
       ) : null}
-      {recheck ? (
-        <div className="act-row">
-          <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
-            다시 검사
-          </button>
-          <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '지금 작업본으로 검사만 다시 합니다. 판은 만들지 않습니다.'}</span>
-        </div>
-      ) : null}
+      {recheckRow}
     </section>
   )
 }
@@ -156,7 +187,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span className="swatch" style={{ background: color ?? 'transparent' }} />
 }
 
-export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onUnderlay, onDiscard, painted, directionCount = null, model = false }: {
+export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, onKeepAll, picksMissing, busy, onAccept, onUnderlay, onDiscard, painted, directionCount = null, model = false, buttonsAbove = false }: {
   run: RunView
   scope: string
   result: RunResult | null
@@ -177,6 +208,8 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   directionCount?: number | null
   /** 모형: the run changes model values, not cells; the slider shows the guide before and after. */
   model?: boolean
+  /** U2: 「할 일」 holds 버리기 and 받아들이기, so the card keeps only what it alone has. */
+  buttonsAbove?: boolean
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
   const changed = result ? result.aiCells.length + result.overlaps.length : 0
@@ -198,7 +231,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
         {!script && result && directionCount === null && !model ? (
           <span className="hint">
-            바뀐 칸 {changed}개{painted ? ` · 칠한 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
+            바뀐 칸 {changed}개{painted ? ` · 고른 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
           </span>
         ) : null}
       </div>
@@ -259,14 +292,16 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
       {!script && result && result.overlaps.length === 0 && directionCount === null && !model ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
       ) : null}
-      <div className="two-btn">
-        <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
-          버리기
-        </button>
-        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(blocked !== null)}>
-          {blocked ? '칸만 받기' : '받아들이기'}
-        </button>
-      </div>
+      {buttonsAbove ? null : (
+        <div className="two-btn">
+          <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
+            버리기
+          </button>
+          <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(blocked !== null)}>
+            {blocked ? '칸만 받기' : '받아들이기'}
+          </button>
+        </div>
+      )}
       {result?.canTakeUnderlay ? (
         <button type="button" className="btn" disabled={busy || !!error} onClick={onUnderlay}>밑바탕으로 받기</button>
       ) : null}
@@ -291,7 +326,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   const model = change.stageId === MANNEQUIN_STAGE
   return (
     <section className="card">
-      <h3>앞이 바뀜 · 어떻게 할지 고르세요</h3>
+      <h3>앞 단계가 바뀜 · 어떻게 할지 고르세요</h3>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
@@ -421,7 +456,7 @@ function CountPick({ value, onChange }: { value: number; onChange: (n: number) =
   )
 }
 
-export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend, before = null }: {
+export function StartCard({ stage, form, setForm, input, pickInput, scope, pick, why, onSend, before = null, sendAbove = false }: {
   stage: StageView
   form: RedoForm
   setForm: (f: RedoForm) => void
@@ -434,6 +469,8 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
   before?: React.ReactNode
   why: string | null
   onSend: () => void
+  /** U2: 「할 일」 holds the run button and the AI line; the card keeps the choices only it has. */
+  sendAbove?: boolean
 }): React.JSX.Element {
   return (
     <section className="card">
@@ -451,13 +488,17 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
       {pickInput && input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
       <p className="strong scope-line">범위: {scope}</p>
       {before}
-      {pick}
-      <div className="run-actions">
-        <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
-          {stage.def.candidates ? '시안 요청' : '실행'}
-        </button>
-      </div>
-      <p className="hint hint-warn why-slot">{why ?? ''}</p>
+      {sendAbove ? <p className="hint">고른 뒤 위 할 일의 「{stage.def.candidates ? '시안 받기' : '실행'}」을 누릅니다.</p> : (
+        <>
+          {pick}
+          <div className="run-actions">
+            <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
+              {stage.def.candidates ? '시안 요청' : '실행'}
+            </button>
+          </div>
+          <p className="hint hint-warn why-slot">{why ?? ''}</p>
+        </>
+      )}
     </section>
   )
 }
@@ -582,8 +623,12 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true, after = null }: {
   stage: StageView
+  /** 사용성 16: what follows a press that is done (게임에 보내기: the next step in game-workbench). */
+  after?: React.ReactNode
+  /** U2: plain when 「할 일」 holds the screen's orange button (the next action). */
+  primary?: boolean
   text: string
   label: string
   why: string | null
@@ -604,12 +649,13 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
             {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
           </button>
         ) : null}
-        <button type="button" className="btn-primary" disabled={why !== null || busy} onClick={onConfirm}>
+        <button type="button" className={primary ? 'btn-primary' : 'btn'} disabled={why !== null || busy} onClick={onConfirm}>
           {label}
         </button>
       </div>
       {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
       {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
+      {after}
     </section>
   )
 }

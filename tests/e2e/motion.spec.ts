@@ -153,7 +153,7 @@ printf '%s\\n' '${reviewResult}'
       await page.getByRole('button', { name: '동작 확정' }).click()
       await expect(page.getByText('가볍게 뛰기 v1을 확정했습니다.')).toBeVisible()
       await page.getByRole('button', { name: '게임에 보내기' }).click()
-      await expect(page.getByText('가볍게 뛰기 v1을 기준 그림 v1과 함께 게임에 보낸 판 v1로 내보내기 폴더에 썼습니다.', { exact: false })).toBeVisible()
+      await expect(page.getByText('가볍게 뛰기 v1을 기준 그림 v1과 함께 게임에 보냈습니다 (1번째 보냄). 내보내기 폴더에 썼습니다.', { exact: false })).toBeVisible()
       await page.getByRole('button', { name: '편집기에서 손질' }).click()
       await expect(page.locator('.ed-tl-title')).toContainText('가볍게 뛰기 · 3컷')
       await page.getByRole('checkbox', { name: '컷 2 고르기' }).check()

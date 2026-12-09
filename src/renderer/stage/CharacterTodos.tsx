@@ -6,17 +6,57 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { useFocusCount } from '../useFocus'
 import './characterTodos.css'
 
-const STATUS = { block: '막힘', decision: '판단 대기', notice: '알림' } as const
 const EMPTY: CharacterTodosView = { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
 
-export function CharacterTodos({ root, assetId, current, runs, onOpen, revision }: {
+/** U2 (12): rows of one kind on one stage, shown as one group with one button. */
+interface TodoGroup {
+  key: string
+  must: boolean
+  label: string
+  rows: CharacterTodo[]
+}
+
+function groupRows(rows: CharacterTodo[]): TodoGroup[] {
+  const groups = new Map<string, TodoGroup>()
+  for (const row of rows) {
+    const must = row.status !== 'notice'
+    const key = `${row.stageId}|${must ? 'must' : 'look'}|${row.group?.key ?? row.id}`
+    const group = groups.get(key)
+    if (group) group.rows.push(row)
+    else groups.set(key, { key, must, label: row.group?.label ?? row.problem, rows: [row] })
+  }
+  return [...groups.values()]
+}
+
+const cutNumbers = (rows: CharacterTodo[]): number[] =>
+  [...new Set(rows.flatMap(({ cut }) => (cut ?? '').split(/,\s*/).map(Number).filter((n) => Number.isInteger(n) && n > 0)))].sort((a, b) => a - b)
+
+/** 「1–6」 for a run of three cuts or more, else 「3, 5」. */
+export function cutsText(cuts: number[]): string {
+  if (cuts.length > 2 && cuts[cuts.length - 1] - cuts[0] === cuts.length - 1) return `${cuts[0]}–${cuts[cuts.length - 1]}`
+  return cuts.join(', ')
+}
+
+/** The button that opens a group: the first row's remedy, named from its first cut when the group spans cuts. */
+function groupAction({ rows }: TodoGroup): string {
+  const cuts = cutNumbers(rows)
+  return cuts.length > 1 && rows.every(({ cut }) => cut && !cut.includes(',')) ? `컷 ${cuts[0]}부터 ${rows[0].remedy}` : rows[0].remedy
+}
+
+export function CharacterTodos({ root, assetId, current, runs, onOpen, onLook, revision, next, nextPrimary = false }: {
   root: string
   assetId: string
   /** The open stage or motion: its rows come first, in status order. */
   current: string | null
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
+  /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
+  onLook?: (todo: CharacterTodo) => void
   revision?: number
+  /** U2 (3, 27, 30): what to press now on the open stage or motion, above the groups. */
+  next?: React.ReactNode
+  /** The next action holds the screen's orange button: the groups' buttons stay plain. */
+  nextPrimary?: boolean
 }): React.JSX.Element {
   const [view, setView] = useState<CharacterTodosView>(EMPTY)
   const [error, setError] = useState(false)
@@ -43,30 +83,86 @@ export function CharacterTodos({ root, assetId, current, runs, onOpen, revision 
     return () => { live = false }
   }, [root, assetId, focus, changed, revision, runChange])
   const byRun = new Map(runs.map((run) => [run.runId, run]))
-  const rows = todoRows(view, runs, current)
+  const groups = groupRows(todoRows(view, runs, current))
+  const must = groups.filter((group) => group.must)
+  const look = groups.filter((group) => !group.must)
+  const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))
+  const lookCount = look.reduce((sum, { rows }) => sum + rows.length, 0)
+
+  const show = (item: TodoGroup, index: number): React.JSX.Element => {
+    const { key, must: open, label, rows } = item
+    const first = rows[0]
+    const cuts = cutNumbers(rows)
+    const sub = [rows.some(({ status }) => status === 'decision') ? '확인 필요' : null, first.stage, cuts.length ? `컷 ${cutsText(cuts)}` : null]
+      .filter(Boolean).join(' · ')
+    const detail = rows.length === 1 && first.problem !== label ? first.problem : null
+    const picks = rows.flatMap((row) => {
+      const { focus } = row
+      if (onLook && focus.kind === 'check' && focus.checkKey && focus.cell) return [{ row, text: `칸 (${focus.cell.x}, ${focus.cell.y}) 보기`, look: true }]
+      // A row whose words go on from the group's name (꺾여서 다시 그릴 부위 · 왼 위팔) is named by the rest; others by their cut.
+      if (rows.length > 1 && row.problem.startsWith(`${label} · `)) return [{ row, text: row.problem.slice(label.length + 3), look: false }]
+      return rows.length > 1 && row.cut ? [{ row, text: `컷 ${row.cut}`, look: false }] : []
+    })
+    const run = first.status === 'block' && first.runId ? byRun.get(first.runId) : undefined
+    const body = (
+      <>
+        {detail ? <p className="todo-group-detail">{detail}</p> : null}
+        {picks.length ? (
+          <div className="todo-picks">
+            {picks.map(({ row, text, look: point }) => (
+              <button key={row.id} type="button" className="btn btn-sm" onClick={() => (point && onLook ? onLook(row) : onOpen(row))}>{text}</button>
+            ))}
+          </div>
+        ) : null}
+        <div>
+          <button type="button" className={open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'} onClick={() => onOpen(first)}>{groupAction(item)}</button>
+        </div>
+        {run ? <RunLoginHelp run={run} actionsOnly /> : null}
+      </>
+    )
+    if (open) return (
+      <li key={key} className="todo-group">
+        <p className="todo-group-title">{label}</p>
+        <p className="hint">{sub}</p>
+        {body}
+      </li>
+    )
+    return (
+      <li key={key} className="todo-group">
+        <details>
+          <summary>
+            <span className="todo-group-title">{label}{rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
+            <span className="btn btn-sm todo-fold" aria-hidden="true" />
+          </summary>
+          <p className="hint">{sub}</p>
+          {body}
+        </details>
+      </li>
+    )
+  }
 
   return (
     <section className="character-todos" aria-label="할 일">
       <h2>할 일</h2>
       <div className="character-todos-scroll">
+        {next ? <div className="todo-next">{next}</div> : null}
         {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
-        {rows.length ? (
-          <ul className="character-todos-list">
-            {rows.map((row) => {
-              const run = row.status === 'block' && row.runId ? byRun.get(row.runId) : undefined
-              return (
-                <li key={row.id}>
-                  <button className="character-todo" type="button" onClick={() => onOpen(row)}>
-                    <span className="character-todo-context">{STATUS[row.status]} · {row.stage}{row.cut ? ` · 컷 ${row.cut}` : ''}</span>
-                    <span>{row.problem}</span>
-                    <span className="character-todo-remedy">{row.remedy}</span>
-                  </button>
-                  {run ? <RunLoginHelp run={run} actionsOnly /> : null}
-                </li>
-              )
-            })}
-          </ul>
-        ) : !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : '남은 할 일이 없습니다.'}</p> : null}
+        {must.length ? (
+          <>
+            <p className="todo-heading"><span className="chip chip-mine">확정 전에 꼭 고칠 것 {must.length}묶음{mustCuts.size ? ` · ${mustCuts.size}컷에 걸침` : ''}</span></p>
+            <ul className="character-todos-list">{must.map(show)}</ul>
+            {must.some(({ rows }) => rows.length > 1) ? <p className="hint">작은 컷 버튼은 그 컷 하나를 엽니다. 묶음 아래 버튼은 묶음의 첫 컷부터 엽니다.</p> : null}
+            {must.some(({ rows }) => rows.some(({ focus }) => focus.kind === 'check' && focus.checkKey && focus.cell)) && onLook
+              ? <p className="hint">칸 버튼을 누르면 왼쪽 그림과 아래 「고른 곳 확대」에서 그 칸을 가리킵니다. 편집기는 열리지 않습니다.</p> : null}
+          </>
+        ) : null}
+        {look.length ? (
+          <>
+            <p className="todo-heading"><span className="chip chip-wait">확정해도 되지만 보면 좋은 것 {lookCount}개</span></p>
+            <ul className="character-todos-list">{look.map(show)}</ul>
+          </>
+        ) : null}
+        {!groups.length && !next && !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : '이 단계에서 할 일은 끝났습니다.'}</p> : null}
       </div>
     </section>
   )

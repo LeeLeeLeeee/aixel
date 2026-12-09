@@ -24,6 +24,10 @@ import './motionPick.css'
 
 type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
 
+/** U1 (13): the usual way in, named for what it does; 「동작 직접 설계하기」 below is folded under it. */
+const PICK_TITLE = '기본 동작으로 만들기'
+const PICK_LINE = '걷기, 뛰기 같은 기본 동작이나 내가 고친 동작을 골라 값만 바꿔 이 캐릭터에 짓습니다. 보통은 여기서 시작합니다.'
+
 interface Card {
   choice: Choice
   title: string
@@ -152,10 +156,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     return [
       ...templates.map((template): Card => {
         const doc = templateMotion(template, values[template.id] ?? defaultValues(template), basis)
-        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `동작 틀 v${template.version}`, doc, parts: matchedParts(doc, fit), template }
+        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 v${template.version}`, doc, parts: matchedParts(doc, fit), template }
       }),
       ...pick.options.map((option): Card => ({
-        choice: { kind: 'library', id: option.id }, title: option.name, kind: `내 동작 v${option.version}${option.fromTemplate ? ' · 동작 틀 값' : ''}`,
+        choice: { kind: 'library', id: option.id }, title: option.name, kind: `내가 고친 동작 v${option.version}${option.fromTemplate ? ' · 기본 동작 값' : ''}`,
         doc: option.doc, parts: option.parts, problem: option.problem, template: null
       }))
     ]
@@ -297,16 +301,18 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
 
   if (!fit || !canvas) {
     return (
-      <section className="motion-card motion-pick" aria-label="동작 고르기">
-        <h1>동작 고르기</h1>
+      <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
+        <h1>{PICK_TITLE}</h1>
+        <p className="hint">{PICK_LINE}</p>
         <p className="hint">{pick.why}</p>
         <ReadyList ready={pick.ready} onStage={onStage} />
       </section>
     )
   }
   return (
-    <section className="motion-card motion-pick" aria-label="동작 고르기">
-      <h1>동작 고르기</h1>
+    <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
+      <h1>{PICK_TITLE}</h1>
+      <p className="hint">{PICK_LINE}</p>
       <div className="pick-layout">
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
           {cards.map((c) => {
@@ -323,7 +329,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               </button>
             )
           })}
-          {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
+          {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내가 고친 동작이 여기에 함께 나옵니다.</p> : null}
         </div>
         <div className="pick-preview">
           <div className="pick-stage">
@@ -397,13 +403,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <button type="button" className="btn btn-sm" onClick={() => setValues({ ...values, [card.template!.id]: defaultValues(card.template!) })}>기본값으로</button>
             </fieldset>
           ) : (
-            <p className="hint pick-values">{card ? `내 동작은 키가 곧 설계라 값으로 바꾸지 않습니다${card.doc.from && !followsValues(card.doc) ? '(키를 손으로 고쳐 값 조절을 껐습니다)' : ''}. 키를 고치려면 「키 편집으로 열기」를 눌러 주세요.` : ''}</p>
+            <p className="hint pick-values">{card ? `내가 고친 동작은 키가 곧 설계라 값으로 바꾸지 않습니다${card.doc.from && !followsValues(card.doc) ? '(키를 손으로 고쳐 값 조절을 껐습니다)' : ''}. 키를 고치려면 「키 편집으로 열기」를 눌러 주세요.` : ''}</p>
           )}
           <label>만들 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
           <RunChoiceFields pick={runChoice} />
-          <label><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
+          <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
-            <button type="button" className="btn" disabled={buildWhy !== null} aria-describedby="pick-build-why" onClick={() => void act('짓기를 시작하는', async () => {
+            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby="pick-build-why" onClick={() => void act('짓기를 시작하는', async () => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
@@ -428,7 +434,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {pick.jobs.map((j) => (
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
-              <span className="hint">{j.motion.template ? `동작 틀 값` : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
+              <span className="hint">{j.motion.template ? '기본 동작 값' : '내가 고친 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
               {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (
