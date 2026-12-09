@@ -99,11 +99,11 @@ describe('M11b 리뷰 고침', () => {
       ...dragon,
       chains: (dragon.chains as { name: string }[]).map((c) => (c.name === name ? { ...c, ...change } : c))
     })
-    expect(() => read(withChain('wing_l', { parts: [], web: [] }))).toThrow('사슬 wing_l: 날개 마디는 2–3개입니다')
-    expect(() => read(withChain('wing_l', { web: [] }))).toThrow('사슬 wing_l: 날개 막는 1–2개입니다')
-    expect(() => read(withChain('wing_l', { web: ['neck_1'] }))).toThrow('날개 wing_l의 막은 날개 마디에 붙습니다')
-    expect(() => read(withChain('wing_l', { parts: ['wing_l_1', 'wing_l_3'] }))).toThrow('날개 wing_l의 마디는 앞 마디의 자식으로 이어집니다')
-    expect(() => read(withChain('tail', { parts: ['tail_1', 'tail_3', 'tail_5'] }))).toThrow('여러 마디 tail의 마디는 앞 마디의 자식으로 이어집니다')
+    expect(() => read(withChain('wing_l', { parts: [], web: [] }))).toThrow('사슬 왼 날개: 날개 마디는 2–3개입니다')
+    expect(() => read(withChain('wing_l', { web: [] }))).toThrow('사슬 왼 날개: 날개 막는 1–2개입니다')
+    expect(() => read(withChain('wing_l', { web: ['neck_1'] }))).toThrow('날개 왼 날개의 막은 날개 마디에 붙습니다')
+    expect(() => read(withChain('wing_l', { parts: ['wing_l_1', 'wing_l_3'] }))).toThrow('날개 왼 날개의 마디는 앞 마디의 자식으로 이어집니다')
+    expect(() => read(withChain('tail', { parts: ['tail_1', 'tail_3', 'tail_5'] }))).toThrow('여러 마디 꼬리의 마디는 앞 마디의 자식으로 이어집니다')
     const fish = BODY_EXAMPLES.find((e) => e.id === 'fish')!.plan
     expect(() => read({ ...fish, chains: (fish.chains as { kind: string }[]).map((c) => (c.kind === 'fin' ? { ...c, parts: [] } : c)) })).toThrow('지느러미 부위는 1–2개입니다')
     // The six examples still read.
