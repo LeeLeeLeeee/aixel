@@ -720,6 +720,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? checkSettings.error ? `검사 설정을 읽지 못해 요청하지 않습니다: ${checkSettings.error}` : '검사 설정 읽는 중입니다…' : null
   const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
   const fixWhy = rigBusyWhy ?? reviewOffWhy ?? pickedWorker.why
+  // M19c review 1: 07 has no 다시 검사, so with its AI review off the review's place runs the app's own direction checks
+  // (size, floor, palette) without a model.
+  const directionRecheck = directionStage && reviewOffWhy !== null
+  const directionRecheckWhy = rigBusyWhy ?? (checking ? '검사하는 중입니다…' : null)
+  const directionRecheckFailed = !checking && checkRun?.state === 'failed'
+    ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
   const partsBody = partsStage ? p.graph.partsBody ?? null : null
@@ -1703,7 +1709,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
               ) : null}
             </div>
           ) : null}
-          {(partsStage || directionStage) && stage.draft ? (
+          {directionRecheck && stage.draft ? (
+            <div className="rig-actions">
+              <button type="button" className="btn btn-sm" disabled={directionRecheckWhy !== null} onClick={() => void runCheck()}>방향 다시 검사 · AI 없이</button>
+              <p className={!directionRecheckWhy && directionRecheckFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>
+                {directionRecheckWhy ?? directionRecheckFailed ?? '방향 그림 AI 검토를 꺼 두어, 모델 없이 앱의 방향 그림 검사만 돌립니다'}
+              </p>
+              <div className="stage-review-login" />
+            </div>
+          ) : (partsStage || directionStage) && stage.draft ? (
             <div className="rig-actions">
               <button type="button" className="btn btn-sm" disabled={reviewWhy !== null} onClick={() => void runCheck(true)}>
                 {partsStage ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}

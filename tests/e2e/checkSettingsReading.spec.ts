@@ -17,50 +17,58 @@ import { withFlips } from '../../src/shared/rig'
 
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 const shots = process.env.AIXEL_E2E_SHOTS
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+
+/** A quadruped with a 07 방향 draft, its parts and direction AI reviews off. */
+async function makeLibrary(temp: string): Promise<{ root: string; directionChecks: string }> {
+  registerBuiltinMethods()
+  const lib = await createLibrary(join(temp, 'lib'), '시험')
+  const a = await importPicture(lib, join(MOUSE, 'base.png'), { name: '대상' })
+  const metaFile = join(lib.root, 'assets', a.assetId, 'meta.json')
+  await writeFile(metaFile, JSON.stringify({ ...JSON.parse(await readFile(metaFile, 'utf8')), partRig: 'quadruped', directionSet: 'quarter' }))
+  const asset = await openAsset(lib, a.assetId)
+  await writeFile(join(asset.dir, 'check-settings.json'), JSON.stringify({ schemaVersion: 1, off: ['look', 'directions'] }))
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.commitVersion('human')
+  const first = (await touch.readDraft()).document
+  const firstLayer = first.layers[0]
+  const cel = firstLayer.kind === 'pixel' ? firstLayer.cels[first.frames[0].id] : undefined
+  if (!cel) throw new Error('no cel')
+  await touch.applyEdit({ author:'tool:test', reason:'two cuts', baseHash:documentHash(first), changes:addFrame(first,{ durationMs:100,cels:{[firstLayer.id]:{image:cel.image,x:cel.x,y:cel.y}}}).changes })
+  const doc = (await touch.readDraft()).document
+  const hash = documentHash(doc)
+  const row = (id: string, label: string, level: string, cells: {x:number,y:number}[]) => ({ id,label,level,ok:level==='block',text:label,amount:`${cells.length}칸`,cells,cellCount:cells.length,frameId:doc.frames[0].id,candidateId:null,proposalId:null })
+  await mkdir(join(touch.dir,'checks'),{recursive:true})
+  await writeFile(join(touch.dir,'checks',`${hash}.json`),JSON.stringify({ documentHash:hash,proposals:[],checks:[row('clusters','색 덩어리','notice',[{x:12,y:12}]),row('density','원본 격자','notice',[{x:20,y:20}]),row('padding','투명 여백','block',[])] }))
+  const rig = JSON.parse(await readFile(join(MOUSE,'rig.json'),'utf8'))
+  const parts: Record<string,RigFolderPart> = {}
+  for (const f of await readdir(join(MOUSE,'parts'))) parts[f.replace(/\.json$/,'')] = JSON.parse(await readFile(join(MOUSE,'parts',f),'utf8'))
+  const { layer } = await readRigFolder({rig,parts},{blobs:asset.blobs},{layerId:'rig',frameId:'f1'})
+  const rigDoc: PixelDocument = {schemaVersion:PIXEL_SCHEMA_VERSION,width:rig.canvas[0],height:rig.canvas[1],palette:doc.palette,frames:[{id:'f1',durationMs:100}],tags:[],layers:[layer]}
+  const joints = new StageStore<PixelDocument>(asset,'05-joints')
+  await joints.createDraft(rigDoc,'tool:test')
+  const five = await joints.commitVersion('human')
+  const six = new StageStore<PixelDocument>(asset,'06-parts')
+  await six.createDraft(rigDoc,'tool:test')
+  const sixV = await six.commitVersion('human',[versionRef(asset,five)])
+  const dirDoc = pixelDocument(doc.width,doc.height,doc.palette)
+  dirDoc.frames = [{id:'dir-ne',durationMs:100}]
+  dirDoc.layers = [{id:'generated-directions',kind:'pixel',visible:true,name:'방향 그림',cels:{'dir-ne':{image:await asset.blobs.put(await readFile(join(MOUSE,'base.png')),'png'),x:0,y:0,z:0}}}]
+  dirDoc.directions = withFlips({set:'quarter',base:'se',drawn:{ne:'dir-ne'},flip:{}})
+  const seven = new StageStore<PixelDocument>(asset,'07-directions')
+  await seven.createDraft(dirDoc,'human',{inputs:[versionRef(asset,sixV)],startedFrom:null})
+  return { root: lib.root, directionChecks: join(seven.dir, 'checks') }
+}
 
 // M19b review 1: with the parts and direction reviews off, their request buttons stay off while the setting is read.
 test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠', async () => {
   test.setTimeout(120_000)
-  registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'm19b-review-'))
   try {
-    const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const a = await importPicture(lib, join(MOUSE, 'base.png'), { name: '대상' })
-    const metaFile = join(lib.root, 'assets', a.assetId, 'meta.json')
-    await writeFile(metaFile, JSON.stringify({ ...JSON.parse(await readFile(metaFile, 'utf8')), partRig: 'quadruped', directionSet: 'quarter' }))
-    const asset = await openAsset(lib, a.assetId)
-    await writeFile(join(asset.dir, 'check-settings.json'), JSON.stringify({ schemaVersion: 1, off: ['look', 'directions'] }))
-    const touch = new StageStore<PixelDocument>(asset, '04-touch')
-    await touch.commitVersion('human')
-    const first = (await touch.readDraft()).document
-    const firstLayer = first.layers[0]
-    const cel = firstLayer.kind === 'pixel' ? firstLayer.cels[first.frames[0].id] : undefined
-    if (!cel) throw new Error('no cel')
-    await touch.applyEdit({ author:'tool:test', reason:'two cuts', baseHash:documentHash(first), changes:addFrame(first,{ durationMs:100,cels:{[firstLayer.id]:{image:cel.image,x:cel.x,y:cel.y}}}).changes })
-    const doc = (await touch.readDraft()).document
-    const hash = documentHash(doc)
-    const row = (id: string, label: string, level: string, cells: {x:number,y:number}[]) => ({ id,label,level,ok:level==='block',text:label,amount:`${cells.length}칸`,cells,cellCount:cells.length,frameId:doc.frames[0].id,candidateId:null,proposalId:null })
-    await mkdir(join(touch.dir,'checks'),{recursive:true})
-    await writeFile(join(touch.dir,'checks',`${hash}.json`),JSON.stringify({ documentHash:hash,proposals:[],checks:[row('clusters','색 덩어리','notice',[{x:12,y:12}]),row('density','원본 격자','notice',[{x:20,y:20}]),row('padding','투명 여백','block',[])] }))
-    const rig = JSON.parse(await readFile(join(MOUSE,'rig.json'),'utf8'))
-    const parts: Record<string,RigFolderPart> = {}
-    for (const f of await readdir(join(MOUSE,'parts'))) parts[f.replace(/\.json$/,'')] = JSON.parse(await readFile(join(MOUSE,'parts',f),'utf8'))
-    const { layer } = await readRigFolder({rig,parts},{blobs:asset.blobs},{layerId:'rig',frameId:'f1'})
-    const rigDoc: PixelDocument = {schemaVersion:PIXEL_SCHEMA_VERSION,width:rig.canvas[0],height:rig.canvas[1],palette:doc.palette,frames:[{id:'f1',durationMs:100}],tags:[],layers:[layer]}
-    const joints = new StageStore<PixelDocument>(asset,'05-joints')
-    await joints.createDraft(rigDoc,'tool:test')
-    const five = await joints.commitVersion('human')
-    const six = new StageStore<PixelDocument>(asset,'06-parts')
-    await six.createDraft(rigDoc,'tool:test')
-    const sixV = await six.commitVersion('human',[versionRef(asset,five)])
-    const dirDoc = pixelDocument(doc.width,doc.height,doc.palette)
-    dirDoc.frames = [{id:'dir-ne',durationMs:100}]
-    dirDoc.layers = [{id:'generated-directions',kind:'pixel',visible:true,name:'방향 그림',cels:{'dir-ne':{image:await asset.blobs.put(await readFile(join(MOUSE,'base.png')),'png'),x:0,y:0,z:0}}}]
-    dirDoc.directions = withFlips({set:'quarter',base:'se',drawn:{ne:'dir-ne'},flip:{}})
-    await new StageStore<PixelDocument>(asset,'07-directions').createDraft(dirDoc,'human',{inputs:[versionRef(asset,sixV)],startedFrom:null})
+    const { root } = await makeLibrary(temp)
     const userData = join(temp,'user')
     await mkdir(userData)
-    const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:lib.root}})
+    const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:root}})
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(10_000)
@@ -90,7 +98,7 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
         .filter((r) => r.worker.type === 'cli').length)
       await page.getByRole('button',{name:'대상',exact:true}).click()
       const summary = page.locator('.asset-checks > summary')
-      for (const [title, button, label] of [['06 부위', /^부위 검토 요청/, '부위 검토'], ['07 방향', /^방향 검토 요청/, '방향 그림']] as const) {
+      for (const [title, button] of [['06 부위', /^부위 검토 요청/], ['07 방향', /^방향 검토 요청/]] as const) {
         await page.locator(`.strip-box[title="${title}"]`).click()
         await expect(page.locator('.stage-title h1')).toHaveText(title)
         await expect(summary).toHaveText('검사: 읽는 중')
@@ -99,10 +107,63 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
         if (shots) await page.screenshot({ path: join(shots, `m19b-review-reading-${title.slice(0, 2)}.png`) })
         await page.getByRole('button',{name:button}).click({ force: true })
         await expect(summary).toHaveText('검사: 2개 꺼 둠',{timeout:10_000})
-        await expect(page.getByRole('button',{name:button})).toBeDisabled()
-        await expect(page.locator('.stage-review-status')).toContainText(`${label} 검사를 꺼 두어`)
+        if (title === '06 부위') {
+          await expect(page.getByRole('button',{name:button})).toBeDisabled()
+          await expect(page.locator('.stage-review-status')).toContainText('부위 검토 검사를 꺼 두어')
+        } else {
+          // Read: 07 offers the app's own direction checks in the review's place (next test).
+          await expect(page.getByRole('button',{name:button})).toHaveCount(0)
+          await expect(page.getByRole('button',{name:'방향 다시 검사 · AI 없이'})).toBeEnabled()
+        }
         expect(await requests()).toBe(0)
       }
+    } finally { await app.close() }
+  } finally { await rm(temp,{recursive:true,force:true}) }
+})
+
+// M19c review 1: 07 has no 다시 검사; with its AI review off, 「방향 다시 검사」 runs the app's Python direction checks.
+test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사만 돌림', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  test.setTimeout(120_000)
+  const temp = await mkdtemp(join(tmpdir(), 'm19c-direction-'))
+  try {
+    const { root, directionChecks } = await makeLibrary(temp)
+    // The saved direction check results that skipped the AI review (rigStageCli runDirectionCheck).
+    const skippedReview = async (): Promise<{ checks: { id: string }[] }[]> => {
+      const files = await readdir(directionChecks).catch(() => [] as string[])
+      const saved = await Promise.all(files.filter((f) => f.endsWith('.json')).map(async (f) => JSON.parse(await readFile(join(directionChecks, f), 'utf8')) as { checks: { id: string }[]; skipped?: { id: string }[] }))
+      return saved.filter((r) => r.skipped?.some((x) => x.id === 'directions'))
+    }
+    const userData = join(temp,'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:root}})
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(10_000)
+      await page.setViewportSize({width:1440,height:900})
+      await page.getByRole('button',{name:'대상',exact:true}).click()
+      await page.locator('.strip-box[title="07 방향"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('07 방향')
+      await expect(page.locator('.asset-checks > summary')).toHaveText('검사: 2개 꺼 둠')
+      const recheck = page.getByRole('button',{name:'방향 다시 검사 · AI 없이'})
+      await expect(page.locator('.stage-review-status')).toHaveText('방향 그림 AI 검토를 꺼 두어, 모델 없이 앱의 방향 그림 검사만 돌립니다')
+      if (shots) await page.screenshot({ path: join(shots, 'm19c-direction-recheck-before.png') })
+      expect(await skippedReview()).toHaveLength(0)
+      await recheck.click()
+      await expect.poll(async () => (await skippedReview()).length, { timeout: 60_000 }).toBe(1)
+      await expect(recheck).toBeEnabled({ timeout: 10_000 })
+      await expect(page.locator('.stage-review-status')).toHaveText('방향 그림 AI 검토를 꺼 두어, 모델 없이 앱의 방향 그림 검사만 돌립니다')
+      const [saved] = await skippedReview()
+      expect(saved.checks.map((c) => c.id)).toEqual(expect.arrayContaining(['ne-height', 'ne-ground', 'ne-palette']))
+      expect(saved.checks.map((c) => c.id)).not.toContain('directions')
+      const card = page.locator('.card',{has:page.getByRole('heading',{name:/^검사/})}).first()
+      await card.getByRole('button',{name:'펼치기'}).click()
+      // The run's rows show on the card without leaving the stage, and the AI review is not among them.
+      await expect(card).toContainText('오른쪽 위 · 키')
+      await expect(card).toContainText('오른쪽 위 · 팔레트')
+      await expect(page.getByRole('button',{name:/확정$/}).first()).toBeEnabled()
+      if (shots) await page.screenshot({ path: join(shots, 'm19c-direction-recheck-after.png') })
     } finally { await app.close() }
   } finally { await rm(temp,{recursive:true,force:true}) }
 })
