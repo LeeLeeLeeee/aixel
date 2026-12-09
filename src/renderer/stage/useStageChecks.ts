@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react'
+import { KIND_JUDGED_STAGES } from '../../shared/kinds'
+import type { OverlapCell, RunChoice, RunView } from '../../shared/runs'
+import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
+import { checkKey, numberChecks, type NumberedCheck } from './Cards'
+import type { Mark } from './Picture'
+import type { StageTraits } from './stageModel'
+import { isEnded, sheetCell } from './words'
+
+/** 다시 검사 beside the check list: why it is off (or null), the last failed check run, and the press. */
+export interface Recheck { why: string | null; note: string | null; onRun: () => void }
+
+/**
+ * The stage's check rows as the screen uses them: the row picked (its marks on the picture and 고른 곳 확대), 다시 검사
+ * (pressed, or run once by itself where a draft waits for its checks), and a check run's state.
+ */
+export interface StageChecks {
+  selected: string | null
+  select: (key: string | null) => void
+  chosen: NumberedCheck | null
+  /** The picked row's cells or areas on the picture; with none picked, every row's areas. */
+  marks: Mark[]
+  /** 07: the picture of the picked row's direction, to zoom into. */
+  preview: string | null
+  /** The app's last check run (다시 검사) on this stage, and whether it still goes. */
+  checkRun: RunView | null
+  checking: boolean
+  recheck: Recheck | null
+  /** A check run on the draft: the app's checks, or with `review` the other model's review of the picture. */
+  runCheck: (review?: RunChoice | null, draftHash?: string) => Promise<void>
+  /** Values just saved on this draft are checked at once (as an accepted run is), once per draft. */
+  checkSaved: (draftHash: string) => void
+  zoom: { title: string | null; text: string; cell: CellPoint | null }
+  /** 고른 곳 확대 shows only where something points at a cell. */
+  zoomable: boolean
+}
+
+export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy, once, setMessage, overlaps }: {
+  stage: StageView
+  traits: StageTraits
+  firstRun: boolean
+  sameAsLatest: boolean
+  runs: RunView[]
+  target: StageTarget
+  busy: boolean
+  once: (job: () => Promise<void>) => Promise<void>
+  setMessage: (message: string | null) => void
+  /** The waiting result's 겹친 칸: the first one is zoomed into while no row is picked. */
+  overlaps: OverlapCell[]
+}): StageChecks {
+  const [selected, select] = useState<string | null>(null)
+
+  // ── 검사 표시 ──
+  const numbered = numberChecks(stage.checks)
+  const allNumbered = [...numbered.failing, ...numbered.notices]
+  const chosen = allNumbered.find((n) => checkKey(n.check) === selected) ?? null
+  // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
+  const preview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
+  const areaRows = chosen ? [chosen] : allNumbered.filter(({ check }) => check.areas?.length)
+  const areaMarks: Mark[] = areaRows.flatMap(({ check, n }) => (check.areas ?? []).slice(0, 40).map((area, i) => ({
+    key: `area-${check.id}-${i}`, cell: area, width: area.width, height: area.height, label: i === 0 ? `${n} ${check.label}` : null, strong: true
+  })))
+  const marks: Mark[] = areaMarks.length ? areaMarks : chosen
+    ? chosen.check.cells.slice(0, 40).flatMap((at, i) => {
+      const cell = sheetCell(stage.frameSheet, chosen.check.frameId, at)
+      return cell ? [{ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }] : []
+    })
+    : []
+
+  // ── 다시 검사 (04): the app's Python checks on the draft now, queued like any run, no version made ──
+  const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
+  const checking = checkRun !== null && !isEnded(checkRun)
+  // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
+  const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+  // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
+  const recheck = !traits.directions && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
+    why: checking ? '검사하는 중입니다…' : busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
+    note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
+    onRun: () => void runCheck()
+  } : null
+  const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
+    if (!draftHash) return
+    await once(async () => {
+      const started = await window.aixelRuns.startRun({
+        target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
+        worker: review ? { type: 'cli', choice: review } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
+        seenDraftHash: draftHash
+      })
+      if (!started.ok) setMessage(started.error)
+    })
+  }
+  // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
+  // checks itself once per draft, as a save does; the person no longer meets 「막힘」 for a button press. A failed
+  // check is not run again on its own: its reason stays beside 다시 검사.
+  const autoChecked = useRef(new Set<string>())
+  const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null && checkRun?.state !== 'failed' && stage.draft
+    ? stage.draft.documentHash : null
+  useEffect(() => {
+    if (!autoCheck || autoChecked.current.has(autoCheck)) return
+    autoChecked.current.add(autoCheck)
+    void runCheck(null, autoCheck)
+  }, [autoCheck])
+  // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
+  // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
+  const rigAutoCheck = (traits.parts || traits.directionParts || traits.joints) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
+    checkRun?.state !== 'failed' && stage.draft ? stage.draft.documentHash : null
+  useEffect(() => {
+    if (!rigAutoCheck || autoChecked.current.has(rigAutoCheck)) return
+    autoChecked.current.add(rigAutoCheck)
+    void runCheck(null, rigAutoCheck)
+  }, [rigAutoCheck])
+  const checkSaved = (draftHash: string): void => {
+    autoChecked.current.add(draftHash)
+    void runCheck(null, draftHash)
+  }
+
+  // ── 고른 곳 확대 ──
+  const zoom = (() => {
+    if (chosen) {
+      const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
+      const where = cell ? ` (${cell.x}, ${cell.y})` : ''
+      return { title: `${chosen.n} ${chosen.check.label}${where}`, text: chosen.check.text, cell }
+    }
+    const firstOverlap = overlaps[0]
+    if (firstOverlap) {
+      return {
+        title: `겹친 칸 (${firstOverlap.x}, ${firstOverlap.y})`,
+        text: `이 칸은 실행 중에 내가 ${firstOverlap.mine ?? '투명'}으로, AI가 ${firstOverlap.ai ?? '투명'}으로 고쳤습니다. 남길 쪽을 아래 「겹친 칸」에서 고릅니다.`,
+        cell: { x: firstOverlap.x, y: firstOverlap.y }
+      }
+    }
+    return { title: null, text: '검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
+  })()
+  // M20 17: 고른 곳 확대 only where something points at a cell; where it does, it keeps its place so picking moves nothing.
+  const zoomable = !!chosen || !!overlaps.length ||
+    (stage.checks?.checks.some((check) => check.cells.length > 0 || (check.areas?.length ?? 0) > 0) ?? false)
+
+  return { selected, select, chosen, marks, preview, checkRun, checking, recheck, runCheck, checkSaved, zoom, zoomable }
+}
