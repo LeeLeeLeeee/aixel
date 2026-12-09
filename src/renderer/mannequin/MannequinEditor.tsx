@@ -51,6 +51,14 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** The wheel or arrow-key value that was not saved, in words: the size and the ground point with their numbers. */
+function unsavedWords(saved: MannequinFit, next: MannequinFit): string {
+  const words: string[] = []
+  if (next.scale !== saved.scale) words.push(`크기 몸 높이 1 = ${numberText(next.scale)}칸`)
+  if (next.ground.x !== saved.ground.x || next.ground.y !== saved.ground.y) words.push(`바닥 기준점 ${numberText(next.ground.x)}, ${numberText(next.ground.y)}칸`)
+  return words.join(', ') || editWords(saved, fitEdits(saved, next))
+}
+
 interface DragStart {
   fit: MannequinFit
   parent: Matrix4
@@ -183,15 +191,18 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     return () => { active = false }
   }, [pictureUrl])
 
-  const perform = useCallback(async (work: () => Promise<void>): Promise<void> => {
-    if (busyRef.current) return
+  /** Runs one save; answers the error it showed, or null when it went through. */
+  const perform = useCallback(async (work: () => Promise<void>): Promise<string | null> => {
+    if (busyRef.current) return null
     busyRef.current = true
     setBusy(true)
     setError('')
     try {
       await work()
+      return null
     } catch (e) {
       setError(message(e))
+      return message(e)
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -199,15 +210,15 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }, [])
 
   /** Saves the difference between the saved fit and `next` as one edit (one undo step). */
-  const commit = useCallback((next: MannequinFit): Promise<void> => {
-    if (!view) return Promise.resolve()
+  const commit = useCallback((next: MannequinFit): Promise<string | null> => {
+    if (!view) return Promise.resolve(null)
     // Every edit is built on the wheel's unsaved scale (see `base`), so it saves that too.
     window.clearTimeout(wheelTimer.current)
     wheelFit.current = null
     const edits = fitEdits(view.fit, next)
     if (!edits.length) {
       setPreview(null)
-      return Promise.resolve()
+      return Promise.resolve(null)
     }
     return perform(async () => {
       const result = await window.aixelMannequin.act(target, { type: 'edit', hash: view.hash, reason: editWords(view.fit, edits), edits })
@@ -226,11 +237,16 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     setPreview(null)
     setProblem(null)
   }
-  /** Saves the value not saved yet before leaving the screen, then leaves. */
+  /** Saves the value not saved yet before leaving the screen, then leaves; a refused save keeps the editor open and says what was not saved. */
   const leave = (go: () => void) => (): void => {
     const last = wheelFit.current
-    if (!last) return go()
-    void commit(last).then(go)
+    if (!last || !view) return go()
+    const unsaved = unsavedWords(view.fit, last)
+    void commit(last).then((failed) => {
+      if (failed === null) return go()
+      setError(`저장하지 못해 이 화면에 남았습니다 · 저장 못 한 값: ${unsaved} · ${failed}`)
+      void publish().catch((e: unknown) => setError(message(e)))
+    })
   }
 
   const history = (type: 'undo' | 'redo'): void => {
