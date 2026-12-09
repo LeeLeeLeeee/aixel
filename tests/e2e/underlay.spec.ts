@@ -61,6 +61,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     }
     await button('두 컷 시험').click()
     await button('직접 고치기').click()
+    await page.getByRole('button', { name: /^타임라인/ }).click()
     await button('다음 컷').click()
     await expect(preview(2)).toBeVisible()
     await button(RED).click()
@@ -84,6 +85,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await accept.click()
     await expect(accept).toHaveCount(0)
     await button('직접 고치기').click()
+    await page.getByRole('button', { name: /^타임라인/ }).click()
     await expect(preview(2)).toBeVisible()
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
     await expect(highlight).toBeVisible()

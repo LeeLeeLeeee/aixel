@@ -117,7 +117,8 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
 
       // 1. 관절 단계 편집기: 뼈 선, 마우스를 올린 점의 이름, 관절 도구로 끌기는 그대로.
       await page.getByRole('button', { name: /05 관절/ }).first().click()
-      await button('직접 고치기').click()
+      // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
       await expect(page.locator('h1')).toContainText('손질 화면')
       const hit = page.locator('.ed-hit')
       const box = await hit.boundingBox()
@@ -163,6 +164,8 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
 
       // 2. 부위 검사 결과는 부위 이름으로.
       await page.getByRole('button', { name: /06 부위/ }).first().click()
+      // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
+      for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
       const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
       await offPicture.scrollIntoViewIfNeeded()
       await expect.soft(page.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)')).toBeVisible()
@@ -171,7 +174,8 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await shot(page, 'u5-2-parts-checks')
 
       // 3. 부위 편집기: 고른 부위의 설정이 1440×900 안에 보인다.
-      await button('직접 고치기').click()
+      // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
       await expect(page.locator('h1')).toContainText('손질 화면')
       await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
       const facts = page.locator('.ed-rig-facts').first()
