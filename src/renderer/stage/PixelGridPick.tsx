@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react'
+import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize } from '../../shared/runs'
+import type { PixelGridResult, StageTarget } from '../../shared/stages'
+import { StepChips } from '../common/StepChips'
+
+/**
+ * 02 픽셀 of a character, on a first run or 처음부터 다시: the design's pixel grid (checked at once for a 3D render, on
+ * 「시안 격자 검사」 otherwise) and the 그림 칸 크기 the run makes, picked from chips or typed.
+ * `on`: the request shows the grid; `gridVersion`: the 01 version it is checked on.
+ */
+export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined): {
+  /** The typed or picked size, or undefined for 자동. */
+  logicalSize: PixelLogicalSize | undefined
+  /** Why the size cannot be sent, or null. */
+  why: string | null
+  node: React.JSX.Element | null
+} {
+  const [logicalWidth, setLogicalWidth] = useState('')
+  const [logicalHeight, setLogicalHeight] = useState('')
+  const [typingSize, setTypingSize] = useState(false)
+  const [grid, setGrid] = useState<{ version: number; result: PixelGridResult | null } | null>(null)
+  const gridResult = grid?.version === gridVersion ? grid?.result : undefined
+  const gridBusy = grid?.result === null
+  const gridFound = gridResult?.ok && !('skipped' in gridResult) ? gridResult : undefined
+  const logicalSize = on && (logicalWidth || logicalHeight) ? { width: Number(logicalWidth), height: Number(logicalHeight) } : undefined
+  const logicalWhy = logicalSize && ![logicalSize.width, logicalSize.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)
+    ? `논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`
+    : logicalSize && gridFound && (logicalSize.width > gridFound.source.width || logicalSize.height > gridFound.source.height)
+      ? '논리 크기를 원본 PNG 이하로 적어 주세요.' : null
+  const probeGrid = async (onlyFromScene = false): Promise<void> => {
+    if (!gridVersion || gridBusy) return
+    setGrid({ version: gridVersion, result: null })
+    try {
+      const result = await window.aixelStages.probePixelGrid(target, gridVersion, onlyFromScene)
+      setGrid({ version: gridVersion, result })
+    } catch (error) {
+      setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+  const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}칸에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}칸입니다.` : ''
+  const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
+    : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
+    : gridFound ? gridFound.fromScene
+      ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
+          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${
+        gridFound.suggested.width === gridFound.source.width && gridFound.suggested.height === gridFound.source.height
+          ? `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}칸보다 작아, 「자동」이면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
+          : `v${gridVersion}은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}칸으로 줄여 기준 키 ${gridFound.characterHeight}칸에 맞춥니다.`}`
+      : gridFound.coarse
+        ? `v${gridVersion}에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
+        : gridFound.found
+          ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
+          : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
+    : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
+  // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
+  useEffect(() => {
+    if (on && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
+  }, [on, gridVersion])
+  // M15c: common sizes as chips, each kept to the design's shape once its size is known; typing comes after them.
+  const sizeSteps = (() => {
+    const steps: { value: string; text: string }[] = [{ value: '', text: gridFound?.fromScene ? `자동 ${gridFound.suggested.width}×${gridFound.suggested.height}` : '자동' }]
+    const add = (w: number, h: number, text: string): void => {
+      const value = `${w}×${h}`
+      if (w >= 1 && h >= 1 && w <= PIXEL_LOGICAL_SIZE_MAX && h <= PIXEL_LOGICAL_SIZE_MAX && !steps.some((st) => st.value === value)) steps.push({ value, text })
+    }
+    if (!gridFound) return steps
+    if (gridFound.found && !gridFound.coarse) add(gridFound.logical.width, gridFound.logical.height, `찾은 격자 ${gridFound.logical.width}×${gridFound.logical.height}`)
+    if (!gridFound.fromScene) add(gridFound.suggested.width, gridFound.suggested.height, `기준 키 맞춤 ${gridFound.suggested.width}×${gridFound.suggested.height}`)
+    const { width, height } = gridFound.source
+    for (const n of [32, 48, 64, 96, 128]) {
+      if (n > width) break
+      const h = Math.max(1, Math.round(n * height / width))
+      add(n, h, `${n}×${h}`)
+    }
+    return steps
+  })()
+  const node = on ? <div className="pixel-grid-options">
+    <div>
+      <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>
+      {typingSize ? <>
+        <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
+          placeholder={gridFound?.fromScene ? String(gridFound.suggested.width) : '자동'} onChange={(event) => setLogicalWidth(event.target.value)} /></label>
+        <label>세로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalHeight}
+          placeholder={gridFound?.fromScene ? String(gridFound.suggested.height) : '자동'} onChange={(event) => setLogicalHeight(event.target.value)} /></label>
+        <button type="button" className="step-chips-type" onClick={() => setTypingSize(false)}>크기 칩으로</button>
+      </> : <>
+        <StepChips label="그림 칸 크기" value={logicalWidth || logicalHeight ? `${logicalWidth}×${logicalHeight}` : ''} steps={sizeSteps}
+          onPick={(value) => { const [w = '', h = ''] = value ? value.split('×') : []; setLogicalWidth(w); setLogicalHeight(h) }} />
+        <button type="button" className="step-chips-type" onClick={() => setTypingSize(true)}>직접 적기</button>
+      </>}
+    </div>
+    <p className="hint" aria-live="polite">{gridText}</p>
+  </div> : null
+  return { logicalSize, why: logicalWhy, node }
+}
