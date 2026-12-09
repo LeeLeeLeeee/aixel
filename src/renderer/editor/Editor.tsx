@@ -41,7 +41,7 @@ import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
-import { index as cutIndexOf, Timeline } from './Timeline'
+import { index as cutIndexOf, playRange, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import './editor.css'
@@ -149,6 +149,10 @@ export function Editor({
   const [drawer, setDrawer] = useState<Drawer>(null)
   const [drawerH, setDrawerH] = useState(0)
   const drawerRef = useRef<HTMLDivElement>(null)
+  /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
+  const [playAt, setPlayAt] = useState<number | null>(null)
+  /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
+  const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
   const [swapAt, setSwapAt] = useState<Point | null>(null)
   /** 24번: P and T told once, over the picture, on the first editor opened on this computer. */
@@ -297,6 +301,18 @@ export function Editor({
   }, [view, composite])
   const checks = numbered(touch)
   const chosen = checks.find((c) => c.check.id === checkId) ?? null
+  // M18b: the bottom bar plays the same cuts the timeline's 1× preview would, on the canvas itself.
+  const range = useMemo(() => (view ? playRange(view) : null), [view])
+  const played = playAt !== null && range ? (range.frames[playAt % range.frames.length] ?? null) : null
+  useEffect(() => {
+    if (playAt === null || !range || range.frames.length === 0) return
+    const last = playAt % range.frames.length === range.frames.length - 1
+    const timer = setTimeout(() => setPlayAt(last && range.once ? null : (playAt + 1) % range.frames.length), range.frames[playAt % range.frames.length].durationMs)
+    return () => clearTimeout(timer)
+  }, [playAt, range])
+  // Moving to another cut (‹ ›, the timeline) stops the play.
+  const editingCut = view?.frameId
+  useEffect(() => setPlayAt(null), [editingCut])
   const proposal = proposalId ? (touch?.proposals.find((p) => p.id === proposalId) ?? null) : null
   // Found by place, not by index: the 04 list drops a cell once it is taken.
   const proposalLeft = proposal ? proposal.cells.filter((c) => !skipped.has(cellKey(c)) && !taken.has(cellKey(c))) : []
@@ -621,6 +637,11 @@ export function Editor({
 
   const onCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point): void => {
     if (!view) return
+    // A press on the playing picture stops the play; it draws nothing, since the cut shown is not the one edited.
+    if (playAt !== null) {
+      if (kind === 'down') setPlayAt(null)
+      return
+    }
     if (finishOpen || dither) {
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true })
       return
@@ -782,6 +803,37 @@ export function Editor({
   }
 
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
+  /**
+   * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
+   * space above the open drawer; the canvas then scrolls them to the middle of that space.
+   */
+  const showCell = (id: string): void => {
+    const found = checks.find((c) => c.check.id === id)?.check
+    if (!view || !found || found.cells.length === 0) return
+    setCheckId(id)
+    setProposalId(found.proposalId ?? null)
+    setSkipped(new Set())
+    if (found.frameId && found.frameId !== view.frameId && view.frames.some((f) => f.id === found.frameId)) {
+      setLive(null)
+      act({ type: 'selectFrame', frameId: found.frameId })
+    }
+    // The cells with at least 24 cells around them across, so what is near them still shows.
+    const side = (lo: number, hi: number, size: number): [number, number] => {
+      const span = Math.min(size, Math.max(24, hi - lo + 9))
+      const from = Math.max(0, Math.min(size - span, Math.round((lo + hi + 1) / 2 - span / 2)))
+      return [from, span]
+    }
+    const xs = found.cells.map((c) => c.x)
+    const ys = found.cells.map((c) => c.y)
+    const [x, width] = side(Math.min(...xs), Math.max(...xs), view.width)
+    const [y, height] = side(Math.min(...ys), Math.max(...ys), view.height)
+    const area = { x, y, width, height }
+    const box = stageRef.current
+    const room = box ? { w: box.clientWidth - 48, h: box.clientHeight - CANVAS_TOP - drawerH - 48 } : { w: 600, h: 300 }
+    const close = Math.floor(Math.min(room.w / width, room.h / height))
+    setZoom(Math.max(zoom, Math.min(24, close)))
+    setSpot({ checkId: id, area, key: Date.now() })
+  }
   const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
 
   useEffect(() => {
@@ -1125,14 +1177,16 @@ export function Editor({
                 compare={compare}
                 underlayView={showUnderlay}
                 underlayDiff={compare || showUnderlay ? undefined : underlayDiff}
-                selection={shownSel}
-                marks={compare ? [] : marks}
+                selection={played ? null : shownSel}
+                marks={compare || played ? [] : marks}
+                playCells={played?.cells ?? null}
+                spot={spot}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
                 onion={onion && !showUnderlay ? onionCells : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
-                overlay={<>
+                overlay={played ? null : <>
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !areaDrag && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
@@ -1149,7 +1203,11 @@ export function Editor({
                 }}
               />
             ) : null}
-            {view.timeline ? (
+            {played ? (
+              <span className="ed-cut-chip" role="status">
+                재생 중 · 컷 {view.frames.findIndex((f) => f.id === played.id) + 1} · {played.durationMs}ms · 그림을 누르면 멈춥니다
+              </span>
+            ) : view.timeline ? (
               <span className="ed-cut-chip">
                 컷 {cutAt + 1}{view.frames[cutAt]?.rigOrderChanged ? ' · 순서 바꿈' : ''} · {view.frames[cutAt]?.durationMs}ms
               </span>
@@ -1170,7 +1228,8 @@ export function Editor({
                   </>
                 ) : <span className="dim-text">칸에 마우스를 올리면 함께 바뀔 칸을 먼저 보여 줍니다</span>}
               </span>
-            ) : drawer && drawerH > 0 ? <span className="ed-drawer-note">펼친 칸에 가리지 않게 그림을 위로 올렸습니다</span> : null}
+            ) : drawer === 'checks' && spot && spot.checkId === checkId ? <span className="ed-drawer-note">그 칸을 크게 · 검사 칸에 가리지 않는 자리로 옮겼습니다</span>
+              : drawer && drawerH > 0 ? <span className="ed-drawer-note">펼친 칸에 가리지 않게 그림을 위로 올렸습니다</span> : null}
             {popIntro ? (
               <div className="ed-pop-intro" role="status">
                 <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구. 그리던 자리에서 바로 고릅니다.</span>
@@ -1215,6 +1274,7 @@ export function Editor({
                   <CheckPanel
                     stage={touch}
                     selected={checkId}
+                    onShow={showCell}
                     onSelect={(id) => {
                       const next = checkId === id ? null : id
                       setCheckId(next)
@@ -1256,6 +1316,13 @@ export function Editor({
               <>
                 {drawerButton('timeline', '타임라인', `컷 ${cutAt + 1}/${view.frames.length}`)}
                 <button type="button" className="ed-btn-sm ed-bar-step" aria-label="이전 컷 보기" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt - 1 + view.frames.length) % view.frames.length].id })}>‹</button>
+                {view.frames.length > 1 && range ? (
+                  <button type="button" className="ed-btn-sm ed-bar-play" aria-pressed={playAt !== null}
+                    title={`${range.label} · 그림 칸에서 1배로 재생`}
+                    onClick={() => setPlayAt(playAt !== null ? null : Math.max(0, range.frames.findIndex((f) => f.id === view.frameId)))}>
+                    {playAt !== null ? '멈춤' : '재생'}
+                  </button>
+                ) : null}
                 <button type="button" className="ed-btn-sm ed-bar-step" aria-label="다음 컷 보기" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt + 1) % view.frames.length].id })}>›</button>
               </>
             ) : drawerButton('preview', '1배 미리 보기', rig ? '고른 부위 돌려 보기' : '다른 캐릭터와 나란히')}

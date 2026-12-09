@@ -259,12 +259,12 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await page.getByRole('button', { name: /앞 컷 겹쳐 보기/ }).click()
     await expect(page.getByRole('button', { name: /앞 컷 겹쳐 보기/ })).toContainText('켬')
 
-    // Play goes through the walk in the small preview; the canvas stays on cut 2.
-    await page.getByRole('button', { name: '재생' }).click()
-    await expect(page.getByRole('button', { name: '멈춤' })).toBeVisible()
+    // Play goes through the walk in the small preview; the canvas stays on cut 2. (The bottom bar has its own 재생, M18b.)
+    await page.locator('.ed-timeline').getByRole('button', { name: '재생' }).click()
+    await expect(page.locator('.ed-timeline').getByRole('button', { name: '멈춤' })).toBeVisible()
     await expect(page.locator('.ed-tl-preview canvas')).not.toHaveAttribute('aria-label', '1배 미리보기 · 컷 2', { timeout: 2000 })
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 2 · 60ms')
-    await page.getByRole('button', { name: '멈춤' }).click()
+    await page.locator('.ed-timeline').getByRole('button', { name: '멈춤' }).click()
 
     // Ticked cuts: the redo button stays off here, saying where it is done.
     await page.getByRole('checkbox', { name: '컷 3 고르기' }).check()
@@ -284,9 +284,9 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await dialog.getByRole('button', { name: '저장' }).click()
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 한 번')
     // Played once, the preview stops after the last cut (60+90+200+80+70+110+140 = 750ms).
-    await page.getByRole('button', { name: '재생' }).click()
-    await expect(page.getByRole('button', { name: '멈춤' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '재생' })).toBeVisible({ timeout: 3000 })
+    await page.locator('.ed-timeline').getByRole('button', { name: '재생' }).click()
+    await expect(page.locator('.ed-timeline').getByRole('button', { name: '멈춤' })).toBeVisible()
+    await expect(page.locator('.ed-timeline').getByRole('button', { name: '재생' })).toBeVisible({ timeout: 3000 })
     // The dialog starts at the chosen cut: wait until the click has chosen it before opening.
     await page.getByRole('button', { name: '컷 1', exact: true }).click()
     await expect(page.locator('.ed-cut-chip')).toHaveText(/^컷 1 · /)

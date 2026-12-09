@@ -820,6 +820,18 @@
 .ed-check-row[aria-pressed='true'] {
   background: #262626;
 }
+.ed-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-check-item .ed-check-row {
+  flex: 1;
+  min-width: 0;
+}
+.ed-check-show {
+  flex: none;
+}
 .ed-check-label {
   flex: 1;
   min-width: 0;
@@ -1535,6 +1547,10 @@
 }
 .ed-bar-step {
   width: 30px;
+  height: 30px;
+}
+.ed-bar-play {
+  min-width: 52px;
   height: 30px;
 }
 .ed-bar .ed-history-btns + .ed-bar-btn,
