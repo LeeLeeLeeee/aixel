@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import { resolveEditorKey, type EditorKey, type EditorKeyContext } from '../../src/renderer/editor/editorKeys'
+
+const idle: EditorKeyContext = {
+  popup: null,
+  playing: false,
+  comparing: false,
+  hasSelection: false,
+  draggingArea: false,
+  multipleCuts: false
+}
+
+type Action = NonNullable<ReturnType<typeof resolveEditorKey>>['action']
+
+function press(key: string, modifiers: Partial<Omit<EditorKey, 'key'>> = {}, context: Partial<EditorKeyContext> = {}) {
+  return resolveEditorKey({ key, mod: false, shift: false, alt: false, ...modifiers }, { ...idle, ...context })
+}
+
+describe('editor shortcuts', () => {
+  it.each<[string, Partial<EditorKey>, Action, boolean]>([
+    ['u', {}, { type: 'underlay' }, false],
+    ['p', {}, { type: 'togglePopup', popup: 'palette' }, false],
+    ['t', {}, { type: 'togglePopup', popup: 'tools' }, false],
+    ['b', {}, { type: 'tool', tool: 'pencil' }, false],
+    ['e', { shift: true }, { type: 'tool', tool: 'eraser' }, false],
+    ['i', {}, { type: 'tool', tool: 'picker' }, false],
+    ['g', {}, { type: 'tool', tool: 'fill' }, false],
+    ['r', {}, { type: 'tool', tool: 'swap' }, false],
+    ['m', {}, { type: 'tool', tool: 'select' }, false],
+    ['z', { mod: true }, { type: 'undo' }, true],
+    ['z', { mod: true, shift: true }, { type: 'redo' }, true],
+    ['c', { mod: true }, { type: 'copy' }, false],
+    ['x', { mod: true }, { type: 'cut' }, true],
+    ['v', { mod: true }, { type: 'paste', inPlace: false }, true],
+    ['v', { mod: true, shift: true }, { type: 'paste', inPlace: true }, true],
+    ['v', { shift: true }, { type: 'flipArea', axis: 'y' }, false],
+    ['h', { shift: true }, { type: 'flipArea', axis: 'x' }, false],
+    ['f', { shift: true }, { type: 'fillArea' }, false],
+    ['d', { shift: true }, { type: 'dither' }, true],
+    ['arrowleft', {}, { type: 'moveArea', dx: -1, dy: 0 }, true],
+    ['arrowright', {}, { type: 'moveArea', dx: 1, dy: 0 }, true],
+    ['arrowup', {}, { type: 'moveArea', dx: 0, dy: -1 }, true],
+    ['arrowdown', {}, { type: 'moveArea', dx: 0, dy: 1 }, true],
+    ['escape', {}, { type: 'deselect' }, false]
+  ])('%s with %o', (key, modifiers, action, preventDefault) => {
+    expect(press(key, modifiers)).toEqual(preventDefault ? { action, preventDefault: true } : { action })
+  })
+
+  it('gives the popup priority over playback and selection shortcuts', () => {
+    const palette = { popup: 'palette', playing: true, hasSelection: true } as const
+    const tools = { ...palette, popup: 'tools' } as const
+    expect(press('delete', {}, palette)).toBeNull()
+    expect(press('arrowleft', {}, tools)).toBeNull()
+    expect(press('v', { mod: true }, palette)).toBeNull()
+    expect(press('z', { mod: true }, tools)).toBeNull()
+    expect(press('escape', { mod: true }, palette)?.action).toEqual({ type: 'closePopup' })
+    expect(press('u', {}, palette)?.action).toEqual({ type: 'underlay' })
+    expect(press('t', {}, palette)?.action).toEqual({ type: 'togglePopup', popup: 'tools' })
+    expect(press('e', { shift: true }, tools)?.action).toEqual({ type: 'tool', tool: 'eraser' })
+    expect(press('e', {}, palette)).toBeNull()
+  })
+
+  it('stops playback for edit keys even when the edit would be unavailable', () => {
+    const playing = { playing: true }
+    for (const key of ['delete', 'backspace', 'arrowdown']) {
+      expect(press(key)).toEqual(key === 'arrowdown' ? { action: { type: 'moveArea', dx: 0, dy: 1 }, preventDefault: true } : null)
+      expect(press(key, { mod: true })).toBeNull()
+      expect(press(key, { mod: true }, playing)).toEqual({ action: { type: 'stopPlayback' }, preventDefault: true })
+      expect(press(key, {}, playing)).toEqual({ action: { type: 'stopPlayback' }, preventDefault: true })
+    }
+    expect(press('d', { shift: true, alt: true })).toBeNull()
+    expect(press('d', { shift: true, alt: true }, playing)?.action).toEqual({ type: 'stopPlayback' })
+    expect(press('z', { mod: true }, { playing: true, comparing: true })?.action).toEqual({ type: 'stopPlayback' })
+  })
+
+  it('leaves comparison arrows alone and warns on cell edits', () => {
+    const comparing = { comparing: true }
+    expect(press('arrowup', {}, comparing)).toBeNull()
+    expect(press('delete', {}, comparing)).toEqual({ action: { type: 'compareWarning' } })
+    expect(press('v', { shift: true }, comparing)).toEqual({ action: { type: 'compareWarning' } })
+    expect(press('v', { mod: true }, comparing)).toEqual({ action: { type: 'compareWarning' } })
+    expect(press('c', { mod: true }, comparing)?.action).toEqual({ type: 'copy' })
+    expect(press('z', { mod: true }, comparing)?.action).toEqual({ type: 'undo' })
+  })
+
+  it('takes the selection and cuts into account without changing modifier rules', () => {
+    expect(press('escape', {}, { draggingArea: true })?.action).toEqual({ type: 'cancelDrag' })
+    expect(press('escape', { mod: true })).toBeNull()
+    expect(press('delete', {}, { hasSelection: true })?.action).toEqual({ type: 'clearArea' })
+    expect(press('backspace', { shift: true }, { hasSelection: true })?.action).toEqual({ type: 'clearOutsideArea' })
+    expect(press('.', {}, { multipleCuts: true })?.action).toEqual({ type: 'stepCut', step: 1 })
+    expect(press(',', { alt: true }, { multipleCuts: true })?.action).toEqual({ type: 'stepCut', step: -1 })
+    expect(press('.')).toBeNull()
+    expect(press('.', { mod: true }, { multipleCuts: true })).toBeNull()
+    expect(press('p', { shift: true })).toBeNull()
+    expect(press('t', { alt: true })).toBeNull()
+    expect(press('m', { mod: true })).toBeNull()
+  })
+})

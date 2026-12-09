@@ -36,6 +36,7 @@ import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
+import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
@@ -49,7 +50,7 @@ import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import './editor.css'
 
-type Tool = 'pencil' | 'eraser' | 'picker' | 'fill' | 'swap' | 'select' | RigTool
+type Tool = DrawingTool | RigTool
 type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
 type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
@@ -64,34 +65,30 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
 ]
 
 const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint: string }[] = [
-  { id: 'pencil', label: '연필', key: 'b', d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
-  { id: 'eraser', label: '지우개', key: 'e', d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
-  { id: 'picker', label: '스포이트', key: 'i', d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
+  { id: 'pencil', label: '연필', key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
+  { id: 'eraser', label: '지우개', key: TOOL_KEYS.eraser, d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
+  { id: 'picker', label: '스포이트', key: TOOL_KEYS.picker, d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
   {
     id: 'fill',
     label: '채우기',
-    key: 'g',
+    key: TOOL_KEYS.fill,
     d: 'M9 3.5 L15.5 10 L9.5 16 L3.5 10 L8 5.5 M3.5 10 H15.5 M17 12.5 C18 14 18 15.5 17 15.5 C16 15.5 16 14 17 12.5',
     hint: '채우기 (G) · 이어진 같은 색 칸을 칠함, 선택이 있으면 그 안만'
   },
-  { id: 'swap', label: '색 바꾸기', key: 'r', d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
+  { id: 'swap', label: '색 바꾸기', key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
   {
     id: 'select',
     label: '사각형 선택',
-    key: 'm',
+    key: TOOL_KEYS.select,
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
   },
   { id: 'finish', label: '외곽선 그리기', key: '', d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 외곽선, 그늘색, 안티에일리어싱' }
 ]
 
-/** M13a: keys that open the small windows by the mouse. They stay clear of the tool keys above, , . and Space. */
-const POP_KEYS: Record<string, 'palette' | 'tools'> = { p: 'palette', t: 'tools' }
 const POP_HINT = 'P 팔레트, T 도구'
 /** 24번: the first editor opened on this computer says once what P and T do. */
 const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
-
-const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
 
 interface Note {
   text: string
@@ -193,7 +190,7 @@ export function Editor({
   const [selection, setSelection] = useState<Rect | null>(null)
   const [clip, setClip] = useState<Clip | null>(null)
   /** M13a: the palette or tool window open by the mouse, at the pointer's screen place when it opened. */
-  const [pop, setPop] = useState<{ kind: 'palette' | 'tools'; x: number; y: number } | null>(null)
+  const [pop, setPop] = useState<{ kind: Popup; x: number; y: number } | null>(null)
   const pointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
   /** The picture cell under the pointer (⌘V pastes there), or null when the pointer is off the picture. */
   const hover = useRef<Point | null>(null)
@@ -888,7 +885,6 @@ export function Editor({
       if (finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
-      const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
       if (e.repeat && stopKey.current === key) {
@@ -896,89 +892,64 @@ export function Editor({
         return
       }
       if (!e.repeat) stopKey.current = null
-      if (key === 'u' && !mod && !e.altKey && !e.shiftKey) {
-        if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
-        setUnderlayHeld(true)
-        return
-      }
-      const popKey = !mod && !e.shiftKey && !e.altKey ? POP_KEYS[key] : undefined
-      if (popKey) {
-        setPopIntro(false)
-        if (e.repeat) return
-        return setPop(pop?.kind === popKey ? null : { kind: popKey, x: pointer.current.x, y: pointer.current.y })
-      }
-      // While a window by the mouse is open only Esc and the tool keys (tool window) do anything.
-      if (pop) {
-        if (key === 'escape') return setPop(null)
-        const t = pop.kind === 'tools' && !mod ? TOOLS.find((x) => x.key === key) : undefined
-        if (t) {
-          selectTool(t.id)
-          setPop(null)
-        }
-        return
-      }
-      const shiftArea = e.shiftKey && !mod && (key === 'h' || key === 'v' || key === 'f' || key === 'd')
-      const changesCells = (mod && (key === 'v' || key === 'x')) || key in ARROWS || key === 'delete' || key === 'backspace' || shiftArea
-      // While playing, the cut on screen is not the one edited: a key that changes cells (or undoes) only stops the play.
-      if (playAt !== null && (changesCells || (mod && key === 'z'))) {
-        e.preventDefault()
-        stopKey.current = key
-        setPlayAt(null)
-        return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
-      }
-      if (mod && key === 'z') {
-        e.preventDefault()
-        return e.shiftKey ? redo() : undo()
-      }
-      if (mod && key === 'c') return void copy()
-      if (compare && changesCells) {
-        // Arrows stay with the focused comparison slider; nothing here edits cells while comparing.
-        if (!(key in ARROWS)) setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })
-        return
-      }
-      if (mod && key === 'v') {
-        e.preventDefault()
-        return paste(e.shiftKey)
-      }
-      if (mod && key === 'x') {
-        e.preventDefault()
-        return cut()
-      }
-      if (mod) return
-      if (shiftArea && key === 'h') return flipArea('x')
-      if (shiftArea && key === 'v') return flipArea('y')
-      if (shiftArea && key === 'f') return fillArea()
-      if (shiftArea && key === 'd' && !e.altKey) {
-        e.preventDefault()
-        return openDither()
-      }
-      const arrow = ARROWS[key]
-      if (arrow) {
-        e.preventDefault()
-        return moveBy(flip ? -arrow[0] : arrow[0], arrow[1])
-      }
-      if (key === 'escape' && areaDrag) {
-        // 리뷰 중간 2: Esc while dragging the area drops the drag; the selection stays where it was.
-        setAreaDrag(null)
-        setLive(null)
-        return setNote({ text: '영역 끌기를 취소했습니다', refused: false })
-      }
-      if (key === 'escape') return setSelection(null)
-      if ((key === ',' || key === '.') && view && view.frames.length > 1) {
-        const at = cutIndexOf(view)
-        const next = view.frames[(at + (key === ',' ? -1 : 1) + view.frames.length) % view.frames.length]
-        setLive(null)
-        if (areaDrag) {
+      const decision = resolveEditorKey({ key, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, {
+        popup: pop?.kind ?? null,
+        playing: playAt !== null,
+        comparing: compare,
+        hasSelection: !!selection && !!view,
+        draggingArea: !!areaDrag,
+        multipleCuts: !!view && view.frames.length > 1
+      })
+      if (!decision) return
+      if (decision.preventDefault) e.preventDefault()
+      const { action } = decision
+      switch (action.type) {
+        case 'underlay':
+          if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
+          return setUnderlayHeld(true)
+        case 'togglePopup':
+          setPopIntro(false)
+          if (e.repeat) return
+          return setPop(pop?.kind === action.popup ? null : { kind: action.popup, x: pointer.current.x, y: pointer.current.y })
+        case 'closePopup': return setPop(null)
+        case 'tool':
+          selectTool(action.tool)
+          if (pop) setPop(null)
+          return
+        case 'stopPlayback':
+          stopKey.current = key
+          setPlayAt(null)
+          return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
+        case 'compareWarning':
+          return setNote({ text: '전후 비교 중에는 칸을 바꾸지 않습니다. 비교를 끄고 고쳐 주세요', refused: true })
+        case 'undo': return undo()
+        case 'redo': return redo()
+        case 'copy': return void copy()
+        case 'paste': return paste(action.inPlace)
+        case 'cut': return cut()
+        case 'flipArea': return flipArea(action.axis)
+        case 'fillArea': return fillArea()
+        case 'dither': return openDither()
+        case 'moveArea': return moveBy(flip ? -action.dx : action.dx, action.dy)
+        case 'cancelDrag':
           setAreaDrag(null)
-          setNote({ text: '컷을 바꿔 영역 끌기를 취소했습니다', refused: false })
+          setLive(null)
+          return setNote({ text: '영역 끌기를 취소했습니다', refused: false })
+        case 'deselect': return setSelection(null)
+        case 'stepCut': {
+          if (!view) return
+          const at = cutIndexOf(view)
+          const next = view.frames[(at + action.step + view.frames.length) % view.frames.length]
+          setLive(null)
+          if (areaDrag) {
+            setAreaDrag(null)
+            setNote({ text: '컷을 바꿔 영역 끌기를 취소했습니다', refused: false })
+          }
+          return act({ type: 'selectFrame', frameId: next.id })
         }
-        return act({ type: 'selectFrame', frameId: next.id })
+        case 'clearArea': return clearArea()
+        case 'clearOutsideArea': return clearOutsideArea()
       }
-      if ((key === 'delete' || key === 'backspace') && selection && view) {
-        return e.shiftKey ? clearOutsideArea() : clearArea()
-      }
-      const t = TOOLS.find((x) => x.key === key)
-      if (t) selectTool(t.id)
     }
     window.addEventListener('keydown', onKey)
     const onKeyUp = (e: KeyboardEvent): void => {
