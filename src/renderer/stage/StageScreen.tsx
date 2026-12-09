@@ -4,7 +4,7 @@ import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { sendCount, type AssetGameInfo } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import { partLabel } from '../../core/methods/pixel/rigNames'
-import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunResult, type RunTask, type RunTool, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, PIXEL_LOGICAL_SIZE_MAX, RUN_TOOL_LABELS, type OverlapCell, type RigRunJob, type RunCell, type RunLog, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { AssetFinishView, CellPoint, InputVersionRef, PixelGridResult, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -43,7 +43,7 @@ import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, overlapPicks, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, ro, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
@@ -51,6 +51,8 @@ import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
 import { useFocusCount } from '../useFocus'
 import { StepChips } from '../common/StepChips'
+import { useRunReview } from './useRunReview'
+import { useSendOnce } from './useSendOnce'
 import { CheckSettingsMenu, confirmOffWords, turnCheck, useCheckSettings } from './CheckSettings'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 
@@ -306,12 +308,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }, [p.todoFocus])
   const [brush, setBrush] = useState<{ erase: boolean; size: number }>({ erase: false, size: 2 })
-  const [result, setResult] = useState<RunResult | null>(null)
-  const [resultError, setResultError] = useState<string | null>(null)
-  const [reread, setReread] = useState(0)
-  const sending = useRef(false)
+  const once = useSendOnce(p.setBusy)
   const [log, setLog] = useState<RunLog | null>(null)
-  const [keep, setKeep] = useState<Map<string, 'mine' | 'ai'>>(new Map())
   // M6a: finishing values typed or picked on the picture, until saved; reset when the stage's values change.
   const [finishValues, setFinishValues] = useState<Record<string, string>>({})
   const [picking, setPicking] = useState<Field | null>(null)
@@ -323,24 +321,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }, [finishKey])
 
   // The result of a done run waits for the person; read it again when the draft or the run changes.
-  const runKey = run ? `${run.runId}/${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : ''
-  useEffect(() => {
-    setResultError(null)
-    if (!run || !waiting) return setResult(null)
-    let live = true
-    void window.aixelRuns.runResult(run.runId).then((r) => {
-      if (!live) return
-      if (!r.ok) {
-        setResult(null)
-        return setResultError(r.error)
-      }
-      setResult(r.result)
-    })
-    return () => {
-      live = false
-    }
-  }, [runKey, reread])
-  useEffect(() => setKeep(new Map()), [result?.aiHash, result?.draftHash])
+  const review = useRunReview(run && waiting ? run.runId : null, run ? `${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : '')
+  const { result, error: resultError, keep, picks, picksMissing } = review
 
   const logKey = run && going ? `${run.runId}/${run.progress.lastLine}/${run.state}` : ''
   useEffect(() => {
@@ -542,11 +524,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const runInput = input && fittedModel ? { ...input, model: fittedModel.version } : input
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
-    // A second press before the run shows up must not register a second run.
-    if (sending.current || (scriptInput === undefined ? sendWhy : p.busy || going || waiting)) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    await once(async () => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
@@ -558,25 +537,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setMessage(started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
 
   // 02/03 3D: one AI run on chosen scene values (the method's own request, no input version).
   const sendSceneEdit = async (payload: SceneAiTask): Promise<void> => {
-    if (sending.current || p.busy || going || waiting || worker.type !== 'cli') return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (p.busy || going || waiting || worker.type !== 'cli') return
+    await once(async () => {
       saveTool(worker.choice.tool)
       const started = await window.aixelRuns.startRun({ target, task: { kind: 'method', payload }, worker, seenDraftHash: stage.draft?.documentHash ?? null })
       p.setMessage(started.ok ? started.message : started.error)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
 
   // M20 1: the render card's choices; 「렌더 실행」 goes up to 「할 일」 while the draft has no render.
@@ -606,8 +577,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? [...result.aiCells.flatMap(onDraft), ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').flatMap(onDraft)]
     : []
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
-  const picks = result ? overlapPicks(result.overlaps, keep) : null
-  const picksMissing = result ? result.overlaps.filter((c) => !keep.has(cellKey(c))).length : 0
   const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<boolean> => {
     if (!run || !result || (destination === 'cells' && !picks)) return false
     p.setBusy(true)
@@ -678,20 +647,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The account and model picked here belong to the picked tool; the other model reviews with its own CLI defaults.
   const reviewChoice = reviewTool === pickedTool ? pickedWorker.choice : { tool: reviewTool, account: null, model: null, effort: null }
   const runCheck = async (review = false, draftHash = stage.draft?.documentHash): Promise<void> => {
-    if (!draftHash || sending.current) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (!draftHash) return
+    await once(async () => {
       const started = await window.aixelRuns.startRun({
         target, task: { kind: 'check', question: review ? '지금 작업본의 그림을 검토합니다' : '알림 검사를 지금 작업본으로 다시 합니다' },
         worker: review ? { type: 'cli', choice: reviewChoice } : { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
         seenDraftHash: draftHash
       })
       if (!started.ok) p.setMessage(started.error)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
   // checks itself once per draft, as a save does; the person no longer meets 「막힘」 for a button press. A failed
@@ -746,72 +710,53 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const bodyFailed = bodyRun && (bodyRun.state === 'failed' || bodyRun.state === 'canceled')
     ? `실행 ${bodyRun.number} ${bodyRun.state === 'failed' ? '실패' : '취소'} · ${bodyRun.failure?.reason ?? bodyRun.cancelReason ?? '까닭을 남기지 않았습니다.'}` : null
   const runBody = async (): Promise<void> => {
-    if (sending.current || bodyWhy) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (bodyWhy) return
+    await once(async () => {
       saveTool(pickedTool)
       const started = await window.aixelRuns.startRun({
         target, task: { kind: 'body' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft?.documentHash ?? null
       })
       p.setMessage(started.ok ? started.message : started.error)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
   const jointsRun = aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
   const jointsWhy = !aiJoints ? null : !stage.draft ? '먼저 「실행」으로 05 작업본을 만든 뒤 AI로 관절을 놓습니다'
     : jointsRun && !isEnded(jointsRun) ? 'AI가 04를 보고 관절을 놓는 중입니다' : p.busy ? '처리하는 중입니다…' : pickedWorker.why
   const runJoints = async (): Promise<void> => {
-    if (!stage.draft || sending.current || jointsWhy) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (!stage.draft || jointsWhy) return
+    const seenDraftHash = stage.draft.documentHash
+    await once(async () => {
       saveTool(pickedTool)
       const started = await window.aixelRuns.startRun({
-        target, task: { kind: 'stage' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash: stage.draft.documentHash
+        target, task: { kind: 'stage' }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash
       })
       p.setMessage(started.ok ? started.message : started.error)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
-    if (!stage.draft || sending.current || pickedWorker.why) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (!stage.draft || pickedWorker.why) return
+    const seenDraftHash = stage.draft.documentHash
+    await once(async () => {
       saveTool(pickedTool)
       const started = await window.aixelRuns.startRun({
-        target, task: { kind: 'stage', rig }, worker: { type: 'cli', choice: pickedWorker.choice },
-        seenDraftHash: stage.draft.documentHash
+        target, task: { kind: 'stage', rig }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash
       })
       p.setMessage(started.ok ? started.message : started.error)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   const passLook = async (): Promise<void> => {
-    if (!stage.draft || !pickedLook || sending.current) return
-    sending.current = true
-    p.setBusy(true)
-    try {
-      const result = await window.aixelStages.passRigLook(target, {
-        documentHash: stage.draft.documentHash, checkId: pickedLook.id, reason: passReason
-      })
+    if (!stage.draft || !pickedLook) return
+    const documentHash = stage.draft.documentHash
+    const checkId = pickedLook.id
+    await once(async () => {
+      const result = await window.aixelStages.passRigLook(target, { documentHash, checkId, reason: passReason })
       p.applyStage(result, stage.def.id)
       if (result.ok) {
         setSelectedCheck(null)
         setPassReason('')
       }
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   const cancel = async (): Promise<void> => {
     if (!run) return
@@ -850,16 +795,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   const startDefaultRender = async (): Promise<void> => {
-    if (!stage.draft || p.busy || going || sending.current) return
-    sending.current = true
-    p.setBusy(true)
-    try {
-      const result = await renderWithDefaults(target, stage.draft.documentHash)
+    if (!stage.draft || p.busy || going) return
+    const draftHash = stage.draft.documentHash
+    await once(async () => {
+      const result = await renderWithDefaults(target, draftHash)
       if (stagePage.current) p.onStage(result.stageId, result.message)
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
@@ -869,20 +810,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
-    if (!sendable || sending.current) return
-    sending.current = true
-    p.setBusy(true)
-    try {
+    if (!sendable) return
+    await once(async () => {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
       setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
       if (r.ok) {
         p.setMessage(r.message)
         p.onGraphChanged()
       }
-    } finally {
-      sending.current = false
-      p.setBusy(false)
-    }
+    })
   }
   const choose = async (inputStageId: string, choice: 'keep' | 'restart', selection?: PictureSetPick): Promise<void> => {
     p.setBusy(true)
@@ -1442,7 +1378,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     </section>
     if (run && waiting && scene && !sceneRenderStage) return (
       <SceneResultCard run={run} scope={runScope(run)} result={result} error={resultError} target={target} busy={p.busy}
-        onReload={() => setReread(reread + 1)} onAccept={(detail) => void accept(false, detail)} onDiscard={() => void discard()} />
+        onReload={review.reload} onAccept={(detail) => void accept(false, detail)} onDiscard={() => void discard()} />
     )
     if (run && waiting && !stage.def.candidates) {
       return (
@@ -1451,10 +1387,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
           scope={runScope(run)}
           result={result}
           error={resultError}
-          onReload={() => setReread(reread + 1)}
+          onReload={review.reload}
           keep={keep}
-          onKeep={(cell, choice) => setKeep((current) => new Map(current).set(cellKey(cell), choice))}
-          onKeepAll={(choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice])))}
+          onKeep={review.onKeep}
+          onKeepAll={review.onKeepAll}
           picksMissing={picksMissing}
           busy={p.busy}
           onAccept={(cellsOnly) => void accept(cellsOnly)}
