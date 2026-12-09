@@ -115,8 +115,8 @@ export interface EditorRigPart {
   pivot: { x: number; y: number }
   /** Index in the back-to-front list. */
   order: number
-  /** Where it sits in the shown cut, or null when the cut does not show it. */
-  placed: { shapeId: string; x: number; y: number; z: number } | null
+  /** Where it sits in the shown cut, or null when the cut does not show it; `width`, `height`: its shape picture's size. */
+  placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
   cells: (string | null)[]
   shapes: EditorRigShape[]
