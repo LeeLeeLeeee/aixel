@@ -162,7 +162,8 @@ describe('게임에 보내기 (M3)', () => {
 })
 
 // M19e: the bundle spec's production palette has 2–256 colours, and game-workbench refuses one with fewer
-// (「asset.json의 제작 팔레트를 확인하세요.」). A one-colour picture goes without a palette, as a character already did.
+// (「asset.json의 제작 팔레트를 확인하세요.」). The spec lets props, items not held and one-cut effects go without one,
+// so those send a one-colour picture without it. Other kinds keep sending it (left for later, rare).
 const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
 
 describe('한 색 그림 보내기 (M19e)', () => {
@@ -198,5 +199,23 @@ describe('한 색 그림 보내기 (M19e)', () => {
     } finally {
       await rm(game, { recursive: true, force: true })
     }
+  })
+
+  it('keeps the palette of a held item, which the spec does not let go without one', async () => {
+    const lib = await tempLibrary()
+    const settings = { kind: 'item', item: { size: 16, held: true, madeFor: null } } as const
+    const { asset } = await createKindAsset({ root: lib.root, name: '빨간 막대', request: '막대', gameId: null, settings })
+    const image = blankImage(16, 16)
+    for (let y = 2; y < 14; y++) setPixel(image, 8, y, RED)
+    const doc: PixelDocument = {
+      ...pixelDocument(16, 16, [RED], await asset.blobs.put(encodePng(image), 'png')),
+      finish: { kind: 'item', grip: { x: 8, y: 12 } }
+    }
+    const stage = new StageStore<PixelDocument>(asset, '05-item')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    await sendToGame(lib, asset.meta.assetId, 1)
+    const json = JSON.parse(await readFile(join(lib.root, 'exports', asset.meta.assetId, 'asset.json'), 'utf8'))
+    expect(json.palette).toEqual({ file: null, colors: [RED] })
   })
 })

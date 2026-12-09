@@ -25,8 +25,7 @@ type Finish<K extends TileKindFinish['kind']> = Extract<TileKindFinish, { kind: 
 const json = (path: string, value: object) => ({ path, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) })
 
 function bundle(doc: PixelDocument, kind: TileKind, files: Files, exportFields: Partial<TilesetExportFields> = {}): TileExport {
-  // The bundle spec's production palette has 2–256 colours; a picture with fewer goes without one (「자유 색」).
-  const assetJson: TileKindAssetJson = { version: 1, kind, ...(doc.palette.length >= 2 && doc.palette.length <= 256 && { palette: { file: null, colors: doc.palette } }) }
+  const assetJson: TileKindAssetJson = { version: 1, kind, palette: { file: null, colors: doc.palette } }
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
 }
 
