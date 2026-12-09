@@ -52,7 +52,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const launch = async () => {
       const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
       const page = await app.firstWindow()

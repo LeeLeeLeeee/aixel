@@ -37,6 +37,26 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
   return mine.find((run) => !isEnded(run) || (run.state === 'done' && run.decision === 'waiting')) ?? null
 }
 
+/**
+ * M12e: the newest 01 시안 request that asked two AIs (Codex and agy 둘 다): its first run, then the agy run started
+ * with it. Empty when the newest request asked one AI.
+ */
+export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
+  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]
+  if (!newest) return []
+  // A 둘 다 request: the first run and every run started with it or retried from it; a retried AI shows its newest run.
+  const root = newest.companionOf ?? newest.runId
+  const newestByTool = new Map<string, RunView>()
+  for (const run of runs) {
+    if (run.runId !== root && run.companionOf !== root) continue
+    const tool = run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
+    const seen = newestByTool.get(tool)
+    if (!seen || run.number > seen.number) newestByTool.set(tool, run)
+  }
+  const batch = [...newestByTool.values()].sort((a, b) => a.number - b.number)
+  return batch.length > 1 ? batch : []
+}
+
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
   const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]

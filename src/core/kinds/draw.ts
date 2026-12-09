@@ -9,6 +9,7 @@ import { writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { newCutId } from '../methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, paste, setPixel } from '../png'
+import { agyDrawSteps } from '../stages/agyDraw'
 import { pixelDocument } from '../stages/pictures'
 import type { PreparedStageRun } from '../stages/runs'
 import { readPinned } from '../stages/state'
@@ -234,6 +235,8 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   const prompt = `${prepared.prompt}\n\n${detail}\n${layout}\n${rows.map(({ pose }, i) => `${i + 1}. ${pose}`).join('\n')}\nPNG를 out/candidate-1.png에 저장합니다.`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources/stages/gen.sh'), folder, '1']
+  const references = ['reference-01.png', 'reference-02-guide.png'].map((name) => join(folder, name))
+  if (worker.choice.tool === 'agy') return { write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   return worker.choice.tool === 'claude'
     ? { write: true, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
     : { write: true, images: ['reference-01.png', 'reference-02-guide.png'].map((name) => join(folder, name)), prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }

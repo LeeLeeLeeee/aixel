@@ -238,13 +238,14 @@ function MotionDetail({
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
+  // M12e: agy only draws a new sheet: a motion drawn anew along its plan (not a 모형 motion, which the app builds).
   const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [result, setResult] = useState<RunResult | null>(null)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
-  const pick = useRunChoice()
+  const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
   const run = runs.find((item) => item.target.stageId === stageId)
@@ -324,7 +325,7 @@ function MotionDetail({
   const drawWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳이 있어 컷을 만들 수 없습니다.' : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
   const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
   const chosen = frameIds?.length ? frameIds : null
-  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool
+  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool === 'agy' ? 'codex' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
     if (worker === picked) saveTool(pick.choice.tool)
     const buildTask = motion.model && (task.kind === 'stage' || task.kind === 'redo') ? { ...task, skipCutCleanup } : task
@@ -739,7 +740,8 @@ function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
   const shapes = view.model?.shapes ?? []
   const parts = [...new Set(shapes.map((shape) => shape.shapeId.split('.')[0]))]
   const attachWhy = why
-  const drawWhy = why ?? (shapes.some((shape) => !shape.made) ? '먼저 「모양 붙여 다시 짓기」로 새 모양을 만들어 주세요.' : pick.why)
+  const drawWhy = why ?? (shapes.some((shape) => !shape.made) ? '먼저 「모양 붙여 다시 짓기」로 새 모양을 만들어 주세요.'
+    : pick.choice.tool === 'agy' ? 'agy는 도구로 칸을 칠하지 못합니다. Codex나 Claude를 골라 주세요.' : pick.why)
   const state = (shape: (typeof shapes)[number]): string =>
     !shape.made ? '아직 만들지 않음 · 처음 그림을 미리 보여 줍니다' : `${shape.touched ? '그림 손질함' : '처음 그림'} · ${shape.attached ? '모든 컷에 붙임' : '아직 붙이지 않은 컷이 있음'}`
   return (

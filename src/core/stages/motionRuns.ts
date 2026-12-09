@@ -25,6 +25,7 @@ import {
   poseOverridesPath, poseReviewPath, readPoseOverrides, recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
   type MotionSettings, type MotionTool, type PoseRejection
 } from './motions'
+import { agyDrawSteps } from './agyDraw'
 import { pixelDocument, pngUrl } from './pictures'
 import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion } from './rigMotion'
@@ -93,6 +94,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const latest = await latestReference(asset, settings.plan.kind, settings.dir)
     const tool = workerTool(worker)
+    if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
     const resourceRoot = options.resourceRoot ?? process.cwd()
     if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind, settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
@@ -336,6 +338,10 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
   const tool = workerTool(prepared.worker)
+  if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
+    const references = ['reference-01.png', 'reference-02-guide.png'].map((file) => join(folder, file))
+    return { imagesOnly: false, write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
+  }
   return {
     imagesOnly: false,
     write: true,

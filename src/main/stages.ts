@@ -38,7 +38,7 @@ export function configureStageRuns(service: StageRuns): void {
 }
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
-const defaultSettings: StageSettings = { pythonPath: 'python3', agyDesign: false, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
+const defaultSettings: StageSettings = { pythonPath: 'python3', agyDraw: true, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
 let pythonProbe: { path: string; result: Promise<StagePythonStatus> } | undefined
 
 function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
@@ -69,7 +69,8 @@ export async function getSettings(): Promise<StageSettings> {
   const saved = await readJson(file) as Partial<StageSettings>
   return {
     pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
-    agyDesign: saved.agyDesign === true,
+    // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
+    agyDraw: saved.agyDraw !== false,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
@@ -341,7 +342,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_SETUP_IPC.saveSettings, async (_event, settings: StageSettings) => {
     const saved = {
       pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
-      agyDesign: settings.agyDesign === true,
+      agyDraw: settings.agyDraw === true,
       runDefaults: readRunDefaults(settings.runDefaults)
     }
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model)

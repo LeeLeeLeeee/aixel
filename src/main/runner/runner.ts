@@ -39,6 +39,7 @@ import { documentHash, StageStore } from '../../core/stage'
 import { body, directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
+import { agyArgs, agyBrain, collectAgyPictures } from './agy'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount, type Located } from './executable'
 import { claudeArgs, claudeRuleProblem, codexArgs, COMMAND_TIMEOUT_MS, KEY_ENV, unseenReason, type LaunchSpec } from './launch'
 import { acceptMethod, assertWaiting, methodContext, methodResult, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
@@ -137,6 +138,8 @@ interface Live<P, S> {
   ended: Promise<void>
   resolveEnded: () => void
   killTimer: NodeJS.Timeout | null
+  /** agy: its conversations, when it started, how many pictures to copy and where from (agy keeps them itself). */
+  agy?: { sessions: Set<string>; since: number; count: number; exact: boolean; brain: string; login: boolean }
 }
 
 /**
@@ -487,7 +490,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return null
     }
     if (!RUN_TOOLS.includes(worker.choice.tool)) return `모르는 프로그램입니다: ${String(worker.choice.tool)}`
-    if (worker.choice.tool === 'agy') return 'agy 실행은 아직 붙이지 않았습니다(설정에서 켜는 01 시안 선택 기능). Claude나 Codex로 실행해 주세요'
+    // M12e: agy only draws new pictures (01 시안, 07 방향, a motion's sheet); it has no aixel tools to change cells.
+    const drawing = ['01-design', DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(request.target.stageId) || isMotionStage(request.target.stageId)
+    if (worker.choice.tool === 'agy' && (!drawing || task.kind === 'check' || task.kind === 'method')) return 'agy는 그림을 새로 그리는 요청(01 시안, 07 방향, 동작과 프레임 그림)에만 쓸 수 있습니다'
     return modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
   }
 
@@ -555,7 +560,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
-  const start = async (request: RunStartRequest): Promise<RunActResult> => {
+  const start = async (request: RunStartRequest, companionOf?: string): Promise<RunActResult> => {
     const problem = startProblem(request)
     if (problem) return refuse(problem)
     const root = resolve(request.target.root)
@@ -581,29 +586,34 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     // as the person's cells (or overlaps) when the result comes back.
     let baseHash: string | null = null
     let aiDraft: string | null = null
-    const start = prepared.aiDraft
-    if (start) {
-      const doc = start.from === 'document' ? start.document : prepared.draft?.document
+    const draftStart = prepared.aiDraft
+    if (draftStart) {
+      const doc = draftStart.from === 'document' ? draftStart.document : prepared.draft?.document
       if (!doc) return refuse('AI 작업본을 만들 작업본이 없습니다')
-      if (start.from === 'draft' && request.seenDraftHash !== null && documentHash(doc) !== request.seenDraftHash) {
+      if (draftStart.from === 'draft' && request.seenDraftHash !== null && documentHash(doc) !== request.seenDraftHash) {
         return refuse('보고 있던 작업본과 지금 작업본이 다릅니다. 화면을 새로 보고 다시 실행해 주세요')
       }
       baseHash = await createAiDraft(prepared.asset, target.stageId, runId, doc)
       aiDraft = openAiDraft(prepared.asset, target.stageId, runId).stageId
     }
     const number = await nextNumber(root)
-    const view = queuedView({ ...request, target }, runId, number, baseHash, (prepared.inputs ?? []).map(({ stageId, version }) => ({ stageId, version })))
+    const view: RunView = {
+      ...queuedView({ ...request, target }, runId, number, baseHash, (prepared.inputs ?? []).map(({ stageId, version }) => ({ stageId, version }))),
+      ...(companionOf ? { companionOf } : {})
+    }
     mkdirSync(join(folder, 'work'), { recursive: true })
-    const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: start?.from === 'document', candidateIds: [], owner }, folder)
+    const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: draftStart?.from === 'document', candidateIds: [], owner }, folder)
     l.prepared = prepared
     // A new stage run of the same stage cuts the ones before it (redo). They are picked in the same step that
     // registers this run, so of two starts that overlap the later one cuts the earlier, never both each other.
-    // Runs another process holds are left to it.
+    // Runs another process holds are left to it. On 01 a run cuts only its own AI's (M12e: Codex and agy draw side by side).
+    const sameDrawer = (o: Live<P, S>): boolean => target.stageId !== '01-design' ||
+      (o.record.request.worker.type === 'cli' && request.worker.type === 'cli' && o.record.request.worker.choice.tool === request.worker.choice.tool)
     const before =
       request.task.kind === 'check'
         ? []
         : libraryRuns(root).filter(
-            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target)
+            (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o)
           )
     runs.set(runId, l)
     if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
@@ -611,9 +621,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
     for (const o of before) await cancel(o.record.view.runId, REDO_CANCEL)
     const cut = before.map((o) => o.record.view.number)
-    const message = cut.length > 0 ? `실행 ${cut.join(', ')}${josa(cut.at(-1)!, '을', '를')} 끊고 새로 시작합니다` : null
+    let message = cut.length > 0 ? `실행 ${cut.join(', ')}${josa(cut.at(-1)!, '을', '를')} 끊고 새로 시작합니다` : null
     emit(l)
     pump()
+    // 칠한 곳 다시 그리기 keeps the candidate's own size, which agy's picture would not.
+    const painted = request.task.kind === 'redo' && request.task.redo.kind === 'painted'
+    if (request.withAgy && !companionOf && !painted && target.stageId === '01-design' && request.worker.type === 'cli' && request.worker.choice.tool !== 'agy') {
+      const agy = await start({ ...request, target, withAgy: false, worker: { type: 'cli', choice: { tool: 'agy', account: null, model: null, effort: null } } }, runId)
+      const said = agy.ok ? `agy에게도 시안을 요청했습니다(실행 ${agy.run?.number ?? '?'}).` : `agy에게는 시안을 요청하지 못했습니다: ${agy.error}`
+      message = message ? `${message}. ${said}` : said
+    }
     return { ok: true, run: l.record.view, message }
   }
 
@@ -621,13 +638,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const previous = runs.get(runId)?.record
     if (!previous || !runNeedsLogin(previous.view)) return refuse('다시 보낼 로그인 실패 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
+    // A 둘 다 request is one batch (rooted at its first run): the other AI's runs in it do not count as more recent,
+    // so each AI can be logged in to and retried in turn.
+    const batchOf = (run: RunView): string => run.companionOf ?? run.runId
+    const toolOf = (run: RunView): string => run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
+    const inBatch = libraryRuns(previous.view.target.root).some(({ record }) => record.view.companionOf === previous.view.runId) || !!previous.view.companionOf
     if (libraryRuns(previous.view.target.root).some(({ record }) =>
+      !(inBatch && batchOf(record.view) === batchOf(previous.view) && toolOf(record.view) !== toolOf(previous.view)) &&
       sameTarget(record.view.target, previous.view.target) && (!ended(record.view.state) ||
         (record.view.number > previous.view.number && record.view.task.kind === previous.view.task.kind))
     )) return refuse('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
     retrying.add(runId)
     try {
-      return await start(previous.request)
+      // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
+      const { withAgy: _both, ...again } = previous.request
+      return await start(again, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)
     }
@@ -704,7 +729,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
     const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
     const answers: (string | null)[] = []
-    const toolArgs = choice.tool === 'claude' ? claudeArgs : codexArgs
+    if (choice.tool === 'agy') {
+      const count = designRun?.count ?? stageCli?.draws
+      if (!count) return finishFailed(l, 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다. 이 요청은 도구로 칸을 고치거나 그림을 검토하니 Codex나 Claude를 골라 주세요.', null)
+      l.agy = { sessions: new Set(), since: Date.now(), count, exact: !designRun, brain: agyBrain(env), login: false }
+    }
+    const toolArgs = choice.tool === 'claude' ? claudeArgs : choice.tool === 'agy' ? agyArgs : codexArgs
     if (choice.tool === 'codex' && l.token) env[KEY_ENV] = l.token
     if (l.cancelRequested) return finishCanceled(l)
     const startProcess = (first?: string | null): void => {
@@ -726,6 +756,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const shown = group ? { ...spec, ...group } : spec
       l.looking = shown.imagesOnly ? { images: (shown.images ?? []).map((file) => resolve(l.workDir, file)), opened: new Set(), failed: new Map() } : null
       const args = toolArgs(shown)
+      // A picture agy writes is newer than this (a second's slack for the file system's clock).
+      if (l.agy) l.agy.since = Date.now() - 1000
       const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       l.child = child
       const finish = (): void => {
@@ -740,7 +772,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         void finishProcess(l, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const read = createLineReader(choice.tool === 'claude' ? 'claude' : 'codex')
+      const read = createLineReader(choice.tool)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
       emit(l)
@@ -748,7 +780,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         writeOutput(l, line)
         let changed = false
         for (const e of read(line)) {
-          if (e.end) {
+          if (e.session) l.agy?.sessions.add(e.session)
+          if (e.end && !l.agy?.login) {
             l.end = e.end
             if (l.cancelRequested && !l.record.view.lateResultRefused) {
               l.record.view = { ...l.record.view, lateResultRefused: true }
@@ -772,6 +805,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       splitLines(child.stderr!, (line) => {
         writeOutput(l, `[stderr] ${line}`)
         if (line.trim()) l.lastStderr = oneLine(line, 300)
+        // agy without a login waits a minute for a browser login no one does here: stop it and say so.
+        if (l.agy && !l.agy.login && /^Authentication required/i.test(line.trim())) {
+          l.agy.login = true
+          l.end = { ok: false, message: 'agy 로그인이 필요합니다 (Authentication required).' }
+          note(l, 'agy 로그인이 필요해 멈춥니다.')
+          terminate(l)
+        }
       })
       child.on('error', (error: NodeJS.ErrnoException) => {
         l.spawnError = `${located.path}을(를) 실행하지 못했습니다${error.code ? ` (${error.code})` : ''}: ${error.message}`
@@ -930,6 +970,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (!l.end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(l.lastStderr, l.looking))
       const blind = l.looking && notSeen(l.looking, l.record.request.worker, l.end.message)
       if (blind) return await finishFailed(l, '검토 모델이 그림을 보지 못해 판단하지 않았습니다.', withReadErrors(blind, l.looking))
+      if (l.agy) {
+        const copied = await collectAgyPictures(l.agy.brain, l.agy.sessions, l.agy.since, join(l.workDir, 'out'), l.agy.count, l.agy.exact)
+        if (l.cancelRequested) return await finishCanceled(l)
+        if (copied === 0) return await finishFailed(l, 'agy가 그림을 만들지 않고 끝났습니다.', oneLine(l.end.message || '받은 그림이 없습니다.', 350))
+        note(l, `agy 그림 ${copied}장을 가져왔습니다.`)
+      }
       if (repeat) {
         if (l.cancelRequested) return await finishCanceled(l)
         repeat(l.end.message)
