@@ -71,6 +71,17 @@ describe('검사 설정 파일', () => {
     expect(JSON.parse(await readFile(checkSettingsPath(dir), 'utf8'))).toEqual({ schemaVersion: 1, off: ['palette', 'future-x', 'density'] })
   })
 
+  it('바닥 닿음은 시험 중에도 끌 수 없다 (M19d)', async () => {
+    expect(settingByKey('floor')?.offable).toBe('never')
+    const dir = await tempDir()
+    await writeFile(checkSettingsPath(dir), JSON.stringify({ schemaVersion: 1, off: ['floor', 'clusters'] }))
+    process.env.AIXEL_CHECK_TRIAL = '1'
+    expect(await readCheckSettings({ dir })).toEqual(['clusters'])
+    delete process.env.AIXEL_CHECK_TRIAL
+    expect(rowOffKey(CLEAN, { id: 'floor', level: 'block' }, true)).toBeNull()
+    expect(checkIsOff(CLEAN, { id: 'floor', level: 'block' }, ['floor'], true)).toBe(false)
+  })
+
   it('설정 창은 그 에셋 종류에 나오는 검사만 보이고, 확정 판에는 그 단계에서 실제로 건너뛴 키만 적는다', async () => {
     process.env.AIXEL_CHECK_TRIAL = '1'
     const lib = await tempLibrary()

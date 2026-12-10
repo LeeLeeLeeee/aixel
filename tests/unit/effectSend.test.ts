@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { effectSheetSizeIssue } from '../../src/core/effectBakeSheet'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
@@ -9,6 +10,15 @@ import { inspectEffects, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import type { EffectFile } from '../../src/shared/effects/types'
+
+// Frame effects: inspectEffects puts this row on the sheet sent (sendEffects.ts inspectFrameEffect).
+test('프레임 이펙트 시트가 검사 기준 캐릭터 키의 1/10 이하나 4배 이상이면 알린다', () => {
+  expect(effectSheetSizeIssue({ frameWidth: 64, frameHeight: 32 }, 48)).toBeNull()
+  expect(effectSheetSizeIssue({ frameWidth: 192, frameHeight: 32 }, 48))
+    .toEqual({ level: 'warn', text: '이펙트 크기는 검사 기준 캐릭터 키의 4배입니다.' })
+  expect(effectSheetSizeIssue({ frameWidth: 4, frameHeight: 4 }, 48)?.text).toContain('검사 기준 캐릭터 키의 0.083배')
+  expect(effectSheetSizeIssue({ frameWidth: 192, frameHeight: 32 }, null)).toBeNull()
+})
 
 test('고른 확정 판을 보내고, 동시에 눌러도 그 판은 한 번만 쓴다', async () => {
   registerBuiltinMethods()
