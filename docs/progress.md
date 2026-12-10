@@ -491,6 +491,13 @@
 - M41: 약속 docs/contracts/m41-tile-motion.md(T0 claude-a), 움직임 계산·파이썬 tileset-motion(T1 codex-b), 06 단계·화면·보내기(T2 claude-a), game-workbench 받기·등록·방 출력(G1+G2b claude-a-3), 바닥 굽기 TS·파이썬(G2a codex-b-2), 방 화면 물결·Godot GroundMotion(G3+G4 codex-b-2). 리뷰 막힘: T2 2(움직임 끈 뒤 05 다시 보내기, 06 되돌리기), game-workbench 4(연결 해제 뒤 저장, 물결 PNG 하나로 게임에 넣기 전체 중단, 손수정 정지 + 움직임 해시, 배경 그림 방 물결 멈춤) 고침. 끝까지 확인(codex-b): 실제 Codex 무늬 → 설치 → 방 물결 → Godot 두 컷·물가 → 정지판 교체. 거기서 나온 06 막힘 2(움직임 끄면 멈춤, 무늬 고른 직후 검사 실패) 고침(3a151ce). game-workbench 묶음 회귀(maker.spec:67, /var와 /private/var 섞인 등록 경로) 고침(b88faf30).
 - 묶음: aixel vitest 966·pytest 통과, e2e 105 통과·4 부하 실패(혼자 다시 통과). game-workbench vitest 2305 중 35 부하 시간 초과(30초로 다시 402 통과), e2e 264 통과 + 회귀 1 고침, Godot 31 통과. 그 뒤 고침들은 각자 재현 시험과 관련 시험.
 
+## 시험 점검과 정리 (2026-12-11)
+
+- 사용자: 「현재 테스트 케이스가 적절한지 검증」 → 두 앱 3,944개 분류(지킴 3,529, 지움 후보 220, 합침 9, 고침 후보 136, gym 성격 42). 「ㄱㄱㄱ」로 지움 후보 지우기와 gym 성격 빼기, 옛 제작기 코드는 다음 판.
+- 흔들림 고치기: aixel 680f67c(정리 시험은 늘 임시 사본, 시험 파이썬 스스로 찾음 → 건너뜀 0, 날짜 무관 기록, 제한 시간). game-workbench 03c139df(파일별 제한 시간, 게임 자료 없으면 실패, 새 방이 게임 시점 따름 시험 2, e2e 고정 대기 → 조건 기다림).
+- 지우기: aixel 17개(42ca4ea, claude-a-3). 리뷰(codex-b-2)가 지운 시험에만 있던 확인을 짚어 5개를 남은 시험으로 옮기거나 되살림(5d4160c, 1abfeca: 검사 기준 캐릭터 키 알림, 바닥 닿음 끌 수 없음, 외곽선 미리 보기 다시 그리기, 고른 색 쓰는 에셋 수, 05 소품 바닥 닿음). 각각 앱을 망가뜨려 실패 확인. game-workbench 203개 지우고 gym 성격 42개를 gym-* 파일로 옮김(6641c69e, codex-b-2, 리뷰 claude-a-3 막힘 0).
+- 결과: game-workbench 평소 vitest 2,298 → 2,065, e2e 265 그대로, 파이썬 224 → 221. aixel vitest 964 통과.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
