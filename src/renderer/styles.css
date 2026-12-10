@@ -168,6 +168,7 @@ h1 {
   align-items: center;
   gap: 14px;
 }
+.top-right .top-python { color: #f2c94c; white-space: nowrap; }
 .top-runs {
   color: #a3a3a3;
   font-size: 12px;

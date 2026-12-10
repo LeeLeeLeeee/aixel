@@ -32,6 +32,7 @@ import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
 import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
+import { pythonToolsError } from '../pythonTools'
 
 interface MotionRunSnapshot {
   motion: true
@@ -261,7 +262,7 @@ async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' 
     return stdout
   } catch (error) {
     const detail = error instanceof Error ? error.message.split('\n').filter(Boolean).at(-1) : String(error)
-    throw new Error(detail || '동작 Python 스크립트를 실행하지 못했습니다.', { cause: error })
+    throw pythonToolsError(error) ?? new Error(detail || '동작 Python 스크립트를 실행하지 못했습니다.', { cause: error })
   }
 }
 

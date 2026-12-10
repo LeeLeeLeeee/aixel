@@ -17,6 +17,7 @@ import { graphLock, readPinned, saveStageArtifacts, type SkippedCheck } from '..
 import type { PixelStageOptions, PixelStageResult, PreparedStageRun } from '../stages/runs'
 import { checkEffect } from './effectChecks'
 import type { KindPyMode, KindPyRequest, KindPyResult, KindPySpec } from './folder'
+import { pythonToolsError } from '../pythonTools'
 
 const run = promisify(execFile)
 const xy = ({ x, y }: CellPoint): [number, number] => [x, y]
@@ -45,6 +46,7 @@ export async function runKindPython(
     await writeJsonAtomic(join(dir, 'in.json'), request)
     options.progress?.('마무리 도구를 실행합니다', 0, 1)
     await run(options.pythonPath ?? 'python3', ['-B', resolve(options.resourceRoot, 'python/kinds.py'), dir], { cwd: dir, signal: options.signal })
+      .catch((error: unknown) => { throw pythonToolsError(error) ?? error })
     const out = join(dir, 'out')
     const result = await readJson(join(out, 'result.json')) as KindPyResult
     if (result.mode !== request.mode || result.sourceHash !== request.sourceHash || !Array.isArray(result.review)) {

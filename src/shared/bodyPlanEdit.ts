@@ -466,9 +466,18 @@ function turnShape(m: Mat3, shape: Raw): Raw {
   }
 }
 
-/** A shape `k` times as deep across the body (x), for a box or 납작 모양. */
-function deeperShape(shape: Raw, k: number): Raw | null {
-  const deep = (e: Vec3Expr): Vec3Expr => ({ ...e, x: scaleExpr(e.x, k) })
+/**
+ * The level axis across a part (its 폭): x (across the body) unless the part reaches mostly sideways, then z (front
+ * to back), so 폭 never stretches the length of a part that reaches out (M32).
+ */
+function acrossAxis(tip: number[]): 'x' | 'z' {
+  const [x, y, z] = tip.map(Math.abs)
+  return x > 1e-9 && x >= y && x >= z ? 'z' : 'x'
+}
+
+/** A shape `k` times as deep across the part (`axis`), for a box or 납작 모양. */
+function deeperShape(shape: Raw, k: number, axis: 'x' | 'z' = 'x'): Raw | null {
+  const deep = (e: Vec3Expr): Vec3Expr => ({ ...e, [axis]: scaleExpr(e[axis], k) })
   switch (shape.kind) {
     case 'box': return { ...shape, center: deep(shape.center as Vec3Expr), size: deep(shape.size as Vec3Expr) }
     case 'flat': return { ...shape, points: (shape.points as Vec3Expr[]).map(deep) }
@@ -535,11 +544,12 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
   }
   if (edit.depth !== undefined) {
     if (!(edit.depth >= 0.3 && edit.depth <= 3)) throw new Error('깊이는 지금의 0.3–3배입니다')
-    const shapes = (part.shapes as Raw[]).map((s) => deeperShape(s, edit.depth!) ?? s)
+    const axis = acrossAxis(at(part.tip as Vec3Expr))
+    const shapes = (part.shapes as Raw[]).map((s) => deeperShape(s, edit.depth!, axis) ?? s)
     if (!(part.shapes as Raw[]).some((s) => deeperShape(s, 1))) throw new Error(`${String(part.label)}에는 상자나 납작 모양이 없어 깊이를 바꿀 수 없습니다(둥근 모양은 굵기로 바꿉니다)`)
     part.shapes = shapes
-    // A 좌우 짝 on this part keeps to its side.
-    for (const p of parts) if (p.parent === id && p.pair === true && part.pair !== true) p.joint = { ...(p.joint as Vec3Expr), x: scaleExpr((p.joint as Vec3Expr).x, edit.depth) }
+    // A 좌우 짝 on this part keeps to its side (only when the 폭 runs across the body).
+    if (axis === 'x') for (const p of parts) if (p.parent === id && p.pair === true && part.pair !== true) p.joint = { ...(p.joint as Vec3Expr), x: scaleExpr((p.joint as Vec3Expr).x, edit.depth) }
     words.push(`깊이 ×${round(edit.depth)}`)
   }
   // D5: a depth of 1 read as 「back to 1」 changed nothing and said nothing.

@@ -16,6 +16,7 @@ import { readPinned } from '../stages/state'
 import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
 import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
+import { pythonToolsError } from '../pythonTools'
 
 const exec = promisify(execFile)
 export const sheetColumns = (count: number): number => Math.ceil(Math.sqrt(count))
@@ -110,7 +111,7 @@ async function motionScript(prepared: PreparedStageRun, folder: string, mode: 'g
     const stderr = (error as { stderr?: string }).stderr
     const reason = /^ValueError: (.+)$/m.exec(stderr ?? '')?.[1]
     if (reason) throw new Error(reason, { cause: error })
-    throw error
+    throw pythonToolsError(error) ?? error
   }
 }
 
