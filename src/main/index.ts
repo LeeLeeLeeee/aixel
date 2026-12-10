@@ -83,6 +83,8 @@ import { registerMannequinLibraryIpc } from './mannequinLibrary'
 void app.whenReady().then(registerMannequinLibraryIpc)
 import { registerPaletteIpc } from './palettes'
 void app.whenReady().then(registerPaletteIpc)
+import { registerEffectSetIpc } from './effectSets'
+void app.whenReady().then(registerEffectSetIpc)
 
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
