@@ -71,6 +71,7 @@
 | M21 | 끝 (2026-12-10) | aixel 합침 f53196b(m21-batch: m21/w1 3ab00e0, w2 7ca7bdb, w3 6b01267, w4 4018dd0) | 미뤄 둔 일 중 흐름 막힘: 한 색 그림 보내기(타일은 팔레트 빼고, 손에 드는 아이템·여러 장 이펙트는 보내기 전 거절), 검사를 끄면 겹치는 정리 자동 고침도 건너뜀(떨어진 점 → 점 지우기, 둘레와 색이 다른 칸 → specks와 그 칸 보호, 색 덩어리 → fragments), 모형 동작 컷 「순서 바꿈」·「이 컷 순서 되돌리기」를 계획 앞뒤 순서(숨은 슬롯 포함) 기준으로, 렌더만 확정한 3D 에셋은 「모두 확정」(동작 실행 기록이 있으면 동작 단계) |
 | M22 | 끝 (2026-12-10) | aixel 합침 ef33016(m22-batch: r0 e8d828d, r3 23d1d7d, r1 a438d89, r2 2434cf8, r7 fe02b3b, r6 b1948e1, r5 c83b9d9 + 합친 뒤 import 정리 b718943) | 리팩토링(pstack poteto-mode, 동작 그대로): 안 쓰는 import 지우기와 noUnusedLocals, 단계 화면 판단을 stageModel.ts로·결과 검토 useRunReview·보내기 useSendOnce·RigActions(StageScreen.tsx 2403→1798줄, StageBody 1747→1146), 동작 화면이 같은 useRunReview, 편집기 단축키·포인터 표와 리그·영역 훅(Editor.tsx 1538→1303), 단계별 검사를 stageCheckTable 표로(allStageChecks 134→18줄), runner 도구별 분기를 TOOL_SPECS로, 이전 코드 공통 도우미를 migrateShared.ts로 |
 | M23 | 끝 (2026-12-10) | aixel 합침 3a3e36d(m23-batch: b 740dd0c, c 9ae1662, d ff16c60, e 74a937a, fix-rooty 542627e(A 7bd8c9b 포함)) | 리팩토링 둘째 바퀴(동작 그대로): 실행 결과 읽기·받기를 runResults.ts로(runner.ts 1432→1197, 받기·버리기 잠금과 decide 순서 유지)·부위 범위 검사를 rigScope.ts로, prepareStageRun을 일곱 함수+stageRunRules 표로(본문 215→39줄)와 stageState·confirmWhy 순수 함수, 편집기 칠할 곳을 paintTarget.ts로, SceneEditor·PaintEditor 작업본 흐름을 useDraftEditor로, 모형·자세 동작 편집기 3D 보기·끌기를 mannequinHandles·MannequinViewport로. 버그 고침: 자세 동작 편집기 끌기 저장이 rootYCells 몸 높이를 배율 제곱으로 나누던 것·안 끈 축 반올림·자동 물결 각도가 키에 들어가 두 배 되던 것(keptPose: 끈 값만 움직인 만큼) |
+| M24 | 끝 (2026-12-10) | aixel 합침 bc157d3(m24/select) | 진짜 AI로 남은 흐름 확인(걷기 자동 완성, 관절 AI 전후 비교와 받기, 실행 취소와 다시 실행 모두 끝까지, Codex 실행 3회, 코드 수정 없음), select 상자를 어두운 입력 모양으로(styles.css select·select:disabled·option, 자리와 크기 그대로) |
 
 ## M1 기록
 
@@ -432,3 +433,4 @@
 - M21(뒤로): 「모든 컷에서 앞으로/뒤로」 뒤 「이 컷 순서 되돌리기」는 같은 순위 부위를 바꾼 전체 순서로 둠, 단계 화면 동작 탭 칩은 렌더만 확정해도 「내 차례」, e2e 흔들림 cleanup.spec:96(라이브러리 바꾼 뒤 「지우기」 꺼짐, 부하 아래).
 - M22(뒤로): 편집기 영역 선택 훅은 인자가 많아 흐름을 보려면 여러 파일을 오감, 동작 화면을 계획 칸과 결과 칸으로 나누지 않음(계획 상태를 지우는 때가 달라질 수 있음), 받아들이기·버리기 뒤처리는 화면마다 따로, 부위 리그 이전은 전용 시험 없음, 기존 흠 둘(받아들인 뒤 「작업본에 넣었습니다」는 관절 단계만, confirmable의 옆 실행 조건은 확정을 못 엶).
 - M23(뒤로): 모형 편집기 손잡이를 쥔 사이 바깥(AI·다른 창) 저장이 끌기 저장에 덮임(드묾), 몸 높이 손잡이 간격 0.048칸(키 단위 반올림), 3D 보기 효과 넷은 편집기마다 남김, StageBody 그림 칸·실행 상태 이름 붙이기 등 하지 않음 11건(리드 작업 폴더 m23-refactor-plan.md).
+- M24(뒤로): 기본 Python에 Pillow가 없으면 관절 단계 준비가 실패(설정에서 Python을 바꾸면 됨, 처음 쓰는 사람 안내 없음), macOS가 그리는 select 펼친 목록 색은 캡처로 확인 못 함, select 높이는 버튼보다 낮음.
