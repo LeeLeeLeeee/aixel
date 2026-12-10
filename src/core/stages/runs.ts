@@ -31,7 +31,7 @@ import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
 import { body, pixelDocument, reference } from './pictures'
-import { readRigLook } from './rigLook'
+import { currentLookProblems, readRigLook } from './rigLook'
 import { runDirectionCheck, writeDirectionCheckInputs } from './rigStageCli'
 import { rigLayer, runRigStage } from './rigStages'
 import { designRunInputs, ensureDesign, ensureTouch, graphLock, inputDraft, newestInputs, readCandidates, readDraft, readPinned, saveStageArtifacts, selectedRestartInput, store, versionRef, withOldTouch, type PixelDraft, type SkippedCheck } from './state'
@@ -303,8 +303,8 @@ async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: P
   const scope = `고칠 부위 ID · ${parts.join(', ')}`
   if (job === 'fix-look') {
     const look = await readRigLook(store(ctx).dir)
-    const findings = look?.problems.filter(({ part }) => parts.includes(part)) ?? []
-    if (!look || look.rigHash !== hashJson(layer) || parts.some((id) => !findings.some(({ part }) => part === id))) {
+    const findings = look ? currentLookProblems(look, layer).filter(({ part }) => parts.includes(part)) : []
+    if (!look || parts.some((id) => !findings.some(({ part }) => part === id))) {
       throw new Error('지금 작업본의 부위 검토에서 지적받은 부위를 골라 주세요')
     }
     return `${scope}\n지적\n${findings.map(({ part, pose, kind, note }) => `${part} · ${pose} · ${kind} · ${note}`).join('\n')}\n지적받은 부위만 손질하고, 기준 자세에서 합친 그림을 보존하세요. 고치기 전후를 확인하세요.`

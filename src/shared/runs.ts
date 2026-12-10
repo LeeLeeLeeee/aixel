@@ -218,6 +218,11 @@ export interface RunResult {
   afterPreview: string | null
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }
+  /**
+   * M29: a 06 part run (가려진 곳 그리기, 이 부위만 다시): its parts alone in the setup cut before and after, so cells the
+   * whole picture hides show, with the cells that differ.
+   */
+  partPictures?: { parts: string[]; before: string; after: string; cells: CellPoint[] }
   /** M6a: the finishing values the run changed (`compareFinish`, m6a-kinds.md 2-5). Missing: it changed none. */
   finish?: FinishChange
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */

@@ -7,6 +7,7 @@ import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, typ
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { AssetFinishView, CellPoint, InputVersionRef, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
+import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { TopBar, useAssetRuns } from '../common/TopBar'
@@ -79,6 +80,9 @@ export interface StageScreenProps {
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
+/** M29: a part run marks its changed cells only up to this many; more squares would cover what was drawn. */
+const PART_MARKS = 40
+
 const DIRECTION_CHOICES = [
   ['n', 'e', 's', 'w'],
   ['ne', 'sw', 'nw']
@@ -623,7 +627,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // 07: the directions side by side instead of one cut; the slider choices and cell counts say nothing there.
   const stripShown = !stage.def.candidates && ((waiting && !!result?.directionPictures) ||
     (!(waiting && result?.afterPreview) && !upstreamShown && !painting && !!stage.directionPictures?.length))
-  const joints = waiting && result?.jointComparison && !scriptWaiting
+  // M29: a 06 part run changes parts the whole picture may hide; it shows those parts alone instead of the joints.
+  const partRun = waiting && result?.partPictures && !scriptWaiting ? result.partPictures : null
+  const partNames = partRun ? partRun.parts.map(partLabel).join(', ') : ''
+  const joints = waiting && result?.jointComparison && !scriptWaiting && !partRun
     ? { ...result.jointComparison, moved: movedJoints(result.jointComparison.before, result.jointComparison.after) } : null
   const jointsText = joints ? `관절 ${joints.after.bones.length}개를 놓음 · ${joints.before?.bones.length ? `실행 전과 다른 관절 ${joints.moved.size}개` : '실행 전에는 관절이 없었습니다'}` : null
   const picture = (() => {
@@ -646,6 +653,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
           leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null} />
       ) : (
         <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={`AI가 받은 장면 · ${where}`} afterLabel={`AI 장면 · ${where}`} marks={[]} backdrop={backdrop} />
+      )
+    }
+    if (partRun) {
+      // Squares would cover the colours drawn: marked only when a few cells changed, the slider shows the rest.
+      const marks = partRun.cells.length > PART_MARKS ? [] : partRun.cells.map((cell, i) => ({ key: `r${i}`, cell, label: i === 0 ? 'AI가 바꾼 칸' : null, strong: true }))
+      const leftLabel = `실행 전 · ${partNames}만`
+      const rightLabel = `AI 결과 · ${partNames}만`
+      return split ? (
+        <SideBySide left={partRun.before} right={partRun.after} leftLabel={leftLabel} rightLabel={rightLabel} leftMarks={[]} rightMarks={marks} backdrop={backdrop} caption={null} />
+      ) : (
+        <Slider before={partRun.before} after={partRun.after} beforeLabel={leftLabel} afterLabel={rightLabel} marks={marks} backdrop={backdrop} />
       )
     }
     if (waiting && result && result.afterPreview && joints) {
@@ -791,6 +809,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (painting) return `칠한 곳 ${form.painted.length}칸`
     if (waiting && result?.directionPictures) return directionSummary(result.directionPictures)
     if (waiting && result && scene) return `AI가 바꾼 장면 값 ${sceneDetail(result)?.values.length ?? 0}개`
+    if (partRun) return `AI가 바꾼 칸 ${partRun.cells.length.toLocaleString()}개 · ${partNames}만 따로 그림`
     if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 칸만 받을 수 있습니다` : jointsText
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
@@ -872,9 +891,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
       case 'review': {
         const { plain } = step
         return (
-          <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
+          <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
             text={!plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
               : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
+              : partRun && picksMissing === 0 ? `왼쪽 비교는 ${partNames}만 따로 그려, 합친 그림에서 가려진 칸도 보입니다. ${partRun.cells.length > PART_MARKS ? '가운데 선을 밀어 전후를 견줘 보세요' : '네모로 표시한 칸이 AI가 바꾼 칸입니다'}. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
               : joints ? `${jointsText}. 두 그림의 관절 점과 뼈 선을 견주어 보세요. 주황 점이 자리가 바뀐 관절이고, 왼쪽의 속이 빈 주황 점이 옮기기 전 자리입니다. 받아들이면 작업본에 들어가고, 확정은 그 뒤에 따로 합니다.`
               : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 아래 결과 카드에서 먼저 골라 주세요. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
                 : '왼쪽 비교를 보고 정합니다. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.'}>

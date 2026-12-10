@@ -9,7 +9,7 @@ import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
-import type { RigMotionPlan } from '../../../shared/rig'
+import { SHAPE_NAME, type RigMotionPlan } from '../../../shared/rig'
 import { editedDither } from './ditherMarks'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
@@ -609,7 +609,7 @@ export function duplicateShape(doc: PixelDocument, layerId: string, shapeId: str
   const { index, layer } = rigLayerAt(doc, layerId)
   const shape = shapeOf(layer, shapeId)
   const clean = name.trim()
-  if (!/^[a-z0-9_]{1,32}$/.test(clean)) throw new Error('모양 이름은 영어 소문자, 숫자, _로 32자까지입니다')
+  if (!SHAPE_NAME.test(clean)) throw new Error('모양 이름은 영어 소문자, 숫자, _로 32자까지입니다')
   const id = `${shape.partId}.${clean}`
   if (layer.shapes.some((s) => s.id === id)) throw new Error(`이미 있는 모양 이름입니다: ${clean}`)
   const copy: RigShape = { ...structuredClone(shape), id, name: clean, angle: null }

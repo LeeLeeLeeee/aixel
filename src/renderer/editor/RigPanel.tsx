@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
+import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
 
 interface Props {
@@ -190,7 +191,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
                   act({
                     type: 'rigDuplicateShape',
                     shapeId: s.id,
-                    name: `${s.name} 복제`
+                    name: shapeCopyName(s, part.id, part.shapes.map(({ id }) => id))
                   })
                 }
               >
