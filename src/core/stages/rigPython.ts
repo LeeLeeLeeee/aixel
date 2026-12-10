@@ -6,6 +6,7 @@ import { readJson, writeJsonAtomic } from '../fsx'
 import { asArray, asBool, asRecord, asString } from '../json'
 import type { RigFolderJson, RigFolderPart, RigPyMode, RigPyRequest } from '../methods/pixel/rigFolder'
 import type { RigFolderFiles } from '../methods/pixel/rigFolderIo'
+import { pythonToolsError } from '../pythonTools'
 
 const runProcess = promisify(execFile)
 
@@ -43,7 +44,7 @@ export async function runRigPython(
     failure = error
   }
   const raw = await readJson(result).catch((cause: unknown) => {
-    throw new Error('리그 작업 결과를 읽을 수 없습니다. Python 설정과 실행 기록을 확인해 주세요.', { cause: failure ?? cause })
+    throw pythonToolsError(failure) ?? new Error('리그 작업 결과를 읽을 수 없습니다. Python 설정과 실행 기록을 확인해 주세요.', { cause: failure ?? cause })
   })
   const report = asRecord(raw, '리그 작업 결과')
   if (report.sourceHash !== sourceHash) throw new Error('리그 작업 결과의 원본 해시가 다릅니다')

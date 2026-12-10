@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isAssetRun, modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
-import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
+import { ACCOUNT_TOOLS, PYTHON_TOOLS_NEEDED, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
@@ -69,6 +69,7 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
         </span>
       ))}
       <div className="top-right">
+        <PythonNotice />
         {children}
         <RunsMenu root={root} queue={queue} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
@@ -77,6 +78,27 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
       </div>
       {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
     </header>
+  )
+}
+
+/**
+ * M32: a first-time user whose Python lacks Pillow or NumPy is told so on the library and step screens, with the way
+ * to 설정. It is read again when the settings change or close (the app installs nothing itself).
+ */
+function PythonNotice(): React.JSX.Element | null {
+  const { settings, settingsOpen, setSettingsOpen } = useStageSettings()
+  const [python, setPython] = useState<StagePythonStatus | null>(null)
+  useEffect(() => {
+    if (settingsOpen) return
+    let live = true
+    void window.aixelStageSetup.checkPython().then((status) => live && setPython(status), () => undefined)
+    return () => { live = false }
+  }, [settings?.pythonPath, settingsOpen])
+  if (!python || python.ok) return null
+  return (
+    <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsOpen(true)}>
+      {PYTHON_TOOLS_NEEDED} · 설정 열기
+    </button>
   )
 }
 

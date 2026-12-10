@@ -18,6 +18,7 @@ import { documentHash } from '../stage'
 import type { SkippedCheck } from '../stages/state'
 import { framePng, readKindChecks } from './run'
 import type { TilePyMode, TilePyRequest, TilePyResult, TilePySpec, TileStageSpec } from './tileFolder'
+import { pythonToolsError } from '../pythonTools'
 
 const execute = promisify(execFile)
 
@@ -93,6 +94,7 @@ export async function runTilePython(root: string, request: TilePyRequest, pictur
     await writeJsonAtomic(join(dir, 'in.json'), request)
     options.progress?.('마무리 도구를 실행합니다', 0, 1)
     await execute(options.pythonPath ?? 'python3', ['-B', resolve(options.resourceRoot, 'python/kinds.py'), dir], { cwd: dir, signal: options.signal })
+      .catch((error: unknown) => { throw pythonToolsError(error) ?? error })
     const out = join(dir, 'out')
     const result = await readJson(join(out, 'result.json')) as TilePyResult
     if (result.mode !== request.mode || result.sourceHash !== request.sourceHash || !Array.isArray(result.review)) {

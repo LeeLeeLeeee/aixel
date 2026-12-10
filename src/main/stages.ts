@@ -400,7 +400,9 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_SETUP_IPC.python, async () => {
     const { pythonPath } = await getSettings()
-    return pythonProbe?.path === pythonPath ? pythonProbe.result : probePython(pythonPath)
+    // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
+    if (pythonProbe?.path === pythonPath && (await pythonProbe.result).ok) return pythonProbe.result
+    return probePython(pythonPath)
   })
   void getSettings().then(({ pythonPath }) => probePython(pythonPath)).then((status) => {
     if (!status.ok) console.warn(status.error)

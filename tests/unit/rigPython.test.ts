@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { characterKeepColors, keepColorsFromRequest } from '../../src/core/stages/character'
 import { runRigPython } from '../../src/core/stages/rigPython'
+import { checkPython } from '../../src/core/stages/runs'
+import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../src/shared/stageSetup'
 import { NO_PROFILE_DEFAULTS } from '../../src/shared/stages'
 import { tempDir } from './helpers'
 
@@ -31,4 +33,27 @@ it.skipIf(!pythonPath)('rejects Python output for a different source hash', asyn
   ].join('\n'))
   await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath }))
     .rejects.toThrow('리그 작업 결과의 원본 해시가 다릅니다')
+})
+
+// M32: 처음 쓰는 사람의 기본 Python에 Pillow가 없으면 관절 단계 준비가 실패한다. 까닭과 할 일을 안내 글로 말한다.
+it('Pillow나 NumPy가 없는 Python으로 실패하면 그림 도구 안내를 낸다', async () => {
+  const bin = await tempDir()
+  const noPil = join(bin, 'python-no-pil')
+  await writeFile(noPil, [
+    '#!/bin/sh',
+    'echo "Traceback (most recent call last):" >&2',
+    'echo "ModuleNotFoundError: No module named \'PIL\'" >&2',
+    'exit 1', ''
+  ].join('\n'), { mode: 0o755 })
+  const resourceRoot = await tempDir()
+  await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath: noPil }))
+    .rejects.toThrow(`${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}`)
+  const probe = await checkPython(noPil)
+  expect(probe).toEqual({ ok: false, error: `${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` })
+  expect(await checkPython(join(bin, 'none'))).toMatchObject({ ok: false, error: expect.stringContaining('Python을 찾지 못했습니다') })
+  // Any other failure keeps its own words.
+  const broken = join(bin, 'python-broken')
+  await writeFile(broken, '#!/bin/sh\necho "SyntaxError: bad" >&2\nexit 1\n', { mode: 0o755 })
+  await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath: broken }))
+    .rejects.toThrow('리그 작업 결과를 읽을 수 없습니다')
 })

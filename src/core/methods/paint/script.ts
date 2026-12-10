@@ -10,6 +10,7 @@ import { compositePaint } from './composite'
 import { PAINT_MAX_CANVAS, PAINT_TILE_SIZE, parsePaintLayout, parseRect } from './document'
 import { paintFitSize, readPaintSettings } from './settings'
 import { decodePaintPng, paintTilesFromImage, readPaintTile, storePaintTile } from './tiles'
+import { pythonToolsError } from '../../pythonTools'
 
 const execute = promisify(execFile)
 
@@ -55,7 +56,7 @@ async function python(ctx: MethodStageScriptContext, input: PaintScriptInput) {
   } catch (error) {
     ctx.signal.throwIfAborted()
     const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr).trim() : ''
-    throw new Error(`그림 스크립트를 실행하지 못했습니다. ${stderr || String(error)}`)
+    throw pythonToolsError(error) ?? new Error(`그림 스크립트를 실행하지 못했습니다. ${stderr || String(error)}`)
   }
   ctx.signal.throwIfAborted()
   if (!(await lstat(join(dir, 'out'))).isDirectory()) throw new Error('그림 결과 폴더를 읽을 수 없습니다.')

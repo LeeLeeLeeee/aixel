@@ -117,4 +117,28 @@ describe('M31 부위 모양 바꾸기', () => {
       expect(partShape(again.document, 'body_1')).toBe('capsule')
     })
   })
+
+  it('M32: 옆으로 뻗은 상자와 납작 모양의 폭은 길이가 아니라 앞뒤 가로 두께를 바꾼다', () => {
+    const dragon = toParts(example('dragon'))
+    const out = edit(dragon, { type: 'place', part: 'tail_1', way: 'out' })
+    const tip = at(out, written(out, 'tail_1').tip as Vec3Expr)
+    expect(Math.abs(tip[0])).toBeGreaterThan(Math.abs(tip[2]))
+    const box = edit(out, { type: 'shape', part: 'tail_1', shape: 'box' })
+    const [x0, y0, z0] = at(box, main(box, 'tail_1').size as Vec3Expr)
+    const wide = edit(box, { type: 'place', part: 'tail_1', depth: 2 })
+    const [x1, y1, z1] = at(wide, main(wide, 'tail_1').size as Vec3Expr)
+    expect(x1).toBeCloseTo(x0, 9)
+    expect(y1).toBeCloseTo(y0, 9)
+    expect(z1).toBeCloseTo(z0 * 2, 9)
+    expect(frame(wide)).toEqual(frame(box))
+    const flat = edit(out, { type: 'shape', part: 'tail_1', shape: 'flat' })
+    const span = (doc: Raw, axis: number): number => {
+      const values = (main(doc, 'tail_1').points as Vec3Expr[]).map((p) => at(doc, p)[axis])
+      return Math.max(...values) - Math.min(...values)
+    }
+    const flatWide = edit(flat, { type: 'place', part: 'tail_1', depth: 2 })
+    expect(span(flatWide, 0)).toBeCloseTo(span(flat, 0), 9)
+    expect(span(flatWide, 2)).toBeCloseTo(span(flat, 2) * 2, 9)
+  })
 })
+

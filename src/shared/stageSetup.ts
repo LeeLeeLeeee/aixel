@@ -29,6 +29,10 @@ export interface StageSettingsView extends StageSettings {
 
 export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
 
+/** M32: what a first-time user is told when the set Python lacks the picture tools (the notice and failed scripts). */
+export const PYTHON_TOOLS_NEEDED = '그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다'
+export const PYTHON_TOOLS_NEXT = '「설정」에서 Pillow와 NumPy가 있는 Python 3.10 이상의 경로를 고르거나, 쓰는 Python에 설치해 주세요(pip install pillow numpy). 앱이 대신 설치하지는 않습니다.'
+
 export interface AixelStageSetupApi {
   /**
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.

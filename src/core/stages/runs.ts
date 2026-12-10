@@ -41,6 +41,7 @@ import { refuseHeld } from '../migrationHold'
 import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
 import type { KindRequestFile } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
+import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../shared/stageSetup'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -544,8 +545,9 @@ export async function checkPython(pythonPath: string): Promise<{ ok: true; versi
   try {
     const { stdout } = await runProcess(pythonPath, ['-B', '-c', 'import sys; assert sys.version_info >= (3, 10); import PIL, numpy; print(sys.version.split()[0])'], { timeout: 6000 })
     return { ok: true, version: stdout.trim() }
-  } catch {
-    return { ok: false, error: '설정에서 Python 3.10 이상 경로를 고르고 python/requirements.txt의 Pillow와 NumPy를 설치해 주세요.' }
+  } catch (error) {
+    const missing = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
+    return { ok: false, error: `${missing ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` }
   }
 }
 
