@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import { ValueFields, ValueNumber } from '../effects/ValueFields'
 import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
+import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
 import { kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
 
@@ -77,12 +79,41 @@ function NumberBox({ label, value, min, max, onValue, disabled, unit }: {
   )
 }
 
+function PictureSize({ width, height, label, busy, onResize }: {
+  width: number; height: number; label: string; busy: boolean; onResize: (change: LayerPictureResize) => void
+}): React.JSX.Element {
+  const [w, setWidth] = useState(String(width))
+  const [h, setHeight] = useState(String(height))
+  const valid = (n: string) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= LAYERED_LIMITS.box
+  const changed = Number(w) !== width || Number(h) !== height
+  const disabled = busy || !changed || !valid(w) || !valid(h)
+  const apply = (mode: LayerPictureResize['mode']) => onResize({ mode, width: Number(w), height: Number(h) })
+  return (
+    <div className="side-grid" role="group" aria-label={`${label} 크기`}>
+      <label className="side-field"><span>{label} 가로</span>
+        <input className="input input-sm" inputMode="numeric" value={w} disabled={busy} aria-invalid={!valid(w)}
+          onChange={(event) => setWidth(event.target.value)} />
+      </label>
+      <label className="side-field"><span>{label} 세로</span>
+        <input className="input input-sm" inputMode="numeric" value={h} disabled={busy} aria-invalid={!valid(h)}
+          onChange={(event) => setHeight(event.target.value)} />
+      </label>
+      <div className="side-row side-wide">
+        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('canvas')}
+          title="왼쪽 위 자리를 기준으로 투명한 칸을 더하거나 끝을 자릅니다.">판 크기 바꾸기</button>
+        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('scale')}
+          title="가장 가까운 칸의 색을 골라 그림을 늘이거나 줄입니다.">늘이기·줄이기</button>
+      </div>
+    </div>
+  )
+}
+
 /**
  * The picked layer's values. One height for every kind, scrolling inside, so picking another layer never moves the
  * screen. Frames: time per cut. Scroll: direction, speed, pattern size and the edge check. Values: firing interval,
  * variants and the M33 fields of one value layer.
  */
-export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onSeam }: {
+export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onResize, onSeam }: {
   doc: LayeredDoc
   layer: LoopLayer
   sources: SampleSources
@@ -96,6 +127,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   onEditBase: (() => void) | null
   /** 직접 그리기: opens the pixel editor on this layer's picture (frames: its cuts, scroll: the tile or the shape). */
   onPaint: ((part: LayerPaintPart) => void) | null
+  onResize: ((change: LayerPictureResize) => void) | null
   onSeam: () => void
 }): React.JSX.Element {
   const { body } = layer
@@ -129,10 +161,13 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           ))}
         </div>
         {!layer.base ? <div className="side-grid">
-          <NumberBox label="위치 x" value={layer.x} min={-1024} max={2048} disabled={busy} onValue={(x) => fields({ x }, `위치 x ${x}`)} />
-          <NumberBox label="위치 y" value={layer.y} min={-1024} max={2048} disabled={busy} onValue={(y) => fields({ y }, `위치 y ${y}`)} />
-          <span className="hint side-wide">판 밖 음수도 됨 · 칸에서 ↑↓로 1칸씩</span>
+          <NumberBox label="위치 x" value={layer.x} min={LAYERED_LIMITS.position.min} max={LAYERED_LIMITS.position.max} disabled={busy} onValue={(x) => fields({ x }, `위치 x ${x}`)} />
+          <NumberBox label="위치 y" value={layer.y} min={LAYERED_LIMITS.position.min} max={LAYERED_LIMITS.position.max} disabled={busy} onValue={(y) => fields({ y }, `위치 y ${y}`)} />
+          <span className="hint side-wide">「맞춰 붙이기」와 같은 위치 · ↑↓로 1칸씩</span>
         </div> : null}
+
+        {!layer.base && body.kind !== 'values' && onResize ? <PictureSize key={`${layer.id}:${body.width}:${body.height}`}
+          width={body.width} height={body.height} label={body.kind === 'scroll' ? '마스크' : '그림'} busy={busy} onResize={onResize} /> : null}
 
         {body.kind === 'still' ? <p className="hint">{layer.base ? '바탕은 손질한 그림입니다. 고치려면 [바탕 직접 그리기]를 누릅니다.' : '움직이지 않는 그림 한 장입니다.'}</p> : null}
 

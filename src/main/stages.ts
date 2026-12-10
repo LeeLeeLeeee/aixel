@@ -22,11 +22,12 @@ import { modelProblem, type RunActResult, type RunStartRequest, type RunView } f
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
+import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
 import { stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import type { LayerPictureRequest, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
+import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
@@ -242,6 +243,15 @@ export function registerStageIpc(): void {
       const { asset, document, layered } = await layerPictureDraft(target, hash)
       const next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId, png)
       return setLayered(target, hash, next, typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택')
+    })
+  )
+  ipcMain.handle(STAGE_IPC.resizeLayerPicture, (_event, target: StageTarget, hash: string, layerId: string, resize: LayerPictureResize) =>
+    act(target, async () => {
+      const { asset, layered } = await layerPictureDraft(target, hash)
+      const next = await resizeLayerPicture(layered, asset.blobs, layerId, resize)
+      if (next === layered) return openStage(target)
+      const action = resize.mode === 'canvas' ? '판 크기 바꾸기' : '늘이기·줄이기'
+      return setLayered(target, hash, next, `${action} ${resize.width}×${resize.height}`)
     })
   )
   ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>

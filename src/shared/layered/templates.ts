@@ -8,6 +8,7 @@ import type { EffectBody, EffectLayer } from '../effects/types'
 import type { PropLightColor, PropLightRange } from '../kinds'
 import { isHex, nearestPaletteColor } from './color'
 import type { LayeredDoc, LayeredTemplate, LoopLayer, LoopLayerBody } from './types'
+import { LAYERED_LIMITS } from './validate'
 
 /** The prop settings a template starts from (화면이 칸을 채우고 사람이 고침). `empty` keeps the settings as they are. */
 export const TEMPLATE_PROP_SETTINGS: Readonly<Record<Exclude<LayeredTemplate, 'empty'>, {
@@ -15,11 +16,13 @@ export const TEMPLATE_PROP_SETTINGS: Readonly<Record<Exclude<LayeredTemplate, 'e
 }>> = {
   waterfall: { cols: 2, rows: 3, heightAllowance: 2, light: null },
   torch: { cols: 1, rows: 1, heightAllowance: 1, light: { color: 'warm', range: 'medium' } },
-  campfire: { cols: 2, rows: 2, heightAllowance: 1, light: { color: 'warm', range: 'medium' } }
+  campfire: { cols: 2, rows: 2, heightAllowance: 1, light: { color: 'warm', range: 'medium' } },
+  fountain: { cols: 2, rows: 2, heightAllowance: 2, light: null },
+  flag: { cols: 1, rows: 1, heightAllowance: 2, light: null }
 }
 
 export const TEMPLATE_LABELS: Readonly<Record<LayeredTemplate, string>> = {
-  waterfall: '폭포', torch: '횃불', campfire: '모닥불', empty: '빈 레이어 문서'
+  waterfall: '폭포', torch: '횃불', campfire: '모닥불', fountain: '분수', flag: '깃발', empty: '빈 레이어 문서'
 }
 
 type Canvas = { width: number; height: number }
@@ -104,6 +107,28 @@ function campfire(canvas: Canvas): LoopLayer[] {
   ]
 }
 
+function fountain(canvas: Canvas): LoopLayer[] {
+  return [
+    layer('drops', '물방울', {
+      kind: 'values', everyMs: 120, variants: 4, seed: 17,
+      layers: [value('drop', { style: 'sparks', params: { colorSource: 'fixed', colors: ['#bfe8ff', '#f3fbff'], lifeMs: 450, count: 3, speed: 22, gravity: 55, spreadDeg: 90, size: 1, shape: 'square' } })]
+    }, point(canvas, 0.5, 0.47), { prompt: '물줄기 꼭대기에서 작은 물방울이 양옆으로 튀고 물받이 쪽으로 떨어지게.' }),
+    frames(canvas, 'spray', '물보라', [0.2, 0.07, 0.6, 0.69], '분수 꼭지에서 솟아 물받이로 떨어지는 물줄기와 물보라 6컷. 투명 바탕에 물만 그립니다. 꼭지 위치를 고정하고 마지막 컷이 첫 컷으로 이어지게.'),
+    baseLayer(canvas, 'basin', '받침', '물이 고인 낮은 돌 물받이와 가운데 분수 꼭지. 솟는 물과 물보라는 별도 레이어에 그립니다.')
+  ]
+}
+
+function flag(canvas: Canvas): LoopLayer[] {
+  return [
+    frames(canvas, 'cloth', '깃발 펄럭임', [0.25, 0.07, 0.7, 0.4], '깃발 천이 오른쪽으로 펄럭이는 6컷. 깃대에 묶인 왼쪽 끝은 같은 자리에 두고 오른쪽 끝을 움직입니다. 투명 바탕에 천만 그리며 마지막 컷이 첫 컷으로 이어지게.'),
+    baseLayer(canvas, 'pole', '깃대', '판의 왼쪽 1/4 지점에 세운 깃대와 바닥 받침. 천은 별도 레이어에서 깃대 위에 묶습니다.')
+  ]
+}
+
+const layerTemplates: Record<LayeredTemplate, (canvas: Canvas) => LoopLayer[]> = {
+  waterfall, torch, campfire, fountain, flag, empty: (canvas) => [baseLayer(canvas, 'base', '바탕', '')]
+}
+
 /** Every `#rrggbb` in the value layers moved to the nearest palette colour, so a template never starts blocked (6절). */
 export function snapLayeredColors(doc: LayeredDoc, palette: readonly string[]): LayeredDoc {
   if (!palette.length) return doc
@@ -124,11 +149,7 @@ export function snapLayeredColors(doc: LayeredDoc, palette: readonly string[]): 
  * palette, value colours are moved into it.
  */
 export function layeredFromTemplate(template: LayeredTemplate, canvas: Canvas, palette?: readonly string[]): LayeredDoc {
-  const layers = template === 'waterfall' ? waterfall(canvas)
-    : template === 'torch' ? torch(canvas)
-      : template === 'campfire' ? campfire(canvas)
-        : [baseLayer(canvas, 'base', '바탕', '')]
-  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers }
+  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: layerTemplates[template](canvas) }
   return palette ? snapLayeredColors(doc, palette) : doc
 }
 
@@ -144,12 +165,25 @@ export function emptiedLayers(layers: readonly LoopLayer[]): LoopLayer[] {
 }
 
 /**
- * The document one's own template starts with: its layers emptied, a base layer added at the back when it has none,
- * and still layers' boxes clamped to the canvas for the base.
+ * Own templates retain their source canvas in the base layer's box. Fit layer positions and boxes to the new canvas.
+ * Templates without a base keep their coordinates and get a new base layer at the back.
  */
 export function layeredFromOwn(layers: readonly LoopLayer[], canvas: Canvas, palette?: readonly string[]): LayeredDoc {
-  const emptied = emptiedLayers(layers).map((item) => item.base && item.body.kind === 'still'
-    ? { ...item, x: 0, y: 0, body: { ...item.body, width: canvas.width, height: canvas.height } } : item)
+  const source = layers.find((item) => item.base)?.body
+  const { position, box: maxSize } = LAYERED_LIMITS
+  const fitPosition = (n: number) => Math.min(position.max, Math.max(position.min, Math.round(n)))
+  const fitSize = (n: number) => Math.min(maxSize, Math.max(1, Math.round(n)))
+  const emptied = emptiedLayers(layers).map((item) => {
+    if (source?.kind !== 'still') return item
+    if (item.base) return { ...item, x: 0, y: 0, body: { kind: 'still' as const, image: null, ...canvas } }
+    const scaleX = canvas.width / source.width
+    const scaleY = canvas.height / source.height
+    const { body } = item
+    return {
+      ...item, x: fitPosition(item.x * scaleX), y: fitPosition(item.y * scaleY),
+      body: body.kind === 'values' ? body : { ...body, width: fitSize(body.width * scaleX), height: fitSize(body.height * scaleY) }
+    }
+  })
   if (!emptied.some((item) => item.base)) emptied.push(baseLayer(canvas, emptied.some((item) => item.id === 'base') ? 'base-1' : 'base', '바탕', ''))
   const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: emptied }
   return palette ? snapLayeredColors(doc, palette) : doc

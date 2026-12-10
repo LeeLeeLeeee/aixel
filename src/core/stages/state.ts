@@ -26,7 +26,8 @@ import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish } from '../../shared/kinds'
-import { finishFromLayers, layerBlobs, startingLayers } from '../kinds/layeredStages'
+import { framePng } from '../kinds/run'
+import { finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
 import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
@@ -145,7 +146,8 @@ function sameInput(input: InputRef, other: InputRef | undefined): boolean {
     input.stageId === other.stageId && input.version === other.version && input.hash === other.hash
 }
 
-async function comparePicture(asset: AssetHandle, doc: PixelDocument) {
+async function comparePicture(asset: AssetHandle, doc: PixelDocument, compareFinish: boolean) {
+  if (compareFinish && doc.layered) return layerFinishPicture(asset, doc.layered, await framePng(asset, doc))
   const first = doc.layers[0]
   if (doc.layers.length === 1 && first.kind === 'reference') return decodePng(await asset.blobs.get(first.image))
   return body(asset, doc)
@@ -177,7 +179,8 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
-    const [a, b] = await Promise.all([comparePicture(ctx.asset, before.document), comparePicture(ctx.asset, after.document)])
+    const compareFinish = ctx.id === PROP_FINISH_STAGE && used.stageId === PROP_LAYERS_STAGE
+    const [a, b] = await Promise.all([before, after].map(({ document }) => comparePicture(ctx.asset, document, compareFinish)))
     const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
     const frameTimes = { before: times(before.document), after: times(after.document) }
     changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: changedCells(a, b),

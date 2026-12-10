@@ -1,5 +1,5 @@
 /**
- * M37b 레이어 소품 템플릿 관리 (`src/shared/propTemplates.ts`): 기본 3종과 「내가 만듦」을 한 목록 순서로 둡니다.
+ * M37b 레이어 소품 템플릿 관리 (`src/shared/propTemplates.ts`): 기본 템플릿과 「내가 만듦」을 한 목록 순서로 둡니다.
  *
  *   prop-templates/order.json   { order: string[] }
  *   prop-templates/names.json   { [기본 id]: 이름 }
@@ -9,7 +9,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PROP_LAYERS_STAGE, propCanvas, type PropSettings } from '../shared/kinds'
 import { emptiedLayers, layeredFromTemplate, TEMPLATE_LABELS, TEMPLATE_PROP_SETTINGS } from '../shared/layered/templates'
-import type { LayeredDoc, LoopLayer } from '../shared/layered/types'
+import { LAYERED_TEMPLATES, type LayeredDoc, type LoopLayer } from '../shared/layered/types'
 import { parseLayered } from '../shared/layered/validate'
 import type { PropTemplate, PropTemplateSettings } from '../shared/propTemplates'
 import { openAsset } from './asset'
@@ -24,7 +24,7 @@ import { readKindRequest } from './stages/kinds'
 
 const BUILTIN = 'builtin-'
 const OWN_ID = /^[a-z0-9][a-z0-9-]{0,47}$/
-const BUILTINS = ['waterfall', 'torch', 'campfire'] as const
+const BUILTINS = LAYERED_TEMPLATES.filter((template) => template !== 'empty')
 type Builtin = (typeof BUILTINS)[number]
 
 const dir = (lib: Library): string => join(lib.root, 'prop-templates')

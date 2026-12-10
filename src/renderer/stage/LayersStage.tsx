@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import type { StageResult, StageTarget, StageView } from '../../shared/stages'
 import { LayerEditor } from '../layers/LayerEditor'
@@ -60,6 +61,11 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
     setSaving(true)
     void window.aixelStages.setLayered(target, seenHash, next, reason).then(onApply).finally(() => setSaving(false))
   }
+  const resize = (layerId: string, change: LayerPictureResize): void => {
+    if (!seenHash || saving || busy) return
+    setSaving(true)
+    void window.aixelStages.resizeLayerPicture(target, seenHash, layerId, change).then(onApply).finally(() => setSaving(false))
+  }
   // 되돌리기: the draft's newest edit when it was a layer edit (`undoFinish` takes `['layered']` on this stage).
   const last = stage.kindPanel?.lastFinishEdit ?? null
   const undo = (): void => {
@@ -80,7 +86,7 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
     title={last ? `「${last}」 전으로 돌아갑니다.` : '가장 최근 편집이 레이어 고치기가 아니라 되돌릴 것이 없습니다.'}>되돌리기</button>
   return <LayerEditor view={view} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
-    onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} /></>}
+    onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />
 }

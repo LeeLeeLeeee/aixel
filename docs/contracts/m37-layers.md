@@ -150,7 +150,7 @@ interface LayeredDoc {
 }
 ```
 
-- `layered.template`: `waterfall` 폭포, `torch` 횃불, `campfire` 모닥불, `empty` 빈 레이어 문서(바탕만).
+- `layered.template`: `waterfall` 폭포, `torch` 횃불, `campfire` 모닥불, `fountain` 분수, `flag` 깃발, `empty` 빈 레이어 문서(바탕만).
 - `layered.own`(선택): 내가 만든 템플릿 `{ id, name, layers: LoopLayer[] }`. `layers`는 그림 칸을 비운 것입니다(정지 `image: null`, 프레임 `cuts: []`, 흐르는 그림 `pattern`, `mask` null, `emptiedLayers`). `own`이 있으면 `template` 대신 `layeredFromOwn(own.layers, canvas, palette)`로 문서를 채웁니다. 바탕이 없으면 맨 뒤에 바탕을 더합니다. 타입은 M37b가 `LayeredRequest`에 `own?`으로 더합니다.
 - 내 템플릿 목록은 라이브러리 `prop-templates/`에 둡니다: `order.json`(보이는 순서), `<id>.json`(템플릿 하나), `names.json`(이름). M37b가 정합니다.
 - 새 에셋 요청 `KindAssetRequest`에 `layered?: LayeredRequest`를 더합니다. `method`는 보내지 않거나 `'pixel'`입니다.
@@ -184,12 +184,15 @@ interface LayeredDoc {
 - **`layered` = `04-layers` 문서 그대로,** 바탕 `image`만 `04-layers` 칸의 PNG blob으로 채웁니다.
 
 `05-prop`에서는 레이어를 고치지 않습니다. 기준점, 충돌, 빛 점(`finish`)은 지금처럼 `05-prop`에서 정합니다.
+「앞 단계가 바뀜」의 칸 수는 이전과 새 확정 판에서 마무리 그림을 각각 합성해 비교합니다.
 
 ### 3-5. 레이어 편집 화면 자리 (A2 ↔ A3)
 
 - `04-layers` 단계 화면은 `KindPanelView.layered: LayeredStageView`를 받습니다(타입 파일). 단계 화면(A2)이 이 값을 만들고, 레이어 편집 컴포넌트(A3, `src/renderer/layers/`)가 받아 그립니다.
 - 고치기는 `AixelStagesApi.setLayered(target, seenHash, next: LayeredDoc, reason: string)`(A2) 하나입니다. 코어는 `layeredProblems`로 검사한 뒤 `['layered']` 값 편집으로 저장합니다.
 - 레이어 그림 넣기(Codex 후보 고르기, 파일 넣기)는 `AixelStagesApi.putLayerImage(target, seenHash, layerId, png: data URL)`(A4)가 blob에 넣고 `setLayered`와 같은 편집으로 저장합니다.
+- 「위치 x/y」와 「맞춰 붙이기」는 레이어의 같은 좌표를 씁니다.
+- 「판 크기 바꾸기」는 그림의 왼쪽 위를 기준으로 오른쪽과 아래에 투명 칸을 더하거나 바깥 칸을 자릅니다. 「늘이기·줄이기」는 새 칸마다 가장 가까운 원본 픽셀을 씁니다. 두 작업 모두 프레임의 모든 컷과 흐르는 그림의 마스크에 적용할 수 있고 되돌릴 수 있습니다.
 
 ## 4. 묶음 꼴 (aixel → game-workbench)
 
@@ -292,11 +295,14 @@ export.json           files에 위 파일 모두와 sha256
 | `waterfall` 폭포 | 2×3칸, 위쪽 여유 2, 빛 없음 → 칸 32px 쿼터뷰면 80×104 | 반짝이는 줄(값, 반짝임, 보통) · 물안개(값, 먼지, **더하기**) · 물보라(프레임 6컷) · 아래 거품(프레임 4컷) · 물줄기(흐르는 그림, 아래로) · 바위(정지, 바탕) |
 | `torch` 횃불 | 1×1칸, 위쪽 여유 1, **빛 켬**(따뜻한 색, 보통) → 32×48 | 불똥(값, 반짝임, 더하기, 캔버스 위로 나감) · 불빛 번짐(값, 투사체 몸통 `orb` 맥동, 더하기) · 불꽃(프레임 4컷) · 받침(정지, 바탕) |
 | `campfire` 모닥불 | 2×2칸, 위쪽 여유 1, 빛 켬(따뜻한 색, 보통) → 64×64 | 불똥(값, 더하기) · 연기(값, 먼지) · 불꽃(프레임 6컷) · 장작(정지, 바탕) |
+| `fountain` 분수 | 2×2칸, 위쪽 여유 2, 빛 없음 | 물방울(값) · 물보라(프레임 6컷) · 받침(정지, 바탕) |
+| `flag` 깃발 | 1×1칸, 위쪽 여유 2, 빛 없음 | 깃발 펄럭임(프레임 6컷) · 깃대(정지, 바탕) |
 | `empty` 빈 문서 | 바꾸지 않음 | 바탕(정지)만 |
 
 - 기본 설정은 `TEMPLATE_PROP_SETTINGS[template]`(`{ cols, rows, heightAllowance, light }`)입니다. 칸 크기와 보기는 프로필 값(없으면 16px 옆모습)을 그대로 씁니다. 템플릿 레이어의 위치와 상자는 캔버스 비율로 놓습니다.
 - 정지(바탕 말고)·프레임·흐르는 그림 레이어는 비어 있고, `prompt`에 요청 글이 들어 있습니다. 프레임 레이어의 컷 수는 요청 글과 A4 요청이 씁니다.
 - 값 레이어는 숫자가 채워져 있어 템플릿을 고르자마자 미리 보기에서 움직입니다.
+- 내 템플릿을 다른 크기의 소품에 쓰면 저장한 바탕의 가로·세로를 기준으로 레이어의 위치와 상자를 각각 맞춥니다. 바탕이 없는 템플릿은 저장 당시의 좌표를 씁니다.
 
 ## 6. 굽기 색 규칙
 
