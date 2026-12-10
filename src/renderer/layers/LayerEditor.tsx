@@ -20,7 +20,7 @@ export interface LayerEditorProps {
   why?: string | null
   /** Saves one edit: the whole next document and its reason (one `['layered']` value edit). */
   onChange: (next: LayeredDoc, reason: string) => void
-  /** The picture request of a layer (A4), drawn instead of the editor until `close`. Absent: [그림 요청] is off. */
+  /** The picture request of a layer (A4, a dialog over the editor) until `close`. Absent: [그림 요청] is off. */
   renderRequest?: (layerId: string, close: () => void) => React.ReactNode
   /** Opens the pixel editor on the base picture. Absent: [바탕 직접 그리기] is off. */
   onEditBase?: () => void
@@ -77,7 +77,6 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
     return cuts.length > 1 ? Math.round(cuts.reduce((a, b) => a + b, 0) / cuts.length) : 100
   })()
 
-  if (requesting && renderRequest) return <div className="layer-editor">{renderRequest(requesting, () => setRequesting(null))}</div>
   if (!layer) return <p className="hint">레이어가 없습니다.</p>
   return (
     <div className="layer-editor" data-testid="layer-editor">
@@ -122,6 +121,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
       </div>
       <RepeatBar doc={doc} t={t} picked={layer.id} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} />
+      {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}
     </div>
   )
 }

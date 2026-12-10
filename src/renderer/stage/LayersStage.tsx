@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
 import type { StageResult, StageTarget, StageView } from '../../shared/stages'
 import { LayerEditor } from '../layers/LayerEditor'
+import { LayerPictureRequests } from '../layers/LayerPictureRequests'
 
 /** What the stage screen hands the layer editor (m37-layers.md 3-5). */
 export interface LayersStageProps {
@@ -56,5 +57,7 @@ export function LayersStage({ target, view, seenHash, busy, onApply, onEditBase 
     setSaving(true)
     void window.aixelStages.setLayered(target, seenHash, next, reason).then(onApply).finally(() => setSaving(false))
   }
-  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<SaveTemplate target={target} />} />
+  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<SaveTemplate target={target} />}
+    renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
+      onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />
 }

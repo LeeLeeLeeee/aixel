@@ -98,6 +98,15 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       expect(await box(stage)).toEqual(before)
       await page.getByRole('button', { name: '물보라 혼자 보기' }).click()
 
+      // [그림 요청]: 프레임 레이어는 그림 요청 창이 열리고, 값 레이어는 단추가 없습니다.
+      await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
+      await page.getByRole('button', { name: '그림 요청', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: '물보라 그림 요청' })).toBeVisible()
+      await page.getByRole('dialog', { name: '물보라 그림 요청' }).getByRole('button', { name: '닫기' }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await page.getByTestId('layer-row-mist').locator('.layer-pick').click()
+      await expect(page.getByRole('button', { name: '그림 요청', exact: true })).toHaveCount(0)
+
       // 오른쪽 칸에는 픽셀 AI 다시 요청이 없고, 템플릿으로 저장은 위쪽 줄에 있습니다.
       await expect(page.getByRole('heading', { name: '다시 요청' })).toHaveCount(0)
       await page.getByRole('button', { name: '템플릿으로 저장' }).click()
