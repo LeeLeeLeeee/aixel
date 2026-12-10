@@ -6,6 +6,17 @@ import {
 const motion = [100, 100, 100, 120, 100, 100] // 6컷, 620ms
 
 describe('M33b 무대 시간', () => {
+  it('길이가 다른 두 판은 각자의 길이와 반복 설정으로 재생한다', () => {
+    const t = sceneTiming([], 1, 80, true, [20, 20, 20, 20], { effectMs: 400, effectLoop: false, effectCuts: [100, 100, 100, 100] })
+    expect(sceneLength(t)).toBe(400)
+    expect(effectTimeAt(t, 120)).toBe(40)
+    expect(effectTimeAt(t, 120, 'compare')).toBe(120)
+    expect(sceneStops(t)).toContain(100)
+    const other = sceneTiming([], 1, 400, false, [], { effectMs: 80, effectLoop: false, effectCuts: [] })
+    expect(effectTimeAt(other, 120, 'compare')).toBeNull()
+    const looping = sceneTiming([], 1, 400, false, [], { effectMs: 80, effectLoop: true, effectCuts: [] })
+    expect(effectTimeAt(looping, 120, 'compare')).toBe(40)
+  })
   it('시작 컷 4의 이펙트는 300ms에 터지고, 그 전에는 없음', () => {
     const t = sceneTiming(motion, 4, 200, false)
     expect(cutStartMs(motion, 4)).toBe(300)

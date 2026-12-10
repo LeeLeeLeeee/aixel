@@ -183,11 +183,19 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview.target, characters])
 
+  const [mode, setMode] = useState<StageCompareMode>('off')
+  const [pos, setPos] = useState(50)
+  const [alpha, setAlpha] = useState(50)
+  const other = compare?.effect ?? null
+  const comparing = mode !== 'off' && other !== null
   const onCharacters = preview.backdrop === 'character'
   const motionDurations = useMemo(() => (onCharacters && motion ? motion.frames.map((f) => f.durationMs) : []), [onCharacters, motion])
   const effectMs = effect ? effectDuration(effect) : 0
   const timing: SceneTiming = useMemo(() => sceneTiming(motionDurations, preview.startCut, effectMs, effect?.loop ?? false,
-    effect?.kind === 'frames' ? effect.frames.map((f) => f.durationMs) : []), [motionDurations, preview.startCut, effectMs, effect])
+    effect?.kind === 'frames' ? effect.frames.map((f) => f.durationMs) : [], comparing && other ? {
+      effectMs: effectDuration(other), effectLoop: other.loop,
+      effectCuts: other.kind === 'frames' ? other.frames.map((f) => f.durationMs) : []
+    } : undefined), [motionDurations, preview.startCut, effectMs, effect, comparing, other])
   const length = sceneLength(timing)
 
   // 재생: 실제 시간을 느리게 재생한 무대 시각으로. 멈추면 그 자리에 남습니다.
@@ -219,13 +227,6 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     setPlaying(false)
     setSceneMs((ms) => stepScene(timing, Math.min(ms, length - 1), dir))
   }
-
-  // 비교
-  const [mode, setMode] = useState<StageCompareMode>('off')
-  const [pos, setPos] = useState(50)
-  const [alpha, setAlpha] = useState(50)
-  const other = compare?.effect ?? null
-  const comparing = mode !== 'off' && other !== null
 
   const floor = preview.floor
   const tileset = floor.kind === 'tileset' ? tilesets.find((t) => t.assetId === floor.assetId) : undefined
@@ -259,8 +260,8 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
       if (placed.target) drawCharacter(ctx, targetMotion, 0, placed.target.x, s, images)
       drawCharacter(ctx, motion, motionCut ?? 0, placed.attacker.x, s, images)
     }
-    const effectAt = (e: StageEffect, clip: [number, number] | null, opacity: number): void => {
-      if (effectT === null) return
+    const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number): void => {
+      if (time === null) return
       ctx.save()
       if (clip) {
         ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -270,20 +271,21 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         mirror()
       }
       ctx.globalAlpha = opacity
-      drawEffect(ctx, e, effectT, placed.anchor, s, images)
+      drawEffect(ctx, e, time, placed.anchor, s, images)
       ctx.restore()
     }
     const line = Math.round((pos / 100) * STAGE_W)
     if (comparing && other) {
+      const otherT = effectTimeAt(timing, shownMs, 'compare')
       if (mode === 'slide') {
-        effectAt(other, [0, line], 1)
-        if (effect) effectAt(effect, [line, STAGE_W], 1)
+        effectAt(other, otherT, [0, line], 1)
+        if (effect) effectAt(effect, effectT, [line, STAGE_W], 1)
       } else {
-        effectAt(other, null, 1)
-        if (effect) effectAt(effect, null, alpha / 100)
+        effectAt(other, otherT, null, 1)
+        if (effect) effectAt(effect, effectT, null, alpha / 100)
       }
     } else if (effect) {
-      effectAt(effect, null, 1)
+      effectAt(effect, effectT, null, 1)
     }
     if (preview.cross) drawCross(ctx, placed.anchor)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
