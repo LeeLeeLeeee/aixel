@@ -3,10 +3,18 @@ export interface PaletteRef {
   version: number
 }
 
-/** The palette saved in an asset's request when the asset was made. */
+/** A library palette saved in an asset's request when the asset was made. */
 export interface PaletteSnapshot extends PaletteRef {
   colors: string[]
 }
+
+export interface ProfilePaletteSnapshot {
+  colors: string[]
+  paletteId?: never
+  version?: never
+}
+
+export type AssetPaletteSnapshot = PaletteSnapshot | ProfilePaletteSnapshot
 
 export interface LibraryPalette extends PaletteSnapshot {
   schemaVersion: 1
@@ -33,6 +41,11 @@ export interface PaletteUsage {
   profiles: PaletteProfileUse[]
 }
 
+export interface PaletteColorUsage extends PaletteUsage {
+  /** Number of linked assets with an opaque pixel of each color. */
+  colorAssetCounts: Record<string, number>
+}
+
 export interface PaletteListItem extends LibraryPalette {
   assetCount: number
   profiles: PaletteProfileUse[]
@@ -48,18 +61,16 @@ export interface PaletteSavePreview {
   toVersion: number
   /** The number of positions whose color changes, including added or removed positions. */
   changedColors: number
+  /** Number of linked assets with a snapshot color absent from the proposed version. */
   assetCount: number
 }
 
 export type PaletteDeleteResult = { deleted: true } | ({ deleted: false } & PaletteUsage)
 
-export interface AssetPaletteState {
-  palette: PaletteSnapshot
-  /** Null when the palette has no current file in this library. */
-  currentVersion: number | null
-  /** True when the current library version exists and differs from the saved version. */
-  changed: boolean
-}
+export type AssetPaletteState =
+  | { state: 'profile'; palette: ProfilePaletteSnapshot; currentVersion: null; changed: false }
+  | { state: 'missing' | 'unreadable'; palette: PaletteSnapshot; currentVersion: null; changed: false }
+  | { state: 'same' | 'changed'; palette: PaletteSnapshot; currentVersion: number; changed: boolean }
 
 export type PaletteReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -67,7 +78,7 @@ export interface AixelPalettesApi {
   list(root: string): Promise<PaletteReply<PaletteListItem[]>>
   /** Reads the current version when version is omitted. */
   read(root: string, paletteId: string, version?: number): Promise<PaletteReply<LibraryPalette>>
-  usage(root: string, paletteId: string): Promise<PaletteReply<PaletteUsage>>
+  usage(root: string, paletteId: string): Promise<PaletteReply<PaletteColorUsage>>
   /** With no source, starts with two colors which can be edited. */
   create(root: string, name: string, source?: { assetId: string }): Promise<PaletteReply<LibraryPalette>>
   /** Opens a .gpl or JSON file picker. Null when canceled. */
