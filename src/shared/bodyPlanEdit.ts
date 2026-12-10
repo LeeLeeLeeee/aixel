@@ -64,6 +64,8 @@ export type BodyPlanStructureEdit =
   | { type: 'removeControl'; id: string }
   /** M12d: a part already in the plan turned to reach `way` (its children with it), set on its parent at `attach`, or made deeper. */
   | { type: 'place'; part: string; way?: Reach | { x: number; y: number; z: number }; attach?: number; across?: number; depth?: number }
+  /** M31: a part already in the plan drawn as another shape; its length, thickness, joint, tip and children stay. */
+  | { type: 'shape'; part: string; shape: PartShape }
 
 export interface Edited {
   document: Raw
@@ -545,11 +547,117 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
   return { document: out, reason: `부위 놓기: ${String(part.label)}${part.pair === true ? ' (좌우)' : ''} ${words.join(' · ')}` }
 }
 
+// ── 모양 바꾸기 (M31) ───────────────────────────────────────
+
+/** The shape a part is drawn as: its first shape that is not a mark (eyes and the like stay as they are). */
+function mainShapeIndex(part: Raw): number {
+  return ((part.shapes as Raw[] | undefined) ?? []).findIndex((s) => s.mark !== true)
+}
+
+/** The shape a written part is drawn as (a plan sized by v1 code read as parts), or null for a part with marks only. */
+export function partShape(document: Raw, id: string): PartShape | null {
+  const parts = toParts(document).parts as Raw[]
+  const part = parts.find((p) => p.id === writtenId(parts, id))
+  if (!part) return null
+  const kind = (part.shapes as Raw[])[mainShapeIndex(part)]?.kind
+  return PART_SHAPES.includes(kind as PartShape) ? kind as PartShape : null
+}
+
+const AXES = ['x', 'y', 'z'] as const
+
+/**
+ * A part drawn as another shape. The old shape is read as a line a→b and a thickness across it, and the new one is
+ * drawn on that line: a 상자 starts square across (its 폭 is the 굵기), a 캡슐 or 원통 drops a 상자's 폭, a 공 sits in
+ * the middle as big as the line or the 굵기, and a 납작 모양 is as wide as the 굵기 (as 「부위 더하기」 draws them).
+ */
+function reshape(document: Raw, partId: string, shape: PartShape): Edited {
+  if (!PART_SHAPES.includes(shape)) throw new Error(`모르는 모양 ${String(shape)}`)
+  const out = toParts(clone(document))
+  const parts = out.parts as Raw[]
+  const id = writtenId(parts, partId)
+  const part = parts.find((p) => p.id === id)
+  if (!part) throw new Error(`부위가 없습니다: ${partId}`)
+  const label = String(part.label)
+  const index = mainShapeIndex(part)
+  if (index < 0) throw new Error(`${label}에는 바꿀 모양이 없습니다`)
+  const shapes = part.shapes as Raw[]
+  const old = shapes[index]
+  if (old.kind === shape) throw new Error(`${label}은 이미 ${SHAPE_WORDS[shape]}입니다`)
+  const values = Object.fromEntries((out.body as Raw[]).map((b) => [String(b.id), Number(b.value)]))
+  const at = (e: Vec3Expr): number[] => [exprValue(e.x, values), exprValue(e.y, values), exprValue(e.z, values)]
+  const unit = (v: number[]): [number, number, number] | null => {
+    const n = Math.hypot(...v)
+    return n > 1e-9 && v.every(Number.isFinite) ? [v[0] / n, v[1] / n, v[2] / n] : null
+  }
+  const minus = (a: Vec3Expr, b: Vec3Expr): Vec3Expr => addVec(a, scaleVec(b, -1))
+  /** A written length as a sum, kept a sum when it lies along one axis. */
+  const size = (v: Vec3Expr): Expr => {
+    const n = at(v)
+    const on = [0, 1, 2].filter((i) => Math.abs(n[i]) > 1e-9)
+    return on.length === 1 ? scaleExpr(v[AXES[on[0]]], Math.sign(n[on[0]])) : round(Math.hypot(...n))
+  }
+  const tipWay = unit(at(part.tip as Vec3Expr))
+  const line = ((): { a: Vec3Expr; b: Vec3Expr; thick: Expr } => {
+    switch (old.kind) {
+      case 'capsule': case 'cylinder': return { a: old.a as Vec3Expr, b: old.b as Vec3Expr, thick: scaleExpr(old.r as Expr, 2) }
+      case 'sphere': {
+        const r = along(tipWay ?? [0, -1, 0], old.r as Expr)
+        return { a: minus(old.center as Vec3Expr, r), b: addVec(old.center as Vec3Expr, r), thick: scaleExpr(old.r as Expr, 2) }
+      }
+      case 'box': {
+        // The box's length runs the way the part's tip does (its longest side for a part without one); 폭 is across the body (x).
+        const box = old.size as Vec3Expr
+        const sides = at(box).map(Math.abs)
+        const pick = tipWay ? tipWay.map(Math.abs) : sides
+        const k = pick.indexOf(Math.max(...pick))
+        const axis: [number, number, number] = [0, 0, 0]
+        axis[k] = tipWay && tipWay[k] < 0 ? -1 : 1
+        const half = along(axis, scaleExpr(box[AXES[k]], 0.5))
+        const thickAxis = k === 1 ? 2 : 1
+        return { a: minus(old.center as Vec3Expr, half), b: addVec(old.center as Vec3Expr, half), thick: scaleExpr(box[AXES[thickAxis]], Math.sign(at(box)[thickAxis]) || 1) }
+      }
+      case 'flat': {
+        const points = old.points as Vec3Expr[]
+        return { a: points[0], b: points[1], thick: size(minus(points[points.length - 1], points[0])) }
+      }
+      default: throw new Error(`${label}의 모양 ${String(old.kind)}은 바꿀 수 없습니다`)
+    }
+  })()
+  const { a, b, thick } = line
+  const t = exprValue(thick, values)
+  const span = at(minus(b, a))
+  const way = unit(span) ?? tipWay ?? [0, -1, 0]
+  const middle = scaleVec(addVec(a, b), 0.5)
+  const next = ((): Raw => {
+    switch (shape) {
+      case 'capsule': case 'cylinder': return { kind: shape, a, b, r: scaleExpr(thick, 0.5) }
+      case 'sphere': {
+        const length = Math.hypot(...span)
+        return { kind: 'sphere', center: middle, r: length > t ? round(length / 2) : scaleExpr(thick, 0.5) }
+      }
+      case 'box': {
+        const side = (i: 0 | 1 | 2): Expr => (Math.abs(span[i]) > t ? scaleExpr(minus(b, a)[AXES[i]], Math.sign(span[i])) : thick)
+        return { kind: 'box', center: middle, size: { x: side(0), y: side(1), z: side(2) } }
+      }
+      case 'flat': {
+        const reach = (Object.keys(WAY) as Reach[]).reduce((best, w) => {
+          const score = (r: Reach): number => WAY[r][0] * Math.abs(way[0]) + WAY[r][1] * way[1] + WAY[r][2] * way[2]
+          return score(w) > score(best) ? w : best
+        }, 'down')
+        const across = along(ACROSS_WAY[reach], thick)
+        return { kind: 'flat', points: [a, b, addVec(b, across), addVec(a, across)], thick: 0.02 }
+      }
+    }
+  })()
+  part.shapes = shapes.map((s, i) => (i === index ? next : s))
+  return { document: out, reason: `모양 바꾸기: ${label}${part.pair === true ? ' (좌우)' : ''} ${SHAPE_WORDS[old.kind as PartShape] ?? String(old.kind)} → ${SHAPE_WORDS[shape]}` }
+}
+
 /** What each edit is called when it is refused: 「사슬을 만들 수 없습니다: …」. */
 const REFUSED: Record<BodyPlanStructureEdit['type'], string> = {
   addPart: '부위를 더할 수 없습니다', removePart: '부위를 뺄 수 없습니다', chain: '사슬을 만들 수 없습니다', removeChain: '사슬을 뺄 수 없습니다',
   contact: '닿는 곳을 바꿀 수 없습니다', control: '조절값을 만들 수 없습니다', removeControl: '조절값을 뺄 수 없습니다',
-  place: '부위를 놓을 수 없습니다'
+  place: '부위를 놓을 수 없습니다', shape: '모양을 바꿀 수 없습니다'
 }
 
 /** One structural edit, the result read as a plan (so a chain that breaks the kind's rule is refused in words). */
@@ -566,6 +674,7 @@ export function editStructure(document: Raw, edit: BodyPlanStructureEdit): Edite
         case 'control': return addControl(document, plan, edit.id, edit.label, edit.pair, edit.pose)
         case 'removeControl': return removeControl(document, edit.id)
         case 'place': return placePart(document, edit)
+        case 'shape': return reshape(document, edit.part, edit.shape)
       }
     })()
     readBodyPlan(result.document, '고친 몸 틀')

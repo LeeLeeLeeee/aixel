@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import { bodyPlanName, readBodyPlan, registerBodyPlans, SIZE_RANGE } from '../../shared/bodyPlan'
 import {
-  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, testPoses, toParts, writtenChildren,
-  type NewChain, type NewPart, type Reach
+  CHAIN_WORDS, CONTACT_WORDS, JOINT_WORDS, PART_SHAPES, REACH_WORDS, SHAPE_WORDS, partShape, testPoses, toParts, writtenChildren,
+  type NewChain, type NewPart, type PartShape, type Reach
 } from '../../shared/bodyPlanEdit'
 import {
   CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS, defaultView, rangeText, resolvePose,
@@ -369,6 +369,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   }
   const controlIds = controls.map((c) => String(c.id))
   const placement = chosenSize && plan ? partPlacement(view, chosenSize.id) : null
+  // M31: the shape the chosen part is drawn as, changed in place.
+  const shapeNow = chosen ? partShape(document, String(chosen.id)) : null
   const ratio = sketchFit && placed ? placed.scale / sketchFit.scale : 0
   const overlayStyle = sketchFit && placed ? {
     left: `${100 * (placed.ground.x - sketchFit.ground.x * ratio) / SIZE}%`,
@@ -433,6 +435,15 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
               <p className="hint">
                 {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
               </p>
+              {shapeNow ? (
+                <label className="bp-line">모양
+                  <select aria-label={`${String(chosen.label)} 모양`} value={shapeNow} disabled={busy}
+                    onChange={(e) => edit({ type: 'shape', part: String(chosen.id), shape: e.target.value as PartShape })}>
+                    {PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}
+                  </select>
+                  <span className="dim-text">길이, 굵기, 붙는 자리는 그대로 · 상자와 납작 모양에는 폭이 있습니다</span>
+                </label>
+              ) : null}
               <p className="hint">치수 배율 · ×1이 처음 크기 · 고르면 미리보기가 바로 바뀝니다</p>
               {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
               {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
