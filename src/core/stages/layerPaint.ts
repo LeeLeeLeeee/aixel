@@ -10,7 +10,7 @@ import { framePng } from '../kinds/run'
 import { pngUrl } from './pictures'
 import { setLayered } from './state'
 import { PROP_LAYERS_STAGE } from '../../shared/kinds'
-import { LAYER_PAINT_LABELS, LAYER_PAINT_LAYER, layerPaintStage, parseLayerPaintStage, type LayerPaintPart } from '../../shared/layered/paint'
+import { LAYER_PAINT_LABELS, LAYER_PAINT_LAYER, MASK_PALETTE_WHY, layerPaintStage, parseLayerPaintStage, type LayerPaintPart } from '../../shared/layered/paint'
 import type { LayerBlob, LayeredDoc } from '../../shared/layered/types'
 import type { StageTarget, StageView } from '../../shared/stages'
 
@@ -60,6 +60,18 @@ function maskCells(mask: Rgba | null, width: number, height: number): Rgba {
     }
   }
   return out
+}
+
+/** A mask holds only white, black and empty cells: any other colour would be lost without a word, so it is refused. */
+function refuseMaskColors(painted: Rgba, cut: string | null): void {
+  for (let y = 0; y < painted.height; y++) {
+    for (let x = 0; x < painted.width; x++) {
+      const color = pixelAt(painted, x, y)?.slice(0, 7)
+      if (color && color !== WHITE && color !== BLACK) {
+        throw new Error(`${cut ? `${cut} ` : ''}(${x}, ${y}) 칸이 ${color}입니다. ${MASK_PALETTE_WHY}.`)
+      }
+    }
+  }
 }
 
 /** The editor's mask back as the layer stores it: white cells opaque, every other cell transparent. */
@@ -140,12 +152,14 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
   if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 레이어 편집에서 다시 열어 주세요.')
   const scratch = (await scratchStore.readDraft()).document
-  const paint = scratch.layers.find((item) => item.id === LAYER_PAINT_LAYER)
-  if (!paint) throw new Error('그린 그림 레이어를 찾지 못했습니다.')
-  const alone: PixelDocument = { ...scratch, layers: [{ ...paint, visible: true }] }
+  // Every shown picture layer, the one it opened with and any the person added (새 레이어, 새 이펙트); not the base underneath.
+  const drawn = scratch.layers.filter((item) => (item.kind === 'pixel' || item.kind === 'fx') && item.visible)
+  if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
+  const merged: PixelDocument = { ...scratch, layers: drawn }
   const cuts: string[] = []
   for (const frame of scratch.frames) {
-    const picture = await renderFrame(alone, { blobs: asset.blobs }, frame.id, [paint.kind], true)
+    const picture = await renderFrame(merged, { blobs: asset.blobs }, frame.id, ['pixel', 'fx'], true)
+    if (part === 'mask') refuseMaskColors(picture, scratch.frames.length > 1 ? frame.id : null)
     cuts.push(pngUrl(encodePng(part === 'mask' ? maskPicture(picture) : picture)))
   }
   const { document, layered } = await layersDraft(asset)
@@ -159,7 +173,8 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
         if (item.id !== layerId || item.body.kind !== 'frames') return item
         const timed = item.body.cuts.map((cut, i) => ({ ...cut, durationMs: scratch.frames[i]?.durationMs ?? cut.durationMs }))
         const length = timed.reduce((ms, cut) => ms + cut.durationMs, 0)
-        return { ...item, phaseMs: item.phaseMs % length, body: { ...item.body, cuts: timed } }
+        // The start offset kept against the new cut times, from the layer as it was (not the one applyLayerPicture cut down).
+        return { ...item, phaseMs: layer.phaseMs % length, body: { ...item.body, cuts: timed } }
       })
     }
   }

@@ -30,9 +30,11 @@ interface PaletteProps {
   onNote: (note: PaletteNote) => void
   onAdd: (hex: string) => void
   onEdit: (from: string, to: string) => void
+  /** Why 색 추가 and 이 색 고치기 are off (a mask keeps black and white), or null. */
+  lockedWhy?: string | null
 }
 
-export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit }: PaletteProps): React.JSX.Element {
+export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit, lockedWhy = null }: PaletteProps): React.JSX.Element {
   const [text, setText] = useState('')
   const parsed = normalizeHex(text)
   const formWhy = parsed === null ? '#rrggbb 꼴로 적어 주세요' : view.palette.includes(parsed) ? '이미 팔레트에 있는 색입니다' : null
@@ -72,10 +74,10 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit 
         <span className="mono">{color ?? '색 없음'}</span>
         <span className="dim-text">{color ? '칠할 색' : '팔레트에서 색을 골라 주세요'}</span>
         <span className="ed-current-actions">
-          <button type="button" className="ed-btn-sm" onClick={() => onNote({ kind: 'form', mode: 'add' })}>
+          <button type="button" className="ed-btn-sm" disabled={lockedWhy !== null} title={lockedWhy ?? undefined} onClick={() => onNote({ kind: 'form', mode: 'add' })}>
             색 추가
           </button>
-          <button type="button" className="ed-btn-sm" disabled={!color} onClick={() => onNote({ kind: 'form', mode: 'edit' })}>
+          <button type="button" className="ed-btn-sm" disabled={!color || lockedWhy !== null} title={lockedWhy ?? undefined} onClick={() => onNote({ kind: 'form', mode: 'edit' })}>
             이 색 고치기
           </button>
         </span>
