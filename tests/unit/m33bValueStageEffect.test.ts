@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { newEffectLayer, TEMPLATES } from '../../src/shared/effects/params'
 import type { EffectFile } from '../../src/shared/effects/types'
 import { valueEffectBounds, valueStageEffect } from '../../src/renderer/effects/valueStageEffect'
+import { buildSetSequence } from '../../src/renderer/effects/setSequence'
 
 const ring: EffectFile = { version: 2, id: 'e', name: '고리', description: '', layers: [newEffectLayer('l1', TEMPLATES.ring)] }
 
@@ -35,5 +36,25 @@ describe('M33b 값 이펙트를 무대로', () => {
       expect(x).toBeGreaterThanOrEqual(0)
       expect(y).toBeGreaterThanOrEqual(0)
     }
+  })
+
+  it('캐릭터 뒤 층(순서 0 미만)은 behind 차례에만, 나머지는 front 차례에만 칠함 (M34a)', () => {
+    const tinted = (id: string, order: number, color: string) => {
+      const layer = newEffectLayer(id, TEMPLATES.ring)
+      return { ...layer, order, params: { ...layer.params, color } } as EffectFile['layers'][number]
+    }
+    const both: EffectFile = { ...ring, layers: [tinted('back', -1, '#112233'), tinted('front', 0, '#ffeeaa')] }
+    const colours = (pass?: 'behind' | 'front', effect = valueStageEffect(both)): Set<string> => {
+      const seen = new Set<string>()
+      const ctx = { globalAlpha: 1, fillStyle: '', fillRect: () => seen.add(String(ctx.fillStyle)), save() {}, restore() {}, translate() {} } as unknown as CanvasRenderingContext2D
+      if (effect.kind === 'draw') effect.draw(ctx, 100, pass)
+      return seen
+    }
+    expect([...colours('behind')]).toEqual(['#112233'])
+    expect([...colours('front')]).toEqual(['#ffeeaa'])
+    expect(colours()).toEqual(new Set(['#112233', '#ffeeaa']))
+    // 묶음 이어 보기도 단계 이펙트에 차례를 넘깁니다.
+    const sequence = buildSetSequence([{ phase: 'cast', effect: { kind: 'values', file: both, palettes: {} } }] as never, { distance: 64, travelMs: 400 } as never, new Map())
+    expect([...colours('behind', sequence.effect!)]).toEqual(['#112233'])
   })
 })

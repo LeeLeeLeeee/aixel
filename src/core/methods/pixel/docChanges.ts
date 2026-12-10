@@ -155,6 +155,14 @@ export function addReferenceLayer(doc: PixelDocument, image: BlobRef, name: stri
   return { changes: [layersChange(doc, keepDrawSlots(doc.layers, after))], layerId }
 }
 
+/** A user reference keeps its slot, visibility and offset; only its picture and name change. */
+export function replaceReferenceImage(doc: PixelDocument, layerId: string, image: BlobRef, name: string): EditChange[] {
+  const index = layerIndex(doc, layerId)
+  const why = referenceDeleteWhy(doc.layers[index])
+  if (why) throw new Error(why)
+  return [layersChange(doc, doc.layers.map((layer, i) => i === index ? { ...layer, image, name } as Layer : layer))]
+}
+
 export function referenceDeleteWhy(layer: Layer): string | null {
   if (layer.kind !== 'reference') return '밑바탕만 지울 수 있습니다'
   if (!isUserReference(layer)) return '단계에서 쓰는 밑바탕은 지울 수 없습니다'
