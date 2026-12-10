@@ -15,7 +15,7 @@ import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../sh
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { addLibraryMotion, dropNewLibraryMotion, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -258,5 +258,5 @@ export async function keyEditDraft(target: AssetTarget, doc: MotionDoc): Promise
   const asset = await stageAsset(target)
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!template) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
-  return (await addLibraryMotion(asset.lib, template.id, doc, false)).id
+  return keyEditLibraryMotion(asset.lib, template.id, doc)
 }

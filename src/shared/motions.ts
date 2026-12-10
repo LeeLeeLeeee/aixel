@@ -6,6 +6,7 @@ import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
+export const RIG_PLAN_FAILURE = '동작 계획 검사에서 막혔습니다.'
 
 /** `rig` (M5): poses of the part rig, built into cuts (rig characters whose pose changes, RUNBOOK 판단 원칙). */
 export type MotionKind = 'hold' | 'draw' | 'rig'
@@ -304,6 +305,8 @@ export interface MotionView extends MotionSummary {
    * `reference` still shows the draft's; a 「한 장 움직이기」 cut is moved on this one.
    */
   planReference: string
+  /** Bones of the chosen rig source, for editing an individually planned motion. */
+  planBones?: { id: string; parent: string | null }[]
   latestSourceVersion: number
   selectedSourceVersion: number
   draftHash: string | null

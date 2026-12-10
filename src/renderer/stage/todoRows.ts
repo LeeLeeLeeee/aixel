@@ -1,5 +1,6 @@
 import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
 import type { RunView } from '../../shared/runs'
+import { isMotionStage, RIG_PLAN_FAILURE } from '../../shared/motions'
 import { runAccountText, runLoginText } from '../common/runLogin'
 
 const ORDER = { block: 0, decision: 1, notice: 2 } as const
@@ -33,6 +34,14 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     // Confirmed, edited or started again since it stopped (e.g. the shape drawn by hand): dealt with another way.
     const changed = view.changedAt[stageId]
     if (changed && changed > (run.endedAt ?? run.queuedAt)) return []
+    const detail = run.failure?.detail ?? ''
+    const planFailure = isMotionStage(stageId) && (task.kind === 'stage' || task.kind === 'redo') &&
+      (detail.startsWith(RIG_PLAN_FAILURE) || /^\d+번이 1번과 같음\./.test(detail))
+    if (planFailure) return [{
+      id: run.runId, stageId, stage, status: 'block', focus: { kind: task.kind === 'redo' ? 'status' : 'plan' },
+      problem: detail.startsWith(RIG_PLAN_FAILURE) ? detail : `${RIG_PLAN_FAILURE} ${detail}`,
+      remedy: task.kind === 'redo' ? '검사 결과 보기' : '컷 계획 보기'
+    }]
     const login = runLoginText(run)
     const action = task.kind === 'check' ? '그림 검토' : job === 'draw-short' ? '새 모양 그리기' : task.kind === 'redo' ? '다시 요청' : 'AI 실행'
     return [{

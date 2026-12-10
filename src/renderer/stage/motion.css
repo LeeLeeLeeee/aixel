@@ -29,6 +29,9 @@
 .motion-plan input { width: 100%; min-width: 0; }
 .motion-number { max-width: 78px; }
 .motion-plan .motion-number { min-width: 48px; }
+.motion-rig-cut { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+.motion-rig-cut strong { grid-column: 1 / -1; }
+.motion-rig-cut .input { width: 100%; min-width: 0; }
 .motion-pictures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .motion-pictures .pic { height: 238px; min-height: 0; }
 .motion-cuts { display: flex; overflow: auto; gap: 6px; padding: 2px; }

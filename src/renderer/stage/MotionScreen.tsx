@@ -8,7 +8,8 @@ import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
-import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction } from '../../shared/rig'
+import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
+import { partLabel } from '../../shared/partNames'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -373,6 +374,15 @@ function MotionDetail({
       throw new Error('리그 자세의 JSON 형식을 확인해 주세요')
     }
   }
+  const editRig = (edit: (rig: RigMotionPlan) => RigMotionPlan): void => {
+    try {
+      const current = planForSave()
+      if (!current.rig) throw new Error('리그 자세가 없습니다. 동작 계획을 확인해 주세요.')
+      setPlan({ ...current, rig: edit(current.rig) })
+      setRigText(null)
+      setStatus(null)
+    } catch (error) { setStatus(messageOf(error)) }
+  }
   const { direction, poseRejected } = view
   const sourceLabel = direction ? directionPartsLabel(direction.dir) : view.plan.kind === 'rig' ? '06 부위' : '04 손질'
   const description = direction ? view.request.description.replace(
@@ -583,10 +593,13 @@ function MotionDetail({
                 ) : null}
                 {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.planReference} onChange={setPlan} />}
                 {view.model ? <details><summary>리그 자세 값 보기</summary><pre className="motion-rig-json">{JSON.stringify(currentPlan.rig, null, 2)}</pre></details>
-                  : currentPlan.kind === 'rig' ? <label>리그 자세
-                  <textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} />
-                </label> : null}
-                {currentPlan.kind === 'rig' && !view.model ? <p className="hint">{RIG_POSE_HINT}</p> : null}
+                  : currentPlan.kind === 'rig' && currentPlan.rig ? <>
+                    <RigPlanEditor rig={currentPlan.rig} bones={view.planBones ?? []} onChange={editRig} />
+                    <details><summary>리그 자세 직접 입력</summary>
+                      <label>리그 자세<textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} /></label>
+                      <p className="hint">{RIG_POSE_HINT}</p>
+                    </details>
+                  </> : null}
                 {currentPlan.kind !== 'hold' ? <RunChoiceFields pick={pick} /> : null}
                 <div className="motion-actions">
                   <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
@@ -733,6 +746,55 @@ function ModelPlanTable({ plan, notes }: { plan: MotionPlan; notes: string[][] }
       ))}</tbody>
     </table>
   )
+}
+
+/** Keep incomplete typed numbers in the field until the person finishes entering them. */
+function RigNumber({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => { setText(String(value)) }, [value])
+  return <input className="input" type="text" inputMode="decimal" aria-label={label} value={text}
+    onChange={(e) => {
+      const next = e.target.value
+      setText(next)
+      if (next.trim() && Number.isFinite(Number(next))) onChange(Number(next))
+    }} onBlur={() => { if (!text.trim() || !Number.isFinite(Number(text))) setText(String(value)) }} />
+}
+
+function RigPlanEditor({ rig, bones, onChange }: {
+  rig: RigMotionPlan; bones: NonNullable<MotionView['planBones']>; onChange: (edit: (rig: RigMotionPlan) => RigMotionPlan) => void
+}) {
+  const [selected, setSelected] = useState<Record<number, string>>({})
+  const root = bones.find((bone) => bone.parent === null)
+  if (!root) return <p className="hint hint-warn">기준 부위의 뼈대를 읽지 못했습니다. 06 부위를 확인해 주세요.</p>
+  const updatePose = (index: number, edit: (pose: RigPose) => RigPose): void => onChange((plan) => ({
+    ...plan, poses: plan.poses.map((pose, i) => i === index ? edit(pose) : pose)
+  }))
+  return <section aria-label="컷별 리그 자세">
+    <h3>컷마다 자세 정하기</h3>
+    <p className="hint">위 자세 글은 뼈대를 직접 움직이지 않습니다. 컷마다 몸 높이와 움직일 부위의 각도를 정해 주세요. 높이를 올리면 공중 컷으로 표시합니다.</p>
+    {rig.poses.map((pose, i) => {
+      const bone = selected[i] ?? bones.find((item) => item.id !== root.id)?.id ?? root.id
+      const worldAngle = Object.hasOwn(pose.world, bone)
+      return <div className="motion-rig-cut" key={i}>
+        <strong>컷 {i + 1}</strong>
+        <label>몸 높이 · 칸<RigNumber label={`컷 ${i + 1} 몸 높이`} value={-(pose.move[root.id]?.y ?? 0)} onChange={(height) => onChange((plan) => ({
+          ...plan,
+          poses: plan.poses.map((item, index) => index === i ? { ...item, move: { ...item.move, [root.id]: { x: item.move[root.id]?.x ?? 0, y: -height } } } : item),
+          cuts: plan.cuts.map((cut, index) => index === i ? { ...cut, air: height > 0 } : cut)
+        }))} /></label>
+        <label>움직일 부위<select className="input" aria-label={`컷 ${i + 1} 움직일 부위`} value={bone} onChange={(e) => setSelected({ ...selected, [i]: e.target.value })}>
+          {bones.map((item) => <option key={item.id} value={item.id}>{partLabel(item.id)} ({item.id})</option>)}
+        </select></label>
+        <label>부위 각도 · 도<RigNumber key={bone} label={`컷 ${i + 1} 부위 각도`} value={(worldAngle ? pose.world[bone] : pose.rot[bone]) ?? 0} onChange={(angle) =>
+          updatePose(i, (item) => Object.hasOwn(item.world, bone) ? { ...item, world: { ...item.world, [bone]: angle } } : { ...item, rot: { ...item.rot, [bone]: angle } })} /></label>
+        <label className="check-line"><input type="checkbox" aria-label={`컷 ${i + 1} 공중`} checked={rig.cuts[i]?.air ?? false} onChange={(e) => {
+          const air = e.target.checked
+          onChange((plan) => ({ ...plan, cuts: plan.cuts.map((cut, index) => index === i ? { ...cut, air } : cut) }))
+        }} /> 공중에 뜬 컷</label>
+      </div>
+    })}
+    <p className="hint">부위를 바꿔 고르면 같은 컷의 다른 부위도 돌릴 수 있습니다. 각도는 부모 부위 기준입니다. 기존에 화면 기준으로 적은 각도는 그 기준을 따릅니다. 작은 각도에서는 그림이 같을 수 있습니다. 컷을 만든 뒤 그림을 확인해 주세요.</p>
+  </section>
 }
 
 /** M20 (8): the 자세 boxes start empty; a four-cut walk shows what to write, in faint words. */
