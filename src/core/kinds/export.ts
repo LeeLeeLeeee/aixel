@@ -4,7 +4,7 @@ import {
 } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
 import { openAsset, type AssetHandle } from '../asset'
-import { bakeLayeredProp } from '../layeredBake'
+import { bakeLayeredEffectAsset, bakeLayeredProp } from '../layeredBake'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -128,7 +128,15 @@ async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<Pix
   return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)], {}, true)
 }
 
-const exportEffect: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
+/** M38 5-1: `asset.json` (palette required), `effect.json` v2 and one `layers/<id>.png` per sheet layer; no `sheet.png`. */
+async function exportLayeredEffect(asset: AssetHandle, doc: PixelDocument, gameId?: string | null) {
+  const baked = await bakeLayeredEffectAsset(asset, doc, gameId)
+  if (baked.issues.length) throw new Error(baked.issues.join(' · '))
+  return bundle({ ...doc, palette: baked.colors }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
+}
+
+async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<PixelDocument>, gameId?: string | null) {
+  if ((await readKindRequest(asset))?.layered) return exportLayeredEffect(asset, doc, gameId)
   const finish = doc.finish
   if (finish?.kind !== 'effect') throw new Error('05 마무리의 이펙트 기준점과 반복 설정을 확인해 주세요.')
   const failed = (await checkEffect(doc, { blobs: asset.blobs }, finish)).find((row) => !row.ok)
@@ -149,7 +157,7 @@ const exportEffect: KindEntry['exportFiles'] = async (asset, { document: doc }) 
 const KIND_EXPORTS: Readonly<Record<M6aKind, KindEntry>> = {
   item: { ...KIND_STAGES.item, exportFiles: exportItem },
   prop: { ...KIND_STAGES.prop, exportFiles: exportProp },
-  effect: { ...KIND_STAGES.effect, exportFiles: exportEffect }
+  effect: { ...KIND_STAGES.effect, exportFiles: (asset, version) => exportEffect(asset, version) }
 }
 
 function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): TileKindEntry['exportFiles'] {
@@ -167,5 +175,6 @@ function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): 
 export function kindExporter(asset: AssetHandle, options: { resourceRoot?: string; pythonPath?: string; exportGameId?: string | null } = {}): KindEntry['exportFiles'] | TileKindEntry['exportFiles'] | null {
   if (asset.meta.method === 'pixel' && isTileKind(asset.meta.kind)) return tileExporter(options)
   if (asset.meta.method === 'pixel' && asset.meta.kind === 'prop') return (asset, version) => exportProp(asset, version, options.exportGameId)
+  if (asset.meta.method === 'pixel' && asset.meta.kind === 'effect') return (asset, version) => exportEffect(asset, version, options.exportGameId)
   return asset.meta.method === 'pixel' && isM6aKind(asset.meta.kind) ? KIND_EXPORTS[asset.meta.kind].exportFiles : null
 }

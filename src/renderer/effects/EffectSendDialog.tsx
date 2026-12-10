@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { EffectSendEntry, EffectSendOutcome, EffectSendRow } from '../../shared/api'
+import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
 import './effectSend.css'
 
 interface EffectSendDialogProps {
@@ -16,6 +16,27 @@ interface EffectSendDialogProps {
 const entryKey = ({ assetId, version }: EffectSendEntry) => `${assetId}:${version}`
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const issueLabel = (level: EffectSendRow['issues'][number]['level']) => level === 'block' ? '고칠 것 · 보내기를 막음' : '알림'
+const CHECK_LABELS: Readonly<Record<LayeredEffectSendInfo['checks'][number]['level'], string>> = { pass: '통과', changed: '바뀜', note: '알림' }
+
+/** M38: what a layered effect sends, by layer name: 「그림 시트 3장 (원 문양, 빛 띠) + 값 층 2 (불똥, 연기)」. */
+function layeredShape({ sheets, values }: LayeredEffectSendInfo): string {
+  const parts = [
+    sheets.length ? `그림 시트 ${sheets.length}장 (${sheets.map(({ name, frameCount }) => `${name} ${frameCount}컷`).join(', ')})` : '',
+    values.length ? `값 층 ${values.length} (${values.join(', ')})` : ''
+  ].filter(Boolean)
+  return parts.join(' + ') || '보낼 레이어 없음'
+}
+
+function layeredCheckItems(row: EffectSendRow): React.JSX.Element[] {
+  return (row.layered?.checks ?? []).map(({ level, text, pictures }) => <li key={`${entryKey(row)}:${text}`} className={level === 'changed' ? 'hint-warn' : ''}>
+    <strong>{CHECK_LABELS[level]}</strong> · {row.name} · {text}
+    {pictures?.length ? <details className="effect-send-changed">
+      <summary>바뀐 칸 보기</summary>
+      <p className="hint">분홍 칸이 팔레트 색으로 바뀐 칸입니다.</p>
+      {pictures.map(({ name, picture }) => <figure key={name}><img src={picture} alt={`${name} 바뀐 칸`} /><figcaption>{name}</figcaption></figure>)}
+    </details> : null}
+  </li>)
+}
 
 async function checkGames(root: string, defaultGameId?: string | null) {
   const result = await window.aixelStageSetup.listProfiles(root)
@@ -164,7 +185,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
         </div>
         {sheet ? <p className="hint">
           그림 시트 · {sheet.frameWidth}×{sheet.frameHeight} · {sheet.frameCount}장 · {sheet.durations[0]}ms{sheet.durations.some((ms) => ms !== sheet.durations[0]) ? '부터' : ''}{sheet.loop ? ' · 반복' : ''}
-        </p> : row.valueEffect ? <p className="hint">이펙트 층의 값</p> : null}
+        </p> : row.layered ? <p className="hint">{layeredShape(row.layered)}</p> : row.valueEffect ? <p className="hint">이펙트 층의 값</p> : null}
         {newer ? <p className="effect-send-newer">
           <span>새 판 {row.latestVersion} 있음{skipped || outcome ? '' : ` · 고른 판 ${row.version}을 보냅니다.`}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button>
@@ -183,6 +204,9 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
             ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button> : null}
         </li>))}
       </ul> : <p className="hint">{setId ? '묶음을 보낼 수 있습니다.' : rows.every((row) => row.alreadySent) ? '보낼 새 판이 없습니다.' : '이펙트를 보낼 수 있습니다.'}</p>}
+      {rows.some((row) => row.layered?.checks.length) ? <ul className="effect-send-issues" aria-label="레이어 이펙트 검사">
+        {rows.flatMap(layeredCheckItems)}
+      </ul> : null}
     </> : null}
     <h3>보낸 뒤 할 일</h3>
     {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext />}

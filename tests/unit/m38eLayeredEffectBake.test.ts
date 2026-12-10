@@ -1,0 +1,175 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
+import { effectMethodFor, readEffectData } from '../../src/core/effectAssets'
+import { createEffectSet, effectSetView, setPhaseEffect } from '../../src/core/effectSets'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { bakeLayeredEffect, layeredEffectProblems, valueLayerId } from '../../src/core/layeredBake'
+import { libraryPaths, type Library } from '../../src/core/library'
+import { decodePng } from '../../src/core/png'
+import { inspectEffects, sendEffectSet } from '../../src/core/sendEffects'
+import { sendToGame } from '../../src/core/sendToGame'
+import { effectLayeredFromTemplate } from '../../src/shared/layered/templates'
+import type { EffectSheetLayerJson, LayeredEffectJson, LoopLayer } from '../../src/shared/layered/types'
+import { colors, explosion, layeredEffect, magicCircle, pictures, solid } from '../fixtures/layeredEffects'
+import { tempLibrary } from './helpers'
+
+const META = { id: 'effect-test', name: '시험' }
+const GAME_ID = /^[a-z][a-z0-9-]{0,47}$/
+
+const sheetOf = (effect: LayeredEffectJson, id: string) => effect.layers.find((layer): layer is EffectSheetLayerJson => layer.id === id && layer.style === 'sheet')
+
+describe('M38 E3 레이어 이펙트 굽기', () => {
+  it('폭발: 시트 층 1 + 값 층 3, 앞뒤 순서 3/2/1/−1, 더하기, 숨긴 안 층 뺌, 가로 한 줄 시트', () => {
+    const { put, sources } = pictures()
+    const baked = bakeLayeredEffect(explosion(put), sources, colors, META)
+    expect(baked.issues).toEqual([])
+    const { effect } = baked
+    expect(effect.layers.map(({ id, style, order, blend, delayMs }) => ({ id, style, order, blend, delayMs }))).toEqual([
+      { id: 'lines-burst', style: 'lines', order: 3, blend: 'add', delayMs: 0 },
+      { id: 'sparks-burst', style: 'sparks', order: 2, blend: 'add', delayMs: 0 },
+      { id: 'blast', style: 'sheet', order: 1, blend: undefined, delayMs: 0 },
+      { id: 'smoke-puff', style: 'dust', order: -1, blend: undefined, delayMs: 120 }
+    ])
+    expect(effect.layers.every((layer) => GAME_ID.test(layer.id) && layer.trigger === 'inherit' && !('hidden' in layer))).toBe(true)
+    expect(effect.layers.some((layer) => 'lasts' in layer && layer.style !== 'sheet')).toBe(false)
+    expect(sheetOf(effect, 'blast')).toMatchObject({
+      sheet: { file: 'layers/blast.png', frameWidth: 48, frameHeight: 48, frameCount: 6, durations: [70, 70, 70, 70, 70, 70], loop: false, anchor: { x: 24, y: 32 } },
+      offsetX: 0, offsetY: 0, scale: 1, lasts: 'once', follow: 'world'
+    })
+    expect(baked.files.map(({ path }) => path)).toEqual(['layers/blast.png'])
+    expect(decodePng(baked.files[0].bytes)).toMatchObject({ width: 288, height: 48 })
+    expect(baked.valueLayers).toEqual(['충격선', '불똥', '연기'])
+    expect(effect).not.toHaveProperty('seed')
+  })
+
+  it('레이어 상자가 기준점을 비켜 가면 sheet.anchor가 칸 밖으로 나가고, 값 층은 기준점까지의 거리만큼 옮겨 보냅니다', () => {
+    const { put, sources } = pictures()
+    const doc = explosion(put)
+    const moved = { ...doc, layers: doc.layers.map((layer) => layer.id === 'blast' ? { ...layer, x: 40, y: -20 } : layer.id === 'lines' ? { ...layer, x: 30, y: 45 } : layer) }
+    const { effect, issues } = bakeLayeredEffect(moved, sources, colors, META)
+    expect(issues).toEqual([])
+    expect(sheetOf(effect, 'blast')?.sheet.anchor).toEqual({ x: -8, y: 60 })
+    expect(effect.layers.find(({ id }) => id === 'lines-burst')).toMatchObject({ offsetX: -2, offsetY: 5 })
+  })
+
+  it('마법진: 시트 3장, 모두 정한 시간 3000ms, 더하기 2개, 실제 시간 알림은 바퀴가 맞지 않는 것만', () => {
+    const { put, sources } = pictures()
+    const baked = bakeLayeredEffect(magicCircle(put), sources, colors, META)
+    expect(baked.issues).toEqual([])
+    const { effect } = baked
+    expect(effect.layers.map(({ id, style, order, blend }) => ({ id, style, order, blend }))).toEqual([
+      { id: 'rise', style: 'sheet', order: 1, blend: 'add' },
+      { id: 'band', style: 'sheet', order: -1, blend: 'add' },
+      { id: 'rune', style: 'sheet', order: -2, blend: undefined }
+    ])
+    expect(effect.layers.every((layer) => 'lasts' in layer && JSON.stringify(layer.lasts) === '{"ms":3000}')).toBe(true)
+    expect(sheetOf(effect, 'rune')?.sheet).toMatchObject({ frameWidth: 80, frameHeight: 40, frameCount: 4, durations: [120, 120, 120, 120], loop: true, anchor: { x: 40, y: 20 } })
+    expect(baked.notes).toEqual([
+      '떠오르는 빛: 정한 시간 3000ms → 실제 3600ms 보임 (한 바퀴 1200ms)',
+      '원 문양: 정한 시간 3000ms → 실제 3360ms 보임 (한 바퀴 480ms)'
+    ])
+    for (const { path, bytes } of baked.files) {
+      const image = decodePng(bytes)
+      const sheet = sheetOf(effect, path.slice('layers/'.length, -'.png'.length))!.sheet
+      expect([image.width, image.height]).toEqual([sheet.frameWidth * sheet.frameCount, sheet.frameHeight])
+    }
+  })
+
+  it('값 층 이름표: 규칙 밖 글자는 -로, 32자를 넘으면 자르고 겹치면 -2, -3', () => {
+    const taken = new Set(['a'])
+    expect(valueLayerId('a', 'Burst_1', taken)).toBe('a--urst-1')
+    const long = 'x'.repeat(30)
+    expect(valueLayerId(long, 'one', taken)).toBe(`${long}-o`)
+    expect(valueLayerId(long, 'other', taken)).toBe(`${long}-2`)
+    expect(valueLayerId(long, 'one', taken)).toBe(`${long}-3`)
+    expect([...taken].every((id) => /^[a-z][a-z0-9-]{0,31}$/.test(id))).toBe(true)
+  })
+
+  it('게임 격자 4096px를 넘는 시트와 보낼 레이어가 없는 문서를 막습니다', () => {
+    const { put, sources } = pictures()
+    const doc = magicCircle(put)
+    const big = { ...doc, layers: doc.layers.map((layer): LoopLayer => layer.body.kind === 'frames'
+      ? { ...layer, body: { kind: 'frames', width: 900, height: 900, cuts: Array.from({ length: 24 }, () => ({ image: put(solid(900, 900, colors[5])), durationMs: 120 })) } }
+      : layer) }
+    expect(bakeLayeredEffect(big, sources, colors, META).issues).toContain('원 문양 레이어의 컷 수나 크기를 줄여 주세요. 칸 900×900px, 24컷은 게임이 굽는 4096×4096px나 칸 한 변 1024px, 컷 1–64를 넘습니다.')
+    const empty = effectLayeredFromTemplate('empty', { width: 32, height: 32 })
+    expect(bakeLayeredEffect(empty, sources, colors, META).issues).toEqual(['보낼 레이어가 없습니다. 레이어에 그림이나 값을 넣어 주세요.'])
+  })
+
+  it('다 만든 effect.json을 게임 규칙으로 다시 봅니다: 이름표, 겹침, 그림 크기', () => {
+    const { put, sources } = pictures()
+    const { effect, files } = bakeLayeredEffect(explosion(put), sources, colors, META)
+    const sizes = new Map(files.map(({ path, bytes }) => [path, decodePng(bytes)] as const))
+    expect(layeredEffectProblems(effect, sizes)).toEqual([])
+    const broken: LayeredEffectJson = { ...effect, layers: [...effect.layers, { ...effect.layers[0], id: '1-rune' }, effect.layers[1]] }
+    expect(layeredEffectProblems(broken, new Map([['layers/blast.png', { width: 48, height: 48 }]]))).toEqual([
+      'layers/blast.png 그림 크기 48×48px가 가로 한 줄 288×48px와 다릅니다.',
+      '층 이름표(id) 1-rune가 게임 규칙(영문 소문자로 시작, 48자까지)에 맞지 않습니다.',
+      '층 이름표(id) sparks-burst가 두 번 쓰였습니다.'
+    ])
+  })
+})
+
+// ── 에셋, 보내기, 묶음 ─────────────────────────────────────────
+
+async function gameProfile(lib: Library, palette: string[]): Promise<string> {
+  const gameId = 'other-game'
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), {
+    schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: null, palette,
+    style: null, referenceHeight: null, characters: [], items: []
+  })
+  return gameId
+}
+
+const exported = async (lib: Library, assetId: string, path: string) => readFile(join(libraryPaths.export(lib.root, assetId), path))
+
+describe('M38 E3 레이어 이펙트 보내기', () => {
+  it('보낼 게임의 팔레트로 굽고, 묶음에 asset.json, effect.json, layers/*.png만 적습니다', async () => {
+    const lib = await tempLibrary()
+    const assetId = await layeredEffect(lib, '불기둥 마법진', magicCircle)
+    const asset: AssetHandle = await openAsset(lib, assetId)
+    expect(await effectMethodFor(asset)).toBe('layers')
+    const gamePalette = [...colors.slice(0, 5), '#5a3cff', '#00ff00']
+    const gameId = await gameProfile(lib, gamePalette)
+
+    const [row] = await inspectEffects(lib, [{ assetId, version: 1 }], gameId)
+    expect(row.issues).toEqual([])
+    expect(row.layered?.sheets.map(({ name, frameCount }) => `${name} ${frameCount}`)).toEqual(['떠오르는 빛 60', '빛 띠 16', '원 문양 4'])
+    expect(row.layered?.checks.map(({ level }) => level)).toEqual(['pass', 'pass', 'pass', 'note', 'note'])
+    expect(row.layered?.checks[1].text).toBe('레이어 이름표가 게임 규칙에 맞음 (영문 소문자로 시작)')
+
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: gameId })).resolves.toMatchObject({ exportVersion: 1 })
+    expect(JSON.parse((await exported(lib, assetId, 'asset.json')).toString())).toEqual({ version: 1, kind: 'effect', palette: { file: null, colors: gamePalette } })
+    const manifest = JSON.parse((await exported(lib, assetId, 'export.json')).toString()) as { kind: string; files: Record<string, string> }
+    expect(manifest.kind).toBe('effect')
+    expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'effect.json', 'layers/band.png', 'layers/rise.png', 'layers/rune.png'])
+    const effect = JSON.parse((await exported(lib, assetId, 'effect.json')).toString()) as LayeredEffectJson
+    expect(effect).toMatchObject({ version: 2, id: `effect-${assetId}`, name: '불기둥 마법진', description: '' })
+  })
+
+  it('묶음 화면 자료는 레이어 문서와 그림이고, 시전 칸 마법진과 맞음 칸 폭발을 layers/까지 넣어 보냅니다', async () => {
+    const lib = await tempLibrary()
+    const circle = await layeredEffect(lib, '불기둥 마법진', magicCircle)
+    const blast = await layeredEffect(lib, '폭발', explosion)
+    const data = await readEffectData(await openAsset(lib, circle), 1)
+    expect(data).toMatchObject({ kind: 'layers', anchor: { x: 40, y: 20 } })
+    if (data.kind !== 'layers') throw new Error('레이어 이펙트가 아닙니다')
+    expect(Object.values(data.images).every((url) => url.startsWith('data:image/png;base64,'))).toBe(true)
+
+    const setId = await createEffectSet(lib, { template: 'empty', name: '불기둥' })
+    await setPhaseEffect(lib, setId, 'cast', circle)
+    const view = await setPhaseEffect(lib, setId, 'hit', blast)
+    expect(view.phases.map(({ method }) => method)).toEqual(['layers', null, 'layers', null])
+    const entries = [{ assetId: circle, version: 1 }, { assetId: blast, version: 1 }]
+    await expect(sendEffectSet(lib, setId, entries, null)).resolves.toMatchObject({ state: 'sent', exportVersion: 1 })
+    const dir = libraryPaths.export(lib.root, setId)
+    const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as { files: Record<string, string> }
+    expect(Object.keys(manifest.files).filter((path) => path.includes('/layers/')).sort()).toEqual([
+      `effects/${circle}/layers/band.png`, `effects/${circle}/layers/rise.png`, `effects/${circle}/layers/rune.png`, `effects/${blast}/layers/blast.png`
+    ].sort())
+    expect(decodePng(await readFile(join(dir, 'effects', blast, 'layers/blast.png')))).toMatchObject({ width: 288, height: 48 })
+    expect((await effectSetView(lib, setId)).phases[0].effect?.kind).toBe('layers')
+  })
+})
