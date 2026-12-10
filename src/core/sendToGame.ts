@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
-import { bundleDirections, pendingExport, writeExportBundle, type ExportOptions } from './exportBundle'
+import { bundleDirections, pendingExport, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
 import { sentFinish } from './exportFinish'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
@@ -21,15 +21,35 @@ import { withStageLock } from './stageLock'
 export async function exportedAs(stage: StageStore, version: number): Promise<number | null> {
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)
   if (pending?.version === version) return pending.exportVersion
+  return markedExport(stage, version)
+}
+
+async function markedExport(stage: StageStore, version: number): Promise<number | null> {
   const path = join(stage.dir, 'exported', `v${version}.json`)
   if (await exists(path)) return asInt(asRecord(await readJson(path), 'exported').exportVersion, 'exportVersion', 1)
   return null
 }
 
-/** New motions or changed effect settings make the newest version sendable again. Earlier versions keep their marks. */
+/** The confirmed effect version that produced the bundle currently in exports/. */
+export async function publishedEffectVersion(stage: StageStore): Promise<number | null> {
+  const { lib, meta: { assetId } } = stage.asset
+  const published = await publishedVersion(libraryPaths.export(lib.root, assetId))
+  if (!published) return null
+  const pending = await pendingExport(lib, assetId, stage.dir)
+  if (pending?.exportVersion === published) return pending.version
+  for (const version of (await stage.listVersions()).reverse()) {
+    if (await markedExport(stage, version) === published) return version
+  }
+  return null
+}
+
+/** A replaced effect bundle, new motions or changed finish settings can make a confirmed version sendable again. */
 export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
+  const { lib, meta } = stage.asset
   const sent = await exportedAs(stage, version)
-  if (sent === null || !newest || stage.asset.meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
+  if (sent === null) return null
+  if (meta.kind === 'effect' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
+  if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)

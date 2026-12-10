@@ -366,7 +366,7 @@ async function finishPending(lib: Library, asset: AssetHandle, stageDir: string)
   await rm(pendingPath(stageDir), { force: true })
 }
 
-async function publishedVersion(dir: string): Promise<number> {
+export async function publishedVersion(dir: string): Promise<number> {
   const path = join(dir, 'export.json')
   if (!(await exists(path))) return 0
   return asInt(asRecord(await readJson(path), 'export.json').exportVersion, 'export.json exportVersion', 1)
