@@ -32,6 +32,13 @@ export function startingLayers(request: KindRequestFile, palette: readonly strin
 
 const sampled = (image: CoreRgba): Rgba => ({ width: image.width, height: image.height, data: new Uint8ClampedArray(image.data) })
 
+export async function layerFinishPicture(asset: AssetHandle, doc: LayeredDoc, base: Buffer): Promise<CoreRgba> {
+  const pictures = new Map<string, Rgba>()
+  for (const blob of layerBlobs(doc)) pictures.set(blob.hash, sampled(decodePng(await asset.blobs.get(blob))))
+  const picture = finishPicture(doc, { picture: (blob) => pictures.get(blob.hash) ?? null, base: sampled(decodePng(base)) })
+  return { width: picture.width, height: picture.height, data: new Uint8Array(picture.data) }
+}
+
 /**
  * 3-4: the 05-prop draft made from a confirmed 04-layers document: the finishing picture (A1 `finishPicture`) as its one
  * picture, and the layer document with the base picture stored as a blob.
@@ -40,10 +47,8 @@ export async function finishFromLayers(asset: AssetHandle, layers: PixelDocument
   if (!layers.layered) throw new Error('레이어 편집의 레이어 문서가 없습니다. 레이어 편집을 다시 확정해 주세요.')
   const baseBytes = await framePng(asset, layers)
   const baseRef = await asset.blobs.put(baseBytes, 'png')
-  const pictures = new Map<string, Rgba>()
-  for (const blob of layerBlobs(layers.layered)) pictures.set(blob.hash, sampled(decodePng(await asset.blobs.get(blob))))
-  const picture = finishPicture(layers.layered, { picture: (blob) => pictures.get(blob.hash) ?? null, base: sampled(decodePng(baseBytes)) })
-  const bytes = encodePng({ width: picture.width, height: picture.height, data: new Uint8Array(picture.data) })
+  const picture = await layerFinishPicture(asset, layers.layered, baseBytes)
+  const bytes = encodePng(picture)
   await asset.blobs.put(bytes, 'png')
   const frame: Frame = { id: layers.frames[0].id, durationMs: layers.frames[0].durationMs }
   const blob: LayerBlob = { hash: baseRef.hash, ext: 'png' }

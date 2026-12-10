@@ -29,3 +29,9 @@ export interface LayerPictureSelection {
   y: number
   prompt: string
 }
+
+export interface LayerPictureResize {
+  mode: 'canvas' | 'scale'
+  width: number
+  height: number
+}

@@ -5,7 +5,7 @@ import type { KindRequestFile } from '../../src/core/kinds/registry'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { confirmStage, listStages, openStage, setLayered, undoFinish } from '../../src/core/stages'
+import { chooseUpstream, confirmStage, listStages, openStage, setLayered, undoFinish } from '../../src/core/stages'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { framePng, runKindPython } from '../../src/core/kinds/run'
@@ -156,6 +156,33 @@ describe('M37b 레이어 소품 단계', () => {
     expect(document.layered?.layers.map(({ id }) => id)).toEqual(next.layers.map(({ id }) => id))
   })
 
+  it('05 마무리에서 다시 시작하기 전에 바뀐 레이어 그림의 칸 수가 보입니다', async () => {
+    const { asset, target } = await make()
+    await confirmBase(asset)
+    const opened = await openStage(target('04-layers'))
+    await confirmStage(target('04-layers'), opened.draft!.documentHash)
+    await openStage(target('05-prop'))
+
+    const layerStage = await openStage(target('04-layers'))
+    const doc = layerStage.kindPanel!.layered!.doc
+    const spray = doc.layers.find(({ id }) => id === 'spray')!
+    if (spray.body.kind !== 'frames') throw new Error('물보라는 프레임 레이어여야 합니다')
+    const image = await dot(asset, spray.body.width, spray.body.height, 0, 0)
+    const saved = await setLayered(target('04-layers'), layerStage.draft!.documentHash, {
+      ...doc,
+      layers: doc.layers.map((layer) => layer.id === spray.id && layer.body.kind === 'frames'
+        ? { ...layer, body: { ...layer.body, cuts: [{ image, durationMs: 100 }] } } : layer)
+    }, '물보라 한 칸')
+    await confirmStage(target('04-layers'), saved.draft!.documentHash)
+
+    const changed = await openStage(target('05-prop'))
+    expect(changed.state).toBe('upstream-changed')
+    expect(changed.upstream.find(({ key }) => key === '04-layers')?.changedCells).toHaveLength(1)
+    await chooseUpstream(target('05-prop'), '04-layers', 'restart')
+    const { document } = await new StageStore<PixelDocument>(asset, '05-prop').readDraft()
+    expect(pixelAt(decodePng(await framePng(asset, document)), spray.x, spray.y)).toBe(RED)
+  })
+
   it('04 손질이 새 판으로 바뀌어 다시 열어도 레이어는 그대로입니다', async () => {
     const { asset, target } = await make('empty')
     await confirmBase(asset)
@@ -167,7 +194,6 @@ describe('M37b 레이어 소품 단계', () => {
     await confirmBase(asset)
     const changed = await openStage(target('04-layers'))
     expect(changed.state).toBe('upstream-changed')
-    const { chooseUpstream } = await import('../../src/core/stages')
     const restarted = await chooseUpstream(target('04-layers'), '04-touch', 'restart')
     expect(restarted.kindPanel?.layered?.doc.layers.map(({ id }) => id)).toEqual(['spark', doc.layers[0].id])
   })

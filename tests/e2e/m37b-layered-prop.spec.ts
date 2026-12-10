@@ -53,8 +53,17 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await expect(page.getByLabel('소품 템플릿')).toHaveCount(0)
     await button('템플릿에서').click()
     const templates = page.getByLabel('소품 템플릿')
-    await expect(templates.getByRole('button')).toHaveCount(3)
+    await expect(templates.getByRole('button')).toHaveCount(5)
     await expect(page.getByRole('button', { name: '에셋 만들기' })).toBeDisabled()
+
+    const preview = page.getByLabel('고른 템플릿의 레이어 (위가 앞)')
+    await templates.getByRole('button', { name: /^분수/ }).click()
+    await expect(preview).toContainText('물방울')
+    await expect(preview).toContainText('받침')
+    await templates.getByRole('button', { name: /^깃발/ }).click()
+    await expect(preview).toContainText('깃발 펄럭임')
+    await expect(preview).toContainText('깃대')
+    await expect(page.getByLabel('세로 칸')).toHaveValue('1')
 
     await templates.getByRole('button', { name: /폭포/ }).click()
     await expect(page.getByLabel('가로 칸')).toHaveValue('2')
@@ -88,7 +97,7 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await manage.getByRole('button', { name: '이름 바꾸기' }).click()
     await expect(templates.getByRole('button', { name: /바위 폭포/ })).toBeVisible()
     await manage.getByRole('button', { name: '기본 템플릿 되살리기' }).click()
-    await expect(templates.getByRole('button', { name: /^폭포/ })).toBeVisible()
+    for (const name of [/^폭포/, /^분수/, /^깃발/]) await expect(templates.getByRole('button', { name })).toBeVisible()
     await button('템플릿 관리 접기').click()
     await shot(page, 'm37b-2-manage')
 

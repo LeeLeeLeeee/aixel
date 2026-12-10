@@ -126,7 +126,7 @@ export interface LayeredDoc {
 }
 
 /** Prop templates (m37-layers.md 5절). `empty` = only the base layer. */
-export const LAYERED_TEMPLATES = ['waterfall', 'torch', 'campfire', 'empty'] as const
+export const LAYERED_TEMPLATES = ['waterfall', 'torch', 'campfire', 'fountain', 'flag', 'empty'] as const
 export type LayeredTemplate = (typeof LAYERED_TEMPLATES)[number]
 
 /** `kind-request.json` field of a layered prop (m37-layers.md 3-1). Absent on one-picture props. */

@@ -1,11 +1,11 @@
 /**
  * M37b 약속: 레이어 소품 템플릿 관리 (시안 v2 「새 소품 시작」). M33 시작 모양(`startShapes.ts`)처럼 라이브러리에 둡니다.
  *
- *   prop-templates/order.json   { order: string[] } 보이는 순서(기본과 내가 만듦을 함께). 없으면 기본 3종 순서
+ *   prop-templates/order.json   { order: string[] } 보이는 순서(기본과 내가 만듦을 함께). 없으면 기본 템플릿 순서
  *   prop-templates/names.json   { [기본 id]: 이름 } 이름을 바꾼 기본 템플릿
  *   prop-templates/<id>.json    내가 만든 템플릿 하나
  *
- * 기본 3종(`builtin-waterfall`, `builtin-torch`, `builtin-campfire`)은 이름만 바꾸고 지우지 못합니다. 「기본 템플릿
+ * 기본 템플릿은 이름만 바꾸고 지우지 못합니다. 「기본 템플릿
  * 되살리기」는 기본의 이름과 순서를 처음으로 돌립니다(내가 만듦은 그대로 뒤에 둠). 게임에는 보내지 않습니다.
  */
 import type { PropLightColor, PropLightRange } from './kinds'

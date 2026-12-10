@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import { LayerList } from './LayerList'
 import { LayerSide } from './LayerSide'
@@ -29,6 +30,7 @@ export interface LayerEditorProps {
   onEditBase?: () => void
   /** 직접 그리기: opens the pixel editor on a layer's picture. Absent: the buttons are off. */
   onPaint?: (layerId: string, part: LayerPaintPart) => void
+  onResize?: (layerId: string, change: LayerPictureResize) => void
   /** Remembers the picked layer under this key while the app runs (the asset id). */
   pickKey?: string
   /** Buttons for the top row (템플릿으로 저장). */
@@ -40,7 +42,7 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, onPaint, pickKey, actions }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
   const sources = useLayerPictures(view.images, view.base, view.palette)
   const [picked, pick] = useState(() => {
@@ -130,6 +132,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
           </section>
           <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
+            onResize={onResize ? (change) => onResize(layer.id, change) : null}
             onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={() => setMode('seam')} />
         </> : <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
