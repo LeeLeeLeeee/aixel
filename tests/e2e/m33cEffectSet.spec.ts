@@ -40,7 +40,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await store.commitVersion('human')
     // A saved projectile path for 「길 고르기」.
     await savePath(lib.root, null, { kind: 'timed', name: '포물선', view: 'side', meaning: '투사체가 날아가는 길', use: 'projectile', anchor: 'actorFeet',
-      backdrop: { width: 128, height: 64 }, points: [{ x: 0, y: 0, tMs: 0 }, { x: 40, y: -20, tMs: 300 }, { x: 80, y: 0, tMs: 600 }] })
+      backdrop: { width: 128, height: 64 }, points: [{ x: 0, y: 0, tMs: 0 }, { x: 40, y: -20, tMs: 250 }, { x: 80, y: 0, tMs: 500 }] })
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -91,8 +91,14 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 판 1 · 투사체' })
       await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
       await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 판 1')
+      // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
+      await expect(preview.getByLabel('비행 거리')).toHaveValue('80')
+      await expect(preview.getByLabel('비행 거리')).toBeDisabled()
       await travel.getByRole('button', { name: '곧게로 되돌리기', exact: true }).click()
       await expect(travel.getByTestId('travel-path')).toHaveText('길 · 곧게')
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
+      await expect(preview.getByLabel('비행 거리')).toBeEnabled()
 
       // 사라짐 [새로]: a start shape becomes a new value effect in the phase.
       const end = page.getByRole('region', { name: '사라짐' })

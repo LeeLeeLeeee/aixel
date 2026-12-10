@@ -13,7 +13,8 @@ import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
 import { openPathEditor } from './pathNav'
-import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption } from './setSequence'
+import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, travelOf } from './setSequence'
+import type { TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
 const methodWord = (p: SetPhaseView): string => p.method === 'values' ? '값' : '그림'
@@ -252,7 +253,22 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
   const [preview, setPreview] = useState<SetPreview>(file.preview)
   useEffect(() => setPreview(file.preview), [file.setId])
   const images = useLoadedImages(useMemo(() => frameImages(phases), [phases]))
-  const sequence = useMemo(() => buildSetSequence(phases, preview, images), [phases, preview, images])
+  // 날아감 길: the body flies along it in this preview, and the distance and time come from it.
+  const pathRef = phases.find((p) => p.phase === 'travel')?.ref?.path ?? null
+  const [pathPoints, setPathPoints] = useState<TimedPoint[] | null>(null)
+  useEffect(() => {
+    setPathPoints(null)
+    if (!pathRef) return
+    let live = true
+    void window.aixelEffectPath.get(root, pathRef).then((r) => {
+      if (!live) return
+      if (r.ok && r.value.kind === 'timed') setPathPoints(r.value.points)
+      else if (!r.ok) onError(`날아감 길을 읽지 못했습니다 · ${r.error}`)
+    })
+    return () => { live = false }
+  }, [root, pathRef?.pathId, pathRef?.revision])
+  const sequence = useMemo(() => buildSetSequence(phases, preview, images, pathPoints), [phases, preview, images, pathPoints])
+  const travel = travelOf(preview, pathPoints)
 
   // 판 비교: the phase's pinned version on the stage, against its newest version.
   const target = comparing ? phases.find((p) => p.phase === comparing) ?? null : null
@@ -289,7 +305,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, preview.distance)} preview={stagePreview}
+          targetDistance={Math.max(16, travel.distance)} preview={stagePreview}
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
       ) : <p className="hint effect-set-empty">단계 칸에 이펙트를 넣으면 여기서 이어 봅니다.</p>}
       <div className="effect-set-strip" aria-label="단계 시간">
@@ -299,13 +315,14 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
       </div>
       <div className="effect-set-fields">
         <label className="hint">비행 거리
-          <input className="input input-sm" type="number" min={0} max={1024} value={preview.distance} aria-label="비행 거리"
+          <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
             onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
           칸</label>
         <label className="hint">비행 시간
-          <input className="input input-sm" type="number" min={0} max={10000} step={50} value={preview.travelMs} aria-label="비행 시간"
+          <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
             onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
           ms</label>
+        {pathPoints ? <span className="hint">비행 거리와 시간은 날아감 길에서 정합니다.</span> : null}
       </div>
       <p className="hint">시전 컷, 비행 거리, 비행 시간은 미리 보기 설정입니다. 실제 속도와 판정은 game-workbench의 스킬 값입니다. 게임의 투사체는 곧게 날아갑니다. 비어 있는 단계는 이어 보기에서 빠집니다.</p>
     </section>
