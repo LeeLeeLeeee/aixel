@@ -7,12 +7,12 @@
  * Opening a library sets its confirmed versions as that library's plans (`setLibraryBodyPlans`), so a model, pose set
  * or motion reads its plan by id and version wherever it is read.
  */
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan
 } from '../shared/bodyPlan'
-import { draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
+import { bodiesDir, draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
 import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -24,6 +24,8 @@ import { buildBodyPlan } from '../shared/partsToBody'
 import { draftPlan, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
 import type { AssetHandle } from './asset'
 import type { PartsBodyStatus } from '../shared/stages'
+import type { BodySketchOrigin } from '../shared/bodySketch'
+import { sketchToBody } from './sketchToBody'
 
 type Raw = Record<string, unknown>
 
@@ -42,6 +44,7 @@ interface DraftFile {
   redo?: Step[]
   /** M12d: started from this character's 06 (design-m12d 3-2); its fit is worked out again at 확정. */
   forAsset?: { assetId: string }
+  fromSketch?: BodySketchOrigin
 }
 
 /** Steps kept to take back. */
@@ -92,9 +95,12 @@ async function readDraft(lib: Library, id: string): Promise<DraftFile> {
     return [{ document: step.document as Raw, reason: step.reason, ...(typeof step.run === 'string' ? { run: step.run } : {}) }]
   })
   const owner = file.forAsset && typeof file.forAsset === 'object' ? (file.forAsset as Raw).assetId : undefined
+  const sketch = file.fromSketch && typeof file.fromSketch === 'object' ? file.fromSketch as Raw : null
   return {
     schemaVersion: 1, document: asRecord(file.document, `${path} document`), undo: steps(file.undo), redo: steps(file.redo),
-    ...(typeof owner === 'string' ? { forAsset: { assetId: owner } } : {})
+    ...(typeof owner === 'string' ? { forAsset: { assetId: owner } } : {}),
+    ...(sketch && typeof sketch.sketchId === 'string' && typeof sketch.candidateId === 'string' && sketch.fit && typeof sketch.fit === 'object'
+      ? { fromSketch: sketch as unknown as BodySketchOrigin } : {})
   }
 }
 
@@ -126,6 +132,57 @@ async function startFromParts(lib: Library, assetId: string, label: string): Pro
   }
   await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
   await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, forAsset: { assetId } } satisfies DraftFile)
+  return id
+}
+
+const startingSketch = new Map<string, Promise<unknown>>()
+
+/** Build a draft from a selected drawing; choosing the same candidate again is one undoable replacement. */
+export function startBodyPlanFromSketch(
+  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown
+): Promise<string> {
+  const next = (startingSketch.get(lib.root) ?? Promise.resolve()).catch(() => undefined)
+    .then(() => makeBodyPlanFromSketch(lib, label, source, png, structure))
+  startingSketch.set(lib.root, next)
+  return next
+}
+
+async function makeBodyPlanFromSketch(
+  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown
+): Promise<string> {
+  if (!source.sketchId || !source.candidateId) throw new Error('그림 후보가 없습니다')
+  const name = label.trim()
+  if (!name) throw new Error('몸 틀 이름을 적어 주세요')
+  await loadLibraryBodyPlans(lib)
+  const ids = await planIds(lib)
+  let existing: string | undefined
+  for (const id of ids) {
+    const origin = (await readDraft(lib, id).catch(() => null))?.fromSketch
+    if (origin?.sketchId === source.sketchId && origin.candidateId === source.candidateId) { existing = id; break }
+  }
+  const { input } = sketchToBody(png, structure)
+  const id = existing ?? freeId('body', new Set([...ids, ...bodyPlanIds()]))
+  const view = existing ? await openBodyPlan(lib, existing) : null
+  const document: Raw = buildBodyPlan(input, { label: view ? String(view.document.label) : name }, null, id)
+  readBodyPlan(document, name)
+  if (view) {
+    await actBodyPlan(lib, id, { type: 'replace', hash: view.hash, document, reason: '그림에서 다시 짓기' })
+    return id
+  }
+  const fit = partsFit(draftPlan({ id, document }), { input })
+  const fromSketch: BodySketchOrigin = { ...source, fit: { ...fit, width: input.width, height: input.height } }
+  await mkdir(bodiesDir(lib), { recursive: true })
+  const dir = planDir(lib, id)
+  await mkdir(dir)
+  try {
+    await mkdir(join(dir, 'versions'))
+    await writeFile(join(dir, 'sketch.png'), png)
+    await writeJsonAtomic(join(dir, 'sketch.json'), structure)
+    await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, fromSketch } satisfies DraftFile)
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true })
+    throw error
+  }
   return id
 }
 
@@ -195,7 +252,7 @@ async function users(lib: Library, id: string): Promise<BodyPlanView['users']> {
 
 export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanView> {
   await loadLibraryBodyPlans(lib)
-  const { document, undo, redo, forAsset } = await readDraft(lib, id)
+  const { document, undo, redo, forAsset, fromSketch } = await readDraft(lib, id)
   const list = await versions(lib, id)
   const version = list.at(-1) ?? null
   const hash = hashJson(document)
@@ -204,7 +261,8 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
   return {
     id, draft, document, hash, undoReason: undo?.at(-1)?.reason ?? null, redoReason: redo?.at(-1)?.reason ?? null,
     version, next: (version ?? 0) + 1, confirmWhy: same ? '이미 확정한 판입니다.' : null,
-    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null
+    from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null,
+    fromSketch: fromSketch ?? null
   }
 }
 
@@ -235,7 +293,7 @@ async function act(lib: Library, id: string, action: BodyPlanAction): Promise<Bo
   }
   const undo = draft.undo ?? []
   const redo = draft.redo ?? []
-  const owner = draft.forAsset ? { forAsset: draft.forAsset } : {}
+  const owner = { ...(draft.forAsset ? { forAsset: draft.forAsset } : {}), ...(draft.fromSketch ? { fromSketch: draft.fromSketch } : {}) }
   if (action.type === 'undo' || action.type === 'redo') {
     const [from, to] = action.type === 'undo' ? [undo, redo] : [redo, undo]
     const step = from.at(-1)

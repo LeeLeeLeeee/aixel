@@ -1,3 +1,5 @@
+import type { MannequinFit } from './mannequin'
+
 /** The structure written for one generated side-view body sketch. Coordinates are PNG pixels. */
 export interface BodySketchPart {
   id: string
@@ -13,6 +15,13 @@ export interface BodySketchStructure {
   width?: number
   height?: number
   parts: BodySketchPart[]
+}
+
+/** The candidate and the original drawing fit needed when reopening a draft. */
+export interface BodySketchOrigin {
+  sketchId: string
+  candidateId: string
+  fit: MannequinFit & { width: number; height: number }
 }
 
 const object = (value: unknown): value is Record<string, unknown> =>
