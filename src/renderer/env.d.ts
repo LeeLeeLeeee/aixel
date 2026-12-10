@@ -18,6 +18,7 @@ import type { AixelEffectStageApi } from '../shared/effectStage'
 import type { AixelEffectPathApi } from '../shared/effectPaths'
 import type { AixelEffectSetsApi } from '../shared/effectSets'
 import type { AixelStartShapesApi } from '../shared/startShapes'
+import type { AixelPropTemplatesApi } from '../shared/propTemplates'
 import type { AixelValueCandidatesApi } from '../shared/valueCandidates'
 import type { AixelOpenApi } from '../shared/openRequest'
 
@@ -43,6 +44,7 @@ declare global {
     aixelEffectPath: AixelEffectPathApi
     aixelEffectSets: AixelEffectSetsApi
     aixelStartShapes: AixelStartShapesApi
+    aixelPropTemplates: AixelPropTemplatesApi
     aixelValueCandidates: AixelValueCandidatesApi
   }
 }

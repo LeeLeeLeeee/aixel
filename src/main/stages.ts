@@ -16,7 +16,7 @@ import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/che
 import { passRigLook } from '../core/stages/rigLook'
 import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
-  openStage, pickCandidate, setAssetFinish, setFinish, setOutline, undoFinish, type PrepareStageOptions
+  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
@@ -24,6 +24,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { listAccounts } from './runner/executable'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
+import type { LayeredDoc } from '../shared/layered/types'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 
@@ -323,6 +324,9 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
+  )
+  ipcMain.handle(STAGE_IPC.setLayered, (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
+    act(target, () => setLayered(target, seenHash, next, reason))
   )
   ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))

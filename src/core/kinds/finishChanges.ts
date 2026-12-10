@@ -21,7 +21,7 @@ import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
 export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
-  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall'
+  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall'
 }
 
 /** What a finish of each kind is called in sentences. */
