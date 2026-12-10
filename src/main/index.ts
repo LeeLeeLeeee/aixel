@@ -75,6 +75,8 @@ import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
 import { registerPaintEditorIpc } from './paintEditor'
 void app.whenReady().then(registerPaintEditorIpc)
+import { registerEffectEditorIpc } from './effectValuesEditor'
+void app.whenReady().then(registerEffectEditorIpc)
 import { registerSceneEditorIpc } from './sceneEditor'
 void app.whenReady().then(registerSceneEditorIpc)
 import { registerMannequinEditorIpc } from './mannequinEditor'

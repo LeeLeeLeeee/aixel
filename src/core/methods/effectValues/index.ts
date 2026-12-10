@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../../shared/effects/editor'
 import { newEffectLayer, TEMPLATES, type StartShape } from '../../../shared/effects/params'
 import type { EffectFile, EffectPalettes } from '../../../shared/effects/types'
-import { effectPaletteProblems, parseEffect } from '../../../shared/effects/validate'
+import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
 import type { AssetPaletteSnapshot } from '../../../shared/palettes'
 import type { StageDef } from '../../../shared/stages'
 import { createAsset, type AssetHandle, type AssetMeta } from '../../asset'
@@ -14,6 +14,7 @@ import { readAssetPalette } from '../../palette'
 import type { GameProfile } from '../../profile'
 import { documentHash, StageStore } from '../../stage'
 import { exportEffectValues } from './export'
+import { effectPreviewPng } from './preview'
 
 const stages: StageDef[] = [{
   id: EFFECT_VALUES_STAGE, label: '값 맞추기', runner: 'human',
@@ -26,7 +27,7 @@ export interface CreateEffectValuesInput {
   profile?: GameProfile | null
   palette?: AssetPaletteSnapshot | null
   startShape?: StartShape
-  document?: EffectFile
+  document?: Pick<EffectFile, 'layers'> & Partial<Omit<EffectFile, 'layers'>>
   variantOf?: AssetMeta['variantOf']
 }
 
@@ -80,7 +81,22 @@ export const effectValuesMethod: DrawingMethod<EffectFile> = {
     if (!doc.layers.some((layer) => !layer.hidden)) return ['보이는 층을 하나 이상 남겨 주세요.']
     return effectPaletteProblems(doc, stage ? await effectPalettesFor(stage.asset) : {})
   },
-  async renderPreview() { return null },
+  async usedPaletteColors(doc, { stage }) {
+    const palettes = stage ? await effectPalettesFor(stage.asset) : {}
+    return doc.layers.flatMap((layer) => {
+      if (layer.hidden || layer.style === 'trail') return []
+      const ramp = layer.colorRamp?.map(({ color }) => resolveEffectColor(color, palettes)) ?? []
+      const colors = ramp.filter((color): color is string => color !== null)
+      if (!ramp.length || colors.length !== ramp.length) {
+        colors.push(...(layer.style === 'sparks' ? layer.params.colors : [layer.params.color]))
+      }
+      if (layer.style === 'orb') colors.push(layer.params.core)
+      return colors
+    })
+  },
+  async renderPreview(doc, { stage }) {
+    return effectPreviewPng(doc, stage ? await effectPalettesFor(stage.asset) : {})
+  },
   placeMarks: () => [],
   exportFiles: exportEffectValues
 }

@@ -244,7 +244,14 @@ export function effectLife(effect: EffectFile): number {
     layer.hidden ? life : Math.max(life, layer.delayMs + materialLife(layer)), 0)
 }
 
+export function representativeEffectTime(effect: EffectFile): number {
+  const first = effect.layers.reduce<EffectLayer | null>((picked, layer) =>
+    !layer.hidden && (!picked || layer.delayMs < picked.delayMs) ? layer : picked, null)
+  return first ? first.delayMs + Math.floor(materialLife(first) * 0.35) : 0
+}
+
 export interface EffectDrawOptions {
+  maxLayerScale?: number
   seed?: number
   scale?: number
   flip?: boolean
@@ -254,7 +261,7 @@ export interface EffectDrawOptions {
 }
 
 export function paintEffect(effect: EffectFile, age: number, origin: EffectPoint, options: EffectDrawOptions, paint: PaintPixel): void {
-  const { flip = false, seed = effect.seed ?? 0, scale = 1, palettes = {}, layerOrigin, pass } = options
+  const { flip = false, seed = effect.seed ?? 0, scale = 1, palettes = {}, layerOrigin, pass, maxLayerScale = Infinity } = options
   for (const layer of [...effect.layers].sort((a, b) => a.order - b.order)) {
     if (layer.hidden || (pass === 'behind' && layer.order >= 0) || (pass === 'front' && layer.order < 0)) continue
     const since = age - layer.delayMs
@@ -266,6 +273,6 @@ export function paintEffect(effect: EffectFile, age: number, origin: EffectPoint
     const layerScale = scale * style.scale
     if (!Number.isFinite(layerScale) || layerScale <= 0 || style.alpha === 0) continue
     const at = { x: point.x + layer.offsetX * (flip ? -1 : 1), y: point.y + layer.offsetY }
-    paintMaterial(layer, since, at, layerScale, seed, flip, [], style.color, style.alpha, paint)
+    paintMaterial(layer, since, at, Math.min(layerScale, maxLayerScale), seed, flip, [], style.color, style.alpha, paint)
   }
 }

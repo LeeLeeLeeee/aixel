@@ -176,6 +176,15 @@ const paintEditorApi: AixelPaintEditorApi = {
 
 contextBridge.exposeInMainWorld('aixelPaintEditor', paintEditorApi)
 
+import { EFFECT_EDITOR_IPC, type AixelEffectEditorApi } from '../shared/effects/editor'
+
+const effectEditorApi: AixelEffectEditorApi = {
+  open: (target) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.open, target),
+  act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
+  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n)
+}
+contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)
+
 // 3D 편집기와 가져오기 (M9).
 import { SCENE_IPC, type AixelSceneApi } from '../shared/sceneEditor'
 

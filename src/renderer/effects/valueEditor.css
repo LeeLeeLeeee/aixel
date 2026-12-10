@@ -1,0 +1,31 @@
+.value-editor { width: min(100%, 1440px); }
+.value-header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.value-header h1 { margin: 0; }
+.value-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.value-row .input { width: auto; }
+.value-row .btn, .value-row .btn-primary { margin: 0; }
+.value-notice { min-height: 1.5em; margin: 4px 0; }
+.value-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.value-column { display: grid; gap: 10px; min-width: 0; }
+.value-column > .btn { justify-self: start; }
+.value-editable { min-width: 0; padding: 0; margin: 0; border: 0; }
+.value-layer { margin-top: 8px; }
+.value-timeline { margin-top: 16px; }
+.value-timeline-label, .value-time-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.value-time-row { width: 100%; color: inherit; background: transparent; border: 0; cursor: pointer; text-align: left; margin-top: 4px; }
+.value-time-track { flex: 1; position: relative; height: 12px; border-radius: 3px; background: #585f6a44; }
+.value-time-span { position: absolute; height: 100%; min-width: 1px; border-radius: 3px; background: #d5845c; }
+.value-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 6px 14px; margin: 8px 0; }
+.value-number { display: flex; align-items: center; gap: 6px; }
+.value-number label { min-width: 78px; }
+.value-number input[type=range] { flex: 1; min-width: 36px; }
+.value-number input[type=number] { width: 82px; min-width: 0; }
+.value-curve { margin-top: 8px; }
+.value-picture { display: block; width: 100%; height: auto; background: #242a35; border-radius: 4px; image-rendering: pixelated; }
+.value-size-strip, .value-start-shapes { display: grid; gap: 6px; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 8px 0 16px; }
+.value-size-strip figure { margin: 0; text-align: center; }
+.value-size-strip figcaption { font-size: 11px; white-space: nowrap; }
+.value-start-shapes { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.value-start-shapes button { display: grid; justify-items: center; align-content: start; gap: 5px; white-space: normal; }
+.value-start-shapes .value-picture { width: min(100%, 60px); }
+@media (max-width: 860px) { .value-editor-grid { grid-template-columns: minmax(0, 1fr); } }

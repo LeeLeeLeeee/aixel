@@ -1,3 +1,4 @@
+import type { StartShape } from './effects/params'
 /**
  * M6a 약속: 캐릭터 말고 종류(아이템, 소품, 이펙트). M6b(재질, 타일셋, 벽 세트)도 같은 표로 들어옵니다.
  * Plain data only: the window, the main process, the CLI and the Python run folder use these shapes.
@@ -280,6 +281,8 @@ export interface KindExportFields {
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
   method?: string
+  startShape?: StartShape
+  startShapeId?: string
   assetInputs?: AssetInputChoice[]
   root: string
   name: string

@@ -1,6 +1,7 @@
 import {
   ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
 } from '../../shared/kinds'
+import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
 import type { StageDefaults } from '../../shared/stages'
 
 /** What the person typed for an item, prop or effect. Numbers stay text until 에셋 만들기 reads them. */
@@ -83,13 +84,15 @@ function NumberField({ label, value, onChange, placeholder }: { label: string; v
  * 새 에셋의 종류별 칸. Shown in the place of the character's size fields; the box keeps one height for every kind
  * (`.kind-fields`), so picking a kind moves nothing below it.
  */
-export function KindFields({ kind, form, onChange, profile, characters }: {
+export function KindFields({ kind, form, onChange, profile, characters, effectSet }: {
   kind: M6aKind
   form: KindForm
   onChange: (form: KindForm) => void
   profile: StageDefaults | null
   characters: { assetId: string; name: string }[]
+  effectSet?: { root: string; name: string; gameId: string | null }
 }): React.JSX.Element {
+  if (effectSet) return <EffectSetTemplateFields {...effectSet} />
   const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
   if (kind === 'item') {
     return (

@@ -1,0 +1,175 @@
+import { useId, useState } from 'react'
+import { PARAM_SPECS, STYLE_LABEL } from '../../shared/effects/params'
+import type { ColorStop, CurvePoint, EffectLayer, EffectPalettes } from '../../shared/effects/types'
+import { resolveEffectColor } from '../../shared/effects/validate'
+import { EffectPicture } from './EffectPicture'
+
+export function ValueNumber({ label, unit, value, min, max, step, onValue, slider = true }: {
+  label: string; unit?: string; value: number; min: number; max: number; step: number
+  onValue: (value: number) => void; slider?: boolean
+}): React.JSX.Element {
+  const inputId = useId()
+  const [typed, setTyped] = useState<string | null>(null)
+  const shown = typed ?? String(value)
+  function commit(text: string): void {
+    setTyped(null)
+    const next = Number(text)
+    if (!text.trim() || !Number.isFinite(next)) return
+    const clamped = Math.max(min, Math.min(max, next))
+    if (clamped !== value) onValue(clamped)
+  }
+  return <div className="value-number">
+    <label htmlFor={inputId}>{label}{unit ? <small> {unit}</small> : null}</label>
+    {slider ? <input type="range" aria-label={`${label} 막대`} value={shown} min={min} max={max} step={step}
+      onChange={(event) => setTyped(event.currentTarget.value)}
+      onPointerUp={(event) => commit(event.currentTarget.value)}
+      onKeyUp={(event) => commit(event.currentTarget.value)}
+      onBlur={(event) => { if (typed !== null) commit(event.currentTarget.value) }} /> : null}
+    <input id={inputId} className="input input-sm" type="number" value={shown} min={min} max={max} step={step}
+      onChange={(event) => setTyped(event.currentTarget.value)} onBlur={(event) => commit(event.currentTarget.value)}
+      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+  </div>
+}
+
+function fixedColors(layer: EffectLayer): string[] {
+  switch (layer.style) {
+    case 'sparks': return layer.params.colors
+    case 'trail': return [layer.params.tint]
+    case 'orb': return [layer.params.color, layer.params.core]
+    default: return [layer.params.color]
+  }
+}
+
+const FLAT: CurvePoint[] = [{ t: 0, value: 1 }, { t: 0.5, value: 1 }, { t: 1, value: 1 }]
+const CURVE_PRESETS = [
+  { label: '빠르게 퍼짐', curves: { size: [{ t: 0, value: 0.4 }, { t: 0.25, value: 1.3 }, { t: 1, value: 1.6 }],
+    opacity: [{ t: 0, value: 1 }, { t: 0.4, value: 0.8 }, { t: 1, value: 0 }] } },
+  { label: '부드럽게 사라짐', curves: { size: FLAT, opacity: [{ t: 0, value: 1 }, { t: 0.55, value: 0.8 }, { t: 1, value: 0 }] } },
+  { label: '맥동', curves: { size: [{ t: 0, value: 0.8 }, { t: 0.5, value: 1.5 }, { t: 1, value: 0.8 }], opacity: FLAT } }
+]
+
+function RampFields({ ramp, palettes, onRamp }: {
+  ramp: ColorStop[]; palettes: EffectPalettes; onRamp: (ramp: ColorStop[]) => void
+}): React.JSX.Element {
+  const palette = palettes.game ?? []
+  const change = (index: number, stop: ColorStop) => onRamp(ramp.map((other, i) => i === index ? stop : other))
+  const add = (): void => {
+    let widest = 1
+    for (let i = 2; i < ramp.length; i++) {
+      if (ramp[i].t - ramp[i - 1].t > ramp[widest].t - ramp[widest - 1].t) widest = i
+    }
+    const prev = ramp[widest - 1]
+    const next = ramp[widest]
+    const t = (prev.t + next.t) / 2
+    if (t > prev.t && t < next.t) onRamp([...ramp.slice(0, widest), { t, color: prev.color }, ...ramp.slice(widest)])
+  }
+  return <>
+    {ramp.map((stop, index) => {
+      const label = `색 점 ${index + 1}`
+      const interior = index > 0 && index < ramp.length - 1
+      const resolved = resolveEffectColor(stop.color, palettes)
+      return <div className="value-row" key={index}>
+        {interior ? <ValueNumber label={`${label} 시각`} value={stop.t} min={(ramp[index - 1].t + stop.t) / 2}
+          max={(ramp[index + 1].t + stop.t) / 2} step={0.01} slider={false} onValue={(t) => change(index, { ...stop, t })} />
+          : <span>{index === 0 ? '시작 색' : '끝 색'}</span>}
+        <select aria-label={`${label} 색 출처`} className="input" value={typeof stop.color === 'string' ? 'fixed' : 'game'}
+          onChange={(event) => change(index, { ...stop, color: event.target.value === 'game' ? { palette: 'game', index: 0 } : resolved ?? '#ffffff' })}>
+          <option value="fixed">직접 고른 색</option>
+          <option value="game" disabled={!palette.length}>게임 팔레트</option>
+        </select>
+        {typeof stop.color === 'string'
+          ? <input aria-label={label} type="color" value={stop.color} onChange={(event) => change(index, { ...stop, color: event.target.value })} />
+          : <select className="input" aria-label={`${label} 팔레트 색`} value={stop.color.index}
+              onChange={(event) => change(index, { ...stop, color: { palette: 'game', index: Number(event.target.value) } })}>
+              {!resolved ? <option value={stop.color.index} disabled>없는 색</option> : null}
+              {palette.map((color, i) => <option key={i} value={i}>{i + 1}. {color}</option>)}
+            </select>}
+        {interior ? <button className="btn" type="button" onClick={() => onRamp(ramp.filter((_, i) => i !== index))}>색 점 지우기</button> : null}
+      </div>
+    })}
+    <button className="btn" type="button" onClick={add}>색 점 더하기</button>
+  </>
+}
+
+export function ValueFields({ layer, palettes, seed, onChange }: {
+  layer: EffectLayer; palettes: EffectPalettes; seed?: number; onChange: (layer: EffectLayer, reason: string) => void
+}): React.JSX.Element {
+  const colors = fixedColors(layer)
+  const changeParams = (values: Record<string, string | number | string[]>, reason: string) =>
+    onChange({ ...layer, params: { ...layer.params, ...values } } as EffectLayer, reason)
+  const changeColor = (color: string, index: number): void => {
+    if (layer.style === 'sparks') changeParams({ colorSource: 'fixed', colors: colors.map((prior, i) => i === index ? color : prior) }, '파편 색 바꾸기')
+    else changeParams({ [layer.style === 'trail' ? 'tint' : index ? 'core' : 'color']: color }, '색 바꾸기')
+  }
+  const oneLayer = [{ ...layer, delayMs: 0, offsetX: 0, offsetY: 0, hidden: undefined }]
+  return <section aria-label="층 값">
+    <h3>{STYLE_LABEL[layer.style]} 값</h3>
+    <div className="value-numbers">
+      {PARAM_SPECS[layer.style].map((spec) => {
+        const value = Number(Object.entries(layer.params).find(([key]) => key === spec.key)?.[1])
+        const min = layer.style === 'ring' && spec.key === 'endRadius' ? Math.max(spec.min, layer.params.startRadius + 1) : spec.min
+        const max = layer.style === 'ring' && spec.key === 'startRadius' ? Math.min(spec.max, layer.params.endRadius - 1) : spec.max
+        return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max}
+          onValue={(next) => changeParams({ [spec.key]: next }, `${spec.label} 바꾸기`)} />
+      })}
+    </div>
+    <div className="value-row">
+      {colors.map((color, i) => <label key={i}>색{colors.length > 1 ? ` ${i + 1}` : ''} <input type="color" value={color}
+        onChange={(event) => changeColor(event.target.value, i)} /></label>)}
+      {layer.style === 'sparks' ? <label>모양 <select className="input" value={layer.params.shape}
+        onChange={(event) => changeParams({ shape: event.target.value }, '파편 모양 바꾸기')}>
+        <option value="star">별</option><option value="square">네모</option>
+      </select></label> : null}
+      {layer.style !== 'trail' ? <label><input type="checkbox" checked={!!layer.colorRamp}
+        onChange={(event) => onChange({ ...layer, colorRamp: event.target.checked ? [{ t: 0, color: colors[0] }, { t: 1, color: '#ffffff' }] : undefined }, '시간에 따라 바뀌는 색')} /> 시간에 따라 바뀌는 색</label> : null}
+    </div>
+    {layer.colorRamp ? <RampFields ramp={layer.colorRamp} palettes={palettes}
+      onRamp={(colorRamp) => onChange({ ...layer, colorRamp }, '시간에 따라 바뀌는 색')} /> : null}
+    <h4>크기·진하기 곡선</h4>
+    <div className="pill-row">
+      {CURVE_PRESETS.map(({ label, curves }) => <button key={label} className="pill" type="button"
+        onClick={() => onChange({ ...layer, curves }, label)}>{label}</button>)}
+      <button className="pill" type="button" onClick={() => onChange({ ...layer, curves: undefined }, '곡선 끄기')}>직접</button>
+    </div>
+    {(['size', 'opacity'] as const).map((property) => {
+      const points = layer.curves?.[property]
+      const label = property === 'size' ? '크기' : '진하기'
+      const change = (next?: CurvePoint[]) => onChange({ ...layer, curves: { ...layer.curves, [property]: next } }, `${label} 곡선 편집`)
+      return <div className="value-curve" key={property}>
+        <label><input type="checkbox" checked={!!points} onChange={(event) => change(event.target.checked ? FLAT : undefined)} /> {label} 곡선</label>
+        {points ? <div className="value-numbers">
+          <ValueNumber label={`${label} 가운데 점 시각`} value={points[1].t} min={0.01} max={0.99} step={0.01}
+            onValue={(t) => change([points[0], { ...points[1], t }, points[2]])} />
+          {points.map((point, i) => <ValueNumber key={i} label={`${label} ${['시작', '가운데', '끝'][i]}`} value={point.value}
+            min={0} max={property === 'size' ? Math.max(4, point.value) : 1} step={0.05}
+            onValue={(value) => change(points.map((other, index) => index === i ? { ...other, value } : other))} />)}
+        </div> : null}
+      </div>
+    })}
+    <h4>크기 시간 띠</h4>
+    <div className="value-size-strip">{Array.from({ length: 7 }, (_, i) => {
+      const time = layer.params.lifeMs * i / 7
+      return <figure key={i}><EffectPicture layers={oneLayer} palettes={palettes} seed={seed} time={time} />
+        <figcaption>{Math.round(time)} ms</figcaption></figure>
+    })}</div>
+    <div className="value-numbers">
+      {([
+        ['offsetX', '위치 X', 'px', -128, 128, 1], ['offsetY', '위치 Y', 'px', -128, 128, 1],
+        ['scale', '배율', '배', 0.05, 4, 0.05], ['delayMs', '지연', 'ms', 0, 6000, 1]
+      ] as const).map(([key, label, unit, min, max, step]) =>
+        <ValueNumber key={key} label={label} unit={unit} step={step} value={layer[key]}
+          min={Math.min(min, layer[key])} max={Math.max(max, layer[key])}
+          onValue={(value) => onChange({ ...layer, [key]: value }, `${label} 바꾸기`)} />)}
+    </div>
+    <div className="value-row">
+      <label>따라가기 <select className="input" value={layer.follow}
+        onChange={(event) => onChange({ ...layer, follow: event.target.value === 'anchor' ? 'anchor' : 'world' }, '따라가기 바꾸기')}>
+        <option value="world">제자리</option><option value="anchor">붙은 곳</option>
+      </select></label>
+      <label>캐릭터 <select className="input" value={layer.order < 0 ? 'behind' : 'front'}
+        onChange={(event) => onChange({ ...layer, order: event.target.value === 'behind' ? -1 : 0 }, '앞뒤 바꾸기')}>
+        <option value="front">앞</option><option value="behind">뒤</option>
+      </select></label>
+    </div>
+  </section>
+}

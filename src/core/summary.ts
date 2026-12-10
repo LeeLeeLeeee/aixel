@@ -61,7 +61,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const latest = await stage.latestVersion()
     const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
     const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
-    const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
+    const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
     const palette = await assetPaletteState(asset)

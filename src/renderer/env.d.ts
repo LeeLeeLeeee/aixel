@@ -7,6 +7,7 @@ import type { AixelStageSetupApi } from '../shared/stageSetup'
 import type { AixelMotionsApi } from '../shared/motions'
 import type { AixelCleanupApi } from '../shared/cleanup'
 
+import type { AixelEffectEditorApi } from '../shared/effects/editor'
 import type { AixelPaintEditorApi } from '../shared/paintEditor'
 import type { AixelSceneApi } from '../shared/sceneEditor'
 import type { AixelMannequinApi } from '../shared/mannequinEditor'
@@ -22,6 +23,7 @@ declare global {
   interface Window {
     aixel: AixelApi
     aixelEditor: AixelEditorApi
+    aixelEffectEditor: AixelEffectEditorApi
     aixelPaintEditor: AixelPaintEditorApi
     aixelRuns: AixelRunsApi
     aixelStages: AixelStagesApi

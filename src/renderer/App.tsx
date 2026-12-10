@@ -17,6 +17,8 @@ import { allPictures, type DesignSelection } from './library/InputFields'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
+import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
+import { ValueEditor } from './effects/ValueEditor'
 import { useFocusCount } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
@@ -84,12 +86,16 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
     void window.aixel.currentLibrary().then(setResult)
   }
   const open = (t: OpenTarget): void => {
+    if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
+      kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
+    })
     if (t.stageId) return setScreen({ kind: 'stage', assetId: t.assetId, stageId: t.stageId, note: t.note ?? null })
     if (!library) return
     // The row did not know its stages yet: ask, then open the stage screen, or the editor for an asset without stages.
     void window.aixelStages.listStages({ root: library.root, assetId: t.assetId }).then((r) => {
       const status = r.ok ? assetStatus(r.stages, []) : null
-      setScreen(status ? { kind: 'stage', assetId: t.assetId, stageId: status.openStageId, note: null } : { kind: 'editor', assetId: t.assetId, stageId: null })
+      if (status?.openStageId) open({ ...t, stageId: status.openStageId })
+      else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
   const openTodo = (assetId: string, { stageId, focus }: CharacterTodo): void => {
@@ -131,6 +137,8 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
+    if (stageId === EFFECT_VALUES_STAGE) return <ValueEditor key={assetId} target={{ root: library.root, assetId, stageId }}
+      note={screen.note} onBack={toLibrary} onStage={null} onOpen={(id) => open({ assetId: id, stageId })} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />
