@@ -80,6 +80,7 @@
 | M32 | 끝 (2026-12-10) | aixel 합침 565827c(m32/batch) | 뒤로 미룬 것 중 사람을 헷갈리게 하는 여섯 가지: 처음 쓰는 사람의 Python 안내, 옆으로 뻗은 상자 「폭」, 직접 설계 동작의 바꾼 각도 목록과 작은 각도 안내, 실행 칸 계획 검사 글, 맞는 부위 0인 동작 짓기 막기 |
 | M33 | 끝 (2026-12-10) | aixel 합침 e835348(m33/batch) | 이펙트와 스킬 그림을 aixel에서: 값 이펙트(직접 그리기·템플릿·시작 모양 관리), 미리 보기 무대, 스킬 그림 묶음·색 변형·Codex 값 후보, 게임에 보내기(한 장 굽기), 경로 그리기 |
 | M34 | 끝 (2026-12-10) | aixel 합침 4d61cdb(m34/batch) | M33 화면 다듬기(묶음 무대 오른쪽, 이음새 칸 첫 화면, 값 층 앞뒤, 발밑 경로 기준점, 밑그림 다시 붙이기, 타일셋 바닥), 묶음에 컷별 손 위치(hand)와 부위 자리(partRig) |
+| M35 | 끝 (2026-12-10) | aixel 합침 3311e7c, game-workbench 합침 d987115d(m35/batch) | game-workbench 대기 풀기: 가져올 때 저절로 굽기, 값 이펙트를 값 그대로 보내고 받기, 스킬 「묶음 붙이기」, aixel 팔레트 고르기, 받은 부위 자리로 상자 제안·받은 손 위치, game-workbench 정리(옛 제작기 남은 코드·빛 미리 보기 지움, 이펙트·경로 편집기 읽기 전용) |
 
 ## M1 기록
 
@@ -448,6 +449,15 @@
 - M34b(codex-b, 리뷰 막힘 0): 리그 캐릭터 동작의 asset.json에 컷별 hand와 partRig. 묶음 v2와 기존 해시 유지, 고치지 않은 game-workbench로 사람형·네발 묶음 설치, 장비 탭 손 정보 6/6.
 - 묶음: 충돌 없음. typecheck, vitest 840, build, pytest, e2e 99/100. 남은 하나는 motion-region(부하 중 한 칸 다름)으로 혼자 돌리면 통과. 첫 실행의 stageRunRecord 시간 초과도 혼자 통과(같은 컴퓨터에서 M35 시험이 함께 돎).
 
+## M35 game-workbench 대기 풀기 (2026-12-10)
+
+- 사용자: 「ㅇㅇ 다시 고치면 되자너」(game-workbench 대기 풀기). 확인 질문은 추천대로: 이펙트 편집기 읽기 전용, 안 쓰는 코드 지금 지움, 빛 미리 보기 지움, 연출 실험은 스킬 수치만. 에셋 효과 탭은 game-workbench에 남김.
+- M35a(codex-b-2, 리뷰 codex-b-3 막힘 0): game-workbench가 aixel 이펙트를 가져올 때 저절로 굽고 반복을 적음, 「Godot용 시트 굽기」 단추와 시드 뺌, 가져온 투사체 몸통 기본 「따라감」, 「날아가는 그림」 목록 정리, 옛 사본 추가 기능 올리기. aixel은 값 이펙트를 값(layers)만 보냄(한 장 PNG 안 실음 — 이 game-workbench 필요), 스킬 그림 묶음을 묶음째 보냄. game-workbench는 effect-set 묶음을 받아 이펙트마다 설치하고 스킬 화면 「묶음 붙이기」. 잉걸 광부 사본 Godot 첫 방에서 네 단계 재생.
+- M35b(claude-a-2, 리뷰 막힘 0): game-workbench 게임 설정에서 aixel 팔레트 고르기(.gpl 사본, paletteRef), 새 판 알림·갱신(설정과 에셋 목록), 「기본 팔레트 만들기」 지움. aixel 쪽은 M26에 이미 있음.
+- M35c(claude-a-3, 리뷰 막힘 0): 옛 제작기 남은 코드(초안 만들기 갈래, 요청 글, 무기 크기 등) 지움, 옛 초안 읽기가 쓰는 뼈대 파일 넷은 줄여서 남김, 빛 미리 보기·몸이 움직이는 길·save_effect 지움, 이펙트·경로 편집기 읽기 전용(「aixel에서 고치기/그리기」), 연출 실험은 스킬 수치만, 옛 제작 문서에 「옛 제작기 문서」 표시. 시험이 resources/icon.png를 복사하지 않던 흠(7089da3f부터) 고침.
+- M35d(codex-b, 리뷰 막힘 0): 받은 partRig 보존과 스킬 상자 제안, 장비 탭 「aixel에서 받음」 손 위치, 손수정은 다시 가져와도 보존.
+- 묶음: game-workbench m35/c 충돌 5파일(claude-a-3), M35a import 순환 5개(codex-b-3, 2c37e41b), 사용 안내 시험이 예시 목록 순번으로 고르던 것(d987115d). aixel: 묶음 시험 통과(vitest 840, pytest, e2e 100). game-workbench: typecheck, vitest 2254/2255, build, e2e 255/258 + 고친 사용 안내 시험 통과.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -516,3 +526,4 @@
 - M32(뒤로): 800px 창에서 Python 안내가 위 줄 설정 단추를 두 줄로 밂.
 - M33(뒤로): 프레임 단계 이음새 칸은 첫 화면 아래, 무대에 실제 타일셋 바닥 안 그려 봄, 무대에서 값 층 앞뒤 안 나눔, 경로 선 층을 키 반만큼 내려 맞춤(발밑 붙는 곳 없음), 밑그림 다시 붙이면 옛 참조 층 남음, 묶음 화면 무대가 네 칸 아래라 스크롤. game-workbench 쪽(대기): 가져올 때 저절로 굽기·가져온 투사체 몸통 기본 「따라감」, 값 이펙트·묶음 받기, 경로 받기, 이동 잔상 그리기 — 조사 gw-features-audit(리드 작업 폴더).
 - M34(뒤로): motion-region e2e와 stageRunRecord 단위 시험이 부하 중 한 번씩 흔들림(혼자 통과).
+- M35(뒤로): game-workbench 시험 셋은 main 697731cf에서도 실패(smoke 「asset tab: motion checks and 확인 badge」, todo 「previous experiment attempt」)하거나 부하 중 시간 초과(codex-assets-create 100 valid lines). 팔레트 고른 뒤 새 판이 나와도 지난 성공 글이 남음. 게임 사본은 원본 경로가 든 이전 기록 때문에 에셋 목록이 안 열림(사본 문제). 다음 후보: 「aixel에서 열기」, 새 판 알림을 스킬·할 일에도, 이동 잔상 그리기, aixel 경로를 스킬 안내선으로.
