@@ -91,3 +91,17 @@
 .layer-template { display: inline-flex; align-items: center; gap: 6px; }
 .layer-template form { display: inline-flex; gap: 4px; }
 .layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* M38 이펙트 레이어 편집: 무대는 가운데 칸 안에서 스크롤하고, 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다. */
+.layer-main-effect { height: 452px; }
+.layer-actions .btn { white-space: nowrap; }
+.layer-list .layer-actions { flex-wrap: wrap; }
+.effect-layer-stage { display: flex; flex-direction: column; gap: 6px; }
+.effect-layer-scroll { flex: 1; min-height: 0; overflow: auto; }
+.effect-layer-stage > p { margin: 0; }
+.effect-anchor { flex: none; }
+.layer-row-character { grid-template-columns: minmax(0, 1fr); background: #1d2a3a; height: 40px; }
+.layer-row-character .layer-state { color: #9fb3c8; }
+.side-game { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #2a2a2a; }
+.side-game .side-note { min-height: 2lh; margin: 0; }
+.repeat-cast { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #5d9cf0; }

@@ -11,7 +11,9 @@ import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSe
 import { paintSettingsProblem } from '../../shared/paint'
 import { isAssetRun, type RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
-import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
+import { KIND_CARDS, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
+import type { EffectTemplate } from '../../shared/effectLayerTemplates'
+import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { wordJosa } from '../../shared/korean'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
@@ -420,14 +422,18 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; children: ReactNode
 }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
-  const [effectMode, setEffectMode] = useState<'values' | 'frames' | 'set'>('frames')
+  const [effectMode, setEffectMode] = useState<'values' | 'frames' | 'layers' | 'set'>('frames')
   const [effectStart, setEffectStart] = useState<'direct' | 'template'>('direct')
   const [shapeId, setShapeId] = useState<string | null>(null)
   const [shapes, setShapes] = useState<StartShape[]>([])
   const [shapeError, setShapeError] = useState<string | null>(null)
   const valueEffect = kind === 'effect' && effectMode === 'values'
   const effectSet = kind === 'effect' && effectMode === 'set'
-  const specialEffect = valueEffect || effectSet
+  // M38: 「레이어로 만들기」 starts at 레이어 편집 with a template; no design run, no method pick.
+  const layersEffect = kind === 'effect' && effectMode === 'layers'
+  const specialEffect = valueEffect || effectSet || layersEffect
+  const [effectChoice, setEffectChoice] = useState<EffectLayeredChoice>(EFFECT_LAYERED_START)
+  const [effectTemplate, setEffectTemplate] = useState<EffectTemplate | null>(null)
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
   const [sceneView, setSceneView] = useState<SceneView>('top-down')
@@ -533,12 +539,22 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const renderCut = renderDesign?.choice.pick?.design
   const renderPng = renderCut && renderDesign?.set.directions.find(({ id }) => id === renderCut.direction)?.frames[renderCut.frame]?.png
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
-  const defaultName = valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
+  const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
+    : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
     : nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
   const madeName = name.trim() || defaultName
   const typed = sizeFrom(size)
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
-  const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
+  // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
+  const other = tile ?? (kind === 'character' ? null
+    : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
+  const effectPick = layersEffect ? effectLayeredRequestFor(effectChoice, effectTemplate) : { why: null }
+  const pickEffectTemplate = useCallback((template: EffectTemplate | null): void => {
+    setEffectTemplate(template)
+    if (!template) return
+    setKindForm((form) => ({ ...form, frameWidth: String(template.canvas.width), frameHeight: String(template.canvas.height) }))
+    setRequest(template.request)
+  }, [])
   const importing = !specialEffect && method === '가져온 그림 세트'
   const modeling = !specialEffect && method === '3D'
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
@@ -585,7 +601,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
-  const why = valueEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+  const why = layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+    [...madeName].length > 40 ? '이름을 40자까지 적어 주세요.'
+      : [...request.trim()].length > 300 ? '요청을 300자까지 적어 주세요.'
+      : effectPick.why ?? other?.why ?? null
+  )) : valueEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름을 40자까지 적어 주세요.'
       : [...request.trim()].length > 300 ? '요청을 300자까지 적어 주세요.'
       : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양을 골라 주세요.') : null
@@ -602,6 +622,20 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     setBusy(true)
     setError(null)
     try {
+      if (layersEffect && other && effectPick.layered) {
+        const made = await window.aixelStageSetup.createAsset({
+          root, assetInputs: [], name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          settings: other.settings, ...(palette.ref === undefined ? {} : { palette: palette.ref }), layered: effectPick.layered
+        })
+        if (!made.ok) {
+          setError(made.error)
+          return void loadProfiles()
+        }
+        setRequest('')
+        setName('')
+        onMade({ assetId: made.assetId, stageId: PROP_LAYERS_STAGE })
+        return
+      }
       if (valueEffect && other) {
         const description = request.trim()
         const made = await window.aixelStageSetup.createAsset({
@@ -689,7 +723,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {kind === 'effect' ? <>
         <div className="field-label">만드는 법</div>
         <div className="pill-row">
-          {([['values', '값으로 만들기'], ['frames', '그림으로 만들기'], ['set', '스킬 그림 묶음']] as const).map(([id, label]) =>
+          {([['values', '값으로 만들기'], ['frames', '그림으로 만들기'], ['layers', '레이어로 만들기'], ['set', '스킬 그림 묶음']] as const).map(([id, label]) =>
             <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
               onClick={() => { setEffectMode(id); setError(null) }}>{label}</button>)}
         </div>
@@ -738,13 +772,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
               })}>선으로 모양 그리기</button>
           </div><p id="new-asset-why" className="hint hint-warn why-slot">{error ?? why}</p></>}
         </> : null}
+        {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
+          onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
         <div className="kind-fields">
-          <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
+          <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
           <label>검사 기준 게임 <select className="input" value={gameId} onChange={(event) => setGameId(event.target.value)}>
             {profiles.map((profile) => <option key={profile.gameId} value={profile.gameId ?? ''}>{profileText(profile)}</option>)}
             <option value="">고르지 않음</option>
           </select></label>
-          {valueEffect ? <>
+          {valueEffect || layersEffect ? <>
             <label>팔레트 <select className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null}
               onChange={(event) => setPaletteChoice({ gameId, value: event.target.value })}>
               {paletteWhy ? <option value="">팔레트 확인 필요</option> : paletteChoices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -752,9 +788,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
             <div className="palette-strip" aria-hidden="true">
               {paletteWhy ? null : palette.colors?.map((color, i) => <span key={i} style={{ background: color }} />)}
             </div>
-            <label>말로 요청 (선택) <textarea className="input textarea" maxLength={300} value={request}
-              placeholder="예: 푸른 불꽃이 튀는 맞은 자리" onChange={(event) => setRequest(event.target.value)} /></label>
-            <p className="hint">요청을 쓰면 Codex가 값 후보 3개를 만듭니다.</p>
+            <label>{layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} <textarea className="input textarea" maxLength={300} value={request}
+              placeholder={layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'} onChange={(event) => setRequest(event.target.value)} /></label>
+            <p className="hint">{layersEffect ? '레이어마다 그림을 요청할 때 이 글을 같이 보냅니다.' : '요청을 쓰면 Codex가 값 후보 3개를 만듭니다.'}</p>
           </> : null}
         </div>
         {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
@@ -926,9 +962,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {!effectSet && (!valueEffect || effectStart !== 'direct') ? <div className="new-asset-actions">
         <div className="card">
           <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
-            {valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
+            {layersEffect ? '레이어 이펙트 만들기' : valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
           </button>
-          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
+          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
         </div>
       </div> : null}
     </>

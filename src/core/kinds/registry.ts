@@ -13,7 +13,7 @@ import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
-import type { LayeredRequest } from '../../shared/layered/types'
+import type { EffectLayeredRequest, LayeredRequest } from '../../shared/layered/types'
 import type { InputRef, VersionFile } from '../stage'
 import { defaultsFor } from '../stages/character'
 import {
@@ -42,8 +42,11 @@ export interface KindRequestFile {
   references: { name: string; blob: BlobRef }[]
   /** M26: the palette the asset was made with, as it was then (a library version, or the profile's own colours); absent for none. */
   palette?: AssetPaletteSnapshot
-  /** M37: a layered prop (docs/contracts/m37-layers.md 3-1); absent on one-picture props. */
-  layered?: LayeredRequest
+  /**
+   * M37: a layered prop (docs/contracts/m37-layers.md 3-1); M38: a layered effect (m38-effect-layers.md 3-1), told apart
+   * by `settings.kind`. Absent on one-picture props and on other effects.
+   */
+  layered?: LayeredRequest | EffectLayeredRequest
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
@@ -178,7 +181,12 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       refuse(effectSettingsProblem(effect))
       return withCanvas(profile, { width: effect.frameWidth, height: effect.frameHeight }, effect.frameHeight - 2, 'object')
     },
-    graph(asset) {
+    graph(asset, request) {
+      // M38 (m38-effect-layers.md 3-2): a layered effect is one 레이어 편집 stage, made at 새 에셋 and sent from.
+      if (request.layered) {
+        const layers: StageDef = { ...stage(PROP_LAYERS_STAGE, 'human', PROP_LAYERS_STAGE, true, 'layers'), inputs: [] }
+        return { kind: asset.meta.kind, method: asset.meta.method, stages: [layers], exportStage: PROP_LAYERS_STAGE }
+      }
       const stages = [
         ...base('effect'),
         stage(EFFECT_FRAMES_STAGE, 'ai', PIXEL, true, 'effect-frames'),
@@ -186,8 +194,8 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       ]
       return { kind: asset.meta.kind, method: asset.meta.method, stages, exportStage: EFFECT_FINISH_STAGE }
     },
-    exportStage() {
-      return EFFECT_FINISH_STAGE
+    exportStage(request) {
+      return request.layered ? PROP_LAYERS_STAGE : EFFECT_FINISH_STAGE
     }
   }
 }

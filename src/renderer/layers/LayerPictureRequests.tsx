@@ -35,7 +35,7 @@ function LayerPicturePreview({ view, layer, part, urls, x, y, overlay, opacity, 
   const canvas = useRef<HTMLCanvasElement>(null)
   const position = useRef<HTMLOutputElement>(null)
   const { body } = layer
-  const baseUrl = overlay ? view.base : ''
+  const baseUrl = overlay && view.kind === 'prop' ? view.base : ''
   const patternUrl = body.kind === 'scroll' && part === 'mask' && body.pattern ? view.images[body.pattern.hash] ?? '' : ''
   const maskUrl = body.kind === 'scroll' && part === 'pattern' && body.mask ? view.images[body.mask.hash] ?? '' : ''
   const cutUrls = urls.join('\n')

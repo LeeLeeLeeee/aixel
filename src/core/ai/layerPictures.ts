@@ -106,7 +106,10 @@ export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest
   const { x, y } = request.placement ?? layer
   const columns = sheetColumns(count)
   const rows = Math.ceil(count / columns)
-  const reference = `reference-01.png은 바탕 그림입니다. 소품 캔버스는 ${doc.canvas.width}×${doc.canvas.height}px, 왼쪽 위가 (0,0)입니다.`
+  // M38: an effect has no base picture (its reference is transparent); the anchor is where it sits on a character.
+  const reference = doc.anchor
+    ? `reference-01.png은 비어 있는 이펙트 캔버스입니다. 이펙트 캔버스는 ${doc.canvas.width}×${doc.canvas.height}px, 왼쪽 위가 (0,0)이고 (${doc.anchor.x}, ${doc.anchor.y})이 캐릭터에 붙는 기준점입니다.`
+    : `reference-01.png은 바탕 그림입니다. 소품 캔버스는 ${doc.canvas.width}×${doc.canvas.height}px, 왼쪽 위가 (0,0)입니다.`
   const region = `reference-02-area.png의 주황 테두리는 그릴 상자 안내입니다. 캔버스에서 왼쪽 위 (${x}, ${y}), ${width}×${height}px입니다. 각 출력 칸의 원점은 이 상자의 왼쪽 위입니다. 상자 전체를 출력하고 투명 여백과 좌표를 그대로 둡니다. 테두리나 바탕은 그리지 않습니다.`
   const tile = `각 시안은 ${width}×${height} 논리 픽셀의 이음새 없는 무늬 타일 한 장입니다. ${layer.body.kind === 'scroll' ? layer.body.direction : ''} 방향으로 밀어 반복해도 양 끝이 자연스럽게 맞아야 합니다. 무늬가 이미지 전체에 닿도록 채우고 투명 칸을 쓰지 않습니다.`
   const color = `팔레트: ${palette.join(', ')}.`
@@ -140,7 +143,7 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
   if (![placement.x, placement.y].every(Number.isSafeInteger)) throw new Error('그림 요청 위치를 확인해 주세요.')
   if (source && (!Array.isArray(source) || source.length !== count)) throw new Error('다시 그릴 시안의 컷 수를 확인해 주세요.')
   const reference = decodePng(base)
-  if (!reference.data.some((value, i) => i % 4 === 3 && value > 0)) throw new Error('바탕 그림을 먼저 그려 주세요.')
+  if (!doc.anchor && !reference.data.some((value, i) => i % 4 === 3 && value > 0)) throw new Error('바탕 그림을 먼저 그려 주세요.')
   const sourceSheet = source && gridSheet(source.map((url) => layerPng(url, width, height).image), width, height)
   const guidePng = guide && layerPng(guide, doc.canvas.width, doc.canvas.height).bytes
   await mkdir(workRoot, { recursive: true })

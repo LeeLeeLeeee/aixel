@@ -1,10 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { EffectSendEntry, EffectSendOutcome, EffectSendRow } from '../shared/api'
+import { dirname, join } from 'node:path'
+import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../shared/api'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { EffectFile } from '../shared/effects/types'
 import { KIND_BUNDLE_FILES, type EffectJson } from '../shared/kinds'
 import { openAsset } from './asset'
+import { effectMethodFor } from './effectAssets'
+import { bakeLayeredEffectAsset, gameGrid, layeredEffectProblems } from './layeredBake'
 import { effectSheetSizeIssue } from './effectBakeSheet'
 import { publish, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
 import { kindExporter } from './kinds/export'
@@ -59,6 +61,58 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
   return { sheet, issues }
 }
 
+/** Files an effect bundle may hold: the frame effect's sheet, or a layered effect's `layers/<id>.png` (m38 5-1). */
+const EFFECT_FILE = /^(asset\.json|effect\.json|sheet\.png|layers\/[a-z][a-z0-9-]{0,31}\.png)$/
+
+/**
+ * M38 4-4: a layered effect baked as it would go to `gameId`. Its `effect.json` is read once more with the game's rules
+ * against the PNG sizes as written; the rows say what goes as sheets and as value layers, colours snapped while
+ * baking, the id and 4096 checks, and the time a fixed-time layer really shows.
+ */
+export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, version: number, gameId: string | null) {
+  const { document } = await stage.readVersion(version)
+  const baked = await bakeLayeredEffectAsset(stage.asset, document, gameId, true)
+  const issues: EffectSendRow['issues'] = baked.issues.map((text) => ({ level: 'block', text }))
+  if (!issues.length) {
+    const sizes = new Map(baked.files.map(({ path, bytes }) => {
+      const { width, height } = decodePng(bytes)
+      return [path, { width, height }] as const
+    }))
+    for (const text of layeredEffectProblems(baked.effect, sizes)) issues.push({ level: 'block', text })
+  }
+  const checks: LayeredEffectSendInfo['checks'] = []
+  if (!issues.length) {
+    checks.push({ level: 'pass', text: '칠한 칸과 입력 색이 모두 게임 팔레트 안' })
+    if (baked.adjusted.length) {
+      const count = baked.adjusted.reduce((sum, { count }) => sum + count, 0)
+      checks.push({
+        level: 'changed', text: `굽다가 생긴 섞인 색 ${count}칸을 팔레트의 가장 가까운 색으로 바꿈 (${baked.adjusted.map(({ name }) => name).join(', ')})`,
+        pictures: baked.adjusted.flatMap(({ name, picture }) => picture ? [{ name, picture }] : [])
+      })
+    }
+    checks.push({ level: 'pass', text: '레이어 이름표가 게임 규칙에 맞음 (영문 소문자로 시작)' })
+    const biggest = [...baked.sheets].sort((a, b) => {
+      const ga = gameGrid(a)
+      const gb = gameGrid(b)
+      return gb.width * gb.height - ga.width * ga.height
+    })[0]
+    if (biggest) {
+      checks.push({ level: 'pass', text: `구운 시트가 4096 × 4096 안 · 가장 큰 것 ${biggest.name} ${biggest.frameCount}컷 ${biggest.frameWidth} × ${biggest.frameHeight}` })
+    } else {
+      checks.push({ level: 'note', text: '그림 시트가 없어 값 이펙트로 보냅니다' })
+    }
+    for (const text of baked.notes) checks.push({ level: 'note', text })
+    if (baked.valueLayers.length) {
+      checks.push({ level: 'note', text: `한 번 터지는 값 레이어 ${baked.valueLayers.length}개는 값 그대로 보내고 game-workbench가 굽습니다` })
+    }
+  }
+  for (const name of baked.emptyLayers) checks.push({ level: 'note', text: `${name}: 그림 없음 · 보내지 않음` })
+  const layered: LayeredEffectSendInfo = {
+    sheets: baked.sheets.map(({ name, frameCount }) => ({ name, frameCount })), values: baked.valueLayers, checks
+  }
+  return { sheet: null, layered, issues }
+}
+
 async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendRow> {
   const row: EffectSendRow = {
     ...entry, name: entry.assetId, valueEffect: false, latestVersion: null, newerPublishedVersion: null,
@@ -82,7 +136,9 @@ async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: strin
       const { issues } = await inspectEffectValues(document, asset, gameId)
       return { ...row, issues }
     }
-    return { ...row, ...await inspectFrameEffect(new StageStore<PixelDocument>(asset, stage.stageId), entry.version, gameId) }
+    const pixelStage = new StageStore<PixelDocument>(asset, stage.stageId)
+    if (await effectMethodFor(asset) === 'layers') return { ...row, ...await inspectLayeredEffect(pixelStage, entry.version, gameId) }
+    return { ...row, ...await inspectFrameEffect(pixelStage, entry.version, gameId) }
   } catch (error) {
     row.issues.push({ level: 'block', text: errorText(error) })
     return row
@@ -149,9 +205,10 @@ async function publishEffect(lib: Library, entry: EffectSendEntry, gameId: strin
       await writeFile(join(target, 'export.json'), bytes)
       files['export.json'] = sha256(bytes)
       for (const [path, hash] of Object.entries(manifest.files)) {
-        if (!['asset.json', 'effect.json', 'sheet.png'].includes(path)) throw new Error('이펙트의 묶음 파일을 확인해 주세요.')
+        if (!EFFECT_FILE.test(path)) throw new Error('이펙트의 묶음 파일을 확인해 주세요.')
         const data = await readFile(join(dir, path))
         if (sha256(data) !== hash) throw new Error('이펙트가 다시 보내졌습니다. 다시 시도해 주세요.')
+        await mkdir(dirname(join(target, path)), { recursive: true })
         await writeFile(join(target, path), data)
         files[path] = hash
       }

@@ -6,11 +6,13 @@
 import { effectDuration, type StageEffect, type StagePass } from '../../shared/effectStage'
 import { travelFromPath, travelPointAt, type TimedPoint } from '../../shared/effects/paths'
 import { SET_PHASE_LABELS, type SetEffectData, type SetPhase, type SetPhaseView, type SetPreview } from '../../shared/effectSets'
+import { layeredStageEffect } from './layeredStageEffect'
 import { valueStageEffect } from './valueStageEffect'
 
 /** 한 단계 이펙트를 무대 이펙트로. 날아감은 비행 내내 보이도록 반복합니다. */
 export function phaseStageEffect(data: SetEffectData, loop = false): StageEffect {
   if (data.kind === 'values') return valueStageEffect(data.file, data.palettes, loop)
+  if (data.kind === 'layers') return layeredStageEffect(data, loop)
   return { kind: 'frames', width: data.width, height: data.height, anchor: data.anchor, loop: loop || data.loop, frames: data.frames }
 }
 

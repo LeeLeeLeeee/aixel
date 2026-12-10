@@ -1184,7 +1184,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
         }} /> : null}
       {effectSend !== null ? <EffectSendDialog root={root} title={p.assetName} entries={[{ assetId, version: effectSend }]}
         defaultGameId={game?.gameId}
-        onClose={() => setEffectSend(null)} onEdit={() => p.onEditor(stage.def.id, graph.method)} onSent={p.onGraphChanged} /> : null}
+        onClose={() => setEffectSend(null)} onEdit={() => {
+          // M38: a layered effect is fixed in the layer editor this stage screen already shows; closing the dialog is the way back.
+          if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
+        }} onSent={p.onGraphChanged} /> : null}
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>

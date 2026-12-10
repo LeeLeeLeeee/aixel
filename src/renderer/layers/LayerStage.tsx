@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
-import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
 import { stageBox } from './layerModel'
 
 export type LayerFloor = 'tile' | 'black'
@@ -28,7 +28,7 @@ function toCanvas(image: Rgba): HTMLCanvasElement {
 }
 
 /** Map floor under the prop: quarter view diamonds around the footprint, or square tiles for side and top-down. */
-function drawFloor(ctx: CanvasRenderingContext2D, view: Pick<LayeredStageView, 'tileSize' | 'view' | 'footprint'>, canvas: { width: number; height: number },
+function drawFloor(ctx: CanvasRenderingContext2D, view: Pick<PropLayeredStageView, 'tileSize' | 'view' | 'footprint'>, canvas: { width: number; height: number },
   box: ReturnType<typeof stageBox>, scale: number): void {
   const ts = view.tileSize
   const { cols, rows } = view.footprint
@@ -85,7 +85,7 @@ function drawSide(ctx: CanvasRenderingContext2D, side: StageSide, t: number, sol
  */
 export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compare = null, label }: {
   side: StageSide
-  view: Pick<LayeredStageView, 'tileSize' | 'view' | 'footprint'>
+  view: Pick<PropLayeredStageView, 'tileSize' | 'view' | 'footprint'>
   t: number
   solo?: string | null
   floor: LayerFloor

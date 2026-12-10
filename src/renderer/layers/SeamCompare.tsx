@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { OpacityControl } from '../common/OpacityControl'
 import { baseLoopMs, drawLayerLocal, isEmptyLayer, type Placed, type SampleSources } from '../../shared/layered/sample'
-import type { LayeredDoc, LayeredStageView, LoopLayer } from '../../shared/layered/types'
+import type { LayeredDoc, PropLayeredStageView, LoopLayer } from '../../shared/layered/types'
 import { LayerStage, type LayerFloor } from './LayerStage'
 import { useLayerPictures } from './useLayerPictures'
 
@@ -70,7 +70,7 @@ function seamCheck(layer: LoopLayer, sources: SampleSources): { chip: string; to
 export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPickLayer, onRestore }: {
   doc: LayeredDoc
   sources: SampleSources
-  view: LayeredStageView
+  view: PropLayeredStageView
   layerId: string
   t: number
   floor: LayerFloor

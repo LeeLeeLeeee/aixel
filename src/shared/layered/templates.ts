@@ -7,7 +7,7 @@
 import type { EffectBody, EffectLayer } from '../effects/types'
 import type { PropLightColor, PropLightRange } from '../kinds'
 import { isHex, nearestPaletteColor } from './color'
-import type { LayeredDoc, LayeredTemplate, LoopLayer, LoopLayerBody } from './types'
+import type { EffectLayeredTemplate, EffectLayerPlay, LayeredDoc, LayeredTemplate, LoopLayer, LoopLayerBody } from './types'
 import { LAYERED_LIMITS } from './validate'
 
 /** The prop settings a template starts from (화면이 칸을 채우고 사람이 고침). `empty` keeps the settings as they are. */
@@ -186,5 +186,104 @@ export function layeredFromOwn(layers: readonly LoopLayer[], canvas: Canvas, pal
   })
   if (!emptied.some((item) => item.base)) emptied.push(baseLayer(canvas, emptied.some((item) => item.id === 'base') ? 'base-1' : 'base', '바탕', ''))
   const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: emptied }
+  return palette ? snapLayeredColors(doc, palette) : doc
+}
+
+// ── M38 이펙트 템플릿 (m38-effect-layers.md 7절) ──────────────────────
+
+type Point = { x: number; y: number }
+
+/** Canvas and anchor each effect template is laid out on. `empty` has none: it takes the chosen canvas, anchor in the middle. */
+export const EFFECT_TEMPLATE_CANVAS: Readonly<Record<Exclude<EffectLayeredTemplate, 'empty'>, { canvas: Canvas; anchor: Point }>> = {
+  'magic-circle': { canvas: { width: 80, height: 40 }, anchor: { x: 40, y: 20 } },
+  explosion: { canvas: { width: 64, height: 64 }, anchor: { x: 32, y: 40 } }
+}
+
+export const EFFECT_TEMPLATE_LABELS: Readonly<Record<EffectLayeredTemplate, string>> = {
+  'magic-circle': '마법진', explosion: '폭발', empty: '빈 레이어 문서'
+}
+
+/** The request text a template fills in 새 이펙트 while people have not edited it (7절). */
+export const EFFECT_TEMPLATE_REQUESTS: Readonly<Record<EffectLayeredTemplate, string>> = {
+  'magic-circle': '위에서 내려다본 납작한 불의 마법진', explosion: '작은 불꽃 폭발', empty: ''
+}
+
+/** The anchor a new effect document starts with on a canvas that is not a template's: the middle (1-1). */
+export const middleAnchor = (canvas: Canvas): Point => ({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) })
+
+const play = (lasts: EffectLayerPlay['lasts'], behind: boolean, delayMs = 0): EffectLayerPlay => ({ lasts, delayMs, follow: 'world', behind })
+
+function magicCircle(): LoopLayer[] {
+  const ms3 = { ms: 3000 }
+  return [
+    layer('rise', '떠오르는 빛', {
+      kind: 'values', everyMs: 300, variants: 4, seed: 21,
+      layers: [value('mote', { style: 'dust', params: { color: '#ffd27a', lifeMs: 900, count: 2, spread: 28, rise: 16, size: 1 } })]
+    }, { x: 40, y: 22 }, { blend: 'add', play: play(ms3, false) }),
+    layer('band', '빛 띠', {
+      kind: 'scroll', width: 80, height: 40, pattern: null, patternWidth: 16, patternHeight: 8, mask: null, direction: 'right', pxPerSec: 16
+    }, { x: 0, y: 0 }, {
+      blend: 'add', play: play(ms3, true),
+      prompt: '좌우가 이어지는 이음새 없는 빛 무늬 타일 16×8. 꽉 차게, 투명 없이. 모양(마스크)은 납작한 원의 고리만 흰색, 나머지를 검정으로.'
+    }),
+    layer('rune', '원 문양', { kind: 'frames', width: 80, height: 40, cuts: [] }, { x: 0, y: 0 }, {
+      play: play(ms3, true), prompt: '위에서 내려다본 납작한 원 문양, 바깥 고리에 룬 8개, 4컷(컷마다 120ms) 동안 조금씩 돈다. 투명 바탕, 문양만.'
+    })
+  ]
+}
+
+function explosion(): LoopLayer[] {
+  const at = { x: 32, y: 40 }
+  return [
+    layer('lines', '충격선', {
+      kind: 'values', everyMs: 1000, variants: 1, seed: 31,
+      layers: [value('burst', { style: 'lines', params: { color: '#ffe2a8', lifeMs: 260, count: 8, inner: 6, length: 10, speed: 120, spreadDeg: 360 } })]
+    }, at, { blend: 'add', play: play('once', false) }),
+    layer('sparks', '불똥', {
+      kind: 'values', everyMs: 1000, variants: 1, seed: 33,
+      layers: [value('burst', { style: 'sparks', params: { colorSource: 'fixed', colors: ['#ffd27a', '#ff8a3d'], lifeMs: 500, count: 10, speed: 90, gravity: 160, spreadDeg: 360, size: 1, shape: 'square' } })]
+    }, at, { blend: 'add', play: play('once', false) }),
+    layer('blast', '폭발', { kind: 'frames', width: 48, height: 48, cuts: [] }, { x: 8, y: 8 }, {
+      play: play('once', false), prompt: '둥글게 부풀었다 흩어지는 불꽃 폭발 6컷(컷마다 70ms). 투명 바탕, 폭발만. 마지막 컷은 거의 사라진 연기.'
+    }),
+    layer('smoke', '연기', {
+      kind: 'values', everyMs: 1000, variants: 1, seed: 35,
+      layers: [value('puff', { style: 'dust', params: { color: '#6e6a66', lifeMs: 800, count: 6, spread: 20, rise: 10, size: 2 } })]
+    }, at, { play: play('once', true, 120) })
+  ]
+}
+
+const effectTemplates: Record<Exclude<EffectLayeredTemplate, 'empty'>, () => LoopLayer[]> = { 'magic-circle': magicCircle, explosion }
+
+/**
+ * Places layers laid out around `from` (a template's or an own template's anchor) on `canvas`: on the layout's own canvas
+ * nothing moves; on another canvas the anchor goes to the middle and every layer moves with it, keeping its distance to
+ * the anchor (3-1).
+ */
+function placeAround(layers: LoopLayer[], from: { canvas: Canvas; anchor: Point }, canvas: Canvas): { layers: LoopLayer[]; anchor: Point } {
+  if (from.canvas.width === canvas.width && from.canvas.height === canvas.height) return { layers, anchor: { ...from.anchor } }
+  const anchor = middleAnchor(canvas)
+  const { min, max } = LAYERED_LIMITS.position
+  const fit = (n: number) => Math.min(max, Math.max(min, n))
+  const dx = anchor.x - from.anchor.x
+  const dy = anchor.y - from.anchor.y
+  return { layers: layers.map((item) => ({ ...item, x: fit(item.x + dx), y: fit(item.y + dy) })), anchor }
+}
+
+/** M38: the document an effect template starts the layer editor with (no base layer, `play` on every layer). */
+export function effectLayeredFromTemplate(template: EffectLayeredTemplate, canvas: Canvas, palette?: readonly string[]): LayeredDoc {
+  if (template === 'empty') return { version: 1, canvas: { ...canvas }, layers: [], anchor: middleAnchor(canvas) }
+  const placed = placeAround(effectTemplates[template](), EFFECT_TEMPLATE_CANVAS[template], canvas)
+  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: placed.layers, anchor: placed.anchor }
+  return palette ? snapLayeredColors(doc, palette) : doc
+}
+
+/** M38: the document an own effect template starts with; its pictures are emptied and it is placed as a template is. */
+export function effectLayeredFromOwn(
+  own: { anchor: Point; canvas: Canvas; layers: readonly LoopLayer[] }, canvas: Canvas, palette?: readonly string[]
+): LayeredDoc {
+  const layers = emptiedLayers(own.layers).filter((item) => !item.base)
+  const placed = placeAround(layers, own, canvas)
+  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: placed.layers, anchor: placed.anchor }
   return palette ? snapLayeredColors(doc, palette) : doc
 }
