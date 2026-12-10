@@ -10,7 +10,7 @@ import { createLibrary } from '../../src/core/library'
 async function open(): Promise<{ app: ElectronApplication; page: Page; temp: string }> {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-'))
   const lib = await createLibrary(join(temp, 'lib'), '시험')
-  const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await app.evaluate(({ ipcMain }) => {

@@ -53,7 +53,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '01 디자인 v2').changes })
     await ai.commitVersion('human')
 
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     // The library opens the stage screen; 직접 고치기 opens the editor.

@@ -76,7 +76,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
   try {
     const { root, stage } = await build(temp)
     const start = await ids(stage)
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '용암 주술사' }).click()

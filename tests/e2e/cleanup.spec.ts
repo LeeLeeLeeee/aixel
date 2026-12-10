@@ -51,7 +51,7 @@ test('library cleanup: preview, then remove only what the preview showed', async
       await age(lib.root)
       root = lib.root
     }
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 1100 })
     const card = page.locator('section.cleanup-card')
@@ -103,7 +103,7 @@ test('switching libraries invalidates the previous cleanup preview', async () =>
     const { asset } = await createCharacter(a.root, { name: '기사', request: '기사', gameId: null })
     const loose = await asset.blobs.put(picture('#888888'), 'png')
     await age(a.root)
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: a.root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: a.root } })
     try {
       await app.evaluate(({ dialog }, root) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })

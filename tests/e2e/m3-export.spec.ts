@@ -51,7 +51,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     const rock = await importPicture(lib, await picture(temp, 'rock'), { name: '바위', palette: [DARK, RED] })
     await new StageStore(await openAsset(lib, rock.assetId), '04-touch').commitVersion('human')
 
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 

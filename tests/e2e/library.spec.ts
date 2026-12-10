@@ -24,7 +24,7 @@ test('library window lists assets in words', async () => {
       await importPicture(lib, png, { name: '시험 캐릭터' })
       root = lib.root
     }
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 820 })
     await expect(page.locator('h1')).toContainText('라이브러리')

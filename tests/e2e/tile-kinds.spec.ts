@@ -31,7 +31,7 @@ test('tile settings and the pinned material version', async () => {
       await store.commitVersion('human')
     }
     await publish('#a6a091')
-    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     const dir = process.env.AIXEL_E2E_SHOTS
@@ -118,7 +118,7 @@ test('tileset sheet: picking a tile keeps the layout and the lower fill is not t
       finish: { kind: 'tileset' as const, tiles: ids.slice(0, 47), lower: ids[47], variants: { upper: [], lower: [] }, weights: null, harmonized: null }
     }
     await new StageStore(asset, '05-tileset').replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, null)
-    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     const dir = process.env.AIXEL_E2E_SHOTS
