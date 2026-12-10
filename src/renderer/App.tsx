@@ -26,7 +26,9 @@ import { useBodyPlans } from './library/bodyPlans'
 import { RunNavContext, type RunNav } from './common/RunsMenu'
 import { PathEditor } from './effects/PathEditor'
 import { onOpenPathEditor, type PathOpenRequest } from './effects/pathNav'
-import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
+import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
+import { EffectSetScreen } from './effects/EffectSetScreen'
+import { StartShapesScreen } from './effects/StartShapesScreen'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -42,7 +44,8 @@ type LibraryScreen = {
 
 type Screen =
   | LibraryScreen
-  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus }
+  /** `fromSet`: opened by a skill effect set's [편집] (M33c), so 「라이브러리」 goes back to the set. */
+  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus; fromSet?: string }
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
@@ -52,6 +55,9 @@ type Screen =
   | { kind: 'palette'; id: string }
   /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
   | { kind: 'path'; request: PathOpenRequest; back: Screen }
+  /** M33c 스킬 그림 묶음과 시작 모양 관리. */
+  | { kind: 'effectSet'; setId: string }
+  | { kind: 'startShapes' }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -69,7 +75,17 @@ function Screens(): React.JSX.Element {
   }
   // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
   useEffect(() => onOpenPathEditor((request) => setScreen((back) => ({ kind: 'path', request, back }))), [])
-  return <RunNavContext.Provider value={runNav}><ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} /></RunNavContext.Provider>
+  const effectSetNav: EffectSetNav = {
+    openSet: (setId) => setScreen({ kind: 'effectSet', setId }),
+    openStartShapes: () => setScreen({ kind: 'startShapes' })
+  }
+  return (
+    <RunNavContext.Provider value={runNav}>
+      <EffectSetNavContext.Provider value={effectSetNav}>
+        <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} />
+      </EffectSetNavContext.Provider>
+    </RunNavContext.Provider>
+  )
 }
 
 function ScreenOf({ result, setResult, screen, setScreen }: {
@@ -130,6 +146,20 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
           setScreen({ kind: 'stage', assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note: '경로 선 층으로 만든 베기 궤적입니다.' })
         } else if (request.target) setScreen(back)
       }} />
+  }
+  if (library && screen.kind === 'effectSet') {
+    const { setId } = screen
+    // [편집] opens the effect's own screen; its 「라이브러리」 comes back to this set.
+    const edit = (assetId: string): void => {
+      void window.aixelStages.listStages({ root: library.root, assetId }).then((r) => {
+        const status = r.ok ? assetStatus(r.stages, []) : null
+        if (status) setScreen({ kind: 'stage', assetId, stageId: status.openStageId, note: null, fromSet: setId })
+      })
+    }
+    return <EffectSetScreen key={setId} root={library.root} setId={setId} onBack={toLibrary} onEdit={edit} onOpenSet={(id) => setScreen({ kind: 'effectSet', setId: id })} />
+  }
+  if (library && screen.kind === 'startShapes') {
+    return <StartShapesScreen root={library.root} onBack={toLibrary} />
   }
   if (library && screen.kind === 'palette') {
     return <PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} assets={library.assets} onBack={toLibrary} />
@@ -207,8 +237,8 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
         onTodo={(todo) => openTodo(assetId, todo)}
-        onLibrary={toLibrary}
-        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus })}
+        onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {
