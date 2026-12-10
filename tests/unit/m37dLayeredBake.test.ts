@@ -1,9 +1,19 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { bakeLayers } from '../../src/core/layeredBake'
-import { decodePng } from '../../src/core/png'
+import { libraryPaths } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { inspectLayeredProp, sendToGame } from '../../src/core/sendToGame'
+import { StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import type { EffectLayer } from '../../src/shared/effects/types'
 import { blankRgba, drawLayerAt, type Rgba, type SampleSources } from '../../src/shared/layered/sample'
 import type { LayerBlob, LayeredDoc, LoopLayer, LoopLayerBody } from '../../src/shared/layered/types'
+import { tempLibrary } from './helpers'
 
 const colors = ['#112233', '#eeeeee']
 const dark = [17, 34, 51, 255]
@@ -34,8 +44,28 @@ const doc = (...layers: LoopLayer[]): LayeredDoc => ({ version: 1, canvas: { wid
 const orb: EffectLayer = {
   id: 'glow', trigger: 'inherit', delayMs: 0, follow: 'world', order: 0, offsetX: 0, offsetY: 0, scale: 1, style: 'orb',
   params: { color: colors[0], core: colors[1], lifeMs: 100, radius: 3, pulse: 0, pulseMs: 100 },
-  curves: { opacity: [{ t: 0, value: 0.5 }, { t: 1, value: 0.5 }] },
+  curves: { opacity: [{ t: 0, value: 0.5 }, { t: 0.5, value: 0.5 }, { t: 1, value: 0.5 }] },
   colorRamp: [{ t: 0, color: colors[0] }, { t: 1, color: colors[1] }]
+}
+
+async function confirmedProp(...layers: LoopLayer[]) {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({
+    root: lib.root, name: '폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'empty' },
+    settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1,
+      shadow: false, view: 'side', light: null, exitFrame: false } }
+  })
+  const image = blankImage(4, 4)
+  setPixel(image, 0, 3, colors[0])
+  const blob = await asset.blobs.put(encodePng(image), 'png')
+  const base = layer('base', { kind: 'still', width: 4, height: 4, image: { hash: blob.hash, ext: 'png' } }, { base: true })
+  const stage = new StageStore<PixelDocument>(asset, '05-prop')
+  await stage.createDraft({
+    ...pixelDocument(4, 4, colors, blob), layered: doc(...layers, base),
+    finish: { kind: 'prop', anchor: { x: 0, y: 3 }, collision: { x: 0, y: 3, width: 1, height: 1 }, light: null }
+  }, 'human', { inputs: [], startedFrom: null })
+  await stage.commitVersion('human')
+  return { lib, assetId: asset.meta.assetId }
 }
 
 describe('M37d 레이어 시트 굽기', () => {
@@ -112,6 +142,38 @@ describe('M37d 레이어 시트 굽기', () => {
       'mist에 팔레트 밖 입력 색 #aabbcc가 있습니다.'
     ]))
     expect(baked.files).toEqual([])
+  })
+
+  it('검사 기준 게임을 고르면 값 레이어의 색 번호를 그 게임 팔레트에서 읽고 보냅니다', async () => {
+    const value: EffectLayer = {
+      ...orb, params: { ...orb.params, core: colors[0] },
+      colorRamp: [{ t: 0, color: { palette: 'game', index: 1 } }, { t: 1, color: { palette: 'game', index: 1 } }]
+    }
+    const glow = layer('glow', { kind: 'values', everyMs: 100, variants: 2, seed: 23, layers: [value] })
+    const { lib, assetId } = await confirmedProp(glow)
+    const gameId = 'check-game'
+    const gamePalette = [colors[0], '#ff0000']
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), {
+      schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: null, palette: gamePalette,
+      style: null, referenceHeight: null, characters: [], items: []
+    })
+    const assetPreview = await inspectLayeredProp(lib, assetId, 1, null)
+    const gamePreview = await inspectLayeredProp(lib, assetId, 1, gameId)
+    expect(assetPreview.issues).toEqual([])
+    expect(gamePreview.issues).toEqual([])
+    expect(gamePreview.picture).not.toBe(assetPreview.picture)
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: gameId })).resolves.toMatchObject({ exportVersion: 1 })
+    const dir = libraryPaths.export(lib.root, assetId)
+    expect(JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))).toMatchObject({ palette: { colors: gamePalette } })
+    expect(Buffer.from(gamePreview.picture.split(',')[1], 'base64')).toEqual(await readFile(join(dir, 'prop.png')))
+  })
+
+  it('보내기 검사에서 빠진 빈 프레임과 빈 값 레이어의 이름을 알려 줍니다', async () => {
+    const foam = layer('foam', { kind: 'frames', width: 2, height: 1, cuts: [] }, { name: '아래 거품' })
+    const mist = layer('mist', { kind: 'values', everyMs: 100, variants: 1, seed: 23, layers: [{ ...orb, hidden: true }] }, { name: '물안개' })
+    const { lib, assetId } = await confirmedProp(foam, mist)
+    const preview = await inspectLayeredProp(lib, assetId, 1, null)
+    expect(preview).toMatchObject({ issues: [], rows: [{ id: 'base' }], emptyLayers: ['물안개', '아래 거품'] })
   })
 
   it('정사각에 가까운 배치가 넘치면 맞는 열 수를 쓰고 어떤 배치도 안 맞으면 막습니다', () => {

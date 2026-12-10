@@ -143,6 +143,11 @@ def fit_canvas(image, width, height, colors, part="picture"):
 def fit_layer_candidates(run_dir):
     spec = json.loads((run_dir / "layer.json").read_text(encoding="utf-8"))
     width, height, count, columns = (spec[key] for key in ("width", "height", "count", "columns"))
+    part = spec["part"]
+    canvas = spec["canvas"]
+    canvas_shape = (canvas["height"], canvas["width"])
+    left, top = spec["placement"]["x"], spec["placement"]["y"]
+    box = (left, top, left + width, top + height)
     rows = (count + columns - 1) // columns
     out = run_dir / "out"
     for candidate in sorted(path for path in out.glob("candidate-*.png") if path.stem.removeprefix("candidate-").isdigit()):
@@ -157,7 +162,9 @@ def fit_layer_candidates(run_dir):
                 x, y = i % columns, i // columns
                 tile = sheet[round(y * h / rows):round((y + 1) * h / rows),
                              round(x * w / columns):round((x + 1) * w / columns)]
-                cuts.append(fit_canvas(tile, width, height, spec["palette"], spec["part"]))
+                if part != "pattern" and tile.shape[:2] == canvas_shape and canvas_shape != (height, width):
+                    tile = np.asarray(Image.fromarray(tile).crop(box))
+                cuts.append(fit_canvas(tile, width, height, spec["palette"], part))
             if not any(image[..., 3].any() for image in cuts):
                 raise ValueError("받은 그림에 표시할 칸이 없습니다.")
             for i, image in enumerate(cuts, 1):

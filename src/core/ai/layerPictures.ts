@@ -132,7 +132,8 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
   request: LayerPictureRequest, options: LayerPictureOptions): Promise<{ candidates: LayerPictureCandidate[]; problems: string[] }> {
   const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
   const { part, prompt, guide, source } = request
-  const placement = request.placement ?? layer
+  const { x, y } = request.placement ?? layer
+  const placement = { x, y }
   const count = layer.body.kind === 'frames' ? request.count : 1
   if (!Number.isInteger(count) || count < 1 || count > 64) throw new Error('컷 수는 1장부터 64장까지입니다.')
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('그림 요청을 1자부터 2000자까지 적어 주세요.')
@@ -149,7 +150,9 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
     await writeDrawSheet(folder, base, palette, { rows, maxCuts: 64, firstCut: 'draw' })
     await Promise.all([
       writeFile(join(folder, 'prompt.txt'), layerPicturePrompt(doc, { ...request, count }, palette)),
-      writeJsonAtomic(join(folder, 'layer.json'), { fit: 'canvas', width, height, palette, part, count, columns: sheetColumns(count) }),
+      writeJsonAtomic(join(folder, 'layer.json'), {
+        fit: 'canvas', width, height, palette, part, count, columns: sheetColumns(count), canvas: doc.canvas, placement
+      }),
       ...(part !== 'pattern' ? [writeFile(join(folder, 'reference-02-area.png'), boundsGuide(reference, placement, width, height))] : []),
       ...(guidePng ? [writeFile(join(folder, 'painted-mask.png'), guidePng)] : []),
       ...(sourceSheet ? [writeFile(join(folder, 'source-candidate.png'), sourceSheet)] : [])

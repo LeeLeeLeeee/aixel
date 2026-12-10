@@ -76,6 +76,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     return count ? [`${label} ${count}`] : []
   })
   const hidden = rows.filter((row) => row.hidden).map(({ name }) => name)
+  const emptyLayers = preview?.emptyLayers ?? []
   const add = rows.filter((row) => row.blend === 'add').map(({ name }) => name)
   const checked = rows.flatMap((row) => row.kind === 'values' ? [row.name]
     : row.edgeDifferences === 0 ? [`${row.name} (무늬 가장자리 다른 칸 0)`] : [])
@@ -125,6 +126,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
       </li>)}
       {add.length ? <li>더하기 레이어 {add.length}개 ({add.join(', ')})는 게임에서 섞여 팔레트 밖 색으로 보일 수 있습니다.</li> : null}
       {hidden.length ? <li>숨긴 레이어 {hidden.length}개 ({hidden.join(', ')})도 보냅니다.</li> : null}
+      {emptyLayers.length ? <li>빈 레이어 {emptyLayers.length}개({emptyLayers.join(', ')})는 보내지 않습니다.</li> : null}
       {checked.length ? <li>계산으로 이어짐을 확인한 레이어 · {checked.join(', ')}</li> : null}
       {rows.filter(({ edgeDifferences }) => !!edgeDifferences).map(({ id, name, edgeDifferences }) =>
         <li className="hint hint-warn" key={id}>{name} 무늬 가장자리 {edgeDifferences}칸이 달라 이음새가 보일 수 있습니다.</li>)}
