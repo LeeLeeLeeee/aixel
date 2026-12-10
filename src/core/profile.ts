@@ -1,4 +1,5 @@
 import { asArray, asInt, asNullableString, asRecord, asString } from './json'
+import type { PaletteRef } from '../shared/palettes'
 
 /** `profiles/<gameId>.json`, written by the game app (export bundle spec, 게임 프로필). aixel only reads it. */
 export interface GameProfile {
@@ -9,6 +10,7 @@ export interface GameProfile {
   camera?: 'side' | 'top-down' | 'quarter'
   tileSize: { width: number; height: number } | null
   palette: string[] | null
+  paletteRef?: PaletteRef | null
   style: string | null
   referenceHeight: number | null
   characters: { name: string; file: string }[]
