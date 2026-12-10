@@ -140,16 +140,18 @@ const startingSketch = new Map<string, Promise<unknown>>()
 
 /** Build a draft from a selected drawing; choosing the same candidate again is one undoable replacement. */
 export function startBodyPlanFromSketch(
-  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown
+  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown,
+  volume: Uint8Array | null = null
 ): Promise<string> {
   const next = (startingSketch.get(lib.root) ?? Promise.resolve()).catch(() => undefined)
-    .then(() => makeBodyPlanFromSketch(lib, label, source, png, structure))
+    .then(() => makeBodyPlanFromSketch(lib, label, source, png, structure, volume))
   startingSketch.set(lib.root, next)
   return next
 }
 
 async function makeBodyPlanFromSketch(
-  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown
+  lib: Library, label: string, source: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown,
+  volume: Uint8Array | null
 ): Promise<string> {
   if (!source.sketchId || !source.candidateId) throw new Error('그림 후보가 없습니다')
   const name = label.trim()
@@ -161,10 +163,10 @@ async function makeBodyPlanFromSketch(
     const origin = (await readDraft(lib, id).catch(() => null))?.fromSketch
     if (origin?.sketchId === source.sketchId && origin.candidateId === source.candidateId) { existing = id; break }
   }
-  const { input } = sketchToBody(png, structure)
+  const { input, choices } = sketchToBody(png, structure)
   const id = existing ?? freeId('body', new Set([...ids, ...bodyPlanIds()]))
   const view = existing ? await openBodyPlan(lib, existing) : null
-  const document: Raw = buildBodyPlan(input, { label: view ? String(view.document.label) : name }, null, id)
+  const document: Raw = buildBodyPlan(input, { label: view ? String(view.document.label) : name, parts: choices }, null, id)
   readBodyPlan(document, name)
   if (view) {
     await actBodyPlan(lib, id, { type: 'replace', hash: view.hash, document, reason: '그림에서 다시 짓기' })
@@ -178,6 +180,7 @@ async function makeBodyPlanFromSketch(
   try {
     await mkdir(join(dir, 'versions'))
     await writeFile(join(dir, 'sketch.png'), png)
+    if (volume) await writeFile(join(dir, 'sketch-volume.png'), volume)
     await writeJsonAtomic(join(dir, 'sketch.json'), structure)
     await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document, fromSketch } satisfies DraftFile)
   } catch (error) {
@@ -270,12 +273,14 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
 /** Read the saved original once, independently of the draft updates made while editing. */
 export async function readBodyPlanSketchSource(lib: Library, id: string): Promise<BodyPlanSketchSource> {
   const { fromSketch } = await readDraft(lib, id)
-  if (!fromSketch) return { png: null, request: null }
-  const [image, meta] = await Promise.all([
+  if (!fromSketch) return { png: null, volume: null, request: null }
+  const [image, volume, meta] = await Promise.all([
     readFile(join(planDir(lib, id), 'sketch.png')).catch(() => null),
+    readFile(join(planDir(lib, id), 'sketch-volume.png')).catch(() => null),
     readBodySketch(lib.root, fromSketch.sketchId).catch(() => null)
   ])
-  return { png: image ? `data:image/png;base64,${image.toString('base64')}` : null, request: meta?.request ?? null }
+  const url = (bytes: Buffer | null) => (bytes ? `data:image/png;base64,${bytes.toString('base64')}` : null)
+  return { png: url(image), volume: url(volume), request: meta?.request ?? null }
 }
 
 const writing = new Map<string, Promise<unknown>>()

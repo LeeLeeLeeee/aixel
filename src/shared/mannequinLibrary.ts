@@ -159,6 +159,8 @@ export interface BodyPlanView {
 
 export interface BodyPlanSketchSource {
   png: string | null
+  /** The 등고선 그림 kept with the draft (M31); null for older drafts or runs that left none. */
+  volume: string | null
   request: string | null
 }
 

@@ -5,7 +5,7 @@ import { KeyRing } from '../../src/core/ai/keys'
 import {
   createBodySketch, readBodySketchCandidate, readSketchCandidates, sketchOutDir
 } from '../../src/core/bodySketchStore'
-import { openBodyPlan, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
+import { openBodyPlan, readBodyPlanSketchSource, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
 import { openLibrary } from '../../src/core/library'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { bodySketchService } from '../../src/main/runner/bodySketch'
@@ -58,7 +58,9 @@ describe('M28 몸 그림 실행 결과 읽기', () => {
     await mkdir(out, { recursive: true })
     await writeFile(join(out, 'candidate-1.png'), await readFile(files.png))
     await writeFile(join(out, 'candidate-1.json'), await readFile(files.json))
+    await writeFile(join(out, 'candidate-1-volume.png'), await readFile(files.png))
     await writeFile(join(out, 'candidate-2.png'), await readFile(files.png))
+    await writeFile(join(out, 'candidate-2-volume.png'), 'not a png')
     await writeFile(join(out, 'candidate-2.json'), await readFile(files.broken))
     await writeFile(join(out, 'candidate-3.png'), await readFile(files.png))
 
@@ -69,10 +71,13 @@ describe('M28 몸 그림 실행 결과 읽기', () => {
     expect(candidates[0].structure?.parts.map(({ id }) => id)).toEqual(['body', 'leg_near_1_up'])
     expect(candidates[0].png.startsWith('data:image/png;base64,')).toBe(true)
     expect(candidates[2].problem).toBe('구조 글이 없습니다')
+    expect(candidates.map(({ volume }) => volume?.startsWith('data:image/png;base64,') ?? null)).toEqual([true, null, null])
+    expect(candidates[0].read?.notes).toEqual([])
 
     const picked = await readBodySketchCandidate(lib.root, meta.sketchId, `${runId}-1`)
     expect(picked.structure).toEqual(STRUCTURE)
     expect(Buffer.from(picked.png).equals(await readFile(files.png))).toBe(true)
+    expect(Buffer.from(picked.volume!).equals(await readFile(files.png))).toBe(true)
     await expect(readBodySketchCandidate(lib.root, meta.sketchId, `${runId}-3`)).rejects.toThrow('읽지 못함')
     await expect(readBodySketchCandidate(lib.root, meta.sketchId, '../x-1')).rejects.toThrow('후보 id')
     await expect(readBodySketchCandidate(lib.root, '../escape', `${runId}-1`)).rejects.toThrow('몸 그림 id')
@@ -122,6 +127,8 @@ describe('M28 몸 그림 실행', () => {
     expect(prompt).toContain(SKETCH_COLOURS.slice(0, 3).join(' '))
     expect(prompt).not.toContain('#808080 #')
     expect(prompt).toContain(join(folder, 'work', 'out', 'candidate-2.json'))
+    expect(prompt).toContain(join(folder, 'work', 'out', 'candidate-2-volume.png'))
+    expect(prompt).toContain('## 등고선 그림')
 
     let view = await sketches.candidates(lib.root, started.sketchId)
     expect(view?.candidates.map(({ index, problem }) => [index, problem])).toEqual([[1, null], [2, '구조 글이 없습니다']])
@@ -194,7 +201,7 @@ describe('M28 몸 그림 실행', () => {
     const fixture = resolve(__dirname, '../fixtures/body-sketch')
     const { runner } = await makeRunner()
     const sketches = bodySketchService(runner, startBodyPlanFromSketch)
-    process.env.FAKE_PLAN = JSON.stringify({ sketch: [{ png: join(fixture, 'run1.png'), json: join(fixture, 'run1.json') }] })
+    process.env.FAKE_PLAN = JSON.stringify({ sketch: [{ png: join(fixture, 'run1.png'), json: join(fixture, 'run1.json'), volume: join(fixture, 'run1.png') }] })
     const started = await sketches.start({ root: lib.root, label: '거미 로봇', request: '다리 여섯 개 거미 로봇', count: 1 })
     if (!started.ok) throw new Error(started.error)
     await runner.settled(started.run.runId)
@@ -204,6 +211,7 @@ describe('M28 몸 그림 실행', () => {
     if (!first.ok) throw new Error(first.error)
     const plan = await openBodyPlan(await openLibrary(lib.root), first.planId)
     expect(plan.fromSketch).toMatchObject({ sketchId: started.sketchId, candidateId: candidate.id })
+    expect((await readBodyPlanSketchSource(await openLibrary(lib.root), first.planId)).volume).toBe(candidate.volume)
     expect(await sketches.draft(lib.root, started.sketchId, candidate.id)).toEqual({ ok: true, planId: first.planId })
   })
 
