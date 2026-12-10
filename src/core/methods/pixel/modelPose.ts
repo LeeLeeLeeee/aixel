@@ -14,6 +14,7 @@ import { cutInAir, type MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
 import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
 import type { Point, RigPart, RigSkeleton } from './document'
+import { separatedSideLegs } from './drawnSideLegs'
 import { partLabel } from './rigNames'
 import { rotate, solveSkeleton } from './rigSolve'
 
@@ -357,6 +358,18 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const lowest = partLowest(model, id) ?? Infinity
     return contacts ? lowest <= 0.02 : lowest * fit.scale <= DOWN_CELLS
   })))
+  // In this side rig the drawing establishes the leg spread and body height. Transfer the cyclic stride and lift
+  // around those drawn joints. A model-relative hip-to-foot offset would bring the separated feet back together.
+  const drawnGait = ground === 'floor' && motion.loop && motion.travel !== 0 && !motion.hit &&
+    legs.length > 4 && legs.every((name) => motion.requires?.includes(name) && plant.includes(template.chains[name][1])) &&
+    standing.every((feet) => feet.size > 0) && separatedSideLegs(fit, restModel, skeleton).length === legs.length
+  const strideMiddle = new Map<string, number>()
+  const strideTop = drawnGait ? Math.min(...models.map((model) => toScreen(fit, camera, jointAt(model, top)).y)) : null
+  if (drawnGait) for (const name of legs) {
+    const lower = template.chains[name][1]
+    const xs = models.map((model) => toScreen(fit, camera, tipAt(model, lower)).x)
+    strideMiddle.set(name, (Math.min(...xs) + Math.max(...xs)) / 2)
+  }
   motion.cuts.forEach((cut, index) => {
     const pose = poses[index]
     const model = models[index]
@@ -429,7 +442,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const move: Record<string, Point> = {}
     const rootNow = now.get(top)!.joint
     const rootRest = rest.get(top)!.joint
-    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - rootRest.y) * bodyRatio) }
+    const rootMove = { x: Math.round((rootNow.x - rootRest.x) * bodyRatio), y: Math.round((rootNow.y - (strideTop ?? rootRest.y)) * bodyRatio) }
     if (rootMove.x || rootMove.y) move[rootBone.id] = rootMove
     for (const [bone, part] of map) {
       if (bone === rootBone.id) continue
@@ -460,6 +473,11 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const restOff = feetOf.get(rigName)?.off ?? { x: 0, y: 0 }
       const off = rotate(restOff, world.get(chain.bones[1]) ?? 0)
       const k = limbRatio.get(rigName) ?? 1
+      const middle = strideMiddle.get(name)
+      if (middle !== undefined) {
+        const lift = standing[index].has(end) ? 0 : Math.max(0, partLowest(model, end) ?? 0) * fit.scale * k
+        return { x: chain.end.x + (b.x - middle) * k, y: chain.end.y - lift }
+      }
       if (!sideways || !moves(pose, [upper, lower, end])) return { x: chain.end.x + restOff.x + (b.x - a.x) * k - off.x, y: chain.end.y + restOff.y + (b.y - a.y) * k - off.y }
       unpinned ??= solveSkeleton(skeleton, { rot, world: {}, move, ik: {}, attach: {}, order: {} })
       const from = unpinned.get(chain.bones[0])!.pivot
@@ -469,7 +487,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     const feet = standing[index]
     const down = new Set(Object.keys(template.chains).filter((name) => feet.has(limbEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
     planted.push(down)
-    const ikChains = new Set(down)
+    const ikChains = new Set(drawnGait ? legs : down)
     if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
     // A standing leg still in its rest pose (no turn, end where it was) keeps its drawn shape: IK would only pull the
     // straight leg in by the reach margin and bend it (design 5-4: rotation first, IK for planted feet and the hit).

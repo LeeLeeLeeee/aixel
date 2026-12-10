@@ -11,6 +11,7 @@ import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedM
 import type { Rgba } from '../../png'
 import { limbEnd } from '../../../shared/bodyMotion'
 import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
+import { bindDrawnSideLegs, canCutDrawnSideLegs, drawnSideLegMask } from './drawnSideLegs'
 import { partLabel } from './rigNames'
 
 /** The slot a model part is cut into: one part one slot, except the parts the body plan draws with another (주둥이 → 머리). */
@@ -85,7 +86,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
  * The 05 skeleton of the model's rest pose, as seen from the fit's camera on the 04 canvas: a bone per model part
  * (pivot = its joint cell), IK chains from the template's limb chains, tips at the parts with no child, `side` from
  * which of a limb pair is nearer the camera (`centre` when neither is), and slots back to front by camera depth.
- * Ground and height come from the picture, as the starter skeleton's do.
+ * Ground and height come from the picture. A custom side view can also get its leg joints from the picture.
  */
 export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped' | 'custom', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
@@ -133,14 +134,13 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
     const da = depth(a.bone), db = depth(b.bone)
     return Math.abs(da - db) < SAME_DEPTH ? order.get(a.bone)! - order.get(b.bone)! : da - db
   })
-  return {
-    body, groundY: box.bottom, height: box.bottom - box.top + 1, bones, ik, tips,
-    rest: {
-      pivots: Object.fromEntries(bones.map(({ id, pivot }) => [id, pivot])),
-      ends: Object.fromEntries(Object.entries(ik).map(([id, chain]) => [id, chain.end]))
-    },
-    slots
+  const skeleton: RigSkeleton = { body, groundY: box.bottom, height: box.bottom - box.top + 1, bones, ik, tips, rest: null, slots }
+  bindDrawnSideLegs(fit, model, picture, skeleton)
+  skeleton.rest = {
+    pivots: Object.fromEntries(bones.map(({ id, pivot }) => [id, pivot])),
+    ends: Object.fromEntries(Object.entries(ik).map(([id, chain]) => [id, chain.end]))
   }
+  return skeleton
 }
 
 /**
@@ -161,6 +161,16 @@ export function modelFolderJson(fit: MannequinFit, width: number, height: number
     silhouettes[id] = list
   }
   return { parts: mask.parts, mask: rows, silhouettes }
+}
+
+export function rigCutModel(fit: MannequinFit, picture: Rgba, skeleton?: RigSkeleton) {
+  const drawn = skeleton?.body === 'custom' ? drawnSideLegMask(fit, posedModel(fit), picture, skeleton) : null
+  return drawn ??
+    modelFolderJson(fit, picture.width, picture.height)
+}
+
+export function usesDrawnSideLegs(fit: MannequinFit, picture: Rgba, skeleton: RigSkeleton): boolean {
+  return skeleton.body === 'custom' && canCutDrawnSideLegs(fit, posedModel(fit), picture, skeleton)
 }
 
 /** A 05 joint more than this many cells from the model's (「모형과 다른 관절」). */

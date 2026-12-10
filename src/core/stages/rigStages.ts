@@ -13,7 +13,7 @@ import { encodePng, type Rgba } from '../png'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
 import { partNamesIn } from '../methods/pixel/rigNames'
-import { MODEL_JOINT_GAP, modelFolderJson, modelJointGaps, modelOverlap, skeletonFromModel } from '../methods/pixel/mannequinRig'
+import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { body, reference } from './pictures'
@@ -69,22 +69,27 @@ export function modelJointsCheck(skeleton: RigSkeleton, fit: MannequinFit): Stag
 
 /**
  * M10c 「모형과 04 겹침」 (05, 알림): how much of the 04 picture the 모형 covers and which parts lie off it, with the
- * uncovered painted cells marked. 06 cuts by the model, so a poor fit shows here first; 모형 단계에서 다시 맞춥니다.
+ * uncovered painted cells marked.
  */
-export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: string): StageCheck {
+export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: string, skeleton?: RigSkeleton): StageCheck {
   const o = modelOverlap(fit, picture)
   const share = o.painted ? Math.round((o.covered / o.painted) * 100) : 0
   const onPicture = o.modelCells ? Math.round((o.covered / o.modelCells) * 100) : 0
   const ok = onPicture >= ON_PICTURE_MIN && o.off.length === 0
-  const words = [
-    `모형이 04 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`,
+  const coverage = `모형이 04 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`
+  const words = skeleton && usesDrawnSideLegs(fit, picture, skeleton) ? [
+    coverage,
+    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개를 누르면 위치가 표시됩니다.` : '',
+    '06에서는 손질 그림에 보이는 다리를 따라 부위를 나눕니다.'
+  ] : [
+    coverage,
     o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 06에서 가까운 뼈의 부위로 갑니다.` : '',
     o.off.length ? `그림과 어긋나는 부위: ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}.` : '',
     o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}는 06에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
     ok ? '' : '모형 단계에서 다시 맞춘 뒤 05를 모형으로 다시 채우면 06이 나아집니다.'
-  ].filter(Boolean)
+  ]
   return {
-    ...rigCheck('modelOverlap', ok, words.join(' ')), amount: `덮음 ${share}%`,
+    ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' ')), amount: `덮음 ${share}%`,
     cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId
   }
 }
@@ -221,7 +226,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       if (!check) throw new Error(checks[0].text)
     } else {
       if (check && !previous) throw new Error('05 관절 작업본을 먼저 만들어 주세요')
-      // M10c: with the model pinned, the joints come from its projection and Python's propose does not run. M11b: a
+      // M10c: with the model pinned, the joints start from the model and Python's propose does not run. M11b: a
       // `custom` rig with a body plan too; one without a 모형 (a migrated rig) starts as before.
       const fromModel = !previous && model !== null
       const initial: RigPartLayer = previous ?? {
@@ -265,8 +270,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     await writeRigInputs(dir, files)
     await writeFile(join(dir, 'base.png'), base)
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
-    // M10c: the model's part mask is the first cut and each part's silhouette bounds its hidden cells.
-    if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(model, setup.width, setup.height))
+    if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(model, setupImage, pinnedRig.skeleton))
     const output = await execute(check ? 'look-input' : 'recut')
     const report = readRigCheckReport(await output.json('checks.json'))
     checks = report.checks

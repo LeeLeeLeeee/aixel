@@ -1,0 +1,381 @@
+{
+  "body": {
+    "kind": "body",
+    "id": "test-sketch-spider",
+    "label": "거미",
+    "version": 1,
+    "geometry": "parts",
+    "ground": "floor",
+    "body": [
+      {
+        "id": "leg_l_1",
+        "label": "leg_l_1 길이",
+        "min": 0.5,
+        "max": 2,
+        "value": 1
+      },
+      {
+        "id": "leg_l_2",
+        "label": "leg_l_2 길이",
+        "min": 0.5,
+        "max": 2,
+        "value": 1
+      },
+      {
+        "id": "leg_l_3",
+        "label": "leg_l_3 길이",
+        "min": 0.5,
+        "max": 2,
+        "value": 1
+      }
+    ],
+    "parts": [
+      {
+        "id": "body",
+        "label": "몸통",
+        "parent": null,
+        "kind": "fixed",
+        "joint": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "tip": {
+          "x": 0,
+          "y": 0.01,
+          "z": -0.01
+        },
+        "shapes": [
+          {
+            "kind": "box",
+            "center": {
+              "x": 0,
+              "y": 0.005,
+              "z": -0.005
+            },
+            "size": {
+              "x": 0.49875,
+              "y": 0.133,
+              "z": 1.352
+            }
+          }
+        ]
+      },
+      {
+        "id": "leg_l_1_up",
+        "label": "앞다리 위",
+        "parent": "body",
+        "pair": true,
+        "kind": "ball",
+        "joint": {
+          "x": 0.21375,
+          "y": -0.038,
+          "z": 0.543
+        },
+        "tip": {
+          "x": 0,
+          "y": 0,
+          "z": {
+            "leg_l_1": 0.52
+          }
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": 0,
+              "z": {
+                "leg_l_1": 0.52
+              }
+            },
+            "r": 0.049
+          }
+        ]
+      },
+      {
+        "id": "leg_l_1_low",
+        "label": "앞다리 아래",
+        "parent": "leg_l_1_up",
+        "pair": true,
+        "kind": "bend",
+        "angles": [
+          {
+            "name": "bend",
+            "sign": 1,
+            "min": -30,
+            "max": 150
+          }
+        ],
+        "joint": {
+          "x": 0,
+          "y": 0,
+          "z": {
+            "leg_l_1": 0.52
+          }
+        },
+        "tip": {
+          "x": 0,
+          "y": {
+            "leg_l_1": -0.572
+          },
+          "z": 0
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": {
+                "leg_l_1": -0.572
+              },
+              "z": 0
+            },
+            "r": 0.041
+          }
+        ]
+      },
+      {
+        "id": "leg_l_2_up",
+        "label": "가운데 다리 위",
+        "parent": "body",
+        "pair": true,
+        "kind": "ball",
+        "joint": {
+          "x": 0.2671875,
+          "y": -0.067,
+          "z": -0.095
+        },
+        "tip": {
+          "x": 0,
+          "y": {
+            "leg_l_2": -0.396
+          },
+          "z": 0
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": {
+                "leg_l_2": -0.396
+              },
+              "z": 0
+            },
+            "r": 0.048
+          }
+        ]
+      },
+      {
+        "id": "leg_l_2_low",
+        "label": "가운데 다리 아래",
+        "parent": "leg_l_2_up",
+        "pair": true,
+        "kind": "bend",
+        "angles": [
+          {
+            "name": "bend",
+            "sign": 1,
+            "min": -30,
+            "max": 150
+          }
+        ],
+        "joint": {
+          "x": 0,
+          "y": {
+            "leg_l_2": -0.396
+          },
+          "z": 0
+        },
+        "tip": {
+          "x": 0,
+          "y": {
+            "leg_l_2": -0.531
+          },
+          "z": 0
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": {
+                "leg_l_2": -0.531
+              },
+              "z": 0
+            },
+            "r": 0.05
+          }
+        ]
+      },
+      {
+        "id": "leg_l_3_up",
+        "label": "뒷다리 위",
+        "parent": "body",
+        "pair": true,
+        "kind": "ball",
+        "joint": {
+          "x": 0.21375,
+          "y": -0.038,
+          "z": -0.6
+        },
+        "tip": {
+          "x": 0,
+          "y": {
+            "leg_l_3": -0.451
+          },
+          "z": 0
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": {
+                "leg_l_3": -0.451
+              },
+              "z": 0
+            },
+            "r": 0.045
+          }
+        ]
+      },
+      {
+        "id": "leg_l_3_low",
+        "label": "뒷다리 아래",
+        "parent": "leg_l_3_up",
+        "pair": true,
+        "kind": "bend",
+        "angles": [
+          {
+            "name": "bend",
+            "sign": 1,
+            "min": -30,
+            "max": 150
+          }
+        ],
+        "joint": {
+          "x": 0,
+          "y": {
+            "leg_l_3": -0.451
+          },
+          "z": 0
+        },
+        "tip": {
+          "x": 0,
+          "y": {
+            "leg_l_3": -0.593
+          },
+          "z": 0
+        },
+        "shapes": [
+          {
+            "kind": "capsule",
+            "a": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "b": {
+              "x": 0,
+              "y": {
+                "leg_l_3": -0.593
+              },
+              "z": 0
+            },
+            "r": 0.044
+          }
+        ]
+      }
+    ],
+    "chains": [
+      {
+        "kind": "limb",
+        "name": "leg_l_1",
+        "pair": true,
+        "parts": [
+          "leg_l_1_up",
+          "leg_l_1_low"
+        ]
+      },
+      {
+        "kind": "limb",
+        "name": "leg_l_2",
+        "pair": true,
+        "parts": [
+          "leg_l_2_up",
+          "leg_l_2_low"
+        ]
+      },
+      {
+        "kind": "limb",
+        "name": "leg_l_3",
+        "pair": true,
+        "parts": [
+          "leg_l_3_up",
+          "leg_l_3_low"
+        ]
+      }
+    ],
+    "contacts": [
+      {
+        "part": "leg_l_1_low",
+        "way": "plant",
+        "pair": true
+      },
+      {
+        "part": "leg_l_2_low",
+        "way": "plant",
+        "pair": true
+      },
+      {
+        "part": "leg_l_3_low",
+        "way": "plant",
+        "pair": true
+      }
+    ]
+  },
+  "fit": {
+    "template": "test-sketch-spider",
+    "templateVersion": 1,
+    "body": {},
+    "joints": {},
+    "extras": [],
+    "rest": {},
+    "view": {
+      "azimuth": 270,
+      "elevation": 0
+    },
+    "scale": 48,
+    "ground": {
+      "x": 37.862,
+      "y": 63
+    }
+  }
+}

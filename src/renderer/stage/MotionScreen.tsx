@@ -16,6 +16,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
+import { RigRefreshNotice } from './RigRefreshNotice'
 import { StepChips } from '../common/StepChips'
 import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
@@ -301,7 +302,7 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, runs, onSummaryChange
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, onSummaryChange
 }: Props & { stageId: string; runs: RunView[]; onSummaryChange: () => void }) {
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
@@ -447,17 +448,22 @@ function MotionDetail({
         </div>
         {/* M20 (8): the status sits beside the title, so the plan's button fits on the first screen. */}
         <section className="motion-status-slot" aria-label="동작 상태">
-          <div className="motion-status motion-status-copy" role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
-            {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
-          </div>
-          {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
-            <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
-              <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} onClick={() => void act(async () => {
-                setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
-                setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
-                onSummaryChange()
-              })}>그래도 짓기</button>
-              <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
+          {view.rigRefresh ? <RigRefreshNotice id="motion-rig-refresh" step={view.rigRefresh} onStage={onStage} /> : null}
+          {!view.rigRefresh || statusText || rejection || loginRun ? (
+            <div className="motion-run-status">
+              <div className="motion-status motion-status-copy" role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
+                {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
+              </div>
+              {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
+                <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
+                  <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
+                    setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
+                    setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
+                    onSummaryChange()
+                  })}>그래도 짓기</button>
+                  <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </section>
@@ -608,7 +614,7 @@ function MotionDetail({
                     setRigText(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
-                  <button type="submit" className="btn btn-primary motion-main-btn" disabled={drawWhy !== null} aria-describedby="motion-plan-why">계획 승인하고 컷 만들기</button>
+                  <button type="submit" className="btn btn-primary motion-main-btn" disabled={drawWhy !== null} aria-describedby={view.rigRefresh ? 'motion-plan-why motion-rig-refresh' : 'motion-plan-why'}>계획 승인하고 컷 만들기</button>
                   <p id="motion-plan-why" className="hint hint-warn why-slot motion-plan-why">{drawWhy ?? ''}</p>
                 </div>
               </fieldset>

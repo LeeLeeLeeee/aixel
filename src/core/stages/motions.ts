@@ -22,7 +22,7 @@ import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts } from './modelMotion'
-import { modelOptions, modelUpdate } from './modelOffer'
+import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
@@ -208,14 +208,20 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
     sameSource(used, settings.source) &&
     (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
-  const usedDocument = (await readPinned(asset, used)).document
-  const planDocument = sameSource(used, settings.source) ? usedDocument : (await readPinned(asset, settings.source)).document
+  const usedVersion = await readPinned(asset, used)
+  const planVersion = sameSource(used, settings.source) ? usedVersion : await readPinned(asset, settings.source)
+  const usedDocument = usedVersion.document
+  const planDocument = planVersion.document
+  const planRigRefresh = settings.model ? await rigRefreshStage(asset, planVersion).catch(() => undefined) : undefined
+  const rigRefresh = planRigRefresh && latest && latest.version !== planVersion.version
+    ? (await rigRefreshStage(asset, latest).catch(() => planRigRefresh)) ?? 'source' : planRigRefresh
   const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, document)))
   const reference = await imageUrl(usedDocument)
   const planBones = settings.plan.kind === 'rig' && !settings.model
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
     ...(model && { model }),
+    ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     upstreamChanged,

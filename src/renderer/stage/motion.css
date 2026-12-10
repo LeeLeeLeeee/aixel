@@ -80,8 +80,13 @@
 .motion-tabs .btn { display: grid; gap: 2px; text-align: left; }
 .motion-picked { font-size: 11px; color: var(--muted); }
 .motion-unpicked { visibility: hidden; }
-.motion-status-slot { block-size: 6.75rem; display: grid; grid-template-rows: 2.1rem minmax(0, 1fr); gap: 4px; margin-bottom: 12px; }
-.motion-status-slot > .run-login { align-self: start; max-block-size: 100%; overflow: auto; }
+.motion-status-slot { block-size: 6.75rem; display: flex; gap: 8px; margin-bottom: 12px; }
+.motion-status-slot > * { flex: 1; min-width: 0; }
+.motion-run-status { display: grid; grid-template-rows: 2.1rem minmax(0, 1fr); gap: 4px; }
+.motion-run-status > .run-login { align-self: start; max-block-size: 100%; overflow: auto; }
+.rig-refresh-notice { display: flex; align-items: start; gap: 8px; }
+.rig-refresh-notice .btn { flex: none; white-space: nowrap; }
+.motion-status-slot .rig-refresh-notice { flex-direction: column; gap: 4px; overflow: auto; }
 .motion-status-copy, .motion-form-status { margin: 0; overflow: auto; overflow-wrap: anywhere; }
 .motion-form-status { block-size: 2lh; }
 .motion-rejection { display: flex; align-items: start; gap: 8px; }
@@ -97,6 +102,7 @@
 /* M11d-2 「동작 고르기」: every box has a fixed size, so picking, playing, an error or a built cut never moves the page. */
 .motion-tabs { flex-wrap: nowrap; overflow-x: auto; }
 .motion-pick { margin-bottom: 16px; }
+.pick-intro { font-size: 12px; line-height: 1.5; block-size: 2lh; overflow: auto; }
 .pick-layout { display: grid; grid-template-columns: 220px 344px minmax(240px, 1fr); gap: 16px; align-items: start; }
 .pick-cards { display: grid; gap: 6px; align-content: start; block-size: 430px; overflow: auto; padding: 2px; }
 .pick-card { display: grid; gap: 2px; text-align: left; justify-items: start; }

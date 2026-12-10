@@ -1,7 +1,7 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MotionDoc } from './mannequinMotion'
-import type { Direction, RigMotionPlan, RigPose } from './rig'
+import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
 
@@ -194,6 +194,7 @@ export interface PickInfo {
   /** The character's 모형 (the one its 06 was jointed from), turned per drawn direction; null before a 모형 판. */
   fit: MannequinFit | null
   canvas: { width: number; height: number } | null
+  rigRefresh?: RigStageId
   directions: { dir: Direction | null; label: string; fit: MannequinFit }[]
   /** 모형, 05, 06, then each drawn direction's 08. */
   ready: PickReadyStep[]
@@ -295,6 +296,7 @@ export interface PoseOverride extends PoseReview {
 
 export interface MotionView extends MotionSummary {
   outlineRequired?: boolean
+  rigRefresh?: RigStageId | 'source'
   /** M14b: set while 「마무리」 is on; the cut previews stay as drawn and the screen finishes them for 「마무리 후」. */
   finish?: StageFinish | null
   request: MotionRequest

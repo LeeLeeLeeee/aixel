@@ -6,7 +6,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction } from '../../shared/rig'
+import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
 import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
 import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
@@ -23,7 +23,7 @@ import { encodePng } from '../png'
 import { StageStore } from '../stage'
 import { JOINTS, PARTS, stageAsset } from './character'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel } from './modelMotion'
-import { characterModel, modelOptions } from './modelOffer'
+import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
 import { currentRejection, latestReference, motionStageId, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
@@ -45,12 +45,14 @@ async function readJob(asset: AssetHandle, name: string): Promise<PickJob | null
 }
 
 /** The 모형 the screen shows: the one the 06 was jointed from, else the newest confirmed 모형. */
-async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; canvas: { width: number; height: number } } | null> {
+async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; canvas: { width: number; height: number }; rigRefresh?: RigStageId } | null> {
   const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
   const model = rig ? await characterModel(asset, rig).catch(() => null) : null
   const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
-  return fit && version ? { fit, canvas: { width: version.document.width, height: version.document.height } } : null
+  if (!fit || !version) return null
+  const rigRefresh = rig && model ? await rigRefreshStage(asset, rig, model.fit).catch(() => undefined) : undefined
+  return { fit, canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
 }
 
 /** What runs a step through: 05, 06 and each drawn direction's 08, with their confirmed 판. */
@@ -107,7 +109,7 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
   const ready = await readySteps(asset)
   const model = await screenModel(asset)
   if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [] }
-  const { fit, canvas } = model
+  const { fit } = model
   // M10f: the drawn directions turn the model from the direction 07 drew first (its base).
   const pictures = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
   const base = pictures?.document.directions?.base
@@ -126,7 +128,7 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
     const job = await readJob(asset, name)
     if (job && job.name === name) jobs.push(await pickStatus(asset, job))
   }
-  return { fit, canvas, directions, ready, options, why: ready[2].version === null ? '06 부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs }
+  return { ...model, directions, ready, options, why: ready[2].version === null ? '06 부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs }
 }
 
 /**
