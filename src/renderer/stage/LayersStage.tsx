@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import type { StageResult, StageTarget, StageView } from '../../shared/stages'
@@ -10,7 +10,7 @@ import { LayerPictureRequests } from '../layers/LayerPictureRequests'
 export interface LayersStageProps {
   target: StageTarget
   stage: StageView
-  view: LayeredStageView
+  view: PropLayeredStageView
   /** The draft the screen shows; every save sends it as `seenHash`. Null before the draft exists. */
   seenHash: string | null
   busy: boolean

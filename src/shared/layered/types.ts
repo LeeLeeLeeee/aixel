@@ -1,6 +1,8 @@
 /**
  * M37 약속: 레이어 문서(레이어를 겹쳐 만드는 움직이는 소품). Plain data only: the window, the main process, the CLI and
  * the bake use these shapes. Explained in docs/contracts/m37-layers.md; that document wins when the two differ.
+ * M38 adds the layered effect (`anchor`, `play`, effect templates, `LayeredEffectJson`), explained in
+ * docs/contracts/m38-effect-layers.md.
  *
  * Units: pixels for every position and size, milliseconds for every time. Positions are canvas pixels from the
  * top-left of the prop canvas (`propCanvas`), and may be negative or past the canvas.
@@ -87,9 +89,29 @@ export interface ValuesBody {
 
 export type LoopLayerBody = StillBody | FramesBody | ScrollBody | ValuesBody
 
+/** M38 「얼마나 트나」 (m38-effect-layers.md 2절): once, until the cast ends, or for a time (100–60000 ms). */
+export type EffectLasts = 'once' | 'cast' | { ms: number }
+
+/** M38: how an effect layer plays in the game (m38-effect-layers.md 1-1). Effect documents only. */
+export interface EffectLayerPlay {
+  lasts: EffectLasts
+  /** 0–10000 ms after the event. */
+  delayMs: number
+  /** `anchor` = follows the attach point every frame; `world` = stays where it started. */
+  follow: 'world' | 'anchor'
+  /** Drawn behind the attacker. */
+  behind: boolean
+}
+
+/** M38: layer id of an effect document. Also the game's layer id, so it starts with a lowercase letter. */
+export const EFFECT_LAYER_ID_PATTERN = '^[a-z][a-z0-9-]{0,31}$'
+
 /** One layer. Fields shared by every kind (m37-layers.md 1-4). */
 export interface LoopLayer {
-  /** `[a-z0-9-]{1,32}`, unique in the document. Also the sheet file name `layers/<id>.png`. */
+  /**
+   * `[a-z0-9-]{1,32}`, unique in the document. Also the sheet file name `layers/<id>.png`. Effect documents use
+   * `EFFECT_LAYER_ID_PATTERN` (m38-effect-layers.md 1-2).
+   */
   id: string
   /** Shown name, 1–40 characters. */
   name: string
@@ -111,6 +133,8 @@ export interface LoopLayer {
   /** The Codex request text the template filled in; people edit it before sending. Empty for none. */
   prompt: string
   body: LoopLayerBody
+  /** M38: effect documents only, required on every layer there; absent (and refused) on props. */
+  play?: EffectLayerPlay
 }
 
 /**
@@ -123,6 +147,11 @@ export interface LayeredDoc {
   canvas: { width: number; height: number }
   /** Front first: `layers[0]` is drawn last (on top). */
   layers: LoopLayer[]
+  /**
+   * M38: effect documents only, required there: the point placed on the attach point, canvas pixels, integers,
+   * −1024–2048 (m38-effect-layers.md 1-1). Absent (and refused) on props.
+   */
+  anchor?: { x: number; y: number }
 }
 
 /** Prop templates (m37-layers.md 5절). `empty` = only the base layer. */
@@ -139,10 +168,25 @@ export interface LayeredRequest {
   own?: { id: string; name: string; layers: LoopLayer[] }
 }
 
+/** M38 effect templates (m38-effect-layers.md 7절). `empty` = no layer. Never mixed with `LAYERED_TEMPLATES`. */
+export const EFFECT_LAYERED_TEMPLATES = ['magic-circle', 'explosion', 'empty'] as const
+export type EffectLayeredTemplate = (typeof EFFECT_LAYERED_TEMPLATES)[number]
+
+/**
+ * M38: `kind-request.json` field of a layered effect (m38-effect-layers.md 3-1). E2 widens `KindRequestFile.layered`
+ * and `KindAssetRequest.layered` to `LayeredRequest | EffectLayeredRequest`, told apart by `settings.kind`.
+ */
+export interface EffectLayeredRequest {
+  template: EffectLayeredTemplate
+  /** 내 이펙트 템플릿 (library `effect-templates/<id>.json`), pictures emptied; `template` is then `empty`. */
+  own?: { id: string; name: string; anchor: { x: number; y: number }; canvas: { width: number; height: number }; layers: LoopLayer[] }
+}
+
 // ── 화면과 무대 (04-layers, A2 ↔ A3) ─────────────────────────
 
-/** What the 04-layers stage hands the layer editor (`KindPanelView.layered`). */
-export interface LayeredStageView {
+/** What the 04-layers stage of a layered prop hands the layer editor (`KindPanelView.layered`). */
+export interface PropLayeredStageView {
+  kind: 'prop'
   doc: LayeredDoc
   /** data: URL of every blob the document names, by hash. */
   images: Record<string, string>
@@ -156,6 +200,71 @@ export interface LayeredStageView {
   footprint: { cols: number; rows: number }
   /** Saved versions of this stage for 판 비교: version number and its document. Newest first. */
   versions: { version: number; doc: LayeredDoc; images: Record<string, string>; base: string }[]
+}
+
+/**
+ * M38: what the 04-layers stage of a layered effect hands the layer editor (m38-effect-layers.md 3-3). No base, floor
+ * or footprint: the editor shows the document on `EffectStageHost`, which reads its characters and tiles itself.
+ */
+export interface EffectLayeredStageView {
+  kind: 'effect'
+  /** Has `anchor`, and `play` on every layer. */
+  doc: LayeredDoc
+  images: Record<string, string>
+  palette: string[]
+  versions: { version: number; doc: LayeredDoc; images: Record<string, string> }[]
+}
+
+/** M38: the two kinds of layer editor input. E2 widens `KindPanelView.layered` from `PropLayeredStageView` to this. */
+export type LayeredStageView = PropLayeredStageView | EffectLayeredStageView
+
+// ── 이펙트 묶음 (effect.json, M38) ────────────────────────
+
+/** A sheet of a layered effect: cells in one row, `layers/<layer id>.png` (m38-effect-layers.md 5-2). */
+export interface EffectLayerSheetJson {
+  file: `layers/${string}.png`
+  frameWidth: number
+  frameHeight: number
+  /** 1–64. */
+  frameCount: number
+  /** One per cell, 20–60000 ms. */
+  durations: number[]
+  /** false when `lasts` is `once`, true otherwise. */
+  loop: boolean
+  /** The effect anchor in cell pixels: document `anchor` minus the cell's top-left. −1024–2048, may be outside. */
+  anchor: { x: number; y: number }
+}
+
+/** A sheet layer aixel baked (still, frames, scroll, values that fire again). */
+export interface EffectSheetLayerJson {
+  style: 'sheet'
+  /** The layer id (`EFFECT_LAYER_ID_PATTERN`); the file is `layers/<id>.png`. */
+  id: string
+  sheet: EffectLayerSheetJson
+  trigger: 'inherit'
+  delayMs: number
+  follow: 'world' | 'anchor'
+  /** −n…−1 behind the attacker, 1…m in front; never 0. */
+  order: number
+  offsetX: 0
+  offsetY: 0
+  scale: 1
+  lasts: EffectLasts
+  /** Only `'add'` is written; absent = normal. */
+  blend?: 'add'
+}
+
+/** A value layer sent as it is (a `once` value layer), the game bakes it. `hidden` is never written. */
+export type EffectValueLayerJson = EffectLayer & { blend?: 'add' }
+
+/** `effect.json` of a layered effect bundle (m38-effect-layers.md 5-2). Same `version: 2` file as value effects. */
+export interface LayeredEffectJson {
+  version: 2
+  id: string
+  name: string
+  description: string
+  /** At least one sheet layer; a document with none is sent as a value effect. */
+  layers: (EffectSheetLayerJson | EffectValueLayerJson)[]
 }
 
 // ── 묶음 (layers/layers.json) ──────────────────────────────

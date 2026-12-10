@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { LayerPictureCandidate, LayerPicturePart } from '../../shared/layered/pictureRequests'
-import type { LayeredStageView, LoopLayer } from '../../shared/layered/types'
+import type { PropLayeredStageView, LoopLayer } from '../../shared/layered/types'
 import type { StageTarget, StageView } from '../../shared/stages'
 import './layerPictures.css'
 
 interface LayerPictureRequestsProps {
   target: StageTarget
   seenHash: string
-  view: LayeredStageView
+  view: PropLayeredStageView
   layerId: string
   onClose: () => void
   onApplied: (stage: StageView) => void
@@ -28,7 +28,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 function LayerPicturePreview({ view, layer, part, urls, x, y, overlay, opacity, playing, cut, onCut }: {
-  view: LayeredStageView; layer: LoopLayer; part: LayerPicturePart; urls: string[];
+  view: PropLayeredStageView; layer: LoopLayer; part: LayerPicturePart; urls: string[];
   x: number; y: number; overlay: boolean; opacity: number; playing: boolean; cut: number;
   onCut: (cut: number) => void
 }): React.JSX.Element {

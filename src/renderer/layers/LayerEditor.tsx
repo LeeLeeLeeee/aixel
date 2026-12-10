@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
-import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import { LayerList } from './LayerList'
@@ -17,7 +17,7 @@ const SPEEDS = [0.25, 0.5, 1] as const
 const lastPicked = new Map<string, string>()
 
 export interface LayerEditorProps {
-  view: LayeredStageView
+  view: PropLayeredStageView
   /** Saving or no draft: every edit is off, playing and looking still work. */
   busy: boolean
   /** Why edits are off, shown in words, or null. */

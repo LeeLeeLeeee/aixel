@@ -3,7 +3,7 @@
  * 넘기는 합친 그림, 레이어 편집 화면이 받는 값.
  */
 import { propCanvas } from '../../shared/kinds'
-import type { LayeredDoc, LayeredStageView, LayerBlob } from '../../shared/layered/types'
+import type { LayeredDoc, PropLayeredStageView, LayerBlob } from '../../shared/layered/types'
 import { finishPicture, type Rgba } from '../../shared/layered/sample'
 import { layeredFromOwn, layeredFromTemplate } from '../../shared/layered/templates'
 import type { AssetHandle } from '../asset'
@@ -77,19 +77,19 @@ async function images(asset: AssetHandle, doc: LayeredDoc): Promise<Record<strin
 }
 
 /** 3-5: what the 04-layers stage screen hands the layer editor. */
-export async function layeredStageView(asset: AssetHandle, stageId: string, document: PixelDocument, request: KindRequestFile): Promise<LayeredStageView | undefined> {
+export async function layeredStageView(asset: AssetHandle, stageId: string, document: PixelDocument, request: KindRequestFile): Promise<PropLayeredStageView | undefined> {
   if (!document.layered || request.settings.kind !== 'prop') return
   const { tileSize, view, footprint } = request.settings.prop
   const store = new StageStore<PixelDocument>(asset, stageId)
   const numbers = (await store.listVersions()).slice(-COMPARED_VERSIONS).reverse()
-  const versions: LayeredStageView['versions'] = []
+  const versions: PropLayeredStageView['versions'] = []
   for (const version of numbers) {
     const { document: old } = await store.readVersion(version)
     if (!old.layered) continue
     versions.push({ version, doc: old.layered, images: await images(asset, old.layered), base: pngUrl(await framePng(asset, old)) })
   }
   return {
-    doc: document.layered, images: await images(asset, document.layered), base: pngUrl(await framePng(asset, document)),
+    kind: 'prop', doc: document.layered, images: await images(asset, document.layered), base: pngUrl(await framePng(asset, document)),
     palette: [...document.palette], tileSize, view, footprint, versions
   }
 }

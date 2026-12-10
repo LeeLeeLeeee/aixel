@@ -10,7 +10,7 @@ import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 import type { EffectFramesView } from './effectStage'
-import type { LayeredRequest, LayeredStageView } from './layered/types'
+import type { LayeredRequest, PropLayeredStageView } from './layered/types'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -214,8 +214,8 @@ export interface KindPanelView {
   firstCut?: string | null
   /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
   effectFrames?: EffectFramesView
-  /** M37: 레이어 편집 of a layered prop: the layer document with its pictures (m37-layers.md 3-5). */
-  layered?: LayeredStageView
+  /** M37: 레이어 편집 of a layered prop: the layer document with its pictures (m37-layers.md 3-5). M38 E2 widens it to `LayeredStageView`. */
+  layered?: PropLayeredStageView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
