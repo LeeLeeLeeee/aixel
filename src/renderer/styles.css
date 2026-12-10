@@ -558,6 +558,18 @@ input.step-chips-type {
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
 .kind-fields .check-line { margin-top: 0; }
+/* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
+.prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.prop-template-head { display: flex; align-items: center; justify-content: space-between; }
+.prop-templates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.prop-templates button { display: grid; gap: 2px; justify-items: start; align-content: start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 8px 10px; border-radius: 8px; }
+.prop-templates button[aria-pressed="true"] .hint { color: #333; }
+.prop-template-layers ol { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.prop-template-manage { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: var(--panel-2, #0d0d0d); }
+/* M37b 레이어 편집 자리 (A3가 채움) */
+.layers-stage { display: flex; flex-direction: column; gap: 10px; }
+.layers-stage-base { background: #000; border-radius: 6px; padding: 8px; display: flex; justify-content: center; }
+.layers-stage-list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
 /* M11b 리뷰 6: the 몸 틀 hint keeps two lines (every body's hint fits) and the 모형 box's hint its own line, so picking a
    body never moves the fields below. */
 .body-hint { min-height: 2lh; }
