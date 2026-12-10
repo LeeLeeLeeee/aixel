@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { STROKE_LIMITS } from '../../shared/effects/stroke'
 import { PARAM_SPECS, STYLE_LABEL } from '../../shared/effects/params'
 import type { ColorStop, CurvePoint, EffectLayer, EffectPalettes } from '../../shared/effects/types'
 import { resolveEffectColor } from '../../shared/effects/validate'
@@ -69,8 +70,8 @@ function RampFields({ ramp, palettes, onRamp }: {
       const interior = index > 0 && index < ramp.length - 1
       const resolved = resolveEffectColor(stop.color, palettes)
       return <div className="value-row" key={index}>
-        {interior ? <ValueNumber label={`${label} 시각`} value={stop.t} min={(ramp[index - 1].t + stop.t) / 2}
-          max={(ramp[index + 1].t + stop.t) / 2} step={0.01} slider={false} onValue={(t) => change(index, { ...stop, t })} />
+        {interior ? <ValueNumber label={`${label} 시각`} value={stop.t} min={ramp[index - 1].t} max={ramp[index + 1].t} step={0.01} slider={false}
+          onValue={(t) => { if (t > ramp[index - 1].t && t < ramp[index + 1].t) change(index, { ...stop, t }) }} />
           : <span>{index === 0 ? '시작 색' : '끝 색'}</span>}
         <select aria-label={`${label} 색 출처`} className="input" value={typeof stop.color === 'string' ? 'fixed' : 'game'}
           onChange={(event) => change(index, { ...stop, color: event.target.value === 'game' ? { palette: 'game', index: 0 } : resolved ?? '#ffffff' })}>
@@ -112,6 +113,15 @@ export function ValueFields({ layer, palettes, seed, onChange }: {
         return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max}
           onValue={(next) => changeParams({ [spec.key]: next }, `${spec.label} 바꾸기`)} />
       })}
+      {layer.style === 'stroke' ? <>
+        {layer.trace.kind === 'shape' ? <ValueNumber label="펼침 시간" unit="ms" value={layer.params.drawMs}
+          min={STROKE_LIMITS.drawMs.min} max={Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - layer.params.lifeMs + layer.params.drawMs)} step={1}
+          onValue={(drawMs) => changeParams({ drawMs, lifeMs: drawMs + layer.params.lifeMs - layer.params.drawMs }, '펼침 시간 바꾸기')} />
+          : <span>경로 길이 {layer.params.drawMs} ms</span>}
+        <ValueNumber label="옅어짐" unit="ms" value={layer.params.lifeMs - layer.params.drawMs}
+          min={0} max={STROKE_LIMITS.lifeMs.max - layer.params.drawMs} step={1}
+          onValue={(fade) => changeParams({ lifeMs: layer.params.drawMs + fade }, '옅어짐 바꾸기')} />
+      </> : null}
     </div>
     <div className="value-row">
       {colors.map((color, i) => <label key={i}>색{colors.length > 1 ? ` ${i + 1}` : ''} <input type="color" value={color}

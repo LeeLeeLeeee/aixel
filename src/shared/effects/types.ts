@@ -1,7 +1,7 @@
 import type { StrokeBody } from './paths'
 
 export type ProceduralStyle = 'ring' | 'dust' | 'sparks' | 'trail' | 'slash' | 'lines' | 'orb' | 'streak'
-export type EffectStyle = ProceduralStyle
+export type EffectStyle = ProceduralStyle | StrokeBody['style']
 
 export interface RingParams { color: string; lifeMs: number; startRadius: number; endRadius: number; thickness: number; squash: number }
 export interface DustParams { color: string; lifeMs: number; count: number; spread: number; rise: number; size: number }

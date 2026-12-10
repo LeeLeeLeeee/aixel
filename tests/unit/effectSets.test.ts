@@ -25,7 +25,8 @@ async function commitNext(lib: Library, assetId: string, change: (doc: EffectFil
   const store = new StageStore<EffectFile>(await openAsset(lib, assetId), EFFECT_VALUES_STAGE)
   const before = (await store.readDraft()).document
   const after = change(structuredClone(before))
-  await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [{ type: 'effect-values', before, after }] })
+  const edit = { type: 'effect-values', before, after }
+  await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [edit] })
   return (await store.commitVersion('human')).version
 }
 

@@ -31,7 +31,8 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     const store = new StageStore<EffectFile>(await openAsset(lib, body), EFFECT_VALUES_STAGE)
     const before = (await store.readDraft()).document
     const after = { ...before, layers: before.layers.map((l) => ({ ...l, scale: 2 })) }
-    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [{ type: 'effect-values', before, after }] })
+    const edit = { type: 'effect-values', before, after }
+    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [edit] })
     await store.commitVersion('human')
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -50,6 +51,10 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await expect(page.getByRole('region', { name: '사라짐' }).getByText('없어도 보낼 수 있음')).toBeVisible()
       await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 판 2가 있습니다')).toBeVisible()
       await shot(page, 'm33c-set')
+      await travel.getByRole('button', { name: '편집', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '불덩이 몸통', exact: true })).toBeVisible()
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 템플릿 「불덩이」에서 시작')
 
       // 이어 보기: stepping through the chain, the caption names the phases in order.
       const preview = page.getByRole('region', { name: '이어 보기' })

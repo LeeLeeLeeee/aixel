@@ -66,9 +66,10 @@ test('판을 저장한 뒤에도 값 편집을 되돌리고 다시 할 수 있�
     const stage = new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE)
     const { document: before } = await stage.readDraft()
     const after = { ...before, layers: before.layers.map((layer) => ({ ...layer, offsetX: layer.offsetX + 4 })) }
+    const edit = { type: 'effect-values', before, after }
     const change = await stage.applyEdit({
       author: 'human', reason: '층 위치 바꾸기', baseHash: documentHash(before),
-      changes: [{ type: 'effect-values', before, after }]
+      changes: [edit]
     })
     const saved = await stage.commitVersion('human')
     expect(saved).toMatchObject({ version: 1, document: after })

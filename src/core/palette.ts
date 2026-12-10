@@ -9,7 +9,7 @@ import { openAsset, type AssetHandle } from './asset'
 import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
 import { asArray, asInt, asRecord, asString } from './json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
-import { getMethod } from './method'
+import { listMethods } from './method'
 import type { PixelDocument } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { parsePaletteId, parsePaletteRef } from './paletteRef'
@@ -295,8 +295,8 @@ export async function paletteUsage(lib: Library, id: string): Promise<PaletteCol
     const asset = await openAsset(lib, assetId).catch(() => null)
     if (!asset) continue
     if (asset.meta.method !== 'pixel') {
-      const method = getMethod(asset.meta.method)
-      if (!method.usedPaletteColors) continue
+      const method = listMethods().find((entry) => entry.id === asset.meta.method)
+      if (!method?.usedPaletteColors) continue
       const stage = new StageStore(asset, method.exportStage)
       const doc = (await stage.latestVersion()) ?? (await stage.hasDraft() ? await stage.readDraft() : null)
       if (!doc) continue

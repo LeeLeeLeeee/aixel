@@ -178,6 +178,13 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
     return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
       onBack={from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null }) : toLibrary} />
   }
+  if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
+    const { assetId, stageId, note } = screen
+    const fromSet = screen.kind === 'stage' ? screen.fromSet : undefined
+    return <ValueEditor key={assetId} target={{ root: library.root, assetId, stageId }}
+      note={note} onBack={fromSet ? () => setScreen({ kind: 'effectSet', setId: fromSet }) : toLibrary}
+      onStage={null} onOpen={(id) => open({ assetId: id, stageId })} />
+  }
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
@@ -185,8 +192,6 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
-    if (stageId === EFFECT_VALUES_STAGE) return <ValueEditor key={assetId} target={{ root: library.root, assetId, stageId }}
-      note={screen.note} onBack={toLibrary} onStage={null} onOpen={(id) => open({ assetId: id, stageId })} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />

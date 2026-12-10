@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PathListItem } from '../../shared/effectPaths'
 import type { StageCompare } from '../../shared/effectStage'
 import { COLOR_PRESETS, COLOR_PRESET_LABELS, type ColorPreset } from '../../shared/effectSets'
 import type { EffectEditorAction, EffectEditorView } from '../../shared/effects/editor'
+import type { PathRef } from '../../shared/effects/paths'
 import { newEffectLayer, START_SHAPES, STYLE_LABEL, TEMPLATES, type StartShape } from '../../shared/effects/params'
 import type { EffectFile, EffectLayer } from '../../shared/effects/types'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { ValueCandidates } from './ValueCandidates'
+import { openPathEditor } from './pathNav'
 import { ValueFields } from './ValueFields'
 import { valueStageEffect } from './valueStageEffect'
 import './valueEditor.css'
@@ -37,7 +40,10 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const { root, assetId, stageId } = target
   const [view, setView] = useState<EffectEditorView | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [kindToAdd, setKindToAdd] = useState<StartShape>('ring')
+  const [kindToAdd, setKindToAdd] = useState<StartShape | 'stroke'>('ring')
+  const [paths, setPaths] = useState<PathListItem[] | null>(null)
+  const [path, setPath] = useState<PathRef | null>(null)
+  const [revisions, setRevisions] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [sentVersion, setSentVersion] = useState<number | null>(null)
@@ -117,6 +123,16 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const updateLayer = (next: EffectLayer, reason: string) => updateLayers(layers.map((layer) => layer.id === next.id ? next : layer), reason)
   const layerId = () => `layer-${crypto.randomUUID()}`
   const addLayer = (): void => {
+    if (kindToAdd === 'stroke') {
+      void run(async () => {
+        const result = await window.aixelEffectPath.list(root)
+        if (!result.ok) throw new Error(result.error)
+        setPaths(result.value.paths)
+        setPath(null)
+        setRevisions([])
+      })
+      return
+    }
     const layer = newEffectLayer(layerId(), TEMPLATES[kindToAdd])
     setSelectedId(layer.id)
     updateLayers(assignLayerOrder([...layers, layer]), '층 더하기')
@@ -141,6 +157,40 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     onPick: (key) => { setComparison(null); setCompareVersion(key ? Number(key) : null) },
     effect: comparedEffect
   } : null)
+  const drawPath = (layer?: Extract<EffectLayer, { style: 'stroke' }>): void => {
+    void run(async () => {
+      const result = await window.aixelEffectStage.readPreview(root, assetId)
+      const preview = result.ok ? result.value : null
+      openPathEditor({
+        target: { kind: 'valueLayer', assetId, name: document.name, layerId: layer?.id },
+        open: layer?.path,
+        use: 'weaponTip',
+        backdrop: preview?.attacker ? {
+          characterAssetId: preview.attacker.assetId, motion: preview.attacker.motion, startCut: preview.startCut
+        } : undefined
+      })
+    })
+  }
+  const pickPath = (pathId: string): void => {
+    setPath(null)
+    setRevisions([])
+    if (!pathId) return
+    void run(async () => {
+      const result = await window.aixelEffectPath.revisions(root, pathId)
+      if (!result.ok) throw new Error(result.error)
+      setRevisions(result.value)
+      const revision = result.value[0]
+      if (revision !== undefined) setPath({ pathId, revision })
+    })
+  }
+  const attachPath = (ref: PathRef): void => {
+    void run(async () => {
+      const result = await window.aixelEffectPath.attach(root, ref, { kind: 'valueLayer', assetId, name: document.name })
+      if (!result.ok) throw new Error(result.error)
+      setPaths(null)
+      await reload()
+    })
+  }
   const startForm = (next: 'shape' | 'variant'): void => {
     setForm(next)
     setFormName(document.name)
@@ -187,14 +237,33 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
           <h2>층</h2>
           <fieldset className="value-editable" disabled={busy}>
             <div className="value-row">
-              <select className="input" aria-label="더할 층" value={kindToAdd} onChange={(event) => setKindToAdd(event.target.value as StartShape)}>
+              <select className="input" aria-label="더할 층" value={kindToAdd} onChange={(event) => {
+                setKindToAdd(event.target.value as StartShape | 'stroke')
+                setPaths(null)
+              }}>
                 {START_SHAPES.map((style) => <option key={style} value={style}>{STYLE_LABEL[style]}</option>)}
+                <option value="stroke">{STYLE_LABEL.stroke}</option>
               </select>
               <button type="button" className="btn" onClick={addLayer}>층 더하기</button>
               <button type="button" className="btn" disabled={!workingEffect} onClick={() => startForm('shape')}>시작 모양으로 저장</button>
               <button type="button" className="btn" disabled={latest === undefined}
                 onClick={() => { startForm('variant'); setFormName(`${document.name} 얼음`.slice(0, 40)) }}>색 변형 만들기</button>
             </div>
+            {paths ? <div className="value-row">
+              {paths.length ? <select className="input" aria-label="붙일 경로" value={path?.pathId ?? ''} onChange={(event) => pickPath(event.target.value)}>
+                <option value="">경로 고르기</option>
+                {paths.map(({ pathId, name }) => <option key={pathId} value={pathId}>{name}</option>)}
+              </select> : <span className="hint">저장된 경로가 없습니다.</span>}
+              {path ? <>
+                <select className="input" aria-label="붙일 경로 판" value={path.revision}
+                  onChange={(event) => setPath({ ...path, revision: Number(event.target.value) })}>
+                  {revisions.map((revision) => <option key={revision} value={revision}>판 {revision}</option>)}
+                </select>
+                <button type="button" className="btn" onClick={() => attachPath(path)}>경로 붙이기</button>
+              </> : null}
+              <button type="button" className="btn" onClick={() => drawPath()}>경로 그리기</button>
+              <button type="button" className="btn" onClick={() => setPaths(null)}>취소</button>
+            </div> : null}
             {form ? <div className="value-row">
               <label>이름 <input className="input" maxLength={40} value={formName} onChange={(event) => setFormName(event.target.value)} /></label>
               {form === 'variant' ? <select className="input" aria-label="바꿀 색" value={preset}
@@ -217,6 +286,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
                 onClick={() => moveLayer(i, -1)}>↑</button>
               <button type="button" className="btn" aria-label="층 아래로" disabled={i === layers.length - 1 || (layers[i + 1].order < 0) !== (layer.order < 0)}
                 onClick={() => moveLayer(i, 1)}>↓</button>
+              {layer.style === 'stroke' ? <button type="button" className="btn" onClick={() => drawPath(layer)}>경로 그리기</button> : null}
               <button type="button" className="btn" onClick={() => copyLayer(i)}>복제</button>
               <button type="button" className="btn" onClick={() => updateLayers(layers.filter(({ id }) => id !== layer.id), '층 지우기')}>지우기</button>
             </div>)}

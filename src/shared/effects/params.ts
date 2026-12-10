@@ -1,17 +1,19 @@
+import { STROKE_LIMITS } from './stroke'
 import type { EffectBody, EffectLayer, EffectStyle, ProceduralStyle } from './types'
 
 export interface NumSpec { key: string; label: string; unit: string; min: number; max: number; step: number }
 
 export const STYLE_LABEL: Record<EffectStyle, string> = { ring: '충격파 고리', dust: '바닥 먼지', sparks: '반짝임·접촉 파편', trail: '이동 잔상',
-  slash: '휘두르기 궤적', lines: '충격선', orb: '투사체 몸통', streak: '투사체 꼬리' }
+  slash: '휘두르기 궤적', lines: '충격선', orb: '투사체 몸통', streak: '투사체 꼬리', stroke: '경로 선' }
 /** 종류 고르기의 한 줄 설명. */
 export const STYLE_HINT: Record<EffectStyle, string> = {
   ring: '타격 지점의 퍼지는 고리', dust: '착지·밀림 때 바닥에서 이는 먼지', sparks: '접촉점에서 튀는 반짝임·파편', trail: '빠르게 움직이는 캐릭터 뒤의 잔상',
   slash: '무기 끝이 지나간 호. 무기 그림과 다른 층(fx.<이름>)에 둡니다', lines: '맞은 자리에서 바깥으로 뻗는 짧은 선',
-  orb: '날아가는 공격 물체의 몸통. 스킬의 날아가는 몸통 이펙트로 씁니다', streak: '날아가는 공격 물체 뒤로 끌리는 꼬리. 몸통과 같은 이펙트의 다른 층으로 둡니다'
+  orb: '날아가는 공격 물체의 몸통. 스킬의 날아가는 몸통 이펙트로 씁니다', streak: '날아가는 공격 물체 뒤로 끌리는 꼬리. 몸통과 같은 이펙트의 다른 층으로 둡니다',
+  stroke: '그린 경로를 따라 나타나는 선'
 }
 
-export const PARAM_SPECS: Record<ProceduralStyle, NumSpec[]> = {
+export const PARAM_SPECS: Record<EffectStyle, NumSpec[]> = {
   ring: [
     { key: 'lifeMs', label: '수명', unit: 'ms', min: 40, max: 2000, step: 10 },
     { key: 'startRadius', label: '시작 크기', unit: 'px', min: 0, max: 32, step: 1 },
@@ -69,6 +71,10 @@ export const PARAM_SPECS: Record<ProceduralStyle, NumSpec[]> = {
     { key: 'length', label: '길이', unit: 'px', min: 2, max: 64, step: 1 },
     { key: 'thickness', label: '두께', unit: 'px', min: 1, max: 4, step: 1 },
     { key: 'fade', label: '끝 옅어짐', unit: '%', min: 0, max: 100, step: 5 }
+  ],
+  stroke: [
+    { key: 'width', label: '굵기', unit: 'px', ...STROKE_LIMITS.width, step: 1 },
+    { key: 'tailMs', label: '꼬리', unit: 'ms', ...STROKE_LIMITS.tailMs, step: 1 }
   ]
 }
 
