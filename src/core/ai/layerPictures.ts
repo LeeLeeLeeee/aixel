@@ -73,7 +73,7 @@ export async function applyLayerPicture(doc: LayeredDoc, palette: string[], blob
   if (body.kind === 'scroll') next.body = { ...body, [part === 'mask' ? 'mask' : 'pattern']: images[0] }
   if (body.kind === 'frames') {
     const cuts = images.map((image, index) => ({ image, durationMs: body.cuts[index]?.durationMs ?? 100 }))
-    const length = Math.ceil(cuts.reduce((ms, cut) => ms + cut.durationMs, 0) / layer.speed)
+    const length = cuts.reduce((ms, cut) => ms + cut.durationMs, 0)
     next.phaseMs %= length
     next.body = { ...body, cuts }
   }
