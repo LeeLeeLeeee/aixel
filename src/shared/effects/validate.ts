@@ -176,7 +176,7 @@ export function effectPaletteProblems(effect: EffectFile, palettes: EffectPalett
       ? [`${layer.id}: 게임 팔레트 ${color.index + 1}번 색이 없습니다`] : []))
 }
 
-export function parseEffect(value: unknown): Parsed<EffectFile> {
+export function parseEffect(value: unknown, { allowEmpty = false }: { allowEmpty?: boolean } = {}): Parsed<EffectFile> {
   if (!isRecord(value)) return { ok: false, problems: ['JSON 객체가 아닙니다'] }
   const r = new Reader(value, '')
   if (value.version !== 2) r.problems.push('version: 2여야 합니다')
@@ -185,7 +185,7 @@ export function parseEffect(value: unknown): Parsed<EffectFile> {
   const description = typeof value.description === 'string' ? r.text('description', 0, 300, (text) => [...text].length) : ''
   const seed = value.seed === undefined ? undefined : r.int('seed', 0, 0xffffffff)
   const layers = r.list('layers', Infinity).map((layer, index) => readEffectLayer(layer, index, r.problems))
-  if (!layers.length) r.problems.push('layers: 층이 하나 이상 필요합니다')
+  if (!allowEmpty && !layers.length) r.problems.push('layers: 층이 하나 이상 필요합니다')
   if (new Set(layers.map((layer) => layer.id)).size !== layers.length) r.problems.push('layers: 층 ID가 겹칩니다')
   if (r.problems.length) return { ok: false, problems: r.problems }
   return { ok: true, value: { version: 2, id, name, description, layers, ...(seed === undefined ? {} : { seed }) } }
