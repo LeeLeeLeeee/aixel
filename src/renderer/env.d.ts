@@ -14,6 +14,9 @@ import type { AixelMannequinLibraryApi } from '../shared/mannequinLibrary'
 import type { AixelPalettesApi } from '../shared/palettes'
 import type { AixelBodySketchApi } from '../shared/bodySketchRuns'
 import type { AixelEffectStageApi } from '../shared/effectStage'
+import type { AixelEffectSetsApi } from '../shared/effectSets'
+import type { AixelStartShapesApi } from '../shared/startShapes'
+import type { AixelValueCandidatesApi } from '../shared/valueCandidates'
 
 declare global {
   interface Window {
@@ -32,5 +35,8 @@ declare global {
     aixelPalettes: AixelPalettesApi
     aixelBodySketch: AixelBodySketchApi
     aixelEffectStage: AixelEffectStageApi
+    aixelEffectSets: AixelEffectSetsApi
+    aixelStartShapes: AixelStartShapesApi
+    aixelValueCandidates: AixelValueCandidatesApi
   }
 }
