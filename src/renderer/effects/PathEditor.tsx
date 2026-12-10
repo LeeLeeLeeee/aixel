@@ -44,6 +44,14 @@ function Pills<T extends string | number>({ label, values, value, words, onPick,
   )
 }
 
+/** 「으로/로」: 받침이 없거나 ㄹ이면 「로」. */
+function uro(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  if (code < 0 || code > 11171) return '(으)로'
+  const final = code % 28
+  return final === 0 || final === 8 ? '로' : '으로'
+}
+
 const targetWords = (target: PathTarget): string =>
   target.kind === 'valueLayer' ? `${target.name}의 경로 선` : target.kind === 'frameGuide' ? `${target.name} 밑그림` : `${target.name} 날아감 길`
 
@@ -390,15 +398,16 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onClose }, { label: '경로', onClick: onClose }, { label: name }]} root={root}>
-        <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
-        <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
-        <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetWords(target)}에서 열림` : ''}`}</span>
-        <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={save}>판으로 저장</button>
-        <button type="button" className="btn btn-sm" onClick={onClose}>돌아가기</button>
-        {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>{`저장하고 ${targetWords(target)}로 붙이기`}</button> : null}
-      </TopBar>
+      <TopBar crumbs={[{ label: '라이브러리', onClick: onClose }, { label: '경로', onClick: onClose }, { label: name }]} root={root} />
       <main className="page path-page">
+        <div className="path-bar">
+          <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
+          <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
+          <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetWords(target)}에서 열림` : ''}`}</span>
+          <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={save}>판으로 저장</button>
+          <button type="button" className="btn btn-sm" onClick={onClose}>돌아가기</button>
+          {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>{`저장하고 ${targetWords(target)}${uro(targetWords(target))} 붙이기`}</button> : null}
+        </div>
         <div className="path-rows">
           <Pills label="쓰임" values={PATH_USES} value={work.use} words={(v) => PATH_USE_LABELS[v]} onPick={pickUse} />
           <span className="hint">무기 끝 길과 투사체 길은 동작 위에서, 이펙트 모양은 빈 캔버스에 그립니다</span>
