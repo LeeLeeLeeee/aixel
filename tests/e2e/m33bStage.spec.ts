@@ -40,7 +40,9 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       layer.cels[`f${n}`] = { ...layer.cels.f1, x: n - 1 }
       doc.frames.push({ id: `f${n}`, durationMs: 100 })
     }
-    await new StageStore(asset, '04-frames').createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    const frames = new StageStore(asset, '04-frames')
+    await frames.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await frames.commitVersion('human')
 
     // 캐릭터: 기준 그림 하나, 동작 「휘두르기」 세 컷.
     const hero = blankImage(16, 16)
@@ -114,6 +116,14 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       await dialog.getByRole('button', { name: '3×', exact: true }).click()
       await dialog.getByRole('button', { name: '재생', exact: true }).click()
       await page.waitForTimeout(400)
+      // 판 비교: 시간을 고친 작업본과 판 1. 비교를 켜고 꺼도 자리 그대로.
+      await dialog.getByLabel('견줄 판').selectOption({ label: '판 1' })
+      await dialog.getByRole('button', { name: '밀어 보기', exact: true }).click()
+      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('밀어 보기 · 선 왼쪽이 판 1, 오른쪽이 지금입니다')
+      await shot(page, 'm33b-compare-slide')
+      await dialog.getByLabel('투명도').fill('30')
+      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('겹쳐 보기 · 판 1 위에 지금을 투명도만큼 겹칩니다')
+      await dialog.getByRole('group', { name: '보기', exact: true }).getByRole('button', { name: '끔', exact: true }).click()
       expect(await places()).toEqual(before)
       await shot(page, 'm33b-stage-left-3x')
 

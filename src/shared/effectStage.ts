@@ -69,6 +69,8 @@ export interface EffectFramesView {
   loop: boolean
   /** 마무리의 기준점, 없으면 프레임 가운데 아래. */
   anchor: CellPoint
+  /** 무대 판 비교용: 가장 최근 확정 판의 컷들. 없거나 지금과 같으면 null. */
+  latest?: { version: number; frames: { id: string; durationMs: number; preview: string }[]; width: number; height: number } | null
 }
 
 // ── 미리 보기 설정 (에셋 폴더 `preview.json`, 판 없음) ───────
