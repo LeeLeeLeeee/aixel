@@ -1,7 +1,8 @@
 import { effectColors } from '../shared/effectTemplates'
 import type { EffectFile, EffectLayer } from '../shared/effects/types'
 import { effectPaletteProblems, resolveEffectColor } from '../shared/effects/validate'
-import { hexRgb, nearestIndex, rgbHex } from '../shared/layered/color'
+import { hexRgb, isHex, nearestIndex, nearestPaletteColor, rgbHex } from '../shared/layered/color'
+import { snapLayeredColors } from '../shared/layered/templates'
 import {
   bakeCuts, blankRgba, composePlaced, drawLayerAt, drawLayerLocal, isEmptyLayer, lastsLife, sentAsValues, type Placed, type Rgba, type SampleSources
 } from '../shared/layered/sample'
@@ -371,6 +372,31 @@ export function layeredEffectProblems(effect: LayeredEffectJson, sizes: Readonly
   return problems
 }
 
+/**
+ * A layered effect can go to a game other than the one it was made with (보내기 창의 검사 기준 게임), so its value-layer
+ * input colours are moved to the nearest colour of the palette it goes to, as M37 6절 does for a new template. Says
+ * which colours moved, per layer, for the send check.
+ */
+function snapValueColors(doc: LayeredDoc, colors: readonly string[]): { doc: LayeredDoc; recolored: string[] } {
+  const palette = colors.map((color) => color.toLowerCase())
+  if (palette.length < 2 || palette.length > 256) return { doc, recolored: [] }
+  const recolored: string[] = []
+  for (const layer of doc.layers) {
+    if (layer.body.kind !== 'values') continue
+    const moved = new Map<string, string>()
+    const walk = (value: unknown): void => {
+      if (isHex(value)) {
+        const near = nearestPaletteColor(value, palette)
+        if (near !== value) moved.set(value, near)
+      } else if (Array.isArray(value)) value.forEach(walk)
+      else if (typeof value === 'object' && value !== null) Object.values(value).forEach(walk)
+    }
+    walk(layer.body.layers.filter((value) => !value.hidden))
+    if (moved.size) recolored.push(`${layer.name}: ${[...moved].map(([from, to]) => `${from} → ${to}`).join(', ')}`)
+  }
+  return { doc: recolored.length ? snapLayeredColors(doc, palette) : doc, recolored }
+}
+
 export interface LayeredEffectSheetRow {
   id: string
   name: string
@@ -387,10 +413,14 @@ export interface LayeredEffectSheetRow {
  * one-row sheet `layers/<id>.png`; `once` value layers go as value layers for game-workbench to bake. No merged
  * first cut (4-5). `effect` has no sheet layer when only value layers were sent (5-1 갈래 `values`).
  */
-export function bakeLayeredEffect(doc: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false) {
+export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false) {
   const { allowed, adjusted, quantize } = paletteSnapper(colors, preview)
+  const { doc, recolored } = snapValueColors(made, colors)
   const issues = layeredProblems(doc, { kind: 'effect' })
-  if (colors.length < 2 || colors.length > 256) issues.push('레이어 이펙트를 보내려면 팔레트에 2–256색이 있어야 합니다.')
+  // Without a palette every colour would read as outside it; the one line below says what to do instead.
+  const paletteless = !colors.length
+  if (!colors.length) issues.push('보낼 게임에 팔레트가 없어 레이어 이펙트를 보낼 수 없습니다. 「검사 기준 게임」에서 팔레트가 있는 게임을 고르세요.')
+  else if (colors.length < 2 || colors.length > 256) issues.push('레이어 이펙트를 보내려면 팔레트에 2–256색이 있어야 합니다.')
   const anchor = doc.anchor ?? { x: Math.floor(doc.canvas.width / 2), y: Math.floor(doc.canvas.height / 2) }
   const files: { path: string; bytes: Buffer }[] = []
   const sizes = new Map<string, { width: number; height: number }>()
@@ -414,7 +444,7 @@ export function bakeLayeredEffect(doc: LayeredDoc, sources: SampleSources, color
         emptyLayers.push(layer.name)
         continue
       }
-      const problems = valueColorProblems(layer, shown, sources, colors)
+      const problems = paletteless ? [] : valueColorProblems(layer, shown, sources, colors)
       if (problems.length) {
         issues.push(...problems)
         continue
@@ -433,8 +463,8 @@ export function bakeLayeredEffect(doc: LayeredDoc, sources: SampleSources, color
       continue
     }
 
-    const problems = rasterProblems(layer, sources, allowed)
-    if (body.kind === 'values') problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
+    const problems = paletteless ? [] : rasterProblems(layer, sources, allowed)
+    if (body.kind === 'values' && !paletteless) problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
     if (problems.length) {
       issues.push(...problems)
       continue
@@ -485,7 +515,7 @@ export function bakeLayeredEffect(doc: LayeredDoc, sources: SampleSources, color
     const shown = lastsLife(lasts, loopMs, 0)
     return shown === lasts.ms ? [] : [`${name}: 정한 시간 ${lastsText(lasts)} → 실제 ${shown}ms 보임 (한 바퀴 ${loopMs}ms)`]
   })
-  return { effect, files, sheets, valueLayers, adjusted, emptyLayers, issues, notes, colors }
+  return { effect, files, sheets, valueLayers, adjusted, recolored, emptyLayers, issues, notes, colors }
 }
 
 export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>

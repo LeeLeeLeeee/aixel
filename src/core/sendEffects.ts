@@ -90,6 +90,9 @@ export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, ver
         pictures: baked.adjusted.flatMap(({ name, picture }) => picture ? [{ name, picture }] : [])
       })
     }
+    if (baked.recolored.length) {
+      checks.push({ level: 'changed', text: `값 레이어 입력 색을 팔레트의 가장 가까운 색으로 바꿈 (${baked.recolored.join(' · ')})` })
+    }
     checks.push({ level: 'pass', text: '레이어 이름표가 게임 규칙에 맞음 (영문 소문자로 시작)' })
     const biggest = [...baked.sheets].sort((a, b) => {
       const ga = gameGrid(a)
