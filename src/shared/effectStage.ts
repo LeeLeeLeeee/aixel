@@ -166,8 +166,8 @@ export interface AixelEffectStageApi {
   /** 에셋의 `preview.json`. 없으면 기본값. */
   readPreview(root: string, assetId: string): Promise<StageReply<EffectPreview>>
   savePreview(root: string, assetId: string, preview: EffectPreview): Promise<StageReply<EffectPreview>>
-  /** 무대에 고를 캐릭터와 타일셋, 게임 프로필의 타일 크기. */
-  scene(root: string): Promise<StageReply<{ characters: StageCharacter[]; tilesets: StageTileset[]; tileSize: number }>>
+  /** 무대에 고를 캐릭터와 타일셋, 게임 프로필의 타일 크기(`assetId`의 프로필, 없으면 라이브러리의 첫 프로필). */
+  scene(root: string, assetId?: string): Promise<StageReply<{ characters: StageCharacter[]; tilesets: StageTileset[]; tileSize: number }>>
   /** 캐릭터 동작의 컷들(가장 최근 확정 판, 없으면 작업본). */
   motion(root: string, assetId: string, stageId: string): Promise<StageReply<StageMotion>>
 }

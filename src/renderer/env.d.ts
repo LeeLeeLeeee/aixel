@@ -16,6 +16,7 @@ import type { AixelBodySketchApi } from '../shared/bodySketchRuns'
 import type { AixelEffectSetsApi } from '../shared/effectSets'
 import type { AixelStartShapesApi } from '../shared/startShapes'
 import type { AixelValueCandidatesApi } from '../shared/valueCandidates'
+import type { AixelEffectStageApi } from '../shared/effectStage'
 
 declare global {
   interface Window {
@@ -36,5 +37,6 @@ declare global {
     aixelEffectSets: AixelEffectSetsApi
     aixelStartShapes: AixelStartShapesApi
     aixelValueCandidates: AixelValueCandidatesApi
+    aixelEffectStage: AixelEffectStageApi
   }
 }
