@@ -61,7 +61,7 @@ const JOINTS_RULE: StageCheckRule = {
     if (skeleton && fit) {
       checks.push(modelJointsCheck(skeleton, fit))
       const touch = inputs.find(({ stageId }) => stageId === TOUCH)
-      if (touch) checks.push(modelOverlapCheck(fit, await body(ctx.asset, (await readPinned(ctx.asset, touch)).document), doc.frames[0].id))
+      if (touch) checks.push(modelOverlapCheck(fit, await body(ctx.asset, (await readPinned(ctx.asset, touch)).document), doc.frames[0].id, skeleton))
     }
     return checks
   }

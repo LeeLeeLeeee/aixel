@@ -8,7 +8,7 @@ import type { RigFolderPart } from '../methods/pixel/rigFolder'
 import { rowsToImage, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { decodePng, encodePng, pixelAt } from '../png'
 import { writeJsonAtomic } from '../fsx'
-import { modelFolderJson } from '../methods/pixel/mannequinRig'
+import { rigCutModel } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { body } from './pictures'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
@@ -24,10 +24,10 @@ async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   const ctx = { blobs: asset.blobs }
   const files = await writeRigFolder(baseDocument, layer, ctx, { char: asset.meta.name, frameId, moves: layer.moves ?? [] })
   const { setup, model } = await setupInputs(prepared)
+  const picture = await body(asset, setup)
   await writeRigInputs(folder, files)
-  await writeFile(join(folder, 'base.png'), encodePng(await body(asset, setup)))
-  // M10c: each part's silhouette from the model goes to the drawing as a third picture.
-  if (model) await writeJsonAtomic(join(folder, 'model.json'), modelFolderJson(model, setup.width, setup.height))
+  await writeFile(join(folder, 'base.png'), encodePng(picture))
+  if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))
   const source = documentHash(baseDocument)
   const options = { resourceRoot, pythonPath }
   const result = await runRigPython(folder, 'draw-hidden', source, options, { parts })

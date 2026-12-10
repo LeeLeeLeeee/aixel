@@ -19,7 +19,7 @@ import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../methods/pixel/document'
 import { guidePng, mannequinLayer } from '../methods/pixel/mannequin'
-import { modelFolderJson, skeletonFromModel } from '../methods/pixel/mannequinRig'
+import { rigCutModel, skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { readRigFolder, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
@@ -140,7 +140,7 @@ export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[
 
 /**
  * 08 부위(<dir>): cuts the direction's 07 picture into parts like 06 does the 04 picture. The joints come from the
- * model turned to the direction (or the draft's, once a person moved them), the model's part mask is the first cut.
+ * model turned to the direction and the direction's art (or the draft's, once a person moved them).
  */
 export async function runDirectionParts(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx, baseDocument } = prepared
@@ -176,7 +176,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   await writeFile(join(dir, 'base.png'), encodePng(picture))
   if (!check) {
     await writeJsonAtomic(join(dir, 'moves.json'), moves)
-    await writeJsonAtomic(join(dir, 'model.json'), modelFolderJson(fit, picture.width, picture.height))
+    await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(fit, picture, skeleton))
   }
   const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check })
   const report = readRigCheckReport(await output.json('checks.json'))
