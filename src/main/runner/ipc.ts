@@ -4,12 +4,8 @@ import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequ
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
 import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
-import { bodySketchService, type StartPlanFromSketch } from './bodySketch'
-
-// M28 S1 (m28/s1) brings `startBodyPlanFromSketch`; it replaces this when the two are merged.
-const startPlanFromSketch: StartPlanFromSketch = async () => {
-  throw new Error('그림에서 몸 틀 초안을 짓는 부분이 아직 연결되지 않았습니다')
-}
+import { bodySketchService } from './bodySketch'
+import { startBodyPlanFromSketch } from '../../core/bodyPlanLibrary'
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -39,7 +35,7 @@ export function registerRunIpc(): void {
   ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))
   ipcMain.handle(RUN_IPC.log, (_e, runId: string) => runs.log(runId))
-  const sketches = bodySketchService(runs, startPlanFromSketch)
+  const sketches = bodySketchService(runs, startBodyPlanFromSketch)
   ipcMain.handle(BODY_SKETCH_IPC.start, (_e, request: BodySketchStartRequest) => sketches.start(request))
   ipcMain.handle(BODY_SKETCH_IPC.rerun, (_e, request: BodySketchRerunRequest) => sketches.rerun(request))
   ipcMain.handle(BODY_SKETCH_IPC.candidates, (_e, root: string, sketchId: string) => sketches.candidates(root, sketchId))

@@ -5,6 +5,8 @@ import { KeyRing } from '../../src/core/ai/keys'
 import {
   createBodySketch, readBodySketchCandidate, readSketchCandidates, sketchOutDir
 } from '../../src/core/bodySketchStore'
+import { openBodyPlan, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
+import { openLibrary } from '../../src/core/library'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { bodySketchService } from '../../src/main/runner/bodySketch'
 import { codexArgs } from '../../src/main/runner/launch'
@@ -185,6 +187,24 @@ describe('M28 몸 그림 실행', () => {
       expect(canceled).toMatchObject({ ok: true, run: { state: 'canceled' } })
     }
     for (const run of runs) await runner.settled(run.runId)
+  })
+
+  it('고른 후보로 S1 몸 틀 초안을 짓고, 같은 후보를 다시 고르면 같은 몸 틀을 쓴다', async () => {
+    const lib = await tempLibrary()
+    const fixture = resolve(__dirname, '../fixtures/body-sketch')
+    const { runner } = await makeRunner()
+    const sketches = bodySketchService(runner, startBodyPlanFromSketch)
+    process.env.FAKE_PLAN = JSON.stringify({ sketch: [{ png: join(fixture, 'run1.png'), json: join(fixture, 'run1.json') }] })
+    const started = await sketches.start({ root: lib.root, label: '거미 로봇', request: '다리 여섯 개 거미 로봇', count: 1 })
+    if (!started.ok) throw new Error(started.error)
+    await runner.settled(started.run.runId)
+    const [candidate] = (await sketches.candidates(lib.root, started.sketchId))?.candidates ?? []
+    expect(candidate?.problem).toBeNull()
+    const first = await sketches.draft(lib.root, started.sketchId, candidate.id)
+    if (!first.ok) throw new Error(first.error)
+    const plan = await openBodyPlan(await openLibrary(lib.root), first.planId)
+    expect(plan.fromSketch).toMatchObject({ sketchId: started.sketchId, candidateId: candidate.id })
+    expect(await sketches.draft(lib.root, started.sketchId, candidate.id)).toEqual({ ok: true, planId: first.planId })
   })
 
   it('Codex 인자는 사용자 설정을 빼고 그림 생성을 켜며, 실행 폴더에만 쓴다', () => {
