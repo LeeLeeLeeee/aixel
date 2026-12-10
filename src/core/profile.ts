@@ -1,4 +1,6 @@
 import { asArray, asInt, asNullableString, asRecord, asString } from './json'
+import type { PaletteRef } from '../shared/palettes'
+import { parsePaletteRef } from './paletteRef'
 
 /** `profiles/<gameId>.json`, written by the game app (export bundle spec, 게임 프로필). aixel only reads it. */
 export interface GameProfile {
@@ -9,6 +11,7 @@ export interface GameProfile {
   camera?: 'side' | 'top-down' | 'quarter'
   tileSize: { width: number; height: number } | null
   palette: string[] | null
+  paletteRef?: PaletteRef | null
   style: string | null
   referenceHeight: number | null
   characters: { name: string; file: string }[]
@@ -32,6 +35,7 @@ export function parseGameProfile(value: unknown): GameProfile {
     ...(camera === undefined ? {} : { camera }),
     tileSize: tile === null ? null : { width: asInt(tile.width, 'tileSize.width', 1), height: asInt(tile.height, 'tileSize.height', 1) },
     palette: raw.palette === null ? null : asArray(raw.palette, '게임 프로필 palette').map((c, i) => asString(c, `palette[${i}]`)),
+    ...(raw.paletteRef === undefined ? {} : { paletteRef: raw.paletteRef === null ? null : parsePaletteRef(raw.paletteRef) }),
     style: asNullableString(raw.style, '게임 프로필 style'),
     referenceHeight: raw.referenceHeight === null ? null : asInt(raw.referenceHeight, '게임 프로필 referenceHeight', 1),
     characters: asArray(raw.characters, '게임 프로필 characters').map((entry, i) => {

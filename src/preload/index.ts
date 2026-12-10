@@ -217,3 +217,20 @@ const cleanupApi: AixelCleanupApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelCleanup', cleanupApi)
+
+import { PALETTE_IPC, type AixelPalettesApi } from '../shared/palettes'
+
+const palettesApi: AixelPalettesApi = {
+  list: (root) => ipcRenderer.invoke(PALETTE_IPC.list, root),
+  read: (root, paletteId, version) => ipcRenderer.invoke(PALETTE_IPC.read, root, paletteId, version),
+  usage: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.usage, root, paletteId),
+  create: (root, name, source) => ipcRenderer.invoke(PALETTE_IPC.create, root, name, source),
+  importFile: (root) => ipcRenderer.invoke(PALETTE_IPC.importFile, root),
+  previewSave: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.previewSave, root, paletteId, edit),
+  save: (root, paletteId, edit) => ipcRenderer.invoke(PALETTE_IPC.save, root, paletteId, edit),
+  exportGpl: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.exportGpl, root, paletteId),
+  remove: (root, paletteId) => ipcRenderer.invoke(PALETTE_IPC.remove, root, paletteId),
+  assetPalette: (root, assetId) => ipcRenderer.invoke(PALETTE_IPC.assetPalette, root, assetId)
+}
+
+contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)

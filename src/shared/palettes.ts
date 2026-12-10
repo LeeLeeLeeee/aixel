@@ -1,0 +1,111 @@
+export interface PaletteRef {
+  paletteId: string
+  version: number
+}
+
+/** A library palette saved in an asset's request when the asset was made. */
+export interface PaletteSnapshot extends PaletteRef {
+  colors: string[]
+}
+
+export interface ProfilePaletteSnapshot {
+  colors: string[]
+  paletteId?: never
+  version?: never
+}
+
+export type AssetPaletteSnapshot = PaletteSnapshot | ProfilePaletteSnapshot
+
+export interface LibraryPalette extends PaletteSnapshot {
+  schemaVersion: 1
+  name: string
+  updatedAt: string
+}
+
+export interface PaletteProfileUse {
+  gameId: string
+  /** The palette version the game linked. */
+  version: number
+}
+
+export interface PaletteAssetUse {
+  assetId: string
+  name: string
+  /** The version and colors kept in this asset's request. */
+  version: number
+  colors: string[]
+}
+
+export interface PaletteUsage {
+  assets: PaletteAssetUse[]
+  profiles: PaletteProfileUse[]
+}
+
+export interface PaletteColorUsage extends PaletteUsage {
+  /** Number of linked assets with an opaque pixel of each color. */
+  colorAssetCounts: Record<string, number>
+}
+
+export interface PaletteListItem extends LibraryPalette {
+  assetCount: number
+  profiles: PaletteProfileUse[]
+}
+
+export interface PaletteEdit {
+  name: string
+  colors: string[]
+}
+
+export interface PaletteSavePreview {
+  fromVersion: number
+  toVersion: number
+  /** The number of positions whose color changes, including added or removed positions. */
+  changedColors: number
+  /** Number of linked assets with a snapshot color absent from the proposed version. */
+  assetCount: number
+}
+
+export type PaletteDeleteResult = { deleted: true } | ({ deleted: false } & PaletteUsage)
+
+export type AssetPaletteState =
+  | { state: 'profile'; palette: ProfilePaletteSnapshot; currentVersion: null; changed: false }
+  | { state: 'missing' | 'unreadable'; palette: PaletteSnapshot; currentVersion: null; changed: false }
+  | { state: 'same' | 'changed'; palette: PaletteSnapshot; currentVersion: number; changed: boolean }
+
+export type PaletteReply<T> = { ok: true; value: T } | { ok: false; error: string }
+
+export type PaletteListReply = PaletteReply<PaletteListItem[]> & {
+  /** IDs of palettes omitted because their current files could not be read. */
+  unreadable?: string[]
+}
+
+export interface AixelPalettesApi {
+  list(root: string): Promise<PaletteListReply>
+  /** Reads the current version when version is omitted. */
+  read(root: string, paletteId: string, version?: number): Promise<PaletteReply<LibraryPalette>>
+  usage(root: string, paletteId: string): Promise<PaletteReply<PaletteColorUsage>>
+  /** With no source, starts with two colors which can be edited. */
+  create(root: string, name: string, source?: { assetId: string }): Promise<PaletteReply<LibraryPalette>>
+  /** Opens a .gpl or JSON file picker. Null when canceled. */
+  importFile(root: string): Promise<PaletteReply<LibraryPalette | null>>
+  previewSave(root: string, paletteId: string, edit: PaletteEdit): Promise<PaletteReply<PaletteSavePreview>>
+  save(root: string, paletteId: string, edit: PaletteEdit): Promise<PaletteReply<LibraryPalette>>
+  /** Opens a .gpl save dialog and returns the saved path, or null when canceled. */
+  exportGpl(root: string, paletteId: string): Promise<PaletteReply<string | null>>
+  remove(root: string, paletteId: string): Promise<PaletteReply<PaletteDeleteResult>>
+  /** Null when the asset has no saved palette. */
+  assetPalette(root: string, assetId: string): Promise<PaletteReply<AssetPaletteState | null>>
+}
+
+export const PALETTE_IPC = {
+  list: 'palettes:list',
+  read: 'palettes:read',
+  usage: 'palettes:usage',
+  create: 'palettes:create',
+  importFile: 'palettes:import-file',
+  previewSave: 'palettes:preview-save',
+  save: 'palettes:save',
+  exportGpl: 'palettes:export-gpl',
+  remove: 'palettes:remove',
+  assetPalette: 'palettes:asset-palette'
+} as const
