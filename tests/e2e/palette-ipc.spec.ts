@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary } from '../../src/core/library'
+import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { PIXEL_EXPORT_STAGE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { readPaletteFile } from '../../src/core/palette'
+import { createPalette, readPaletteFile } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { AixelPalettesApi } from '../../src/shared/palettes'
@@ -58,6 +58,33 @@ test('the palette IPC makes a palette from a confirmed picture and imports and e
         return api.exportGpl(root, '가져온-색')
       }, lib.root)).toEqual({ ok: true, value: destination })
       expect(await readPaletteFile(destination)).toEqual(['#0a141e', '#28323c'])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('the palette IPC lists healthy palettes and identifies an unreadable palette', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-palette-list-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '팔레트 시험')
+    const good = await createPalette(lib, '읽을 수 있는 색')
+    const broken = await createPalette(lib, '깨진 색')
+    await writeFile(join(libraryPaths.palettes(lib.root), `${broken.paletteId}.json`), '{')
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      const result = await page.evaluate((root) => {
+        const api = (window as unknown as { aixelPalettes: AixelPalettesApi }).aixelPalettes
+        return api.list(root)
+      }, lib.root)
+      expect(result).toEqual({
+        ok: true, value: [{ ...good, assetCount: 0, profiles: [] }], unreadable: [broken.paletteId]
+      })
     } finally {
       await app.close()
     }

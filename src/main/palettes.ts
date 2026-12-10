@@ -1,6 +1,6 @@
 import { dialog, ipcMain } from 'electron'
 import { basename, extname } from 'node:path'
-import { PALETTE_IPC, type PaletteEdit, type PaletteReply } from '../shared/palettes'
+import { PALETTE_IPC, type PaletteEdit, type PaletteListReply, type PaletteReply } from '../shared/palettes'
 import { openAsset, type AssetHandle } from '../core/asset'
 import { openLibrary, type Library } from '../core/library'
 import {
@@ -31,7 +31,12 @@ async function confirmedColors(asset: AssetHandle): Promise<string[]> {
 }
 
 export function registerPaletteIpc(): void {
-  ipcMain.handle(PALETTE_IPC.list, (_event, root: string) => reply(root, listPalettes))
+  ipcMain.handle(PALETTE_IPC.list, async (_event, root: string): Promise<PaletteListReply> => {
+    const result = await reply(root, listPalettes)
+    if (!result.ok) return result
+    const { palettes, unreadable } = result.value
+    return { ok: true, value: palettes, ...(unreadable.length ? { unreadable } : {}) }
+  })
   ipcMain.handle(PALETTE_IPC.read, (_event, root: string, id: string, version?: number) =>
     reply(root, (lib) => readPalette(lib, id, version)))
   ipcMain.handle(PALETTE_IPC.usage, (_event, root: string, id: string) =>
