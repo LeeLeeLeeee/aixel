@@ -22,3 +22,6 @@
 .path-under { flex: 1; min-width: 160px; }
 .path-saved { white-space: nowrap; }
 .path-message { min-height: 2lh; }
+.path-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-height: 34px; }
+.path-bar .path-saved { margin-right: auto; order: -1; }
+.path-bar .btn-primary { width: auto; flex: none; }

@@ -184,9 +184,9 @@ export function withStrokeLayer(doc: EffectFile, ref: PathRef, path: PathRevisio
 /** 공격자 발밑에 맞추기: 무대의 「공격자」 붙는 곳은 몸 가운데라, 키의 반만큼 내립니다. */
 async function feetOffset(root: string, path: PathRevision): Promise<number> {
   const { characterAssetId, motion } = path.backdrop
-  if (path.anchor !== 'actorFeet' || !characterAssetId || !motion) return 0
-  const scene = await stageMotion(root, characterAssetId, motion).catch(() => null)
-  return scene ? Math.round(scene.heightCells / 2) : Math.round((path.backdrop.heightPx ?? 0) / 2)
+  if (path.anchor !== 'actorFeet') return 0
+  const scene = characterAssetId && motion ? await stageMotion(root, characterAssetId, motion).catch(() => null) : null
+  return Math.round((scene?.heightCells ?? path.backdrop.heightPx ?? 0) / 2)
 }
 
 async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<PathTarget, { kind: 'valueLayer' }>): Promise<string> {

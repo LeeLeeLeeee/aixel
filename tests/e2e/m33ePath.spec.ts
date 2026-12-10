@@ -1,0 +1,126 @@
+/// <reference lib="dom" />
+
+import { _electron as electron, expect, test } from '@playwright/test'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { createMotion } from '../../src/core/stages/motions'
+import { TIP_NO_RIG } from '../../src/core/rigTipTrack'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+
+/** 32×32 인형 하나와 세 컷짜리 「베기」 동작(리그 없음), 프레임 이펙트 하나. */
+async function library(temp: string): Promise<{ root: string; motion: string; frameAsset: string }> {
+  registerBuiltinMethods()
+  const lib = await createLibrary(join(temp, 'lib'), '시험')
+  const image = blankImage(32, 32)
+  for (let y = 6; y < 30; y++) for (let x = 12; x < 20; x++) setPixel(image, x, y, y < 12 ? RED : DARK)
+  const png = join(temp, 'doll.png')
+  await writeFile(png, encodePng(image))
+  const { assetId } = await importPicture(lib, png, { name: '기사', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
+  const { stageId } = await createMotion({ root: lib.root, assetId }, { name: '베기', description: '벱니다', frameCount: 3, loop: false })
+  const base = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!.document
+  const first = base.frames[0].id
+  const doc = {
+    ...base,
+    frames: [{ id: first, durationMs: 100 }, { id: 'c2', durationMs: 100 }, { id: 'c3', durationMs: 100 }],
+    layers: base.layers.map((layer) => {
+      const cels = (layer as unknown as { cels?: Record<string, unknown> }).cels
+      return cels ? { ...layer, cels: { ...cels, c2: cels[first], c3: cels[first] } } : layer
+    })
+  } as PixelDocument
+  await new StageStore<PixelDocument>(asset, stageId).createDraft(doc, 'human')
+  const frame = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+    settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 4, durationMs: 80, loop: false } } })
+  return { root: lib.root, motion: stageId, frameAsset: frame.asset.meta.assetId }
+}
+
+async function effectValuesAssets(root: string): Promise<string[]> {
+  const ids: string[] = []
+  for (const id of await readdir(join(root, 'assets'))) {
+    const meta = JSON.parse(await readFile(join(root, 'assets', id, 'meta.json'), 'utf8')) as { method: string }
+    if (meta.method === 'effect-values') ids.push(id)
+  }
+  return ids
+}
+
+test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그림으로 쓰기', async () => {
+  test.setTimeout(120_000)
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-m33e-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root, motion, frameAsset } = await library(temp)
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    const card = page.getByRole('region', { name: '경로', exact: true })
+    await expect(card).toContainText('아직 경로가 없습니다')
+    await card.getByRole('button', { name: '새 경로 그리기' }).click()
+
+    // 바탕: 첫 캐릭터와 동작. 리그가 없어 따라가기는 꺼지고 까닭이 글로.
+    await expect(page.getByLabel('공격자')).toHaveValue(/.+/)
+    await expect(page.getByTestId('path-timing')).toContainText('시점: 동작 컷 1에서 시작')
+    await expect(page.getByRole('button', { name: /무기 끝 따라가기/ })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /무기 끝 따라가기/ })).toContainText(TIP_NO_RIG)
+
+    // 끌어서 그리기(1×): 끈 시각이 길의 시각.
+    await page.getByRole('group', { name: '속도' }).getByRole('button', { name: '1×' }).click()
+    const canvas = page.getByTestId('path-canvas')
+    const box = (await canvas.boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.3)
+    await page.mouse.down()
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(box.x + box.width * (0.55 + i * 0.01), box.y + box.height * (0.3 + i * 0.03))
+      await page.waitForTimeout(15)
+    }
+    await page.mouse.up()
+    await expect(page.getByTestId('path-where')).toContainText(/\/ [1-9][0-9]*ms/)
+    await expect(page.getByTestId('path-timing')).toContainText(/에서 끝남|더 감/)
+
+    // 재생하고 컷을 넘겨도 그리는 칸 자리는 그대로.
+    await page.getByRole('button', { name: '재생', exact: true }).click()
+    await page.waitForTimeout(150)
+    await page.getByRole('button', { name: '컷 ▶', exact: true }).click()
+    expect(await canvas.boundingBox()).toEqual(box)
+
+    const shots = process.env.M33E_SHOTS
+    await page.getByLabel('경로 이름').fill('큰 베기')
+    if (shots) await page.screenshot({ path: join(shots, 'path-drawn.png') })
+    await page.getByRole('button', { name: '판으로 저장' }).click()
+    await expect(page.getByTestId('path-saved')).toContainText('판 1 저장됨')
+
+    // 베기 궤적 만들기 → 새 값 이펙트에 경로 선 층, 미리 보기 설정은 공격자 동작과 시작 컷.
+    await page.getByRole('button', { name: '베기 궤적 만들기' }).click()
+    await expect.poll(() => effectValuesAssets(root)).toHaveLength(1)
+    const [made] = await effectValuesAssets(root)
+    const draft = JSON.parse(await readFile(join(root, 'assets', made, 'stages', 'values', 'draft.json'), 'utf8')) as { document: { layers: { style: string; path: { revision: number } }[] } }
+    expect(draft.document.layers.map((l) => [l.style, l.path.revision])).toEqual([['stroke', 1]])
+    const preview = JSON.parse(await readFile(join(root, 'assets', made, 'preview.json'), 'utf8')) as { attacker: { motion: string }; startCut: number; attach: string }
+    expect(preview).toMatchObject({ attacker: { motion }, startCut: 1, attach: 'attacker' })
+
+    // 다른 화면에서 열기: 프레임 이펙트 밑그림을 붙일 곳으로 넘기면 머리에 「저장하고 … 붙이기」.
+    const listed = JSON.parse(await readFile(join(root, 'paths', (await readdir(join(root, 'paths')))[0], '1.json'), 'utf8')) as { id: string }
+    await page.evaluate(([pathId, assetId]) => window.dispatchEvent(new CustomEvent('aixel:open-path', {
+      detail: { open: { pathId, revision: 1 }, target: { kind: 'frameGuide', assetId, name: '불꽃' } }
+    })), [listed.id, frameAsset])
+    await expect(page.getByTestId('path-saved')).toContainText('판 1 저장됨 · 불꽃 밑그림에서 열림')
+    if (shots) await page.screenshot({ path: join(shots, 'path-target.png') })
+    await page.getByRole('button', { name: '저장하고 불꽃 밑그림으로 붙이기' }).click()
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', frameAsset, 'kind-request.json'), 'utf8')).guide?.name).toBe('큰 베기')
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
