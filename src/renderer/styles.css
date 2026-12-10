@@ -705,3 +705,4 @@ input.step-chips-type {
 .pal-spacer { flex: 1; }
 .pal-save { width: 200px; height: 34px; }
 .pal-note { min-height: 2.8em; margin: 0; }
+.pal-fields { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }

@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react'
-import { normalizeHex } from '../../core/methods/pixel/tools'
 import type { AssetRow } from '../../shared/api'
-import type { LibraryPalette, PaletteDeleteResult, PaletteSavePreview, PaletteUsage } from '../../shared/palettes'
+import type { LibraryPalette, PaletteDeleteResult, PaletteColorUsage, PaletteSavePreview } from '../../shared/palettes'
 import { TopBar } from '../common/TopBar'
 import { fitScale } from '../common/images'
 
 const MAX_COLORS = 256
 const MIN_COLORS = 2
 const THUMB = { width: 96, height: 64 }
+
+/** A whole `#rrggbb` (the # may be left out), lower case; a half-typed or short value is not a color yet (리뷰 1). */
+const fullHex = (value: string): string | null => {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(value.trim())
+  return m ? `#${m[1].toLowerCase()}` : null
+}
 
 const sameColors = (a: string[], b: string[]): boolean => a.length === b.length && a.every((hex, i) => hex === b[i])
 
@@ -36,7 +41,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
   root: string; paletteId: string; assets: AssetRow[]; onBack: () => void
 }): React.JSX.Element {
   const [saved, setSaved] = useState<LibraryPalette | null>(null)
-  const [usage, setUsage] = useState<PaletteUsage | null>(null)
+  const [usage, setUsage] = useState<PaletteColorUsage | null>(null)
   const [name, setName] = useState('')
   const [colors, setColors] = useState<string[]>([])
   const [picked, setPicked] = useState(0)
@@ -74,10 +79,14 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
   const colorsChanged = !sameColors(colors, saved.colors)
   const nameChanged = name.trim() !== saved.name
   const current = colors[picked] ?? null
-  const typed = normalizeHex(text)
+  const typed = fullHex(text)
   const textWhy = typed === null ? '#rrggbb 꼴로 적어 주세요' : typed !== current && colors.includes(typed) ? '이미 팔레트에 있는 색입니다' : null
-  const usingPicked = current ? (usage?.assets ?? []).filter((a) => a.colors.includes(current)).length : 0
-  const saveWhy = busy ? '저장하는 중입니다…' : !name.trim() ? '이름을 적어 주세요' : !colorsChanged && !nameChanged ? '바뀐 것이 없습니다' : null
+  // D6: assets that paint the color in an opaque cell (P1 counts them), not request copies that list it (리뷰 4).
+  const usingPicked = current ? usage?.colorAssetCounts[current] ?? 0 : 0
+  const dirty = colorsChanged || nameChanged
+  const saveWhy = busy ? '저장하는 중입니다…'
+    : current !== null && typed !== current ? `고른 색의 값을 고쳐 주세요 · ${textWhy ?? ''}`
+      : !name.trim() ? '이름을 적어 주세요' : !dirty ? '바뀐 것이 없습니다' : null
 
   const edit = (next: string[], nextPicked = picked): void => {
     setColors(next)
@@ -92,7 +101,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
   }
   const changeText = (value: string): void => {
     setText(value)
-    const hex = normalizeHex(value)
+    const hex = fullHex(value)
     if (!hex || hex === current || colors.includes(hex)) return
     edit(colors.map((c, i) => (i === picked ? hex : c)))
     setText(value)
@@ -133,6 +142,8 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
   }
   const exportGpl = async (): Promise<void> => {
     setError('')
+    // The .gpl is made from the saved version; with edits on screen it would hold other colors (리뷰 3).
+    if (dirty) return setError('저장하지 않은 고침이 있어 내보내지 않았습니다. .gpl은 저장한 판으로 만들므로 먼저 저장해 주세요.')
     const r = await window.aixelPalettes.exportGpl(root, paletteId)
     if (!r.ok) return setError(r.error)
     if (r.value) setMessage(`.gpl로 내보냈습니다 · ${r.value}`)
@@ -162,6 +173,8 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
             <p className="sub">{`v${saved.version} · ${saved.colors.length}색 · 쓰는 에셋 ${usage?.assets.length ?? '…'} · 게임 ${usage?.profiles.length ?? '…'}`}</p>
           </div>
         </div>
+        {/* 리뷰 2: closed while a save runs, so nothing typed then is replaced by the saved answer. */}
+        <fieldset className="pal-fields" disabled={busy}>
         <label className="pal-name">
           <span className="hint">이름</span>
           <input className="input" aria-label="팔레트 이름" value={name} onChange={(e) => { setName(e.target.value); setPreview(null); setMessage('') }} />
@@ -201,6 +214,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
             <p className="hint why-slot">{colors.length <= MIN_COLORS ? `팔레트에는 색이 ${MIN_COLORS}개 넘게 있어야 뺄 수 있습니다.` : ' '}</p>
           </section>
         </div>
+        </fieldset>
         <section className="card" aria-label="이 팔레트를 쓰는 에셋">
           <h2>이 팔레트를 쓰는 에셋</h2>
           {usage && usage.assets.length === 0 ? <p className="hint">아직 이 팔레트로 만든 에셋이 없습니다.</p> : null}
@@ -219,8 +233,8 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
           </div>
         </section>
         <div className="pal-actions">
-          <button type="button" className="btn" onClick={() => void exportGpl()}>.gpl 내보내기</button>
-          <button type="button" className="btn" onClick={() => void removePalette()}>팔레트 지우기</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void exportGpl()}>.gpl 내보내기</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void removePalette()}>팔레트 지우기</button>
           <span className="pal-spacer" />
           <button type="button" className="btn" onClick={onBack}>취소</button>
           <button type="button" className="btn-primary pal-save" disabled={saveWhy !== null} onClick={() => void save()}>{saveLabel}</button>
