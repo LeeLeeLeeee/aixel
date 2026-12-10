@@ -134,9 +134,9 @@ function Pills<T extends string | number>({ label, values, value, words, onPick,
   label: string; values: readonly T[]; value: T; words: (v: T) => string; onPick: (v: T) => void; disabled?: boolean
 }): React.JSX.Element {
   return (
-    <div className="stage-pills" role="group" aria-label={label}>
+    <div className="fxs-pills" role="group" aria-label={label}>
       <span className="hint">{label}</span>
-      <span className="stage-pill-row">
+      <span className="fxs-pill-row">
         {values.map((v) => (
           <button key={String(v)} type="button" className="pill" aria-pressed={v === value} disabled={disabled} onClick={() => onPick(v)}>{words(v)}</button>
         ))}
@@ -194,24 +194,30 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   const [playing, setPlaying] = useState(true)
   const [repeat, setRepeat] = useState(true)
   const [sceneMs, setSceneMs] = useState(0)
-  const clock = useRef({ startReal: 0, startScene: 0 })
+  const clock = useRef({ startReal: 0, startScene: 0, on: false })
   useEffect(() => {
     if (!playing) return
-    clock.current = { startReal: performance.now(), startScene: sceneMs }
+    clock.current = { startReal: performance.now(), startScene: sceneMs, on: true }
     let frame = 0
     const tick = (now: number): void => {
-      const { startReal, startScene } = clock.current
+      const { startReal, startScene, on } = clock.current
+      if (!on) return
       setSceneMs(sceneTimeAt(now - startReal + startScene / preview.speed, preview.speed, length, repeat))
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      clock.current.on = false
+      cancelAnimationFrame(frame)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, preview.speed, length, repeat])
   const shownMs = Math.min(sceneMs, length - 1)
+  // 멈춘 뒤 한 컷씩. 재생 중 타이머가 같은 틈에 시각을 덮지 않게 먼저 끕니다.
   const step = (dir: 1 | -1): void => {
+    clock.current.on = false
     setPlaying(false)
-    setSceneMs(stepScene(timing, shownMs, dir))
+    setSceneMs((ms) => stepScene(timing, Math.min(ms, length - 1), dir))
   }
 
   // 비교
@@ -304,7 +310,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
 
   return (
     <section className="effect-stage" aria-label="미리 보기 무대">
-      <div className="card stage-scene">
+      <div className="card fxs-scene">
         <h3>장면</h3>
         <Pills label="바탕" values={['character', 'plain'] as const} value={preview.backdrop} words={(v) => (v === 'character' ? '캐릭터 위' : '원본 크기')}
           onPick={(v) => set({ backdrop: v })} />
@@ -315,32 +321,32 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
           onChange={(e) => set({ floor: { kind: 'tileset', assetId: e.target.value } })}>
           {tilesets.length ? tilesets.map((t) => <option key={t.assetId} value={t.assetId}>{t.name}</option>) : <option value="">타일셋 에셋 없음</option>}
         </select>
-        <label className="stage-field"><span className="hint">공격자</span>
+        <label className="fxs-field"><span className="hint">공격자</span>
           <select className="input input-sm" aria-label="공격자" disabled={!onCharacters} value={preview.attacker?.assetId ?? ''} onChange={(e) => pickAttacker(e.target.value)}>
             <option value="">마네킹</option>
             {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
           </select>
         </label>
-        <div className="stage-two">
-          <label className="stage-field"><span className="hint">동작</span>
+        <div className="fxs-two">
+          <label className="fxs-field"><span className="hint">동작</span>
             <select className="input input-sm" aria-label="동작" disabled={!onCharacters || !attacker} value={preview.attacker?.motion ?? ''}
               onChange={(e) => preview.attacker && set({ attacker: { assetId: preview.attacker.assetId, motion: e.target.value }, startCut: 1 })}>
               {attacker ? attacker.motions.map((m) => <option key={m.stageId} value={m.stageId}>{m.name}</option>) : <option value="">없음</option>}
             </select>
           </label>
-          <label className="stage-field"><span className="hint">시작 컷</span>
+          <label className="fxs-field"><span className="hint">시작 컷</span>
             <select className="input input-sm" aria-label="시작 컷" disabled={!onCharacters || cutCount === 0} value={preview.startCut}
               onChange={(e) => set({ startCut: Number(e.target.value) })}>
               {(cutCount ? Array.from({ length: cutCount }, (_, i) => i + 1) : [preview.startCut]).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
         </div>
-        <label className="stage-field"><span className="hint">붙는 곳</span>
+        <label className="fxs-field"><span className="hint">붙는 곳</span>
           <select className="input input-sm" aria-label="붙는 곳" disabled={!onCharacters} value={preview.attach} onChange={(e) => set({ attach: e.target.value as EffectPreview['attach'] })}>
             {STAGE_ATTACHES.map((a) => <option key={a} value={a}>{STAGE_ATTACH_LABELS[a]}</option>)}
           </select>
         </label>
-        <label className="stage-field"><span className="hint">대상</span>
+        <label className="fxs-field"><span className="hint">대상</span>
           <select className="input input-sm" aria-label="대상" disabled={!onCharacters} value={preview.target ?? ''} onChange={(e) => set({ target: e.target.value || null })}>
             <option value="">없음</option>
             {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
@@ -352,36 +358,36 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         <p className="hint why-slot">{motionWhy ?? (characters.length ? '' : '라이브러리에 동작이 있는 캐릭터가 없어 마네킹으로 봅니다.')}</p>
       </div>
 
-      <div className="stage-middle">
-        <div className="stage-head">
+      <div className="fxs-middle">
+        <div className="fxs-head">
           <span className="strong">무대</span>
-          <span className="stage-pill-row">
+          <span className="fxs-pill-row">
             <span className="hint">겹쳐 그리기</span>
             <button type="button" className="pill" aria-pressed={preview.grid} onClick={() => set({ grid: !preview.grid })}>격자 {preview.grid ? '켬' : '끔'}</button>
             <button type="button" className="pill" aria-pressed={preview.cross} onClick={() => set({ cross: !preview.cross })}>붙는 점 {preview.cross ? '켬' : '끔'}</button>
           </span>
         </div>
         <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 = 붙는 곳 · 무대 칸 크기는 배율을 바꿔도 그대로</p>
-        <div className="stage-canvas-box">
-          <canvas ref={canvas} width={STAGE_W} height={STAGE_H} className="stage-canvas" data-testid="effect-stage-canvas"
+        <div className="fxs-canvas-box">
+          <canvas ref={canvas} width={STAGE_W} height={STAGE_H} className="fxs-canvas" data-testid="effect-stage-canvas"
             aria-label={effect ? '이펙트 미리 보기' : '이펙트가 아직 없습니다'} />
-          {comparing && mode === 'slide' ? <div className="stage-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
-          <span className="chip chip-wait stage-tag stage-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
-          <span className="chip chip-wait stage-tag stage-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
-          {!effect ? <span className="stage-empty hint">이펙트가 아직 없습니다 · 캐릭터만 돕니다</span> : null}
+          {comparing && mode === 'slide' ? <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
+          <span className="chip chip-wait fxs-tag fxs-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
+          <span className="chip chip-wait fxs-tag fxs-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
+          {!effect ? <span className="fxs-empty hint">이펙트가 아직 없습니다 · 캐릭터만 돕니다</span> : null}
         </div>
-        <p className="hint stage-caption" data-testid="stage-caption">{caption ? caption(shownMs) : ''}</p>
-        <div className="stage-play">
-          <button type="button" className="btn btn-sm stage-play-btn" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
+        <p className="hint fxs-caption" data-testid="fxs-caption">{caption ? caption(shownMs, effectT) : ''}</p>
+        <div className="fxs-play">
+          <button type="button" className="btn btn-sm fxs-play-btn" onClick={() => { if (playing) clock.current.on = false; setPlaying(!playing) }}>{playing ? '멈춤' : '재생'}</button>
           <button type="button" className="btn btn-sm" onClick={() => step(-1)}>◀ 컷</button>
           <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
           <input type="range" aria-label="시간" min={0} max={Math.max(0, Math.round(length) - 1)} value={Math.round(shownMs)}
-            onChange={(e) => { setPlaying(false); setSceneMs(e.currentTarget.valueAsNumber) }} />
-          <span className="stage-where mono" data-testid="stage-where">{where}</span>
+            onChange={(e) => { clock.current.on = false; setPlaying(false); setSceneMs(e.currentTarget.valueAsNumber) }} />
         </div>
-        <div className="stage-strip" aria-label="동작 컷">
+        <p className="fxs-where" data-testid="fxs-where">{where}</p>
+        <div className="fxs-strip" aria-label="동작 컷">
           {onCharacters && motion ? motion.frames.map((f, i) => (
-            <button key={i} type="button" className="stage-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}로`}>
+            <button key={i} type="button" className="fxs-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}로`}>
               <img src={f.image} alt={`동작 컷 ${i + 1}`} />
               <span className={i + 1 === preview.startCut || i === motionCut ? 'strong' : 'hint'}>
                 {[String(i + 1), i + 1 === preview.startCut ? '시작' : null, i === motionCut ? '지금' : null].filter(Boolean).join(' · ')}
@@ -389,7 +395,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
             </button>
           )) : <span className="hint">{onCharacters ? '공격자를 고르면 동작 컷이 여기 보입니다. 컷을 누르면 시작 컷이 됩니다.' : '원본 크기: 캐릭터 없이 이펙트만 봅니다.'}</span>}
         </div>
-        <div className="stage-row">
+        <div className="fxs-row">
           <Pills label="속도" values={STAGE_SPEEDS} value={preview.speed} words={timesWord} onPick={(v) => set({ speed: v })} />
           <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
           <Pills label="반복" values={['on', 'off'] as const} value={repeat ? 'on' : 'off'} words={(v) => (v === 'on' ? '켬' : '끔')}
@@ -397,11 +403,11 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         </div>
       </div>
 
-      <div className="stage-side">
+      <div className="fxs-side">
         {compare ? (
           <div className="card">
             <h3>판 비교</h3>
-            <label className="stage-field"><span className="hint">견줄 것</span>
+            <label className="fxs-field"><span className="hint">견줄 것</span>
               <select className="input input-sm" aria-label="견줄 판" value={compare.picked ?? ''} onChange={(e) => compare.onPick(e.target.value || null)}>
                 <option value="">고르지 않음</option>
                 {compare.choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -409,10 +415,10 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
             </label>
             <Pills label="보기" values={['off', 'slide', 'overlay'] as const} value={mode}
               words={(v) => (v === 'off' ? '끔' : v === 'slide' ? '밀어 보기' : '겹쳐 보기')} onPick={setMode} />
-            <label className="stage-field"><span className="hint">가운데 선 · {pos}%</span>
+            <label className="fxs-field"><span className="hint">가운데 선 · {pos}%</span>
               <input type="range" min={0} max={100} value={pos} aria-label="가운데 선" onChange={(e) => { setPos(e.currentTarget.valueAsNumber); setMode('slide') }} />
             </label>
-            <label className="stage-field"><span className="hint">투명도 · {alpha}%</span>
+            <label className="fxs-field"><span className="hint">투명도 · {alpha}%</span>
               <input type="range" min={0} max={100} value={alpha} aria-label="투명도" onChange={(e) => { setAlpha(e.currentTarget.valueAsNumber); setMode('overlay') }} />
             </label>
             <p className="hint why-slot" data-testid="stage-compare-text">{compareText}</p>
@@ -420,8 +426,8 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         ) : null}
         <div className="card">
           <h3>크기</h3>
-          <p className="stage-size" data-testid="stage-size">{size?.line ?? '이펙트가 아직 없습니다'}</p>
-          <p className="hint stage-notice">
+          <p className="fxs-size" data-testid="fxs-size">{size?.line ?? '이펙트가 아직 없습니다'}</p>
+          <p className="hint fxs-notice">
             {size?.notice ? <><span className="chip chip-changed">알림</span> {size.notice}<br />막지 않음 · 크게 쓰는 기술도 있어 알리기만 합니다</> : ''}
           </p>
         </div>

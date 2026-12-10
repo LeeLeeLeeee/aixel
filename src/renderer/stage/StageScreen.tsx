@@ -18,6 +18,7 @@ import {
 } from './Cards'
 import { DirectionStrip, Mini, PicturePair, Single, type Backdrop, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
+import { EffectFramesCard } from './kinds/EffectFramesCard'
 import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY, type SceneSetView } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
@@ -1316,6 +1317,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
               onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
           ) : stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          {stage.kindPanel?.effectFrames ? (
+            <EffectFramesCard target={target} view={stage.kindPanel.effectFrames}
+              why={!stage.draft ? '작업본이 생긴 뒤 시간을 고칠 수 있습니다.' : rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)}
+              onDurations={(durations) => void editTile((hash) => window.aixelStages.setCutDurations(target, durations, hash))} />
+          ) : null}
           {rig.cards}
           {aiJoints && !step?.edit && !going && !waiting ? (
             <section className="card rig-actions" aria-label="AI로 관절 놓기">

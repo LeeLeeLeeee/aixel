@@ -101,6 +101,7 @@ const stagesApi: AixelStagesApi = {
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
+  setCutDurations: (target, durations, hash) => ipcRenderer.invoke(STAGE_IPC.setCutDurations, target, durations, hash),
   checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),
   setCheckSettings: (target, off) => ipcRenderer.invoke(STAGE_IPC.setCheckSettings, target, off),
   libraryCheckDefaults: (root) => ipcRenderer.invoke(STAGE_IPC.libraryCheckDefaults, root),

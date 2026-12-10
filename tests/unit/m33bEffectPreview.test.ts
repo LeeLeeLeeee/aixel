@@ -48,7 +48,7 @@ describe('M33b preview.json', () => {
     // 작업본: 기준 그림 문서를 그대로 두 컷으로.
     const base = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!.document
     const doc: PixelDocument = { ...base, frames: [{ ...base.frames[0], durationMs: 120 }, { ...base.frames[0], id: 'second', durationMs: 80 }],
-      layers: base.layers.map((layer) => ({ ...layer, cels: { ...layer.cels, second: layer.cels[base.frames[0].id] } })) }
+      layers: base.layers.map((layer) => 'cels' in layer ? { ...layer, cels: { ...layer.cels, second: layer.cels[base.frames[0].id] } } : layer) }
     await new StageStore<PixelDocument>(asset, stageId).createDraft(doc, 'human')
     const motion = await stageMotion(lib.root, assetId, stageId)
     expect(motion).toMatchObject({ width: 16, height: 16, foot: { x: 8, y: 14 }, heightCells: 10 })
