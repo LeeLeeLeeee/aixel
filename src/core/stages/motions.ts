@@ -208,8 +208,12 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
     sameSource(used, settings.source) &&
     (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
-  const referenceUrl = async (ref: typeof used): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, (await readPinned(asset, ref)).document)))
-  const reference = await referenceUrl(used)
+  const usedDocument = (await readPinned(asset, used)).document
+  const planDocument = sameSource(used, settings.source) ? usedDocument : (await readPinned(asset, settings.source)).document
+  const imageUrl = async (document: PixelDocument): Promise<string> => pngUrl(encodePng(await motionReferenceImage(asset, document)))
+  const reference = await imageUrl(usedDocument)
+  const planBones = settings.plan.kind === 'rig' && !settings.model
+    ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
     ...(model && { model }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
@@ -217,7 +221,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     reference,
-    planReference: sameSource(used, settings.source) ? reference : await referenceUrl(settings.source),
+    planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
+    ...(planBones && { planBones }),
     draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&

@@ -314,6 +314,28 @@ export async function addLibraryMotion(lib: Library, base: string, document: Mot
   })
 }
 
+/** Reopen the unfinished key edit for the same template and values, including its undo history. */
+export function keyEditLibraryMotion(lib: Library, base: string, document: MotionDoc): Promise<string> {
+  return locked(lib, 'motion', '.key-edit', async () => {
+    const wanted = hashJson(parseLibraryDoc(document, '새 동작'))
+    for (const id of await ids(lib, 'motion')) {
+      if (!id.startsWith(`${base}-`)) continue
+      const matches = await locked(lib, 'motion', id, async () => {
+        try {
+          if ((await libraryVersions(lib, 'motion', id)).length) return false
+          const draft = await readDraft(lib, 'motion', id)
+          const original = draft.done[0]?.before ?? draft.undone.at(-1)?.before ?? draft.document
+          return hashJson(original) === wanted
+        } catch {
+          return false
+        }
+      })
+      if (matches) return id
+    }
+    return (await addLibraryMotion(lib, base, document, false)).id
+  })
+}
+
 /** M11d-2 리뷰 2: takes back a motion `addLibraryMotion` just made, when the press that made it could not start. */
 export async function dropNewLibraryMotion(lib: Library, id: string): Promise<void> {
   await locked(lib, 'motion', id, () => rm(docDir(lib, 'motion', id), { recursive: true, force: true }))

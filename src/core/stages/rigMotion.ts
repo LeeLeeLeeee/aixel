@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { MotionPlan, RigMotionIssue } from '../../shared/motions'
+import { RIG_PLAN_FAILURE, type MotionPlan, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { RigBuilder } from '../ai/rigTools'
 import { outlineRule, type AssetHandle } from '../asset'
@@ -159,7 +159,7 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
   const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta), ...checkArgs(input) })
   const { failures } = await readRigMotionReport(result, input)
   const blocks = failures.filter(({ notice }) => !notice)
-  if (blocks.length) throw new Error(blocks.map(({ text }) => text).join('\n'))
+  if (blocks.length) throw new Error(`${RIG_PLAN_FAILURE} ${blocks.map(({ text }) => text).join('\n')}`)
   return [await result.path('sheet.png'), join(folder, 'base.png')]
 }
 
