@@ -107,7 +107,10 @@ export async function inspectLayeredProp(lib: Library, assetId: string, version:
   const latest = await stage.latestVersion()
   if (latest?.version !== version) throw new Error('05 마무리의 최신 확정 판을 열어 주세요.')
   const baked = await bakeLayeredProp(asset, latest.document, gameId, true)
-  return { picture: pngUrl(baked.picture), canvas: baked.manifest.canvas, rows: baked.rows, adjusted: baked.adjusted, issues: baked.issues }
+  return {
+    picture: pngUrl(baked.picture), canvas: baked.manifest.canvas, rows: baked.rows,
+    adjusted: baked.adjusted, emptyLayers: baked.emptyLayers, issues: baked.issues
+  }
 }
 
 /** What an asset screen says about the game: the profile it was made with and the last bundle sent. */

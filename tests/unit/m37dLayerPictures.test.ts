@@ -1,10 +1,11 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyLayerPicture, drawLayerPictures, layerPng, layerPicturePrompt } from '../../src/core/ai/layerPictures'
 import { BlobStore } from '../../src/core/blobs'
-import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import type { LayerPictureRequest } from '../../src/shared/layered/pictureRequests'
+import { layeredFromTemplate } from '../../src/shared/layered/templates'
 import type { LayeredDoc } from '../../src/shared/layered/types'
 import { DARK, RED, tempDir } from './helpers'
 
@@ -33,11 +34,11 @@ it('요청에 바탕 캔버스와 그릴 상자, 컷 수와 격자를 적습니�
 
 describe.skipIf(!python)('M37d 후보 픽셀화', () => {
   it('투명 여백과 각 컷 안의 좌표를 보존하고 선택한 컷과 위치를 담습니다', async () => {
-    const sheet = blankImage(24, 12)
+    const sheet = blankImage(36, 18)
     for (let i = 0; i < 6; i++) {
-      const left = (i % 3) * 8 + 2 * (i % 4)
-      const top = Math.floor(i / 3) * 6 + 2
-      for (let dx = 0; dx < 2; dx++) for (let dy = 0; dy < 2; dy++) setPixel(sheet, left + dx, top + dy, RED)
+      const left = (i % 3) * 12 + 3 * (i % 4)
+      const top = Math.floor(i / 3) * 9 + 3
+      for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) setPixel(sheet, left + dx, top + dy, RED)
     }
     const { result, root } = await fakeRequest(encodePng(sheet), frames)
     expect(result.candidates).toHaveLength(3)
@@ -67,9 +68,27 @@ describe.skipIf(!python)('M37d 후보 픽셀화', () => {
     const { image } = layerPng(result.candidates[0].cuts[0], 4, 3)
     expect(Array.from({ length: 4 }, (_, x) => pixelAt(image, x, 0))).toEqual([null, '#ffffff', null, '#ffffff'])
   })
+
+  it('캔버스 크기로 받은 폭포 마스크를 물줄기 위치에서 픽셀 크기 그대로 자릅니다', async () => {
+    const bytes = await readFile(new URL('../fixtures/m37-waterfall-mask.png', import.meta.url))
+    const source = decodePng(bytes)
+    const document = layeredFromTemplate('waterfall', { width: source.width, height: source.height })
+    const stream = document.layers.find(({ id }) => id === 'stream')!
+    if (stream.body.kind !== 'scroll') throw new Error('흐르는 그림이 필요합니다.')
+    const { width, height } = stream.body
+    const { result } = await fakeRequest(bytes, { layerId: stream.id, part: 'mask', count: 1, prompt: '마스크' }, document)
+    const { image } = layerPng(result.candidates[1].cuts[0], width, height)
+    const expected = blankImage(width, height)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixelAt(source, stream.x + x, stream.y + y) === '#ffffff') setPixel(expected, x, y, '#ffffff')
+      }
+    }
+    expect(Buffer.compare(image.data, expected.data)).toBe(0)
+  })
 })
 
-async function fakeRequest(source: Buffer, request: LayerPictureRequest) {
+async function fakeRequest(source: Buffer, request: LayerPictureRequest, document = doc) {
   const root = await tempDir()
   const stageScripts = join(root, 'resources', 'stages')
   await mkdir(stageScripts, { recursive: true })
@@ -79,9 +98,9 @@ mkdir -p out
 for i in 1 2 3; do cp "$LAYER_TEST_DRAWING" "out/candidate-$i.png"; done
 `, { mode: 0o755 })
   await symlink(join(process.cwd(), 'python'), join(root, 'python'), 'dir')
-  const base = blankImage(8, 6)
-  setPixel(base, 1, 5, DARK)
-  const result = await drawLayerPictures(root, doc, encodePng(base), [DARK, RED], request, {
+  const base = blankImage(document.canvas.width, document.canvas.height)
+  setPixel(base, 1, base.height - 1, DARK)
+  const result = await drawLayerPictures(root, document, encodePng(base), [DARK, RED], request, {
     resourceRoot: root, pythonPath: python!, env: { ...process.env, LAYER_TEST_DRAWING: join(root, 'drawing.png') }
   })
   return { root, result }

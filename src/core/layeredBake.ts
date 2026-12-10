@@ -109,6 +109,7 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
   const files: { path: string; bytes: Buffer }[] = []
   const rows: LayeredSendPreview['rows'] = []
   const adjusted: LayeredSendPreview['adjusted'] = []
+  const emptyLayers: string[] = []
   const first: { layer: LoopLayer; placed: Placed }[] = []
   const nearest = new Map<number, number>()
 
@@ -137,7 +138,10 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
   }
 
   for (const layer of [...doc.layers].reverse()) {
-    if (isEmptyLayer(layer)) continue
+    if (isEmptyLayer(layer)) {
+      emptyLayers.push(layer.name)
+      continue
+    }
     const { body } = layer
     const problems = rasterProblems(layer, sources, allowed)
     if (body.kind === 'values') {
@@ -160,7 +164,10 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
       if (durations.some((duration) => duration < 20 || duration > 60000)) throw new Error('굽고 난 컷 시간은 20–60000ms여야 합니다. 레이어 속도를 조절해 주세요.')
       const valueFrames = body.kind === 'values' ? taus.map((tau) => drawLayerLocal(layer, tau, sources)) : null
       const box = boxOf(layer, valueFrames ?? [])
-      if (!box) continue
+      if (!box) {
+        emptyLayers.push(layer.name)
+        continue
+      }
       const { x, y, width: cellWidth, height: cellHeight } = box
       const frameCount = taus.length
       const columns = sheetColumns(frameCount, cellWidth, cellHeight)
@@ -194,12 +201,13 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
   if (!manifest.layers.length && !issues.length) issues.push('보낼 레이어가 없습니다. 레이어에 그림이나 값을 넣어 주세요.')
   const composite = composePlaced(doc, first, 'canvas').image
   quantize(composite, '합친 첫 컷')
-  return { picture: toPng(composite), manifest, files, rows, adjusted, issues, colors }
+  return { picture: toPng(composite), manifest, files, rows, adjusted, emptyLayers, issues, colors }
 }
 
 export async function bakeLayeredProp(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false) {
   if (!doc.layered) throw new Error('확정 판에 레이어 문서가 없습니다.')
   const profile = await effectCheckProfile(asset, gameId)
+  const colors = profile?.colors ?? doc.palette
   const images = new Map<string, Rgba | null>()
   for (const blob of layerBlobs(doc.layered)) {
     if (images.has(blob.hash)) continue
@@ -211,6 +219,6 @@ export async function bakeLayeredProp(asset: AssetHandle, doc: PixelDocument, ga
     }
   }
   return bakeLayers(doc.layered, {
-    picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: doc.palette }
-  }, profile?.colors ?? doc.palette, preview)
+    picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors }
+  }, colors, preview)
 }
