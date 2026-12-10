@@ -315,13 +315,14 @@ export function sentAsValues(layer: LoopLayer): boolean {
 
 /**
  * One loop of an effect layer as the game plays it: still layers show 1000 ms (baked `[1000]`), a `once` value layer
- * lives its M33 lifetime (one firing), the rest `loopMs`.
+ * lives its M33 lifetime (one firing), the rest the sum of the whole-ms cut times the layer is sent with (`bakeCuts`),
+ * not `loopMs`: the game adds those sent times, so a sped-up layer's loop is what rounding left (m38 2절).
  */
 export function effectLoopMs(layer: LoopLayer): number {
   const { body } = layer
   if (body.kind === 'still') return 1000
   if (body.kind === 'values' && sentAsValues(layer)) return effectLife(valuesEffect(body))
-  return loopMs(layer)
+  return bakeCuts(layer).durations.reduce((sum, ms) => sum + ms, 0)
 }
 
 /** How long an effect layer shows after its own start (2절). `castMs` is the cast length from the event. */

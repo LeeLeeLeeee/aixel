@@ -88,7 +88,7 @@ interface EffectLayerPlay {
 
 ## 2. 수명 식
 
-`한 바퀴 L`은 **게임이 트는 컷 시간의 합**입니다. aixel에서는 굽기 전 레이어로 M37 2-1의 `L = B ÷ speed`, game-workbench와 Godot에서는 시트 층 `sheet.durations`의 합입니다. 4절의 굽기 규칙 때문에 둘은 같은 값입니다(1ms 반올림 차이만).
+`한 바퀴 L`은 **바퀴 = 보낸 정수 컷 길이의 합**입니다. game-workbench와 Godot은 시트 층 `sheet.durations`를 더하고, aixel 무대와 보내기 검사의 「실제 시간」도 굽기 전 레이어에서 같은 컷 길이(`bakeCuts`, 컷마다 `max(20, 반올림(ms ÷ speed))`)를 더합니다. `B ÷ speed`를 쓰지 않습니다. 예: 50ms 3컷 1.5배는 33ms × 3 = 99ms라 `{ ms: 100 }`이면 두 바퀴 198ms입니다.
 
 **시작:** 이벤트 시각 + `delayMs`. 이 레이어가 시작한 뒤 흐른 시간을 `u`라 합니다.
 

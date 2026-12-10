@@ -63,6 +63,8 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await expect(page.getByTestId('layer-row-rune')).toContainText('뒤 · 그림 없음')
     await expect(page.getByTestId('effect-cast-note')).toContainText('1000ms')
     await expect(page.getByLabel('기준점 x')).toHaveValue('40')
+    // 레이어 이펙트의 픽셀 판은 보내지 않는 빈 판이라 픽셀 편집기로 가는 버튼이 없습니다(M38 aixel 리뷰 막힘 1).
+    await expect(page.getByRole('button', { name: '직접 고치기' })).toHaveCount(0)
     await shot(page, 'm38-2-editor')
 
     const stage = page.getByLabel('이펙트 무대')

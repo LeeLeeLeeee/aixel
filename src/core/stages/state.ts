@@ -10,7 +10,7 @@ import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChang
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
-import { isValueChange } from '../edits'
+import { isValueChange, type EditChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
@@ -926,7 +926,8 @@ export async function setFinish(target: StageTarget, finish: KindFinish, draftHa
  * the draft the person changed; a draft changed since is refused under the stage lock. `reason` is the edit's line
  * (「물보라 속도 1 → 1.5배」).
  */
-export async function setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string): Promise<StageView> {
+/** `palette`: the draft's palette after this edit, when the layer pictures brought new colours (레이어 그림 직접 그리기). */
+export async function setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string, palette?: string[]): Promise<StageView> {
   const ctx = await stageContext(target)
   if (ctx.id !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서만 레이어를 고칠 수 있습니다.')
   const draft = await readDraft(ctx)
@@ -942,8 +943,9 @@ export async function setLayered(target: StageTarget, seenHash: string, next: La
   for (const blob of layerBlobs(parsed)) {
     if (!(await ctx.asset.blobs.has(blob))) throw new Error('레이어 그림 파일을 찾지 못했습니다. 그림을 다시 넣어 주세요.')
   }
-  const change = { type: 'value' as const, path: ['layered'], before: json(draft.document.layered), after: json(parsed) }
-  await store(ctx).saveEdit({ author: 'human', reason: reason.trim() || '레이어 고침', baseHash: seenHash, changes: [change] })
+  const changes: EditChange[] = [{ type: 'value', path: ['layered'], before: json(draft.document.layered), after: json(parsed) }]
+  if (palette) changes.push({ type: 'value', path: ['palette'], before: [...draft.document.palette], after: [...palette] })
+  await store(ctx).saveEdit({ author: 'human', reason: reason.trim() || '레이어 고침', baseHash: seenHash, changes })
   return viewStage(ctx)
 }
 

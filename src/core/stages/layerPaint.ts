@@ -157,14 +157,18 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
   const merged: PixelDocument = { ...scratch, layers: drawn }
   const cuts: string[] = []
+  const pictures: Rgba[] = []
   for (const frame of scratch.frames) {
     const picture = await renderFrame(merged, { blobs: asset.blobs }, frame.id, ['pixel', 'fx'], true)
     if (part === 'mask') refuseMaskColors(picture, scratch.frames.length > 1 ? frame.id : null)
+    pictures.push(picture)
     cuts.push(pngUrl(encodePng(part === 'mask' ? maskPicture(picture) : picture)))
   }
   const { document, layered } = await layersDraft(asset)
   const { layer } = paintBox(layered, layerId, part)
-  let next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId,
+  // Colours added with 색 추가 while painting live in the scratch palette; the ones the picture uses join the asset's.
+  const palette = part === 'mask' ? document.palette : withUsedColors(document.palette, scratch.palette, pictures)
+  let next = await applyLayerPicture(layered, palette, asset.blobs, layerId,
     { part: part === 'pattern' || part === 'mask' ? part : 'picture', cuts, x: layer.x, y: layer.y, prompt: layer.prompt })
   if (part === 'cuts') {
     next = {
@@ -181,7 +185,20 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   const what = part === 'pattern' ? '무늬' : part === 'mask' ? '모양' : '그림'
   const reason = `${layer.name} ${what} 직접 그리기`
   const object = part === 'pattern' ? '무늬를' : `${what}을`
-  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, documentHash(document), next, reason)
+  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, documentHash(document), next, reason,
+    palette.length > document.palette.length ? palette : undefined)
   await rm(scratchStore.dir, { recursive: true, force: true })
   return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
+}
+
+/** `palette` plus the scratch colours `pictures` paint with that it lacks (compared case-insensitively), in scratch order. */
+function withUsedColors(palette: readonly string[], scratch: readonly string[], pictures: readonly Rgba[]): string[] {
+  const have = new Set(palette.map((color) => color.toLowerCase()))
+  const used = new Set<string>()
+  for (const { data } of pictures) {
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3]) used.add('#' + [data[i], data[i + 1], data[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join(''))
+    }
+  }
+  return [...palette, ...scratch.filter((color) => !have.has(color.toLowerCase()) && used.has(color.toLowerCase()))]
 }
