@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
+import { exportRigFields } from './exportRig'
 import { sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
@@ -222,7 +223,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const exportKind = method.id === 'pixel' ? kindExporter(asset, options) : undefined
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
-  if (isRig) await useRigPicture(asset, out, parsePixelDocument(version.document))
+  const rigDoc = isRig ? parsePixelDocument(version.document) : null
+  if (rigDoc) await useRigPicture(asset, out, rigDoc)
   const link = kindOut ? { directions: null, stale: null } : await directionsLink(asset, version)
   if (link.stale) throw new Error(link.stale)
   const { directions } = link
@@ -236,12 +238,23 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (!kindOut && asset.meta.method === 'pixel') {
     const doc = parsePixelDocument(baseSource.document)
     const tagged = motionFrames(doc)
-    const baseId = isRig ? parsePixelDocument(version.document).frames[0].id : tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
+    const baseId = rigDoc?.frames[0].id ?? tagged.find((item) => item.name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
+    const layout = asRecord(out.assetJson.motions, 'asset.json motions')
+    if (rigDoc) {
+      const base = asRecord(layout[BASE_PICTURE], 'asset.json motion')
+      Object.assign(base, { frameWidth: rigDoc.width, frameHeight: rigDoc.height })
+    }
     for (const { name, frames } of tagged) {
       motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
     }
     motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
-    const layout = asRecord(out.assetJson.motions, 'asset.json motions')
+    for (const [name, { cutIds }] of Object.entries(motions)) {
+      const picture = name === BASE_PICTURE && rigDoc ? rigDoc : doc
+      const fields = asRecord(layout[name], 'asset.json motion')
+      const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs)
+      if (partRig) fields.partRig = partRig
+      if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
+    }
     const names = new Set(Object.keys(motions).map((name) => name.toLowerCase()))
     // A direction's motion goes after the motion it turns, and only with it (the game needs `of` in the bundle).
     const found = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
@@ -264,13 +277,15 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
         paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
       }
       out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
+      const cutIds = document.frames.map(({ id }) => id)
       layout[name] = {
+        ...await exportRigFields(document, cutIds, asset.blobs),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
         ...(settings.dir && settings.of && { of: settings.of, dir: settings.dir })
       }
-      motions[name] = { motionId: asset.meta.motions[name], cutIds: document.frames.map(({ id }) => id) }
+      motions[name] = { motionId: asset.meta.motions[name], cutIds }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }
     }
   } else if (!kindOut) {

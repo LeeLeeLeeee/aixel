@@ -198,6 +198,10 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     const assetJson = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8'))
     expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' } })
     expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne', frameCount: 2, durations: [130, 140], loop: true })
+    for (const name of ['걷기', '걷기-ne']) {
+      expect(assetJson.motions[name].partRig.frames).toHaveLength(2)
+      expect(assetJson.motions[name].hand.frames).toHaveLength(2)
+    }
     expect(assetJson.motions['걷기']).not.toHaveProperty('of')
     expect(written.exportJson.motions['걷기-ne'].cutIds).toEqual(['c1', 'c2'])
     expect(Object.keys(written.exportJson.files)).toEqual(expect.arrayContaining(['걷기.png', '걷기-ne.png', '기준그림-ne.png']))

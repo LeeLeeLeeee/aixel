@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
+import type { BlobRef } from '../../src/core/blobs'
 import { openAsset } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -13,7 +14,7 @@ import { libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { assetGameState, exportedAs, sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -97,6 +98,95 @@ describe('export bundle', () => {
     const second = await writeExportBundle(lib, assetId)
     expect(second.exportJson.exportVersion).toBe(2)
     expect(second.exportJson.motions['기준그림'].motionId).toBe(first.exportJson.motions['기준그림'].motionId)
+  })
+})
+
+async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer) {
+  const { lib, assetId } = await confirmedAsset()
+  const asset = await openAsset(lib, assetId)
+  const stage = new StageStore<PixelDocument>(asset, '04-touch')
+  const draft = await stage.readDraft()
+  const doc = structuredClone(draft.document)
+  const tile = blankImage(2, 2)
+  setPixel(tile, 0, 0, DARK)
+  setPixel(tile, 1, 0, RED)
+  setPixel(tile, 1, 1, RED)
+  doc.frames = [{ id: 'one', durationMs: 100 }, { id: 'two', durationMs: 120 }, { id: 'three', durationMs: 140 }]
+  doc.tags = [{ name: 'attack', from: 'one', to: 'three', repeat: 1, direction: 'forward' }]
+  doc.layers = [rig(await asset.blobs.put(encodePng(tile), 'png'))]
+  await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, draft)
+  await stage.commitVersion('human')
+  const result = await writeExportBundle(lib, assetId)
+  const assetJson = await readFile(join(result.dir, 'asset.json'))
+  expect(result.exportJson.files['asset.json']).toBe(sha256(assetJson))
+  expect(Object.keys(result.exportJson.files).sort()).toEqual(['asset.json', 'attack.png', '기준그림.png'])
+  return JSON.parse(assetJson.toString('utf8')).motions
+}
+
+describe('rig positions in an export bundle', () => {
+  it('uses the placed weapon grip and tip, keeps cut order and clips part bounds', async () => {
+    const motions = await exportTaggedRig((image) => ({
+      id: 'rig', kind: 'rig-part', visible: true, name: '부위',
+      parts: [
+        { id: 'weapon', name: '검', parent: 'torso', pivot: { x: 2, y: 2 }, anchor: { x: 2, y: 2 }, role: 'equip' },
+        { id: 'torso', name: '몸통', parent: null, pivot: { x: 2, y: 2 }, anchor: { x: 2, y: 2 } },
+        { id: 'hand_near', name: '가까운 손', parent: 'torso', pivot: { x: 2, y: 2 }, anchor: { x: 2, y: 2 } }
+      ],
+      shapes: [
+        { id: 'weapon.turn', partId: 'weapon', name: '돌린 검', image, pivot: { x: 1, y: 1 }, angle: 90 },
+        { id: 'torso.base', partId: 'torso', name: '몸통', image },
+        { id: 'hand.base', partId: 'hand_near', name: '손', image, pivot: { x: 0, y: 1 } }
+      ],
+      skeleton: {
+        body: 'biped', height: 4, groundY: 3, ik: {}, rest: null,
+        bones: [{ id: 'weapon', parent: null, pivot: { x: 2, y: 2 }, radius: 1, partId: 'weapon' }],
+        tips: { weapon: { x: 4, y: 2 } }
+      },
+      frames: {
+        one: [{ partId: 'weapon', shapeId: 'weapon.turn', x: 3, y: 1, z: 0, swap: {} },
+          { partId: 'torso', shapeId: 'torso.base', x: 2, y: 1, z: 0, swap: {} }],
+        two: [{ partId: 'weapon', shapeId: 'weapon.turn', x: 5, y: 2, z: 2, swap: {} }],
+        three: [{ partId: 'hand_near', shapeId: 'hand.base', x: 1, y: 0, z: 0, swap: {} }]
+      }
+    }))
+    expect(motions.attack.hand).toEqual({ version: 1, source: 'rig', frames: [
+      { at: [4, 2], pose: 'raised', layer: 'back' }, null, { at: [1, 1], pose: 'held', layer: 'front' }
+    ] })
+    expect(motions.attack.partRig).toEqual({
+      version: 1, groundY: 3, frames: [
+        { parts: [
+          { id: 'weapon', name: '검', box: { x: 3, y: 1, width: 2, height: 2 }, pivot: [4, 2], tips: { weapon: [4, 0] } },
+          { id: 'torso', name: '몸통', box: { x: 2, y: 1, width: 2, height: 2 } }
+        ] },
+        { parts: [{ id: 'weapon', name: '검', box: { x: 5, y: 2, width: 1, height: 1 }, pivot: [6, 3], tips: { weapon: [6, 1] } }] },
+        { parts: [{ id: 'hand_near', name: '가까운 손', box: { x: 1, y: 0, width: 2, height: 2 }, pivot: [1, 1] }] }
+      ]
+    })
+    expect(motions['기준그림'].hand.frames).toEqual(motions.attack.hand.frames.slice(0, 1))
+    expect(motions['기준그림'].partRig.frames).toEqual(motions.attack.partRig.frames.slice(0, 1))
+  })
+
+  it('exports foreleg positions without inventing a hand for a quadruped', async () => {
+    const motions = await exportTaggedRig((image) => ({
+      id: 'rig', kind: 'rig-part', visible: true, name: '부위',
+      parts: [{ id: 'fl_l_lo', name: '앞다리', parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }],
+      shapes: [{ id: 'leg', partId: 'fl_l_lo', name: '다리', image, pivot: { x: 0, y: 0 } }],
+      skeleton: {
+        body: 'quadruped', height: 4, groundY: 3, rest: null, tips: {},
+        bones: [
+          { id: 'fl_l_up', partId: 'fl_l_lo', parent: null, pivot: { x: 0, y: 0 }, radius: 1 },
+          { id: 'fl_l_lo', partId: 'fl_l_lo', parent: 'fl_l_up', pivot: { x: 1, y: 1 }, radius: 1 }
+        ],
+        ik: { fl_l: { bones: ['fl_l_up', 'fl_l_lo'], end: { x: 2, y: 2 }, bend: 1 } }
+      },
+      frames: { one: [{ partId: 'fl_l_lo', shapeId: 'leg', x: -1, y: 2, z: 0, swap: {} }] }
+    }))
+    expect(motions.attack).not.toHaveProperty('hand')
+    expect(motions.attack.partRig.frames).toEqual([
+      { parts: [{ id: 'fl_l_lo', name: '앞다리', box: { x: 0, y: 2, width: 1, height: 2 }, pivot: [-1, 2],
+        tipBox: { x: 0, y: 2, width: 1, height: 2 } }] },
+      { parts: [] }, { parts: [] }
+    ])
   })
 })
 
