@@ -17,6 +17,7 @@ import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
 import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
 import { pythonToolsError } from '../pythonTools'
+import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
 export const sheetColumns = (count: number): number => Math.ceil(Math.sqrt(count))
@@ -212,6 +213,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   const reference = await framePng(prepared.asset, source)
   let rows: DrawFramesInput['rows']
   let detail: string
+  const referenceNames = ['reference-01.png', 'reference-02-guide.png']
   if (ctx.id === '06-poses' && document.finish?.kind === 'poses') {
     const finish = document.finish
     const poses = WEAPON_POSES.filter((pose) => !cuts || cuts.includes(finish.poses[pose].frameId))
@@ -224,10 +226,19 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     detail = '첫 참조는 확정 아이콘입니다. 두 번째 참조의 분홍은 잡는 점, 노랑은 끝점, 파랑은 두 점 사이의 방향입니다. 물건의 모양과 색을 유지하고 표시를 그림에 넣지 마세요.'
   } else if (kindRequest?.settings.kind === 'effect') {
     const input = effectInput(prepared, document, kindRequest.settings)
-    rows = input.rows.filter((_, i) => i > 0 && (!cuts || cuts.includes(document.frames[i].id)))
+    const rowIndexes = input.rows.flatMap((_, i) => i > 0 && (!cuts || cuts.includes(document.frames[i].id)) ? [i] : [])
+    rows = rowIndexes.map((i) => input.rows[i])
     await writeDrawSheet(folder, reference, source.palette, input, rows)
     await motionScript(prepared, folder, 'guide', false)
     detail = '첫 참조는 02의 첫 컷입니다. 시트에는 첫 컷 다음에 이어질 그림만 넣습니다. 기준점과 색을 유지하고, 중심에서 퍼지거나 사라지는 변화를 그려 주세요.'
+    // M33e 밑그림: 시간 있는 경로면 컷마다 그 컷 시각까지 지난 길을 세 번째 참조로.
+    const guide = await frameGuideSheet(prepared.asset, document.frames.map(({ durationMs }) => durationMs), rowIndexes,
+      sheetColumns(rows.length), document.width, document.height)
+    if (guide) {
+      await writeFile(join(folder, 'reference-03-path.png'), guide)
+      referenceNames.push('reference-03-path.png')
+      detail += ` ${FRAME_GUIDE_DETAIL}`
+    }
   } else return null
   const columns = sheetColumns(rows.length)
   const layout = `${columns}열 × ${Math.ceil(rows.length / columns)}행의 같은 크기 칸에, 왼쪽 위부터 행 순으로 ${rows.length}장을 놓습니다. 남는 칸은 비우고 배경·테두리·글자는 투명하게 둡니다.`
@@ -236,11 +247,11 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   const prompt = `${prepared.prompt}\n\n${detail}\n${layout}\n${rows.map(({ pose }, i) => `${i + 1}. ${pose}`).join('\n')}\nPNG를 out/candidate-1.png에 저장합니다.`
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources/stages/gen.sh'), folder, '1']
-  const references = ['reference-01.png', 'reference-02-guide.png'].map((name) => join(folder, name))
+  const references = referenceNames.map((name) => join(folder, name))
   if (worker.choice.tool === 'agy') return { write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   return worker.choice.tool === 'claude'
     ? { write: true, command, prompt: `${prompt}\n"${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` }
-    : { write: true, images: ['reference-01.png', 'reference-02-guide.png'].map((name) => join(folder, name)), prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
+    : { write: true, images: references, prompt: `${prompt}\n첨부 참조를 내장 image_gen에 전달해 직접 그립니다.` }
 }
 
 export async function completeKindStageCli(

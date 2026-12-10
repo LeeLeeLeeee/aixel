@@ -1,3 +1,5 @@
+import type { StrokeBody } from './paths'
+
 export type ProceduralStyle = 'ring' | 'dust' | 'sparks' | 'trail' | 'slash' | 'lines' | 'orb' | 'streak'
 export type EffectStyle = ProceduralStyle
 
@@ -30,6 +32,7 @@ export type EffectBody =
   | { style: 'lines'; params: LinesParams }
   | { style: 'orb'; params: OrbParams }
   | { style: 'streak'; params: StreakParams }
+  | StrokeBody
 
 export const EFFECT_PALETTES = ['game'] as const
 export type EffectTrigger = 'inherit'
