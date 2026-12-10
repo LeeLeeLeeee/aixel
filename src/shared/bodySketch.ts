@@ -1,0 +1,58 @@
+import type { MannequinFit } from './mannequin'
+
+/** The structure written for one generated side-view body sketch. Coordinates are PNG pixels. */
+export interface BodySketchPart {
+  id: string
+  label: string
+  parent: string | null
+  color: string
+  joint: [number, number]
+  tip: [number, number]
+}
+
+export interface BodySketchStructure {
+  label?: string
+  width?: number
+  height?: number
+  parts: BodySketchPart[]
+}
+
+/** The candidate and the original drawing fit needed when reopening a draft. */
+export interface BodySketchOrigin {
+  sketchId: string
+  candidateId: string
+  fit: MannequinFit & { width: number; height: number }
+}
+
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+const point = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === 'number' && Number.isFinite(n))
+
+/** Check the JSON shape; tree repairs and image-coordinate scaling happen when reading the sketch. */
+export function readBodySketchStructure(value: unknown): BodySketchStructure {
+  if (!object(value)) throw new Error('구조 글은 객체여야 합니다')
+  if (value.label !== undefined && !nonempty(value.label)) throw new Error('구조 글의 이름이 비었습니다')
+  for (const key of ['width', 'height'] as const) {
+    const n = value[key]
+    if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n <= 0)) throw new Error(`구조 글의 ${key}가 올바르지 않습니다`)
+  }
+  if (!Array.isArray(value.parts) || !value.parts.length) throw new Error('구조 글에 부위가 없습니다')
+  const parts = value.parts.map((part: unknown, index: number): BodySketchPart => {
+    const where = `구조 글의 ${index + 1}번째 부위`
+    if (!object(part)) throw new Error(`${where}가 올바르지 않습니다`)
+    if (!nonempty(part.id)) throw new Error(`${where}의 id가 없습니다`)
+    if (!nonempty(part.label)) throw new Error(`${where}의 이름이 없습니다`)
+    if (part.parent !== null && !nonempty(part.parent)) throw new Error(`${where}의 부모가 올바르지 않습니다`)
+    if (typeof part.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(part.color)) throw new Error(`${where}의 색이 올바르지 않습니다`)
+    if (!point(part.joint) || !point(part.tip)) throw new Error(`${where}의 관절이나 끝 좌표가 올바르지 않습니다`)
+    return { id: part.id, label: part.label, parent: part.parent, color: part.color, joint: part.joint, tip: part.tip }
+  })
+  return {
+    ...(typeof value.label === 'string' ? { label: value.label } : {}),
+    ...(typeof value.width === 'number' ? { width: value.width } : {}),
+    ...(typeof value.height === 'number' ? { height: value.height } : {}),
+    parts
+  }
+}
