@@ -236,6 +236,22 @@ h1 {
   color: #a3a3a3;
   font-size: 12px;
 }
+/* M24: a select without .input looked light grey; it takes the same dark field as .input.
+   Its font and size stay the browser's, so nothing beside it moves. */
+select {
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background-color: #0a0a0a;
+  color: #fff;
+}
+select:disabled {
+  color: #8f8f8f;
+  cursor: default;
+}
+option {
+  background-color: #0a0a0a;
+  color: #fff;
+}
 .input {
   width: 100%;
   padding: 8px 10px;
