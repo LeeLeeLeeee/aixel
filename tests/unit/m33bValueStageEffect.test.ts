@@ -6,6 +6,15 @@ import { valueEffectBounds, valueStageEffect } from '../../src/renderer/effects/
 const ring: EffectFile = { version: 2, id: 'e', name: '고리', description: '', layers: [newEffectLayer('l1', TEMPLATES.ring)] }
 
 describe('M33b 값 이펙트를 무대로', () => {
+  it('무대 투명도와 이펙트 투명도를 곱해서 그린다', () => {
+    const stage = valueStageEffect(ring)
+    const alphas: number[] = []
+    const ctx = { globalAlpha: 0.3, fillStyle: '', fillRect: () => alphas.push(ctx.globalAlpha) } as unknown as CanvasRenderingContext2D
+    if (stage.kind === 'draw') stage.draw(ctx, 100)
+    expect(alphas.length).toBeGreaterThan(0)
+    expect(Math.max(...alphas)).toBeLessThanOrEqual(0.3)
+    expect(ctx.globalAlpha).toBe(0.3)
+  })
   it('고리의 상자는 끝 반지름을 담고, 붙는 곳은 상자 안의 원점', () => {
     const box = valueEffectBounds(ring)!
     expect(box.right - box.left).toBeGreaterThanOrEqual(26)

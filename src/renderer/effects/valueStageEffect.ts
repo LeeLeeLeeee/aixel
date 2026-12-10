@@ -34,12 +34,13 @@ export function valueStageEffect(effect: EffectFile, palettes: EffectPalettes = 
     loop,
     durationMs: Math.max(1, effectLife(effect)),
     draw: (ctx, tMs) => {
+      const stageAlpha = ctx.globalAlpha
       paintEffect(effect, tMs, origin, { palettes }, (x, y, w, h, color, alpha) => {
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
+        ctx.globalAlpha = stageAlpha * Math.max(0, Math.min(1, alpha))
         ctx.fillStyle = color
         ctx.fillRect(x, y, w, h)
       })
-      ctx.globalAlpha = 1
+      ctx.globalAlpha = stageAlpha
     }
   }
 }

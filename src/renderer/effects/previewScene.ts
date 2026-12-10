@@ -34,23 +34,25 @@ export interface SceneTiming {
   effectLoop: boolean
   /** 이펙트 컷 시간(프레임 이펙트), 값 이펙트면 빈 목록. */
   effectCuts: readonly number[]
+  compare?: { effectMs: number; effectLoop: boolean; effectCuts: readonly number[] }
 }
 
-export function sceneTiming(motion: readonly number[], startCut: number, effectMs: number, effectLoop: boolean, effectCuts: readonly number[] = []): SceneTiming {
-  return { motion, effectStart: motion.length ? cutStartMs(motion, startCut) : 0, effectMs, effectLoop, effectCuts }
+export function sceneTiming(motion: readonly number[], startCut: number, effectMs: number, effectLoop: boolean, effectCuts: readonly number[] = [], compare?: SceneTiming['compare']): SceneTiming {
+  return { motion, effectStart: motion.length ? cutStartMs(motion, startCut) : 0, effectMs, effectLoop, effectCuts, compare }
 }
 
 export function sceneLength(t: SceneTiming): number {
   const motion = t.motion.reduce((sum, d) => sum + d, 0)
-  return Math.max(motion, t.effectStart + t.effectMs, 1)
+  return Math.max(motion, t.effectStart + t.effectMs, t.effectStart + (t.compare?.effectMs ?? 0), 1)
 }
 
 /** 무대 시각에서 이펙트 시각. 아직 안 터졌거나(한 번 재생이) 끝났으면 null. */
-export function effectTimeAt(t: SceneTiming, sceneMs: number): number | null {
+export function effectTimeAt(t: SceneTiming, sceneMs: number, side: 'current' | 'compare' = 'current'): number | null {
   const local = sceneMs - t.effectStart
-  if (local < 0 || t.effectMs <= 0) return null
-  if (t.effectLoop) return local % t.effectMs
-  return local < t.effectMs ? local : null
+  const effect = side === 'compare' ? t.compare : t
+  if (!effect || local < 0 || effect.effectMs <= 0) return null
+  if (effect.effectLoop) return local % effect.effectMs
+  return local < effect.effectMs ? local : null
 }
 
 /** 흐른 실제 시간을 느리게 재생한 무대 시각으로. 반복이면 장면 길이로 돌고, 아니면 끝에 멈춥니다. */
@@ -65,20 +67,24 @@ export function sceneStops(t: SceneTiming): number[] {
   const stops = new Set<number>([0])
   let at = 0
   for (const d of t.motion) stops.add((at += d))
-  if (t.effectCuts.length) {
-    at = t.effectStart
-    for (let lap = 0; at < length; lap++) {
-      for (const d of t.effectCuts) {
-        stops.add(at)
-        at += d
-        if (at >= length) break
+  const addEffectStops = (effect: Pick<SceneTiming, 'effectCuts' | 'effectLoop' | 'effectMs'>): void => {
+    if (effect.effectCuts.length) {
+      at = t.effectStart
+      for (let lap = 0; at < length; lap++) {
+        for (const d of effect.effectCuts) {
+          stops.add(at)
+          at += d
+          if (at >= length) break
+        }
+        if (!effect.effectLoop) break
       }
-      if (!t.effectLoop) break
+      stops.add(at)
+    } else if (effect.effectMs > 0) {
+      for (at = t.effectStart; at <= Math.min(length, t.effectStart + effect.effectMs); at += 40) stops.add(at)
     }
-    stops.add(at)
-  } else if (t.effectMs > 0) {
-    for (at = t.effectStart; at <= Math.min(length, t.effectStart + t.effectMs); at += 40) stops.add(at)
   }
+  addEffectStops(t)
+  if (t.compare) addEffectStops(t.compare)
   return [...stops].filter((s) => s >= 0 && s < length).sort((a, b) => a - b)
 }
 
