@@ -1,0 +1,229 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { listBodyPlans, openBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { createLibrary, listAssetIds, openLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, encodePng } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { readBodySketchStructure } from '../../src/shared/bodySketch'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { fitWithin } from '../../src/shared/mannequinModel'
+
+test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 열기', async () => {
+  test.setTimeout(150_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m28-'))
+  const gate = join(temp, 'hold-sketch')
+  try {
+    const root = join(temp, 'lib')
+    const bin = join(temp, 'bin')
+    const userData = join(temp, 'user')
+    const shots = process.env.AIXEL_M28_SHOTS
+    await createLibrary(root, '그림으로 몸 틀 만들기')
+    await mkdir(bin)
+    await mkdir(userData)
+    if (shots) await mkdir(shots, { recursive: true })
+    const sketchPng = resolve('tests/fixtures/body-sketch/run1.png')
+    const sketchJson = resolve('tests/fixtures/body-sketch/run1.json')
+    const variantJson = join(temp, 'no-head.json')
+    const unreadableJson = join(temp, 'far-side.json')
+    const structure = readBodySketchStructure(JSON.parse(await readFile(sketchJson, 'utf8')))
+    await writeJsonAtomic(variantJson, { ...structure, parts: structure.parts.filter((p) => p.id !== 'head') })
+    await writeJsonAtomic(unreadableJson, { ...structure, parts: structure.parts.filter((p) => p.id.includes('_far_')).map((p) => ({ ...p, parent: null })) })
+    const planFile = join(temp, 'fake-plan.json')
+    await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: sketchJson }, { png: sketchPng, json: variantJson }] })
+    await writeFile(gate, '')
+    await writeFile(join(bin, 'codex'), [
+      '#!/bin/sh',
+      'while [ -f "$AIXEL_SKETCH_TEST_HOLD" ]; do sleep 0.1; done',
+      'FAKE_PLAN="$(cat "$AIXEL_SKETCH_TEST_PLAN")" exec node "$AIXEL_SKETCH_TEST_CLI" "$@"',
+      ''
+    ].join('\n'), { mode: 0o755 })
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: process.env.AIXEL_TEST_PYTHON ?? null, agyDraw: false })
+    const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + userData],
+      env: {
+        ...Object.fromEntries(inherited), AIXEL_LIBRARY: root, PATH: bin + ':' + (process.env.PATH ?? ''),
+        AIXEL_SKETCH_TEST_HOLD: gate, AIXEL_SKETCH_TEST_PLAN: planFile, AIXEL_SKETCH_TEST_CLI: resolve('tests/fixtures/fake-cli.mjs')
+      }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const shot = async (name: string): Promise<void> => {
+        if (shots) await page.screenshot({ path: join(shots, name + '.png'), scale: 'css' })
+      }
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const label = '거미 로봇'
+      const editedName = '넓은 거미 로봇'
+      const request = '다리가 여섯 개인 거미 로봇. 몸통은 납작한 원반.'
+      const openRequest = button('그림으로 새 몸 틀')
+      await openRequest.scrollIntoViewIfNeeded()
+      await page.locator('.mannequin-card').evaluate((card) => card.scrollIntoView({ block: 'start' }))
+      await shot('4-1-card')
+      await openRequest.click()
+      const form = page.getByRole('form', { name: '몸 그림 요청' })
+      await form.getByLabel('몸 틀 이름').fill(label)
+      await form.getByLabel('몸 설명').fill(request)
+      await expect(button('2장')).toHaveAttribute('aria-pressed', 'true')
+      await shot('4-2-request')
+      await button('Codex로 그리기').click()
+
+      const choices = page.getByRole('region', { name: '몸 그림 후보' })
+      await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
+      await choices.getByRole('button', { name: '닫기' }).click()
+      await expect(choices).toHaveCount(0)
+      await page.locator('.top-runs > button').click()
+      await page.getByRole('list', { name: '도는 실행' }).getByRole('button', { name: '그 화면으로' }).click()
+      await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
+      await rm(gate)
+
+      const pick = (run: number, candidate: number) =>
+        choices.getByRole('radio', { name: '실행 ' + run + ' 후보 ' + candidate + ' 고르기', exact: true })
+      const first = choices.getByRole('group', { name: '실행 1 후보 1' })
+      await expect(pick(1, 2)).toBeEnabled({ timeout: 20_000 })
+      await expect(first).toContainText('부위 8개 · 다리 3쌍')
+      await expect(choices.getByRole('group', { name: '실행 1 후보 2' })).toContainText('부위 7개 · 다리 3쌍')
+      await expect(first).toContainText(/선으로 대신 \d+개/)
+      await first.getByRole('button', { name: '읽은 부위 보기 · 끔' }).click()
+      await expect(first.getByRole('img', { name: '읽은 부위 색' })).toBeVisible()
+      await expect(first.locator('.body-sketch-bones line')).toHaveCount(8)
+      await pick(1, 1).check()
+      await choices.evaluate((section) => section.scrollIntoView({ block: 'start' }))
+      await shot('4-3-candidates')
+
+      await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: unreadableJson }] })
+      const reason = '다리 간격을 더 넓혀 주세요.'
+      await choices.getByLabel('다시 요청 이유').fill(reason)
+      await button('다시 요청').click()
+      await expect(pick(2, 1)).toBeDisabled({ timeout: 20_000 })
+      await expect(choices).toContainText('다시 요청한 이유 · ' + reason)
+      await expect(choices.getByRole('group', { name: '실행 2 후보 1' })).toContainText('가까운 쪽에서 읽을 부위가 없습니다')
+      const recent = page.getByRole('list', { name: '최근 몸 그림' }).getByRole('button', { name: label })
+      await expect(recent).toHaveAttribute('aria-current', 'true')
+      await choices.getByRole('button', { name: '닫기' }).click()
+      await recent.click()
+      await expect(pick(2, 1)).toBeDisabled()
+      await expect(button('이 그림으로 몸 틀 초안')).toBeDisabled()
+      await pick(1, 1).check()
+      await button('이 그림으로 몸 틀 초안').click()
+
+      await expect(page.getByRole('heading', { name: '몸 틀 · 손질 화면' })).toBeVisible()
+      await button('후보 다시 고르기').click()
+      await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
+      await pick(1, 1).check()
+      await button('이 그림으로 몸 틀 초안').click()
+      const lib = await openLibrary(root)
+      const plans = (await listBodyPlans(lib)).items.filter((item) => !item.builtIn)
+      expect(plans).toHaveLength(1)
+      const planId = plans[0].id
+      const before = await openBodyPlan(lib, planId)
+      expect(before.draft.parts.some((part) => part.id === 'head')).toBe(true)
+      await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 1')
+      const parts = page.getByRole('navigation', { name: '부위 나무' })
+      await parts.getByRole('button', { name: /다리 1 위/ }).click()
+      await expect(page.getByRole('group', { name: '다리 1 위 벌림', exact: true })).toBeVisible()
+      await expect.soft(page.getByRole('group', { name: '다리 1 위 붙는 자리', exact: true })).toHaveCount(0)
+      await parts.getByRole('button', { name: /다리 1 아래/ }).click()
+      const attach = page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true })
+      await attach.getByRole('button', { name: '가운데', exact: true }).click()
+      await expect(attach.getByRole('button', { name: '가운데', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await button('되돌리기').click()
+      await expect(attach.getByRole('button', { name: '끝', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+      await button('그림 보기').click()
+      await expect(page.getByRole('img', { name: '원본 그림', exact: true })).toBeVisible()
+      await page.getByLabel('보는 쪽').selectOption('top')
+      await expect(page.getByLabel('보는 쪽')).toHaveValue('top')
+      await expect.configure({ soft: true }).poll(async () => {
+        return page.getByLabel('가이드 1배').evaluate((canvas: HTMLCanvasElement) => {
+          const { width, height } = canvas
+          const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
+          let top = height
+          let bottom = -1
+          for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+            if (pixels[alpha] === 0) continue
+            const y = Math.floor(alpha / (width * 4))
+            top = Math.min(top, y)
+            bottom = y
+          }
+          return bottom < top ? Infinity : Math.abs((top + bottom + 1) / 2 - height / 2)
+        })
+      }, { message: '위에서 본 모형의 세로 중심이 캔버스 중심에 맞아야 합니다' }).toBeLessThanOrEqual(2)
+      await button('그림과 겹쳐 보기').click()
+      await expect(page.getByLabel('시험 자세')).toHaveValue('sketch')
+      await expect(page.getByLabel('보는 쪽')).toHaveValue('side')
+      await expect(page.getByRole('img', { name: '겹쳐 본 원본 그림' })).toBeVisible()
+      const slider = page.getByRole('slider', { name: '투명도' })
+      await slider.press('ArrowLeft')
+      await expect(slider).toHaveValue('49')
+      await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /몸통/ }).click()
+      await page.getByRole('group', { name: '몸통 폭' }).getByRole('button', { name: '넓게 ×1.25' }).click()
+      await expect(page.locator('.bp-message')).toContainText('몸통 깊이 ×1.25')
+      expect((await openBodyPlan(lib, planId)).hash).not.toBe(before.hash)
+      await page.locator('#bp-label').fill(editedName)
+      await page.locator('#bp-label').press('Enter')
+      await expect(page.locator('.bp-message')).toContainText(editedName)
+      await shot('4-4-editor')
+      await button('확정하고 새 캐릭터 만들기').click()
+
+      const body = page.locator('#new-part-rig')
+      await expect(body).toHaveValue('plan:' + planId + '@1')
+      await expect(page.locator('#new-request')).toHaveValue(request)
+      await expect(page.getByRole('checkbox', { name: /^모형 단계 넣기/ })).toBeChecked()
+      await page.locator('.new-more > summary').click()
+      await expect(page.locator('#new-name')).toHaveValue(editedName)
+      await button('에셋 만들기').click()
+      await expect(page.getByRole('heading', { name: '01 디자인', exact: true })).toBeVisible()
+
+      const assets = await listAssetIds(lib)
+      expect(assets).toHaveLength(1)
+      const asset = await openAsset(lib, assets[0])
+      expect(asset.meta.name).toBe(editedName)
+      expect(asset.meta.bodyPlan).toEqual({ id: planId, version: 1 })
+      await listBodyPlans(lib)
+
+      // Give the model stage a confirmed 04 picture. The character itself comes from the UI above.
+      const size = 128
+      const ref = { template: planId, templateVersion: 1 }
+      const base = initialFit(ref, { azimuth: 270, elevation: 0 }, blankImage(size, size))
+      const fit = { ...base, ...fitWithin(base, { left: 10, top: 14, right: size - 11, bottom: size - 9 }) }
+      const picture = guideImage(fit, fit.rest, size, size, { joints: false })
+      const palette = new Set<string>()
+      for (let i = 0; i < picture.data.length; i += 4) {
+        if (picture.data[i + 3]) palette.add('#' + [0, 1, 2].map((c) => picture.data[i + c].toString(16).padStart(2, '0')).join(''))
+      }
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      const blob = await asset.blobs.put(encodePng(picture), 'png')
+      await touch.createDraft(pixelDocument(size, size, [...palette], blob), 'human', { inputs: [], startedFrom: null })
+      await touch.commitVersion('human')
+      await page.reload()
+      await page.locator('.mannequin-card').getByRole('button', { name: editedName, exact: true }).click()
+      await button('새 캐릭터 만들기').click()
+      await expect(body).toHaveValue('plan:' + planId + '@1')
+      expect((await openBodyPlan(lib, planId)).version).toBe(1)
+      await page.locator('.lib-main').getByRole('button', { name: editedName, exact: true }).click()
+      await page.locator('.strip-box[title="모형"]').click()
+      await button('모형 맞추기').click()
+      await expect(page.getByRole('heading', { name: '모형 · 손질 화면' })).toBeVisible()
+      await expect(page.locator('.mq-parts')).toContainText('몸통')
+      await expect(page.locator('.mq-parts')).toContainText(/다리 3 아래/)
+      await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText(editedName + ' v1')
+      const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()
+      expect(mannequinLayer(model.document)?.layer.mannequin).toMatchObject(ref)
+    } finally {
+      await rm(gate, { force: true })
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

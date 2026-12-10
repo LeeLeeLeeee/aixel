@@ -43,11 +43,13 @@ export function readBodySketchStructure(value: unknown): BodySketchStructure {
     const where = `구조 글의 ${index + 1}번째 부위`
     if (!object(part)) throw new Error(`${where}가 올바르지 않습니다`)
     if (!nonempty(part.id)) throw new Error(`${where}의 id가 없습니다`)
-    if (!nonempty(part.label)) throw new Error(`${where}의 이름이 없습니다`)
-    if (part.parent !== null && !nonempty(part.parent)) throw new Error(`${where}의 부모가 올바르지 않습니다`)
+    const label = part.label === undefined ? part.id : part.label
+    const parent = part.parent === undefined ? null : part.parent
+    if (!nonempty(label)) throw new Error(`${where}의 이름이 없습니다`)
+    if (parent !== null && !nonempty(parent)) throw new Error(`${where}의 부모가 올바르지 않습니다`)
     if (typeof part.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(part.color)) throw new Error(`${where}의 색이 올바르지 않습니다`)
     if (!point(part.joint) || !point(part.tip)) throw new Error(`${where}의 관절이나 끝 좌표가 올바르지 않습니다`)
-    return { id: part.id, label: part.label, parent: part.parent, color: part.color, joint: part.joint, tip: part.tip }
+    return { id: part.id, label, parent, color: part.color, joint: part.joint, tip: part.tip }
   })
   return {
     ...(typeof value.label === 'string' ? { label: value.label } : {}),

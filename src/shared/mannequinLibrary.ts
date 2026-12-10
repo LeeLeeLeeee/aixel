@@ -157,6 +157,11 @@ export interface BodyPlanView {
   fromSketch?: import('./bodySketch').BodySketchOrigin | null
 }
 
+export interface BodyPlanSketchSource {
+  png: string | null
+  request: string | null
+}
+
 export type BodyPlanEdit =
   | { type: 'label'; label: string }
   | { type: 'body'; id: string; min: number; max: number; value: number }
@@ -185,6 +190,7 @@ export interface AixelMannequinLibraryApi {
   bodies(root: string): Promise<Reply<BodyPlanList>>
   startBody(root: string, source: BodyPlanSource, label: string): Promise<Reply<string>>
   openBody(root: string, id: string): Promise<Reply<BodyPlanView>>
+  bodySketchSource(root: string, id: string): Promise<Reply<BodyPlanSketchSource>>
   actBody(root: string, id: string, action: BodyPlanAction): Promise<Reply<BodyPlanView>>
   /** M12d 「확정하고 캐릭터에 쓰기」: the plan drafted from a character's 06 goes onto that character (the message to show). */
   useBody(root: string, id: string): Promise<Reply<string>>
@@ -200,6 +206,7 @@ export const MANNEQUIN_LIBRARY_IPC = {
   bodies: 'mannequin-library:bodies',
   startBody: 'mannequin-library:start-body',
   openBody: 'mannequin-library:open-body',
+  bodySketchSource: 'mannequin-library:body-sketch-source',
   actBody: 'mannequin-library:act-body',
   useBody: 'mannequin-library:use-body'
 } as const

@@ -3,6 +3,7 @@ import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, Mann
 import { bodyPlanName } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
 import { useFocusCount } from '../useFocus'
+import { BodySketchPanel } from './BodySketchPanel'
 
 function itemWords(item: MannequinLibraryItem): string {
   if (item.problem) return `읽지 못함 · ${item.problem}`
@@ -24,9 +25,10 @@ function planWords(item: BodyPlanItem): string {
  * M10b 「자세와 동작」: the library's 자세 모음 and 모형 동작 (never sent to the game), and 「기본 동작에서 시작」.
  * M11b 「몸 틀」: the app's and the library's body plans; a new plan starts from an example or a plan's newest version.
  */
-export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChanged }: {
+export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChanged, sketchId, onSketch }: {
   root: string; onOpen: (kind: MannequinDocKind, id: string) => void
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
+  sketchId?: string; onSketch: (id?: string) => void
 }): React.JSX.Element {
   const [items, setItems] = useState<MannequinLibraryItem[] | null>(null)
   const [error, setError] = useState('')
@@ -95,6 +97,7 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
         <button type="button" className="btn" disabled={busy || !bodies} onClick={startBody}>새 몸 틀</button>
       </div>
       <p className="hint">{(bodies?.examples ?? []).find((e) => `example:${e.id}` === source)?.note ?? '고른 틀을 복사해 라이브러리에 새 몸 틀을 만듭니다.'}</p>
+      <BodySketchPanel root={root} sketchId={sketchId} onSketch={onSketch} onDraft={(id) => { onBodiesChanged(); onOpenBody(id) }} />
       <h2>몸, 자세, 동작</h2>
       <p className="hint">3D 모형의 자세 모음과 동작입니다. 캐릭터의 「동작」 맨 위 「동작 고르기」에서 골라 이 캐릭터에 짓습니다.</p>
       {items === null ? <p className="hint">읽는 중입니다…</p> : null}

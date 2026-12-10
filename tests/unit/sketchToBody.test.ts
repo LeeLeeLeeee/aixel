@@ -143,6 +143,23 @@ describe('그림으로 몸 틀 초안', () => {
     expect(input.parts.filter((p) => p.parent === null).map((p) => p.id)).toEqual(['body'])
   })
 
+  it('구조 글에서 빠진 부모와 이름을 null과 id로 읽는다', () => {
+    const parts = [part('body', null, [30, 40], [65, 40], 0)]
+    const { id, color, joint, tip } = parts[0]
+    const { input } = sketchToBody(picture(parts), { parts: [{ id, color, joint, tip }] })
+    expect(input.parts[0]).toMatchObject({ id: 'body', parent: null, label: 'body' })
+  })
+
+  it('far를 밑줄로 나눈 낱말로만 찾아 제외한다', () => {
+    const parts = [
+      part('body', null, [30, 40], [65, 40], 0),
+      part('farmer_arm', 'body', [50, 40], [50, 55], 1),
+      part('farmer_hand', 'farmer_arm', [50, 55], [55, 60], 2),
+      part('arm_FAR', 'body', [55, 40], [60, 55], 3)
+    ]
+    expect(draft(parts).input.parts.map((p) => p.id)).toEqual(['body', 'farmer_arm', 'farmer_hand'])
+  })
+
   it('실제 Codex 그림에서 세 쌍 다리와 두 번째 디딤을 읽는다', async () => {
     const png = await readFile(join(__dirname, '../fixtures/body-sketch/run1.png'))
     const structure: BodySketchStructure = JSON.parse(await readFile(join(__dirname, '../fixtures/body-sketch/run1.json'), 'utf8'))

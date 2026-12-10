@@ -11,9 +11,13 @@ import { lstat, mkdir, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { readBodySketchStructure, type BodySketchStructure } from '../shared/bodySketch'
 import { sketchColours } from '../shared/bodySketchColours'
-import type { BodySketchCandidate } from '../shared/bodySketchRuns'
+import { readBodyPlan } from '../shared/bodyPlan'
+import { buildBodyPlan } from '../shared/partsToBody'
+import type { BodySketchCandidate, BodySketchRead } from '../shared/bodySketchRuns'
 import type { RunView, BodySketchRunTarget } from '../shared/runs'
 import { exists, readJson, writeJsonAtomic } from './fsx'
+import { blankImage, encodePng, parseHex } from './png'
+import { sketchToBody } from './sketchToBody'
 
 export interface BodySketchMeta {
   schemaVersion: 1
@@ -141,6 +145,25 @@ async function readStructure(file: string): Promise<{ structure: BodySketchStruc
   }
 }
 
+function readParts(bytes: Uint8Array, raw: unknown): BodySketchRead {
+  const { input, fallback } = sketchToBody(bytes, raw)
+  const { width, height, parts, skeleton } = input
+  const document = buildBodyPlan(input, { label: '그림 후보' }, null, 'body')
+  const plan = readBodyPlan(document, '그림 후보')
+  // Each paired limb is mirrored by the plan. Count the written near side just once.
+  const legPairs = Object.values(plan.chains).filter(([id]) => plan.parts.some((p) => p.id === id && p.side === 'l')).length
+  const mask = blankImage(width, height)
+  const colours = sketchColours(parts.length + 2).slice(2).map((colour) => [...parseHex(colour), 192])
+  parts.forEach((part, i) => {
+    for (const { x, y } of part.cells) mask.data.set(colours[i], (y * width + x) * 4)
+  })
+  return {
+    width, height, mask: `data:image/png;base64,${encodePng(mask).toString('base64')}`, legPairs,
+    bones: skeleton.bones.map(({ id, pivot }) => ({ a: pivot, b: skeleton.tips[id] })),
+    fallback: parts.filter((part) => fallback.includes(part.id)).map((part) => part.label)
+  }
+}
+
 /** The candidates of the sketch's done runs (`runs` newest first). A broken file spoils only its own candidate. */
 export async function readSketchCandidates(root: string, sketchId: string, runs: RunView<BodySketchRunTarget>[]): Promise<BodySketchCandidate[]> {
   assertSketchId(sketchId)
@@ -150,19 +173,29 @@ export async function readSketchCandidates(root: string, sketchId: string, runs:
     const out = sketchOutDir(root, sketchId, run.runId)
     const count = await sketchOutputCount(out, run.task.count)
     for (let index = 1; index <= count; index++) {
-      const bytes = await readFile(join(out, `candidate-${index}.png`))
+      let bytes: Buffer | undefined
       let size = { width: 0, height: 0 }
       let pngProblem: string | null = null
       try {
+        bytes = await readFile(join(out, `candidate-${index}.png`))
         size = pngSize(bytes)
-      } catch (error) {
-        pngProblem = error instanceof Error ? error.message : String(error)
+      } catch {
+        pngProblem = bytes ? 'PNG가 아닙니다' : '후보 그림을 읽지 못했습니다'
       }
-      const { structure, problem } = await readStructure(join(out, `candidate-${index}.json`))
+      const { structure, raw, problem } = await readStructure(join(out, `candidate-${index}.json`))
+      let read: BodySketchRead | null = null
+      let readProblem = pngProblem ?? problem
+      if (bytes && !readProblem && structure) {
+        try {
+          read = readParts(bytes, raw)
+        } catch (error) {
+          readProblem = error instanceof Error ? error.message : String(error)
+        }
+      }
       list.push({
         id: candidateId(run.runId, index), sketchId, runId: run.runId, runNumber: run.number, index,
-        png: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`, ...size,
-        structure: pngProblem ? null : structure, problem: pngProblem ?? problem, reason: run.task.reason ?? null
+        png: bytes && !pngProblem ? `data:image/png;base64,${bytes.toString('base64')}` : '', ...size,
+        structure: pngProblem ? null : structure, read, problem: readProblem, reason: run.task.reason ?? null
       })
     }
   }

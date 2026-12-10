@@ -10,6 +10,7 @@
  */
 
 import type { BodySketchStructure } from './bodySketch'
+import type { Cell } from './partsToBody'
 import type { AnyRunView, BodySketchRunTarget, RunActResult, RunView } from './runs'
 
 export type BodySketchRunView = RunView<BodySketchRunTarget>
@@ -47,7 +48,17 @@ export interface BodySketchRerunRequest {
 
 export type BodySketchStartResult = { ok: true; sketchId: string; run: BodySketchRunView; message: string | null } | { ok: false; error: string }
 
-/** One picture a run left, with its structure read (shape checked only; tree repairs are S1's `sketchToBody`). */
+export interface BodySketchRead {
+  width: number
+  height: number
+  /** Transparent PNG at the size used to read the parts. */
+  mask: string
+  bones: { a: Cell; b: Cell }[]
+  legPairs: number
+  fallback: string[]
+}
+
+/** One picture a run left, with the parts read by the same rules used to build its draft. */
 export interface BodySketchCandidate {
   /** `<runId>-<N>`: stable; `fromSketch.candidateId` and `bodySketchCandidateFiles` use it. */
   id: string
@@ -63,7 +74,8 @@ export interface BodySketchCandidate {
   height: number
   /** Null when the structure file is missing or not in the agreed shape; `problem` says why. */
   structure: BodySketchStructure | null
-  /** 「읽지 못함」의 까닭(구조 글 없음, 글 꼴이 틀림). */
+  read: BodySketchRead | null
+  /** 「읽지 못함」의 까닭. */
   problem: string | null
   /** The 다시 요청 reason of the run that drew it; null for the first run. */
   reason: string | null
