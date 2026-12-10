@@ -316,8 +316,9 @@ const PRESET_SWAPS: ColorSwap[] = COLOR_PRESETS.map((preset) => ({ kind: 'preset
 
 function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView; onMade: (setId: string) => void }): React.JSX.Element {
   const values = view.phases.flatMap((p) => p.effect?.kind === 'values' ? [{ phase: p, file: p.effect.file }] : [])
-  const frames = view.phases.filter((p) => p.effect?.kind === 'frames').length
-  const colors = useMemo(() => [...new Set(values.flatMap((v) => effectColors(v.file)))], [view])
+  const frames = view.phases.flatMap((p) => p.effect?.kind === 'frames' ? [p.effect.colors] : [])
+  // The same colours the main side swaps: every value colour and every frame effect's palette colour.
+  const colors = useMemo(() => [...new Set([...values.flatMap((v) => effectColors(v.file)), ...frames.flat()])], [view])
   const [swap, setSwap] = useState<ColorSwap>(PRESET_SWAPS[0])
   const [direct, setDirect] = useState<Record<string, string>>({})
   const chosen: ColorSwap = swap.kind === 'map' ? { kind: 'map', map: direct } : swap
@@ -367,10 +368,9 @@ function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView;
           <label className="hint">새 묶음 이름 <input className="input input-sm" aria-label="새 묶음 이름" placeholder={newName} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <div className="effect-variant-foot">
             <span className="hint">
-              값 이펙트 {values.length}개를 복제해 새 묶음 1개를 만들고 「원본: {view.file.name}」을 적습니다. 원본을 고쳐도 따라 바뀌지 않습니다.
-              {frames ? ` 그림 이펙트 ${frames}개는 그대로 같이 씁니다(색은 그 이펙트에서 바꿉니다).` : ''}
+              이펙트 {values.length + frames.length}개를 색을 바꿔 복제해 새 묶음 1개를 만들고 「원본: {view.file.name}」을 적습니다. 원본을 고쳐도 따라 바뀌지 않습니다.
             </span>
-            <button type="button" className="btn" disabled={busy || values.length + frames === 0} onClick={() => void make()}>{newName} 만들기</button>
+            <button type="button" className="btn" disabled={busy || values.length + frames.length === 0} onClick={() => void make()}>{newName} 만들기</button>
           </div>
           <p className="hint" role="status">{error ?? ''}</p>
         </div>

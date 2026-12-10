@@ -6,14 +6,16 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DEFAULT_PREVIEW, type EffectPreview } from '../shared/effectStage'
+import type { EffectFile } from '../shared/effects/types'
 import {
   SET_PHASES, SET_PHASE_LABELS, type ColorSwap, type EffectChoice, type EffectSetFile, type EffectSetSummary, type EffectSetView,
   type PhaseRef, type SetPhase, type SetPhaseView, type SetPreview, type SetTemplateId
 } from '../shared/effectSets'
 import { effectColors, recolorEffect, SET_TEMPLATE_DATA, swapMap, templateEffect } from '../shared/effectTemplates'
-import { openAsset } from './asset'
+import { openAsset, type AssetHandle } from './asset'
 import {
-  createValueEffectV1, effectMethodOf, latestEffectVersion, listEffectAssets, readEffectData, readValueVersion
+  createFrameEffectV1, createValueEffectV1, effectMethodOf, latestEffectVersion, listEffectAssets, readEffectData, readValueVersion,
+  removeEffectAsset
 } from './effectAssets'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asInt, asRecord, asString } from './json'
@@ -305,48 +307,67 @@ export async function effectChoices(lib: Library): Promise<EffectChoice[]> {
 
 // ── 색 변형 ─────────────────────────────────────────────────
 
+/** One phase's effect as a variant reads it: the value document, or the frame effect's palette. */
+type VariantSource =
+  | { kind: 'values'; asset: AssetHandle; version: number; file: EffectFile }
+  | { kind: 'frames'; asset: AssetHandle; version: number; colors: string[] }
+
+async function variantSource(asset: AssetHandle, version: number): Promise<VariantSource> {
+  if (effectMethodOf(asset.meta) === 'values') return { kind: 'values', asset, version, file: await readValueVersion(asset, version) }
+  const data = await readEffectData(asset, version)
+  if (data.kind !== 'frames') throw new Error('이펙트 에셋이 아닙니다.')
+  return { kind: 'frames', asset, version, colors: data.colors }
+}
+
+const sourceColors = (source: VariantSource): string[] => source.kind === 'values' ? effectColors(source.file) : source.colors
+
+/** The new effect of one variant: values with their colours swapped, or the frame effect's cells repainted. */
+function makeVariantEffect(lib: Library, source: VariantSource, name: string, map: Record<string, string>): Promise<{ assetId: string; version: number }> {
+  if (source.kind === 'frames') return createFrameEffectV1(lib, { name, source: source.asset, version: source.version, map })
+  return createValueEffectV1(lib, { name, document: recolorEffect(source.file, map), variantOf: { asset: source.asset, version: source.version } })
+}
+
 /**
- * 묶음 색 변형: every value effect of the set is copied with its colours swapped, as a new effect (version 1) with
- * 「원본」; frame effects stay the same effect (their colours are changed in that effect). The original is not changed.
+ * 묶음 색 변형: every effect of the set (values and frames) is copied with its colours swapped, as a new effect
+ * (version 1) with 「원본」. The originals are not changed. If one effect fails, the ones made before it are taken away.
  */
 export async function makeEffectSetVariant(lib: Library, setId: string, input: { name: string; swap: ColorSwap }): Promise<string> {
   const source = await readEffectSetFile(lib, setId)
   const name = input.name.trim()
   if (!name) throw new Error('새 묶음 이름을 적어 주세요.')
-  const documents = new Map<SetPhase, { ref: PhaseRef; name: string; file: Awaited<ReturnType<typeof readValueVersion>> }>()
+  const sources = new Map<SetPhase, { ref: PhaseRef; source: VariantSource }>()
   for (const phase of SET_PHASES) {
     const ref = source.phases[phase]
-    if (!ref) continue
-    const asset = await openAsset(lib, ref.assetId)
-    if (effectMethodOf(asset.meta) === 'values') documents.set(phase, { ref, name: asset.meta.name, file: await readValueVersion(asset, ref.version) })
+    if (ref) sources.set(phase, { ref, source: await variantSource(await openAsset(lib, ref.assetId), ref.version) })
   }
   // One map for the whole set, so the cast, the body and the hit keep the same colours as one another.
-  const map = swapMap([...new Set([...documents.values()].flatMap(({ file }) => effectColors(file)))], input.swap)
+  const map = swapMap([...new Set([...sources.values()].flatMap(({ source }) => sourceColors(source)))], input.swap)
   const phases = structuredClone(source.phases)
-  for (const [phase, { ref, name: effectName, file }] of documents) {
-    const made = await createValueEffectV1(lib, {
-      name: `${effectName} (${name})`, document: recolorEffect(file, map), variantOf: { assetId: ref.assetId, version: ref.version }
+  const made: string[] = []
+  try {
+    for (const [phase, { ref, source: effect }] of sources) {
+      const copy = await makeVariantEffect(lib, effect, `${effect.asset.meta.name} (${name})`, map)
+      made.push(copy.assetId)
+      phases[phase] = { ...copy, ...(ref.path ? { path: ref.path } : {}) }
+    }
+    return await writeNewSet(lib, {
+      name, phases, preview: source.preview, ...(source.template ? { template: source.template } : {}),
+      variantOf: { setId, version: source.version, name: source.name }
     })
-    phases[phase] = { ...made, ...(ref.path ? { path: ref.path } : {}) }
+  } catch (error) {
+    for (const id of made) await removeEffectAsset(await openAsset(lib, id))
+    throw error
   }
-  return writeNewSet(lib, {
-    name, phases, preview: source.preview, ...(source.template ? { template: source.template } : {}),
-    variantOf: { setId, version: source.version, name: source.name }
-  })
 }
 
-/** 이펙트 하나의 색 변형: the newest version of a value effect, swapped, as a new effect (version 1). */
+/** 이펙트 하나의 색 변형: the newest version of a value or frame effect, swapped, as a new effect (version 1). */
 export async function makeEffectVariant(lib: Library, assetId: string, input: { name: string; swap: ColorSwap }): Promise<string> {
   const asset = await openAsset(lib, assetId)
-  if (effectMethodOf(asset.meta) !== 'values') throw new Error('색 변형은 값으로 만든 이펙트에서 만듭니다. 그림 이펙트는 팔레트에서 색을 바꿉니다.')
+  if (!effectMethodOf(asset.meta)) throw new Error('이펙트 에셋이 아닙니다.')
   const version = await latestEffectVersion(asset)
   if (version === null) throw new Error('판으로 저장한 뒤 색 변형을 만들어 주세요.')
   const name = input.name.trim()
   if (!name) throw new Error('새 이펙트 이름을 적어 주세요.')
-  const file = await readValueVersion(asset, version)
-  const made = await createValueEffectV1(lib, {
-    name, document: recolorEffect(file, swapMap(effectColors(file), input.swap)), variantOf: { assetId, version },
-    gameId: asset.meta.profile?.gameId ?? null
-  })
-  return made.assetId
+  const source = await variantSource(asset, version)
+  return (await makeVariantEffect(lib, source, name, swapMap(sourceColors(source), input.swap))).assetId
 }
