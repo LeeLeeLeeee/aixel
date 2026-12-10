@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
+import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import type { StageResult, StageTarget, StageView } from '../../shared/stages'
@@ -10,7 +10,7 @@ import { LayerPictureRequests } from '../layers/LayerPictureRequests'
 export interface LayersStageProps {
   target: StageTarget
   stage: StageView
-  view: PropLayeredStageView
+  view: LayeredStageView
   /** The draft the screen shows; every save sends it as `seenHash`. Null before the draft exists. */
   seenHash: string | null
   busy: boolean
@@ -23,7 +23,7 @@ export interface LayersStageProps {
 }
 
 /** 「템플릿으로 저장」: this prop's layers, pictures left out, as my own template (`aixelPropTemplates.saveFrom`). */
-function SaveTemplate({ target }: { target: StageTarget }): React.JSX.Element {
+function SaveTemplate({ target, effect }: { target: StageTarget; effect: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
@@ -32,9 +32,10 @@ function SaveTemplate({ target }: { target: StageTarget }): React.JSX.Element {
   const save = (): void => {
     if (!ok || saving) return
     setSaving(true)
-    void window.aixelPropTemplates.saveFrom(target.root, { assetId: target.assetId, name: name.trim() })
+    const templates = effect ? window.aixelEffectTemplates : window.aixelPropTemplates
+    void templates.saveFrom(target.root, { assetId: target.assetId, name: name.trim() })
       .then((reply) => {
-        setNote(reply.ok ? `「${reply.value.name}」 템플릿으로 저장했습니다. 그림은 빼고 레이어만 담았습니다.` : reply.error)
+        setNote(reply.ok ? `「${reply.value.name}」 템플릿으로 저장했습니다. 그림은 빼고 레이어${effect ? ', 캔버스, 기준점' : ''}만 담았습니다.` : reply.error)
         if (reply.ok) { setOpen(false); setName('') }
       })
       .finally(() => setSaving(false))
@@ -85,8 +86,8 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
   }
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
     title={last ? `「${last}」 전으로 돌아갑니다.` : '가장 최근 편집이 레이어 고치기가 아니라 되돌릴 것이 없습니다.'}>되돌리기</button>
-  return <LayerEditor view={view} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
-    onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} /></>}
+  return <LayerEditor view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
+    onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} effect={view.kind === 'effect'} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />
 }

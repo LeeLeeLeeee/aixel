@@ -81,7 +81,7 @@ describe('M37b 레이어 소품 단계', () => {
     await expect(createKindAsset({ root: lib.root, name: '문', request: '문', gameId: null, settings: door, layered: { template: 'empty' } }))
       .rejects.toThrow('문틀 소품은 레이어로 만들 수 없습니다.')
     await expect(createKindAsset({ root: lib.root, name: '칼', request: '칼', gameId: null, settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, layered: { template: 'torch' } }))
-      .rejects.toThrow('레이어로 만들기는 소품에서 쓸 수 있습니다.')
+      .rejects.toThrow('레이어로 만들기는 소품과 이펙트에서 쓸 수 있습니다.')
   })
 
   it('레이어 편집은 바탕 위에 템플릿 레이어로 열리고, 고친 것은 되돌릴 수 있는 한 편집입니다', async () => {
@@ -91,7 +91,8 @@ describe('M37b 레이어 소품 단계', () => {
     const view = opened.kindPanel?.layered
     expect(view?.doc.layers.map(({ name }) => name)).toEqual(['반짝이는 줄', '물안개', '물보라', '아래 거품', '물줄기', '바위'])
     expect(view?.doc.layers.at(-1)).toMatchObject({ base: true, body: { kind: 'still', image: null } })
-    expect(view?.base.startsWith('data:image/png;base64,')).toBe(true)
+    expect(view?.kind).toBe('prop')
+    expect(view?.kind === 'prop' && view.base.startsWith('data:image/png;base64,')).toBe(true)
     expect(opened.kindPanel?.firstRun).toBe(false)
 
     const doc = view!.doc

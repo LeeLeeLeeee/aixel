@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import { ValueFields, ValueNumber } from '../effects/ValueFields'
-import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
+import { drawLayerAt, sentAsValues, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
+import { DEFAULT_PLAY, actualLine, setBehind, setPlay } from './effectLayerModel'
 import { kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
@@ -53,7 +54,7 @@ function PatternTiles({ pattern }: { pattern: Rgba }): React.JSX.Element {
   return <canvas ref={ref} width={pattern.width * 3 * scale} height={pattern.height * 3 * scale} role="img" aria-label="무늬 이어 붙여 보기 (3 × 3)" />
 }
 
-function NumberBox({ label, value, min, max, onValue, disabled, unit }: {
+export function NumberBox({ label, value, min, max, onValue, disabled, unit }: {
   label: string; value: number; min: number; max: number; onValue: (value: number) => void; disabled: boolean; unit?: string
 }): React.JSX.Element {
   const [typed, setTyped] = useState<string | null>(null)
@@ -113,7 +114,7 @@ function PictureSize({ width, height, label, busy, onResize }: {
  * screen. Frames: time per cut. Scroll: direction, speed, pattern size and the edge check. Values: firing interval,
  * variants and the M33 fields of one value layer.
  */
-export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onResize, onSeam }: {
+export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onResize, onSeam, effect = null }: {
   doc: LayeredDoc
   layer: LoopLayer
   sources: SampleSources
@@ -128,13 +129,19 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   /** 직접 그리기: opens the pixel editor on this layer's picture (frames: its cuts, scroll: the tile or the shape). */
   onPaint: ((part: LayerPaintPart) => void) | null
   onResize: ((change: LayerPictureResize) => void) | null
-  onSeam: () => void
+  /** Absent for effects: their versions compare on the stage. */
+  onSeam: (() => void) | null
+  /** 이펙트 (m38 1-4): the 「게임에서」 group, and speed and start offset locked for value layers sent as values. */
+  effect?: { castMs: number } | null
 }): React.JSX.Element {
   const { body } = layer
   const [valueId, setValueId] = useState<string | null>(null)
   const fields = (patch: Parameters<typeof setLayerFields>[2], reason: string) => onEdit(setLayerFields(doc, layer.id, patch, reason))
   const pattern = body.kind === 'scroll' && body.pattern ? sources.picture(body.pattern) : null
   const valueLayer = body.kind === 'values' ? body.layers.find((item) => item.id === valueId) ?? body.layers[0] : null
+  const play = layer.play ?? DEFAULT_PLAY
+  const asValues = !!effect && sentAsValues(layer)
+  const playEdit = (patch: Parameters<typeof setPlay>[2], reason: string) => onEdit(setPlay(doc, layer.id, patch, reason))
   return (
     <section className="layer-side" aria-label="고른 레이어">
       <div className="layer-head">
@@ -143,7 +150,36 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
       </div>
       <LayerAlone doc={doc} layer={layer} sources={sources} t={t} />
       <div className="side-scroll">
-        {body.kind !== 'still' ? <div className="side-grid">
+        {effect ? <div className="side-game" role="group" aria-label="게임에서">
+          <div className="side-row"><span>얼마나 트나</span>
+            {([['once', '한 번'], ['cast', '시전 동안'], ['ms', '정한 시간']] as const).map(([key, label]) => {
+              const on = key === 'ms' ? typeof play.lasts === 'object' : play.lasts === key
+              return <button key={key} type="button" className={on ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={on} disabled={busy}
+                onClick={() => { if (!on) playEdit({ lasts: key === 'ms' ? { ms: 3000 } : key }, `얼마나 트나 → ${label}`) }}>{label}</button>
+            })}
+          </div>
+          <div className="side-grid">
+            {typeof play.lasts === 'object' ? <NumberBox label="정한 시간" unit="ms" value={play.lasts.ms} min={LAYERED_LIMITS.lastsMs.min} max={LAYERED_LIMITS.lastsMs.max}
+              disabled={busy} onValue={(ms) => playEdit({ lasts: { ms } }, `정한 시간 ${ms}ms`)} /> : <span />}
+            <NumberBox label="시작 지연" unit="ms" value={play.delayMs} min={LAYERED_LIMITS.delayMs.min} max={LAYERED_LIMITS.delayMs.max} disabled={busy}
+              onValue={(delayMs) => playEdit({ delayMs }, `시작 지연 ${delayMs}ms`)} />
+          </div>
+          <p className="side-note" data-testid="effect-actual">{actualLine(layer, effect.castMs)}</p>
+          <div className="side-row"><span>따라가기</span>
+            {([['world', '시작한 자리에 남음'], ['anchor', '붙는 곳을 따라감']] as const).map(([follow, label]) => (
+              <button key={follow} type="button" className={play.follow === follow ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.follow === follow} disabled={busy}
+                onClick={() => playEdit({ follow }, `따라가기 → ${label}`)}>{label}</button>
+            ))}
+          </div>
+          <div className="side-row"><span>앞뒤</span>
+            {([[false, '캐릭터 앞'], [true, '캐릭터 뒤']] as const).map(([behind, label]) => (
+              <button key={label} type="button" className={play.behind === behind ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.behind === behind} disabled={busy}
+                onClick={() => { if (play.behind !== behind) onEdit(setBehind(doc, layer.id, behind)) }}>{label}</button>
+            ))}
+          </div>
+        </div> : null}
+        {asValues ? <p className="hint">한 번 트는 값 레이어는 값 그대로 보내서 1배, 시작 어긋남 0으로 틉니다.</p> : null}
+        {body.kind !== 'still' && !asValues ? <div className="side-grid">
           <label className="side-field"><span>속도</span>
             <select className="input input-sm" value={layer.speed} disabled={busy} aria-label="속도"
               onChange={(event) => fields({ speed: Number(event.target.value) }, `속도 ${layer.speed} → ${event.target.value}배`)}>
@@ -237,7 +273,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('mask')}>모양 직접 그리기</button>
         </> : !layer.base && (body.kind === 'frames' || body.kind === 'still')
           ? <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.(body.kind === 'frames' ? 'cuts' : 'still')}>직접 그리기</button> : null}
-        <button className="btn btn-sm" type="button" onClick={onSeam}>이음새 보기</button>
+        {onSeam ? <button className="btn btn-sm" type="button" onClick={onSeam}>이음새 보기</button> : null}
       </div>
     </section>
   )

@@ -27,7 +27,7 @@ import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, direction
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
-import { finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
+import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
 import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
@@ -298,6 +298,11 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
 
 export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise<PixelDocument> {
   const input = inputs[0]
+  if (!input && ctx.id === PROP_LAYERS_STAGE) {
+    // M38 3-2: a layered effect's 레이어 편집 has no input; starting again makes the template document anew.
+    const request = await readKindRequest(ctx.asset)
+    if (request?.settings.kind === 'effect') return effectLayersDocument(request, request.defaults.palette ?? [])
+  }
   if (!input) throw new Error('앞 단계를 먼저 확정해 주세요')
   if (ctx.id === PIXEL) {
     const { defaults } = await readCharacterSpec(ctx.asset)
@@ -930,7 +935,9 @@ export async function setLayered(target: StageTarget, seenHash: string, next: La
   const request = await readKindRequest(ctx.asset)
   const parsed = parseLayered(next)
   if (hashJson(parsed.canvas) !== hashJson(draft.document.layered.canvas)) throw new Error('레이어 문서의 캔버스 크기는 바꿀 수 없습니다.')
-  const problems = layeredProblems(parsed, { exitFrame: request?.settings.kind === 'prop' && request.settings.prop.exitFrame })
+  const problems = request?.settings.kind === 'effect'
+    ? layeredProblems(parsed, { kind: 'effect' })
+    : layeredProblems(parsed, { exitFrame: request?.settings.kind === 'prop' && request.settings.prop.exitFrame })
   if (problems.length) throw new Error(problems[0])
   for (const blob of layerBlobs(parsed)) {
     if (!(await ctx.asset.blobs.has(blob))) throw new Error('레이어 그림 파일을 찾지 못했습니다. 그림을 다시 넣어 주세요.')

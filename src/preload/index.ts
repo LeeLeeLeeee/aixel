@@ -280,6 +280,7 @@ contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
 import { PROP_TEMPLATES_IPC, type AixelPropTemplatesApi } from '../shared/propTemplates'
+import { EFFECT_TEMPLATES_IPC, type AixelEffectTemplatesApi } from '../shared/effectLayerTemplates'
 import { VALUE_CANDIDATES_IPC, type AixelValueCandidatesApi, type ValueRequestRunView } from '../shared/valueCandidates'
 import { isValueRequestTarget } from '../shared/runs'
 
@@ -324,6 +325,14 @@ const propTemplatesApi: AixelPropTemplatesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPropTemplates', propTemplatesApi)
+
+const effectTemplatesApi: AixelEffectTemplatesApi = {
+  list: (root) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.list, root),
+  saveFrom: (root, input) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.saveFrom, root, input),
+  remove: (root, id) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.remove, root, id)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectTemplates', effectTemplatesApi)
 
 const valueCandidatesApi: AixelValueCandidatesApi = {
   start: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.start, request),

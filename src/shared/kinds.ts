@@ -10,7 +10,7 @@ import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 import type { EffectFramesView } from './effectStage'
-import type { LayeredRequest, PropLayeredStageView } from './layered/types'
+import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -214,8 +214,8 @@ export interface KindPanelView {
   firstCut?: string | null
   /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
   effectFrames?: EffectFramesView
-  /** M37: 레이어 편집 of a layered prop: the layer document with its pictures (m37-layers.md 3-5). M38 E2 widens it to `LayeredStageView`. */
-  layered?: PropLayeredStageView
+  /** M37/M38: 레이어 편집 of a layered prop or effect: the layer document with its pictures (m37 3-5, m38 3-3). */
+  layered?: LayeredStageView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
@@ -301,8 +301,8 @@ export interface KindAssetRequest {
   /** M26: as `CharacterRequest.palette` (character.ts). */
   palette?: PaletteRef | null
   settings: KindSettings
-  /** M37: a layered prop (m37-layers.md 3-1). Refused with `exitFrame` and on other kinds. */
-  layered?: LayeredRequest
+  /** M37: a layered prop (m37-layers.md 3-1), refused with `exitFrame`. M38: a layered effect (m38-effect-layers.md 3-1). */
+  layered?: LayeredRequest | EffectLayeredRequest
 }
 
 // ── M6a-core ──────────────────────────────────────────────

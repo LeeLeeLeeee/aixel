@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { LayerPictureCandidate, LayerPicturePart } from '../../shared/layered/pictureRequests'
-import type { PropLayeredStageView, LoopLayer } from '../../shared/layered/types'
+import type { LayeredStageView, LoopLayer } from '../../shared/layered/types'
 import type { StageTarget, StageView } from '../../shared/stages'
 import './layerPictures.css'
 
 interface LayerPictureRequestsProps {
   target: StageTarget
   seenHash: string
-  view: PropLayeredStageView
+  view: LayeredStageView
   layerId: string
   onClose: () => void
   onApplied: (stage: StageView) => void
@@ -28,14 +28,14 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 function LayerPicturePreview({ view, layer, part, urls, x, y, overlay, opacity, playing, cut, onCut }: {
-  view: PropLayeredStageView; layer: LoopLayer; part: LayerPicturePart; urls: string[];
+  view: LayeredStageView; layer: LoopLayer; part: LayerPicturePart; urls: string[];
   x: number; y: number; overlay: boolean; opacity: number; playing: boolean; cut: number;
   onCut: (cut: number) => void
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const position = useRef<HTMLOutputElement>(null)
   const { body } = layer
-  const baseUrl = overlay ? view.base : ''
+  const baseUrl = overlay && view.kind === 'prop' ? view.base : ''
   const patternUrl = body.kind === 'scroll' && part === 'mask' && body.pattern ? view.images[body.pattern.hash] ?? '' : ''
   const maskUrl = body.kind === 'scroll' && part === 'pattern' && body.mask ? view.images[body.mask.hash] ?? '' : ''
   const cutUrls = urls.join('\n')

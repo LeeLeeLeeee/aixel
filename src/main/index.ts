@@ -93,8 +93,10 @@ import { registerPaletteIpc } from './palettes'
 void app.whenReady().then(registerPaletteIpc)
 import { registerEffectSetIpc } from './effectSets'
 import { registerPropTemplateIpc } from './propTemplates'
+import { registerEffectTemplateIpc } from './effectLayerTemplates'
 void app.whenReady().then(registerEffectSetIpc)
 void app.whenReady().then(registerPropTemplateIpc)
+void app.whenReady().then(registerEffectTemplateIpc)
 
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'

@@ -23,15 +23,15 @@ import { readStartShape } from '../startShapes'
 import { ro, wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
-import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
-import { LAYERED_TEMPLATES, type LayeredRequest } from '../../shared/layered/types'
-import { emptiedLayers } from '../../shared/layered/templates'
+import { EFFECT_LAYERED_TEMPLATES, LAYERED_TEMPLATES, type EffectLayeredRequest, type LayeredRequest } from '../../shared/layered/types'
+import { effectLayeredFromOwn, emptiedLayers } from '../../shared/layered/templates'
 import { layeredProblems } from '../../shared/layered/validate'
 import { START_SHAPES } from '../../shared/effects/params'
 import { createEffectValues } from '../methods/effectValues'
-import { layeredStageView } from '../kinds/layeredStages'
+import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
 import { characterGraph, defaultsFor, profilePicture } from './character'
 import { pngUrl } from './pictures'
 import { chosenPalette, withPalette } from './paletteChoice'
@@ -121,8 +121,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     })
     return { asset, defaults: withPalette(base, palette) }
   }
-  const { settings } = input
-  const layered = input.layered ? layeredRequest(input.layered, settings) : undefined
+  const layered = input.layered ? layeredRequest(input.layered, input.settings) : undefined
+  // M38 3-1: a layered effect keeps only the canvas of the effect settings; the frame fields are fixed.
+  const settings: KindSettings = layered && input.settings.kind === 'effect'
+    ? { kind: 'effect', effect: { ...input.settings.effect, frameCount: 1, durationMs: 1000, loop: true } }
+    : input.settings
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
@@ -139,6 +142,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}) }
     await writeJsonAtomic(requestPath(staged), file)
+    // M38 3-2: the one 레이어 편집 stage has no input, so its first draft is made here.
+    if (layered && settings.kind === 'effect') {
+      await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
+    }
     await writeAssetInputs(staged, input.assetInputs ?? [])
   })
   return { asset, defaults }
@@ -148,15 +155,30 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
  * M37 (m37-layers.md 3-1): the `layered` field of a new prop, checked. A door frame is refused; a template of my own
  * keeps its layers with every picture left empty.
  */
-export function layeredRequest(value: LayeredRequest, settings: KindSettings): LayeredRequest {
-  if (settings.kind !== 'prop') throw new Error('레이어로 만들기는 소품에서 쓸 수 있습니다.')
+export function layeredRequest(value: LayeredRequest | EffectLayeredRequest, settings: KindSettings): LayeredRequest | EffectLayeredRequest {
+  if (settings.kind === 'effect') return effectLayeredRequest(value, settings.effect)
+  if (settings.kind !== 'prop') throw new Error('레이어로 만들기는 소품과 이펙트에서 쓸 수 있습니다.')
   if (settings.prop.exitFrame) throw new Error('문틀 소품은 레이어로 만들 수 없습니다.')
-  if (!LAYERED_TEMPLATES.includes(value.template)) throw new Error('소품 템플릿을 다시 골라 주세요.')
+  if (!LAYERED_TEMPLATES.some((t) => t === value.template)) throw new Error('이 템플릿은 이펙트용입니다. 소품 템플릿을 다시 골라 주세요.')
+  if (value.own && 'anchor' in value.own) throw new Error('이 템플릿은 이펙트용입니다. 소품 템플릿을 다시 골라 주세요.')
   if (!value.own) return { template: value.template }
   const layers = emptiedLayers(value.own.layers)
   const problems = layeredProblems({ version: 1, canvas: propCanvas(settings.prop), layers })
   if (problems.length) throw new Error(problems[0])
   return { template: 'empty', own: { id: value.own.id, name: value.own.name, layers } }
+}
+
+/** M38 (m38-effect-layers.md 3-1): the `layered` field of a new effect, checked; an own template keeps its play and anchor. */
+function effectLayeredRequest(value: LayeredRequest | EffectLayeredRequest, effect: { frameWidth: number; frameHeight: number }): EffectLayeredRequest {
+  const template = EFFECT_LAYERED_TEMPLATES.find((t) => t === value.template)
+  if (!template) throw new Error('이 템플릿은 소품용입니다. 이펙트 템플릿을 다시 골라 주세요.')
+  if (!value.own) return { template }
+  if (!('anchor' in value.own)) throw new Error('이 템플릿은 소품용입니다. 이펙트 템플릿을 다시 골라 주세요.')
+  const { id, name, anchor, canvas } = value.own
+  const layers = emptiedLayers(value.own.layers)
+  const problems = layeredProblems(effectLayeredFromOwn({ anchor, canvas, layers }, { width: effect.frameWidth, height: effect.frameHeight }), { kind: 'effect' })
+  if (problems.length) throw new Error(problems[0])
+  return { template: 'empty', own: { id, name, anchor: { ...anchor }, canvas: { ...canvas }, layers } }
 }
 
 /**

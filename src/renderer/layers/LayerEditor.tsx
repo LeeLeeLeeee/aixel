@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
-import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
+import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
+import { EffectLayerStage, NO_CHARACTER_CAST_MS } from './EffectLayerStage'
 import { LayerList } from './LayerList'
 import { LayerSide } from './LayerSide'
 import { LayerStage, type LayerFloor } from './LayerStage'
@@ -17,7 +18,9 @@ const SPEEDS = [0.25, 0.5, 1] as const
 const lastPicked = new Map<string, string>()
 
 export interface LayerEditorProps {
-  view: PropLayeredStageView
+  view: LayeredStageView
+  /** The asset the effect stage reads its characters, floor and `preview.json` from (effects only). */
+  host?: { root: string; assetId: string }
   /** Saving or no draft: every edit is off, playing and looking still work. */
   busy: boolean
   /** Why edits are off, shown in words, or null. */
@@ -42,9 +45,12 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, actions }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, host, busy, why = null, onChange, renderRequest, onEditBase, onPaint, onResize, pickKey, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
-  const sources = useLayerPictures(view.images, view.base, view.palette)
+  const sources = useLayerPictures(view.images, view.kind === 'prop' ? view.base : '', view.palette)
+  const effect = view.kind === 'effect'
+  // 이펙트: 시전 길이 = 무대의 공격자 동작 한 번(결정 4). The stage reports it; the list, side and bar use the same number.
+  const [castMs, setCastMs] = useState(NO_CHARACTER_CAST_MS)
   const [picked, pick] = useState(() => {
     const kept = pickKey ? lastPicked.get(pickKey) : undefined
     return kept && doc.layers.some((layer) => layer.id === kept) ? kept : doc.layers[0]?.id ?? ''
@@ -84,7 +90,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
 
   const layer = doc.layers.find((item) => item.id === picked) ?? doc.layers[0]
   const span = barSpan(doc)
-  const edit = (change: Edit) => { if (!busy) onChange(change.doc, change.reason) }
+  const edit = (change: Edit) => { if (!busy && change.reason) onChange(change.doc, change.reason) }
   const shown = doc.layers.filter((item) => !item.hidden).length
   const outside = useMemo(() => doc.layers.map((item) => farOutside(item, drawLayerAt(item, 0, sources), doc.canvas)).find(Boolean) ?? null, [doc, sources])
   // 컷 ▶: one cut of the picked layer (its baked cut time), or 100 ms.
@@ -93,21 +99,26 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
     return cuts.length > 1 ? Math.round(cuts.reduce((a, b) => a + b, 0) / cuts.length) : 100
   })()
 
-  if (!layer) return <p className="hint">레이어가 없습니다.</p>
+  if (!layer && !effect) return <p className="hint">레이어가 없습니다.</p>
+  const pickedId = layer?.id ?? ''
   return (
     <div className="layer-editor" data-testid="layer-editor">
       <div className="layer-top">
         <span className="hint">{why ?? `레이어 ${doc.layers.length}개 · 보이는 레이어 ${shown}개 · 고친 것은 작업본에 바로 들어갑니다`}</span>
         <span className="side-push" />
         {actions}
-        <span>보기</span>
-        <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습</button>
-        <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>
+        {effect ? null : <>
+          <span>보기</span>
+          <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습</button>
+          <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>
+        </>}
       </div>
-      <div className={mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
-        <LayerList doc={doc} palette={view.palette} picked={layer.id} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit} />
-        {mode === 'compose' ? <>
-          <section className="layer-center card" aria-label="합친 미리 보기">
+      <div className={effect ? 'layer-main layer-main-effect' : mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
+        <LayerList doc={doc} palette={view.palette} picked={pickedId} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit}
+          effect={effect ? { castMs } : null} />
+        {mode === 'compose' || effect ? <>
+          {view.kind === 'effect' && host ? <EffectLayerStage root={host.root} assetId={host.assetId} view={view} sources={sources} solo={solo} busy={busy}
+            onEdit={edit} onCast={setCastMs} /> : view.kind === 'prop' ? <section className="layer-center card" aria-label="합친 미리 보기">
             <div className="layer-head">
               <h3>합친 미리 보기</h3>
               <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown}개`}</span>
@@ -129,15 +140,16 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
               <button type="button" className={floor === 'black' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'black'} onClick={() => setFloor('black')}>검정</button>
             </div>
             <p className="layer-alert" data-testid="layer-alert">{outside ? <><span className="chip chip-wait">알림</span> {outside}</> : ' '}</p>
-          </section>
-          <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
+          </section> : <p className="hint">무대를 열 수 없습니다.</p>}
+          {layer ? <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
             onResize={onResize ? (change) => onResize(layer.id, change) : null}
-            onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={() => setMode('seam')} />
-        </> : <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
+            onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={effect ? null : () => setMode('seam')}
+            effect={effect ? { castMs } : null} /> : <section className="layer-side" aria-label="고른 레이어"><p className="hint">레이어가 없습니다. 왼쪽 [+ 레이어]로 더합니다.</p></section>}
+        </> : view.kind === 'prop' && layer && <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
       </div>
-      <RepeatBar doc={doc} t={t} picked={layer.id} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} />
+      <RepeatBar doc={doc} t={t} picked={pickedId} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} effect={effect ? { castMs } : null} />
       {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}
     </div>
   )
