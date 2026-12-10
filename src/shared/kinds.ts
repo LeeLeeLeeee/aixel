@@ -8,6 +8,7 @@ import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
+import type { EffectFramesView } from './effectStage'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -205,6 +206,8 @@ export interface KindPanelView {
   lastFinishEdit?: string | null
   /** 04 프레임 of an effect: the first cut, kept from the 02 picture and never drawn again. */
   firstCut?: string | null
+  /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
+  effectFrames?: EffectFramesView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────

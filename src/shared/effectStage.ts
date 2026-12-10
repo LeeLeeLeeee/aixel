@@ -61,6 +61,16 @@ export interface StageTileset {
   tile: string
 }
 
+/** 프레임 이펙트 단계(04 프레임) 화면의 컷들: 시간 막대, 이음새 보기, 무대가 씁니다. */
+export interface EffectFramesView {
+  frames: { id: string; durationMs: number; preview: string }[]
+  width: number
+  height: number
+  loop: boolean
+  /** 마무리의 기준점, 없으면 프레임 가운데 아래. */
+  anchor: CellPoint
+}
+
 // ── 미리 보기 설정 (에셋 폴더 `preview.json`, 판 없음) ───────
 
 export const STAGE_SPEEDS = [0.25, 0.5, 1] as const
@@ -130,8 +140,11 @@ export interface EffectStageProps {
   /** 게임 프로필의 타일 크기(격자). */
   tileSize: number
   compare?: StageCompare | null
-  /** 재생 중 시각에 맞춘 한 줄(M33c 「지금: 날아감」). 자리를 잡아 두어 글이 바뀌어도 밀리지 않습니다. */
-  caption?: (sceneMs: number) => string
+  /**
+   * 재생 중 시각에 맞춘 한 줄(M33c 「지금: 날아감」). 자리를 잡아 두어 글이 바뀌어도 밀리지 않습니다.
+   * `effectMs`: 이펙트 시각(시작 컷부터 센 것, 반복이면 한 바퀴 안), 이펙트가 터지기 전이나 끝난 뒤면 null.
+   */
+  caption?: (sceneMs: number, effectMs: number | null) => string
   /** 대상까지 거리(그림 칸). M33c 이어 보기의 비행 거리. 생략하면 64. */
   targetDistance?: number
 }
@@ -145,7 +158,7 @@ export interface EffectStageHostProps {
   assetId: string
   effect: StageEffect | null
   compare?: StageCompare | null
-  caption?: (sceneMs: number) => string
+  caption?: (sceneMs: number, effectMs: number | null) => string
   targetDistance?: number
   preview?: EffectPreview
   onPreview?: (next: EffectPreview) => void
