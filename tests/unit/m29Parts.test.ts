@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { hashJson } from '../../src/core/hash'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
-import { duplicateShape } from '../../src/core/methods/pixel/rigChanges'
-import { lookPartHashes, rigLookChecks } from '../../src/core/stages/rigLook'
+import { duplicateShape, reorderParts } from '../../src/core/methods/pixel/rigChanges'
+import { currentLookProblems, lookPartHashes, rigLookChecks } from '../../src/core/stages/rigLook'
 import { shapeCopyName } from '../../src/shared/rig'
 import { tempDir } from './helpers'
 
@@ -65,5 +65,22 @@ describe('부위 검토 지적은 고친 부위만 지난 결과', () => {
     after.shapes = [...after.shapes, shape('arm.base_copy', 'arm', 'base_copy')]
     const checks = await rigLookChecks(stageDir, doc(after))
     expect(checks.map(({ text, amount }) => [text.split(' · ')[0], amount])).toEqual([['arm', '지난 결과'], ['head', '']])
+  })
+})
+
+describe('부위 검토 지적과 앞뒤 순서 (M29 리뷰 2)', () => {
+  it('모든 컷에서 팔을 머리 앞으로 옮기면 두 부위의 지적은 지난 결과, 그 뒤의 다리 지적은 그대로', () => {
+    const before = rig()
+    before.frames.f1[1].x = 0
+    before.parts = [part('leg'), ...before.parts]
+    before.shapes = [shape('leg.base', 'leg', 'base'), ...before.shapes]
+    before.frames.f1 = [{ partId: 'leg', shapeId: 'leg.base', x: 0, y: 2, z: 0, swap: {} }, ...before.frames.f1]
+    const change = reorderParts(doc(before), 'rig', 'f1', 'arm', 2, 'all')[0]
+    if (!('after' in change)) throw new Error('레이어 바꾸기가 아닙니다')
+    const after = change.after as unknown as RigPartLayer
+    expect(after.parts.map((p) => p.id)).toEqual(['leg', 'head', 'arm'])
+    const problem = (p: string) => ({ part: p, kind: '관절 겹침', pose: 'rest', severity: 'visible' as const, note: `${p} 지적`, both: true })
+    const look = { rigHash: hashJson(before), partHashes: lookPartHashes(before), asks: [], problems: [problem('arm'), problem('head'), problem('leg')], accepted: [] }
+    expect(currentLookProblems(look, after).map(({ part: p }) => p)).toEqual(['leg'])
   })
 })

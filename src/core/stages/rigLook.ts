@@ -8,6 +8,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { writeRigFolder } from '../methods/pixel/rigFolderIo'
+import { rigDrawOrder } from '../methods/pixel/render'
 import type { RigLookJson } from '../methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
 import { encodePng } from '../png'
@@ -75,14 +76,23 @@ export async function readRigLook(stageDir: string) {
 }
 
 /**
- * M29: each part's own data (the part, its shapes, its places in every cut). A finding stays current while its part's
- * hash is the one the review saw, so fixing one part leaves the other findings usable.
+ * M29: each part's own data (the part, its shapes, its places in every cut, the parts drawn under it). A finding stays
+ * current while its part's hash is the one the review saw, so fixing one part leaves the other findings usable.
  */
 export function lookPartHashes(layer: RigPartLayer): Record<string, string> {
-  return Object.fromEntries(layer.parts.map(({ id }) => [id, hashJson({
+  const ids = layer.parts.map(({ id }) => id)
+  const frames = Object.keys(layer.frames).sort()
+  const drawn = new Map(frames.map((frameId) => [frameId, rigDrawOrder(ids, layer.frames[frameId]).map(({ partId }) => partId)]))
+  // 리뷰 2: the parts drawn under each of its places, so a change of front and back makes an overlap finding old.
+  const under = (id: string) => frames.map((frameId) => {
+    const order = drawn.get(frameId) ?? []
+    return order.flatMap((partId, at) => partId === id ? [[...new Set(order.slice(0, at).filter((other) => other !== id))].sort()] : [])
+  })
+  return Object.fromEntries(ids.map((id) => [id, hashJson({
     part: layer.parts.find((part) => part.id === id),
     shapes: layer.shapes.filter((shape) => shape.partId === id),
-    places: Object.keys(layer.frames).sort().map((frameId) => [frameId, layer.frames[frameId].filter((place) => place.partId === id)])
+    places: frames.map((frameId) => [frameId, layer.frames[frameId].filter((place) => place.partId === id)]),
+    under: under(id)
   })]))
 }
 

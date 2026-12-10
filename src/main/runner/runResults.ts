@@ -84,26 +84,29 @@ function rigSnapshot(doc: PixelDocument): RunRigSnapshot {
 }
 
 /**
- * M29: a 06 part run (가려진 곳 그리기, 이 부위만 다시) in the setup cut with only its parts drawn, so the cells the
- * whole picture hides show, and the cells that differ.
+ * M29: a 06 part run (가려진 곳 그리기, 이 부위만 다시) in the setup cut, each chosen part drawn alone, so the cells the
+ * whole picture hides show, even where one chosen part covers another (리뷰 1), and the cells that differ.
  */
 async function partPictures(before: PixelDocument, after: PixelDocument, parts: string[], ctx: MethodContext): Promise<NonNullable<RunResult['partPictures']>> {
-  const only = (doc: PixelDocument): PixelDocument => ({
+  const only = (doc: PixelDocument, part: string): PixelDocument => ({
     ...doc,
     layers: doc.layers.flatMap((layer) => layer.kind !== 'rig-part' ? [] : [{
       ...layer,
-      parts: layer.parts.filter(({ id }) => parts.includes(id)),
-      frames: Object.fromEntries(Object.entries(layer.frames).map(([id, list]) => [id, list.filter(({ partId }) => parts.includes(partId))]))
+      parts: layer.parts.filter(({ id }) => id === part),
+      frames: Object.fromEntries(Object.entries(layer.frames).map(([id, list]) => [id, list.filter(({ partId }) => partId === part)]))
     }])
   })
   const frameId = before.frames[0].id
-  const [a, b] = await Promise.all([before, after].map((doc) => renderFrame(only(doc), ctx, frameId, PREVIEW_KINDS)))
-  const cells = []
-  for (let y = 0; y < a.height; y++) {
-    for (let x = 0; x < a.width; x++) if (pixelAt(a, x, y) !== pixelAt(b, x, y)) cells.push({ x, y })
-  }
   const url = (image: Rgba): string => `data:image/png;base64,${encodePng(image).toString('base64')}`
-  return { parts, before: url(a), after: url(b), cells }
+  const pictures = await Promise.all(parts.map(async (part) => {
+    const [a, b] = await Promise.all([before, after].map((doc) => renderFrame(only(doc, part), ctx, frameId, PREVIEW_KINDS)))
+    const cells = []
+    for (let y = 0; y < a.height; y++) {
+      for (let x = 0; x < a.width; x++) if (pixelAt(a, x, y) !== pixelAt(b, x, y)) cells.push({ x, y })
+    }
+    return { part, before: url(a), after: url(b), cells }
+  }))
+  return { parts, pictures }
 }
 
 /** Cells in one recorded change (pixel `cells` changes; other kinds count none). */

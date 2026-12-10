@@ -306,9 +306,49 @@ describe('부위 작업 결과 (M29)', () => {
     const result = await runner.result(runId)
     // 합친 그림은 그대로라 예전 비교에는 바뀐 칸이 없다.
     expect(result?.aiCells).toEqual([])
-    expect(result?.partPictures).toMatchObject({ parts: ['arm'], cells: [{ x: 0, y: 0 }] })
-    expect(result?.partPictures?.before).toMatch(/^data:image\/png;base64,/)
-    expect(result?.partPictures?.after).not.toBe(result?.partPictures?.before)
+    expect(result?.partPictures).toMatchObject({ parts: ['arm'], pictures: [{ part: 'arm', cells: [{ x: 0, y: 0 }] }] })
+    expect(result?.partPictures?.pictures[0].before).toMatch(/^data:image\/png;base64,/)
+    expect(result?.partPictures?.pictures[0].after).not.toBe(result?.partPictures?.pictures[0].before)
+  })
+
+  it('여러 부위를 골라도 서로 가린 칸의 변경을 부위마다 따로 보인다 (M29 리뷰 1)', async () => {
+    const { stage, base, target } = await pixelStage('06-parts')
+    const red = await stage.asset.blobs.put(solidPng(2, [192, 96, 46, 255]), 'png')
+    const dark = await stage.asset.blobs.put(solidPng(1, [20, 18, 26, 255]), 'png')
+    const part = (id: string, name: string) => ({ id, name, parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } })
+    // 팔이 먼저(뒤), 몸통이 그 위: 팔의 (0, 0) 칸은 합친 그림에서 몸통에 가려진다.
+    const rig: RigPartLayer = {
+      id: 'rig', name: '부위', kind: 'rig-part', visible: true,
+      parts: [part('arm', '팔'), part('torso', '몸통')],
+      shapes: [{ id: 'arm.base', partId: 'arm', name: 'base', image: red }, { id: 'torso.base', partId: 'torso', name: 'base', image: dark }],
+      frames: { f1: [
+        { partId: 'arm', shapeId: 'arm.base', x: 0, y: 0, z: 0, swap: {} },
+        { partId: 'torso', shapeId: 'torso.base', x: 0, y: 0, z: 0, swap: {} }
+      ] }
+    }
+    const start = { ...base, frames: [{ id: 'f1', durationMs: 100 }], layers: [rig] }
+    await replace(stage, start)
+    const drawn = blankImage(2, 2)
+    for (let i = 0; i < drawn.data.length; i += 4) drawn.data.set([192, 96, 46, 255], i)
+    drawn.data.set([20, 18, 26, 255], 0)
+    const ai = structuredClone(start)
+    const aiRig = ai.layers[0]
+    if (aiRig.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+    aiRig.shapes[0].image = await stage.asset.blobs.put(encodePng(drawn), 'png')
+    const runner = runnerFor({
+      ...defaultBridge,
+      prepareStageCli: async () => ({ prompt: '가려진 곳 그리기', write: true }),
+      completeStageCli: async () => ai
+    }, await cliProgram())
+    const runId = await run(runner, {
+      target, worker: CLI, task: { kind: 'stage', rig: { job: 'draw-hidden', parts: ['arm', 'torso'] } }, seenDraftHash: documentHash(start)
+    })
+    const result = await runner.result(runId)
+    // 합친 그림은 그대로라 예전 비교에는 바뀐 칸이 없다.
+    expect(result?.aiCells).toEqual([])
+    expect(result?.partPictures).toMatchObject({ parts: ['arm', 'torso'], pictures: [
+      { part: 'arm', cells: [{ x: 0, y: 0 }] }, { part: 'torso', cells: [] }
+    ] })
   })
 })
 
