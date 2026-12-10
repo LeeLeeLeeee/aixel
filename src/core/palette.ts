@@ -4,12 +4,13 @@ import type {
   AssetPaletteSnapshot, AssetPaletteState, LibraryPalette, PaletteColorUsage, PaletteDeleteResult,
   PaletteEdit, PaletteListItem, PaletteSavePreview, PaletteUsage
 } from '../shared/palettes'
+import { DIRECTIONS_STAGE } from '../shared/rig'
 import { openAsset, type AssetHandle } from './asset'
-import { exists, readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
+import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
 import { asArray, asInt, asRecord, asString } from './json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
 import type { PixelDocument } from './methods/pixel/document'
-import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { parsePaletteId, parsePaletteRef } from './paletteRef'
 import { isHexColor, parseHex, pixelAt } from './png'
 import { StageStore } from './stage'
@@ -227,19 +228,27 @@ async function readPaletteUses(lib: Library): Promise<Map<string, PaletteUsage>>
   return uses
 }
 
-export async function listPalettes(lib: Library): Promise<PaletteListItem[]> {
-  const dir = paletteDir(lib)
-  if (!(await exists(dir))) return []
-  const entries = await readdir(dir, { withFileTypes: true })
+export async function listPalettes(lib: Library): Promise<{ palettes: PaletteListItem[]; unreadable: string[] }> {
+  const entries = await readdir(paletteDir(lib), { withFileTypes: true }).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+    throw error
+  })
   const ids = entries.filter((entry) => entry.isFile() && entry.name.endsWith('.json') && !entry.name.startsWith('.'))
     .map((entry) => entry.name.slice(0, -'.json'.length))
-  const palettes = (await Promise.all(ids.map((id) => readCurrent(lib, id)))).filter((palette) => palette !== null)
-  if (!palettes.length) return []
+  const reads = await Promise.allSettled(ids.map((id) => readCurrent(lib, id)))
+  const readable: LibraryPalette[] = []
+  const unreadable: string[] = []
+  for (const [i, result] of reads.entries()) {
+    if (result.status === 'rejected') unreadable.push(ids[i])
+    else if (result.value) readable.push(result.value)
+  }
+  if (!readable.length) return { palettes: [], unreadable: unreadable.sort() }
   const uses = await readPaletteUses(lib)
-  return palettes.map((palette) => {
+  const palettes = readable.map((palette) => {
     const { assets, profiles } = usageFor(uses, palette.paletteId)
     return { ...palette, assetCount: assets.length, profiles }
   }).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  return { palettes, unreadable: unreadable.sort() }
 }
 
 /** Use the export picture when it exists, then look back along the asset's stages. */
@@ -262,10 +271,12 @@ export async function readPalettePicture(asset: AssetHandle, includeDraft = fals
   return null
 }
 
-async function opaquePictureColors(asset: AssetHandle, doc: PixelDocument): Promise<Set<string>> {
-  const colors = new Set<string>()
-  for (const { id } of doc.frames) {
-    const image = await renderFrame(doc, { blobs: asset.blobs }, id, PREVIEW_KINDS, true)
+async function addOpaquePictureColors(
+  asset: AssetHandle, doc: PixelDocument, colors: Set<string>,
+  frameIds = doc.frames.map(({ id }) => id), kinds = PREVIEW_KINDS
+): Promise<void> {
+  for (const frameId of frameIds) {
+    const image = await renderFrame(doc, { blobs: asset.blobs }, frameId, kinds, true)
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {
         const color = pixelAt(image, x, y)
@@ -273,7 +284,6 @@ async function opaquePictureColors(asset: AssetHandle, doc: PixelDocument): Prom
       }
     }
   }
-  return colors
 }
 
 export async function paletteUsage(lib: Library, id: string): Promise<PaletteColorUsage> {
@@ -282,10 +292,19 @@ export async function paletteUsage(lib: Library, id: string): Promise<PaletteCol
   const colorAssetCounts: Record<string, number> = {}
   for (const { assetId } of usage.assets) {
     const asset = await openAsset(lib, assetId).catch(() => null)
-    if (!asset) continue
+    if (asset?.meta.method !== 'pixel') continue
+    const colors = new Set<string>()
     const doc = await readPalettePicture(asset, true)
-    if (!doc) continue
-    for (const color of await opaquePictureColors(asset, doc)) colorAssetCounts[color] = (colorAssetCounts[color] ?? 0) + 1
+    if (doc) await addOpaquePictureColors(asset, doc, colors)
+    if (asset.meta.kind === 'character') {
+      const version = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+      const directions = version?.document.directions
+      if (version && directions) {
+        const drawn = [...new Set(Object.values(directions.drawn))]
+        await addOpaquePictureColors(asset, version.document, colors, drawn, BODY_KINDS)
+      }
+    }
+    for (const color of colors) colorAssetCounts[color] = (colorAssetCounts[color] ?? 0) + 1
   }
   return { ...usage, colorAssetCounts }
 }

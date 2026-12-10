@@ -13,6 +13,7 @@ import {
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { DIRECTIONS_STAGE } from '../../src/shared/rig'
 import { DARK, RED, tempLibrary, writeTestProfile } from './helpers'
 
 describe('library palettes', () => {
@@ -21,7 +22,7 @@ describe('library palettes', () => {
     const dir = libraryPaths.palettes(lib.root)
     expect(await exists(dir)).toBe(true)
     await rm(dir, { recursive: true })
-    expect(await listPalettes(lib)).toEqual([])
+    expect(await listPalettes(lib)).toEqual({ palettes: [], unreadable: [] })
 
     const palette = await createPalette(lib, '밤 그림')
     expect(palette).toMatchObject({ paletteId: '밤-그림', version: 1, colors: ['#000000', '#ffffff'] })
@@ -104,7 +105,7 @@ describe('library palettes', () => {
     const profiles = [{ gameId: 'test-game', version: 1 }]
     const assets = [character, tile].map(({ meta }) => ({ assetId: meta.assetId, name: meta.name, version, colors }))
     const usage = { assets: expect.arrayContaining(assets), profiles }
-    expect(await listPalettes(lib)).toEqual([expect.objectContaining({ paletteId, assetCount: 2, profiles })])
+    expect((await listPalettes(lib)).palettes).toEqual([expect.objectContaining({ paletteId, assetCount: 2, profiles })])
     expect(await paletteUsage(lib, paletteId)).toEqual({ ...usage, colorAssetCounts: {} })
     expect(await removePalette(lib, paletteId)).toEqual({ deleted: false, ...usage })
 
@@ -135,7 +136,7 @@ describe('library palettes', () => {
     expect(await removePalette(lib, paletteId)).toEqual({ deleted: false, assets: [], profiles })
     await rm(profileFile)
     expect(await removePalette(lib, paletteId)).toEqual({ deleted: true })
-    expect(await listPalettes(lib)).toEqual([])
+    expect((await listPalettes(lib)).palettes).toEqual([])
     expect(await exists(join(libraryPaths.palettes(lib.root), paletteId))).toBe(false)
   })
 
@@ -163,7 +164,8 @@ describe('library palettes', () => {
     const lib = await tempLibrary()
     const white = '#ffffff'
     const yellow = '#ffff00'
-    const { paletteId, version, colors } = await createPalette(lib, '그림 색', [DARK, RED, white, yellow])
+    const directionColor = '#abcdef'
+    const { paletteId, version, colors } = await createPalette(lib, '그림 색', [DARK, RED, white, yellow, directionColor])
     const palette = { paletteId, version, colors }
     const confirmed = await createAsset(lib, { kind: 'character', method: 'pixel', name: '확정 그림' })
     const draft = await createAsset(lib, { kind: 'character', method: 'pixel', name: '작업 그림' })
@@ -178,6 +180,20 @@ describe('library palettes', () => {
     await clean.createDraft(pixelDocument(3, 1, colors, reference), 'human')
     await clean.commitVersion('human')
     await new StageStore<PixelDocument>(confirmed, PIXEL_EXPORT_STAGE).createDraft(pixelDocument(3, 1, colors), 'human')
+
+    const turned = blankImage(3, 1)
+    setPixel(turned, 0, 0, DARK)
+    setPixel(turned, 1, 0, directionColor)
+    const turnImage = await confirmed.blobs.put(encodePng(turned), 'png')
+    const turnDoc = pixelDocument(3, 1, colors, turnImage)
+    turnDoc.frames.push({ id: 'f2', durationMs: 100 })
+    turnDoc.layers = [{ id: 'turn', name: '방향 그림', kind: 'pixel', visible: true, cels: {
+      f1: { image: turnImage, x: 0, y: 0, z: 0 }, f2: { image: turnImage, x: 0, y: 0, z: 0 }
+    } }]
+    turnDoc.directions = { set: 'quarter', base: 'se', drawn: { ne: 'f1', nw: 'f2' }, flip: { sw: 'se' } }
+    const directions = new StageStore<PixelDocument>(confirmed, DIRECTIONS_STAGE)
+    await directions.createDraft(turnDoc, 'human')
+    await directions.commitVersion('human')
 
     first.data[11] = 128
     const f1 = await draft.blobs.put(encodePng(first), 'png')
@@ -196,7 +212,7 @@ describe('library palettes', () => {
       } }
     ]
     await new StageStore<PixelDocument>(draft, PIXEL_EXPORT_STAGE).createDraft(doc, 'human')
-    expect((await paletteUsage(lib, paletteId)).colorAssetCounts).toEqual({ [DARK]: 2, [RED]: 1, [yellow]: 1 })
+    expect((await paletteUsage(lib, paletteId)).colorAssetCounts).toEqual({ [DARK]: 2, [RED]: 1, [yellow]: 1, [directionColor]: 1 })
     const edit = { name: '그림 색', colors: [DARK, RED, yellow] }
     expect(await previewPaletteSave(lib, paletteId, edit)).toMatchObject({ assetCount: 2 })
   })
