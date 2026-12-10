@@ -6,7 +6,7 @@
 import { effectLife, paintEffect } from '../effects/draw'
 import type { EffectFile, EffectPalettes } from '../effects/types'
 import { hexRgb } from './color'
-import type { FramesBody, LayerBlob, LayeredDoc, LoopLayer, LoopLayerBody, ScrollBody, ValuesBody } from './types'
+import type { EffectLasts, FramesBody, LayerBlob, LayeredDoc, LoopLayer, LoopLayerBody, ScrollBody, ValuesBody } from './types'
 
 export interface Rgba {
   width: number
@@ -124,9 +124,13 @@ function add(out: Uint8ClampedArray, i: number, r: number, g: number, b: number,
 }
 
 function drawValues(body: ValuesBody, tau: number, palettes: EffectPalettes): Placed | null {
+  return drawFirings(body, valueFirings(body, tau), palettes)
+}
+
+function drawFirings(body: ValuesBody, firings: { age: number; seed: number }[], palettes: EffectPalettes): Placed | null {
   const effect = valuesEffect(body)
   const dots: { x: number; y: number; r: number; g: number; b: number; a: number }[] = []
-  for (const firing of valueFirings(body, tau)) {
+  for (const firing of firings) {
     paintEffect(effect, firing.age, { x: 0, y: 0 }, { seed: firing.seed, palettes }, (x, y, width, height, color, alpha) => {
       const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
       if (a === 0 || !/^#[0-9a-f]{6}$/i.test(color)) return
@@ -285,4 +289,87 @@ export function bakeCuts(layer: LoopLayer): { taus: number[]; durations: number[
   const taus = Array.from({ length: n }, (_, i) => wrap((i * B) / n + layer.phaseMs, B))
   const durations = Array.from({ length: n }, (_, i) => Math.round(((i + 1) * L) / n) - Math.round((i * L) / n))
   return { taus, durations }
+}
+
+// ── M38 이펙트: 수명과 시각 t의 그림 (m38-effect-layers.md 2절, 3-3) ──────────
+
+/** Shared by every lifetime: a value a hair above a whole number of loops counts as that number. */
+const LOOPS_EPSILON = 1e-9
+
+/**
+ * M38 2절, the one lifetime rule: `once` = one loop, `cast` = max(1, ceil(castLeft ÷ L)) × L (the loop running when the
+ * cast ends plays to its end), `{ ms }` = ceil(ms ÷ L) × L. `castLeft` is the time from the layer's start to the cast
+ * end, 0 or more. 0 when the loop is 0 (an empty layer).
+ */
+export function lastsLife(lasts: EffectLasts, loop: number, castLeft: number): number {
+  if (loop <= 0) return 0
+  if (lasts === 'once') return loop
+  if (lasts === 'cast') return Math.max(1, Math.ceil(Math.max(0, castLeft) / loop - LOOPS_EPSILON)) * loop
+  return Math.max(1, Math.ceil(lasts.ms / loop - LOOPS_EPSILON)) * loop
+}
+
+/** Whether an effect layer goes to the game as a value layer (a `once` value layer, m38 4-1). */
+export function sentAsValues(layer: LoopLayer): boolean {
+  return layer.body.kind === 'values' && layer.play?.lasts === 'once'
+}
+
+/**
+ * One loop of an effect layer as the game plays it: still layers show 1000 ms (baked `[1000]`), a `once` value layer
+ * lives its M33 lifetime (one firing), the rest `loopMs`.
+ */
+export function effectLoopMs(layer: LoopLayer): number {
+  const { body } = layer
+  if (body.kind === 'still') return 1000
+  if (body.kind === 'values' && sentAsValues(layer)) return effectLife(valuesEffect(body))
+  return loopMs(layer)
+}
+
+/** How long an effect layer shows after its own start (2절). `castMs` is the cast length from the event. */
+export function effectLayerLife(layer: LoopLayer, castMs: number): number {
+  const play = layer.play
+  if (!play) return 0
+  return lastsLife(play.lasts, effectLoopMs(layer), castMs - play.delayMs)
+}
+
+/** 이펙트 길이: the latest end over the layers, `delayMs + life` (2절). 0 when nothing shows. */
+export function effectLength(doc: LayeredDoc, castMs: number): number {
+  return Math.max(0, ...doc.layers.map((layer) => layer.play ? layer.play.delayMs + effectLayerLife(layer, castMs) : 0))
+}
+
+/** The effect layer at time u after its own start, or null when it is not showing (before, after, or empty). */
+export function drawEffectLayer(layer: LoopLayer, u: number, castMs: number, sources: SampleSources): Placed | null {
+  if (u < 0 || u >= effectLayerLife(layer, castMs)) return null
+  const { body } = layer
+  if (body.kind === 'values' && sentAsValues(layer)) {
+    // One firing, k = 0 (3-3); M33 layers know no speed or start offset.
+    const drawn = drawFirings(body, [{ age: u, seed: body.seed }], sources.palettes ?? {})
+    return drawn && { x: layer.x + drawn.x, y: layer.y + drawn.y, image: drawn.image }
+  }
+  // A `once` frames layer plays its cuts in drawn order from the first, without the start offset (4-1).
+  if (body.kind === 'frames' && layer.play?.lasts === 'once') return drawLayerLocal(layer, u * layer.speed, sources)
+  return drawLayerAt(layer, u, sources)
+}
+
+export interface EffectFrameOptions {
+  /** `behind`: only `play.behind` layers; `front`: only the others; absent: all. */
+  pass?: 'behind' | 'front'
+  solo?: string | null
+  withHidden?: boolean
+}
+
+/**
+ * M38 3-3: the effect at time t after the event, composed back to front on the canvas plane grown to every drawn layer
+ * (`area: 'all'`). `castMs` is the cast length (공격자 동작 한 번, 1000 ms without a character).
+ */
+export function effectFrameAt(doc: LayeredDoc, t: number, castMs: number, sources: SampleSources, options: EffectFrameOptions = {}): Placed {
+  const drawn: { layer: LoopLayer; placed: Placed }[] = []
+  for (const layer of [...doc.layers].reverse()) {
+    if (!layer.play) continue
+    if (options.solo ? layer.id !== options.solo : layer.hidden && !options.withHidden) continue
+    if (options.pass === 'behind' && !layer.play.behind) continue
+    if (options.pass === 'front' && layer.play.behind) continue
+    const placed = drawEffectLayer(layer, t - layer.play.delayMs, castMs, sources)
+    if (placed) drawn.push({ layer, placed })
+  }
+  return composePlaced(doc, drawn, 'all')
 }

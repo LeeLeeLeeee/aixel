@@ -1,21 +1,27 @@
 /**
  * M37 1-5, 1-6: reading a stored layered document and the rules that refuse one. `parseLayered` checks the shape and
- * ranges; `layeredProblems` the prop rules (문틀, 맞은 캐릭터 색, 붙은 곳 따라가기, 바탕 하나).
+ * ranges; `layeredProblems` the prop rules (문틀, 맞은 캐릭터 색, 붙은 곳 따라가기, 바탕 하나) and, for M38 effect
+ * documents, the effect rules (m38-effect-layers.md 1-2).
  */
 
 import { parseEffect } from '../effects/validate'
 import type { EffectLayer } from '../effects/types'
-import type {
-  FramesBody, LayerBlend, LayerBlob, LayerCut, LayeredDoc, LoopLayer, LoopLayerBody, ScrollBody, ScrollDirection, StillBody, ValuesBody
+import {
+  EFFECT_LAYER_ID_PATTERN,
+  type EffectLasts, type EffectLayerPlay, type FramesBody, type LayerBlend, type LayerBlob, type LayerCut, type LayeredDoc, type LoopLayer,
+  type LoopLayerBody, type ScrollBody, type ScrollDirection, type StillBody, type ValuesBody
 } from './types'
 
 export const LAYER_ID = /^[a-z0-9-]{1,32}$/
+/** M38: layer ids of an effect document (m38-effect-layers.md 1-2). */
+export const EFFECT_LAYER_ID = new RegExp(EFFECT_LAYER_ID_PATTERN)
 const HASH = /^[0-9a-f]{64}$/
 
 export const LAYERED_LIMITS = {
   canvas: 512, layers: 12, box: 512, cuts: 64, durationMin: 20, durationMax: 60000, pattern: { min: 2, max: 256 },
   pxPerSec: { min: 1, max: 256 }, everyMs: { min: 20, max: 10000 }, variants: { min: 1, max: 16 }, valueLayers: 8,
-  position: { min: -1024, max: 2048 }, speed: { min: 0.5, max: 2 }, name: 40, prompt: 2000
+  position: { min: -1024, max: 2048 }, speed: { min: 0.5, max: 2 }, name: 40, prompt: 2000,
+  lastsMs: { min: 100, max: 60000 }, delayMs: { min: 0, max: 10000 }
 } as const
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -125,7 +131,26 @@ function readLayer(r: Reader, value: unknown, index: number): LoopLayer {
   }
   if (raw.base !== undefined) raw.base === true ? (layer.base = true) : r.problems.push(`${path}.base: true이거나 없어야 합니다`)
   if (raw.hidden !== undefined) raw.hidden === true ? (layer.hidden = true) : r.problems.push(`${path}.hidden: true이거나 없어야 합니다`)
+  if (raw.play !== undefined) layer.play = readPlay(r, raw.play, `${path}.play`)
   return layer
+}
+
+function readLasts(r: Reader, value: unknown, path: string): EffectLasts {
+  if (value === 'once' || value === 'cast') return value
+  if (isRecord(value)) return { ms: r.int(value.ms, `${path}.ms`, LAYERED_LIMITS.lastsMs.min, LAYERED_LIMITS.lastsMs.max) }
+  r.problems.push(`${path}: once, cast 또는 { ms }여야 합니다`)
+  return 'once'
+}
+
+function readPlay(r: Reader, value: unknown, path: string): EffectLayerPlay {
+  const raw = r.record(value, path)
+  if (typeof raw.behind !== 'boolean') r.problems.push(`${path}.behind: true나 false여야 합니다`)
+  return {
+    lasts: readLasts(r, raw.lasts, `${path}.lasts`),
+    delayMs: r.int(raw.delayMs, `${path}.delayMs`, LAYERED_LIMITS.delayMs.min, LAYERED_LIMITS.delayMs.max),
+    follow: r.pick(raw.follow, `${path}.follow`, ['world', 'anchor'] as const),
+    behind: raw.behind === true
+  }
 }
 
 /** Reads a stored layered document (`PixelDocument.layered`). Throws with every problem, one per line. */
@@ -136,9 +161,16 @@ export function parseLayered(value: unknown): LayeredDoc {
   const canvasRaw = r.record(raw.canvas, 'canvas')
   const canvas = { width: r.int(canvasRaw.width, 'canvas.width', 1, LAYERED_LIMITS.canvas), height: r.int(canvasRaw.height, 'canvas.height', 1, LAYERED_LIMITS.canvas) }
   const layers = r.list(raw.layers, 'layers', LAYERED_LIMITS.layers).map((layer, i) => readLayer(r, layer, i))
-  if (!layers.length) r.problems.push('layers: 레이어가 하나 이상 필요합니다')
+  let anchor: LayeredDoc['anchor']
+  if (raw.anchor !== undefined) {
+    const a = r.record(raw.anchor, 'anchor')
+    const { min, max } = LAYERED_LIMITS.position
+    anchor = { x: r.int(a.x, 'anchor.x', min, max), y: r.int(a.y, 'anchor.y', min, max) }
+  }
+  // M38: an effect document (it has an anchor) may have no layer yet; it cannot be sent then (m38 1-2).
+  if (!layers.length && !anchor) r.problems.push('layers: 레이어가 하나 이상 필요합니다')
   if (r.problems.length) throw new Error(`레이어 문서를 읽을 수 없습니다.\n${r.problems.join('\n')}`)
-  const doc: LayeredDoc = { version: 1, canvas, layers }
+  const doc: LayeredDoc = { version: 1, canvas, layers, ...(anchor ? { anchor } : {}) }
   const problems = structureProblems(doc)
   if (problems.length) throw new Error(`레이어 문서를 읽을 수 없습니다.\n${problems.join('\n')}`)
   return doc
@@ -158,9 +190,11 @@ function structureProblems(doc: LayeredDoc): string[] {
  * 1-6: what stops a layered prop, one plain line each. Checked when a document is read for the stage, when a value
  * edit comes in, and at 새 에셋 (`exitFrame`). Empty and hidden layers are not problems.
  */
-export function layeredProblems(doc: LayeredDoc, opts: { exitFrame?: boolean } = {}): string[] {
+export function layeredProblems(doc: LayeredDoc, opts: { exitFrame?: boolean; kind?: 'prop' | 'effect' } = {}): string[] {
+  if (opts.kind === 'effect') return effectProblems(doc)
   const problems: string[] = []
   if (opts.exitFrame) problems.push('문틀 소품은 레이어로 만들 수 없습니다.')
+  if (doc.anchor || doc.layers.some((layer) => layer.play)) problems.push('소품에는 기준점과 게임 재생 칸이 없습니다.')
   problems.push(...structureProblems(doc))
   for (const layer of doc.layers) {
     if (layer.body.kind !== 'values') continue
@@ -169,6 +203,44 @@ export function layeredProblems(doc: LayeredDoc, opts: { exitFrame?: boolean } =
     }
     if (layer.body.layers.some((value) => value.follow === 'anchor')) {
       problems.push(`소품의 값 레이어는 붙은 곳 따라가기를 쓸 수 없습니다: ${layer.name}`)
+    }
+  }
+  return problems
+}
+
+/** M38 1-2: what stops a layered effect. Empty and hidden layers are not problems; a document with no layer is not either. */
+function effectProblems(doc: LayeredDoc): string[] {
+  const problems: string[] = []
+  const { position } = LAYERED_LIMITS
+  if (!doc.anchor) problems.push('이펙트 기준점이 없습니다.')
+  else {
+    for (const axis of ['x', 'y'] as const) {
+      const n = doc.anchor[axis]
+      if (!Number.isInteger(n) || n < position.min || n > position.max) problems.push(`기준점 ${axis}는 ${position.min}–${position.max}이어야 합니다.`)
+    }
+  }
+  const ids = doc.layers.map((layer) => layer.id)
+  if (new Set(ids).size !== ids.length) problems.push('레이어 ID가 겹칩니다.')
+  let behindSeen = false
+  let orderReported = false
+  for (const layer of doc.layers) {
+    if (!EFFECT_LAYER_ID.test(layer.id)) problems.push(`레이어 이름표(id)는 영문 소문자로 시작해야 합니다: ${layer.id}`)
+    if (layer.base) problems.push('이펙트에는 바탕 레이어가 없습니다.')
+    const { play, body } = layer
+    if (!play) {
+      problems.push(`게임에서 트는 법이 없는 레이어가 있습니다: ${layer.name}`)
+      continue
+    }
+    if (play.behind) behindSeen = true
+    else if (behindSeen && !orderReported) {
+      problems.push('캐릭터 뒤 레이어는 목록에서 캐릭터 줄 아래에 있어야 합니다.')
+      orderReported = true
+    }
+    if (body.kind !== 'values') continue
+    if (play.lasts === 'once') {
+      if (layer.speed !== 1 || layer.phaseMs !== 0) problems.push(`값 층으로 보내는 레이어는 1배, 시작 어긋남 0으로 틉니다: ${layer.name}`)
+    } else if (body.layers.some((value) => value.style === 'sparks' && value.params.colorSource === 'target')) {
+      problems.push(`다시 뿜는 값 레이어는 맞은 캐릭터 색을 쓸 수 없습니다: ${layer.name}`)
     }
   }
   return problems
