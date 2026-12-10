@@ -73,6 +73,7 @@
 | M23 | 끝 (2026-12-10) | aixel 합침 3a3e36d(m23-batch: b 740dd0c, c 9ae1662, d ff16c60, e 74a937a, fix-rooty 542627e(A 7bd8c9b 포함)) | 리팩토링 둘째 바퀴(동작 그대로): 실행 결과 읽기·받기를 runResults.ts로(runner.ts 1432→1197, 받기·버리기 잠금과 decide 순서 유지)·부위 범위 검사를 rigScope.ts로, prepareStageRun을 일곱 함수+stageRunRules 표로(본문 215→39줄)와 stageState·confirmWhy 순수 함수, 편집기 칠할 곳을 paintTarget.ts로, SceneEditor·PaintEditor 작업본 흐름을 useDraftEditor로, 모형·자세 동작 편집기 3D 보기·끌기를 mannequinHandles·MannequinViewport로. 버그 고침: 자세 동작 편집기 끌기 저장이 rootYCells 몸 높이를 배율 제곱으로 나누던 것·안 끈 축 반올림·자동 물결 각도가 키에 들어가 두 배 되던 것(keptPose: 끈 값만 움직인 만큼) |
 | M24 | 끝 (2026-12-10) | aixel 합침 bc157d3(m24/select) | 진짜 AI로 남은 흐름 확인(걷기 자동 완성, 관절 AI 전후 비교와 받기, 실행 취소와 다시 실행 모두 끝까지, Codex 실행 3회, 코드 수정 없음), select 상자를 어두운 입력 모양으로(styles.css select·select:disabled·option, 자리와 크기 그대로) |
 | M26 | 끝 (2026-12-10) | aixel 합침 39c2bfc(m26/batch) | 팔레트 라이브러리(저장과 판, 카드와 편집 화면, 새 에셋 팔레트 칸과 요청 사본, 판이 바뀐 에셋 경고, aixel 쪽만), 비교 화면 겹쳐 보기와 투명도(단계, 판, 실행 전후, 편집기) |
+| M28 | 끝 (2026-12-10) | aixel 합침 048b98b(m28/batch) | 그림으로 몸 틀 만들기: 몸 설명 → Codex 옆모습 마네킹 그림과 구조 글 → 몸 틀 초안 → 편집기(폭과 벌림, 위에서 보기, 그림과 겹쳐 보기) → 확정하고 새 캐릭터 만들기 |
 
 ## M1 기록
 
@@ -384,6 +385,15 @@
 - C 겹쳐 보기(codex-b, 고침 claude-b-3): 비교하는 곳마다 겹쳐 보기와 0–100% 투명도, 01 디자인은 작업본이 시작한 스크립트 결과 자리에 고정.
 - 묶음 시험: typecheck, vitest 729, build, pytest, e2e. 처음 e2e 5개가 겹쳐 보기의 캔버스 구조 때문에 실패했고, 앱 동작은 그대로라 시험 선택자와 모형 그림 해시 16개만 맞췄습니다(39c2bfc).
 
+## M28 그림으로 몸 틀 만들기 (2026-12-10)
+
+- 사용자 제안: 「2d 이미지를 codex에게 요구해서 그거 대로 그려지게 한 뒤 3d 모델로 만드는 그런 절차」, 「완벽하진 않아도 됨. 초안을 잡는게 중요」. 설계 노트(claude-a)와 agy 검토 11건을 거쳐 사용자가 확인 6개를 설계안대로 정했습니다.
+- 꼴: Codex 한 번 실행으로 옆모습 마네킹 그림(가까운 쪽 부위마다 단색, 회색 뺀 스케치 색 목록)과 구조 글(부위, 부모, 관절, 끝)을 받습니다. 앱은 가장 가까운 색으로 굵기를 읽고, 못 읽은 부위는 굵은 선으로 대신해 buildBodyPlan(빈 몸에서 시작)으로 초안을 짓습니다.
+- S1 그림 읽기(codex-b-3): sketchToBody, startBodyPlanFromSketch, fromSketch(sketchId, candidateId, fit) 보존, 구조 글 보정(id, 순환, far 자손, 크기, 관절 틈, 디딤 여유).
+- S2 그림 실행(claude-a): 에셋 없는 라이브러리 실행(RunTarget 갈래), 독립 실행(--ignore-user-config + image_generation 실측 29초), 후보와 다시 요청, 정리는 mannequin/sketches/를 건너뜀. 진짜 Codex 2분, 후보 2장, 부위 8개씩, 선으로 대신 0개.
+- S3 화면과 S4 e2e(codex-b): 몸 틀 카드 「그림으로 새 몸 틀」, 요청 칸, 후보 고르기(읽은 부위 보기, 못 읽는 후보는 잠금), 편집기 위쪽 줄(그림 보기, 그림과 겹쳐 보기와 투명도, 후보 다시 고르기, 확정하고 새 캐릭터 만들기), 폭과 벌림, 위에서 보기, 새 캐릭터 창 처음 값(모형 단계 켬).
+- 묶음: M26 위에 합치며 env.d.ts, App.tsx, Library.tsx에서 팔레트와 몸 그림을 둘 다 살렸습니다. typecheck, vitest 749, build, pytest, e2e 88 통과.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -445,3 +455,4 @@
 - M23(뒤로): 모형 편집기 손잡이를 쥔 사이 바깥(AI·다른 창) 저장이 끌기 저장에 덮임(드묾), 몸 높이 손잡이 간격 0.048칸(키 단위 반올림), 3D 보기 효과 넷은 편집기마다 남김, StageBody 그림 칸·실행 상태 이름 붙이기 등 하지 않음 11건(리드 작업 폴더 m23-refactor-plan.md).
 - M24(뒤로): 기본 Python에 Pillow가 없으면 관절 단계 준비가 실패(설정에서 Python을 바꾸면 됨, 처음 쓰는 사람 안내 없음), macOS가 그리는 select 펼친 목록 색은 캡처로 확인 못 함, select 높이는 버튼보다 낮음.
 - M26(뒤로): game-workbench 쪽 팔레트 연결(게임 설정 고르기, .gpl 사본 경로, 판 알림, 갱신 뒤 검사 배지, libraryId, export.json 팔레트 id, 사용자 「game-workbench는 우선 아직 대기」), 그림에서 팔레트 뽑기, 편집 중 바뀐 색으로 에셋 미리 보기, 「새 팔레트로 맞추기」, 지운 팔레트가 끊긴 옛 프로필 때문에 막히는 경우.
+- M28(뒤로): 위에서 본 그림 한 장 더, Codex가 깊이와 굽는 쪽 고르기, 사람형과 네발 틀에서 시작, 새 캐릭터 창에서 바로 시작, 2발과 4발 스케치 몸의 자동 걷기, 날개 사슬 자동 등록, 직접 만든 몸 틀 두발이 탑다운에서 옆을 보고 시작(방향 그림 거절 글이 안내).
