@@ -9,10 +9,11 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { StageCheck } from '../../shared/stages'
-import type { TileKindFinish, TileKindSettings } from '../../shared/tileKinds'
+import type { TileKindFinish, TileKindSettings, TileMotion } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { readJson, writeJsonAtomic } from '../fsx'
+import { sha256 } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
 import { documentHash } from '../stage'
 import type { SkippedCheck } from '../stages/state'
@@ -42,8 +43,13 @@ export interface TileRunOutput {
   pictures: Map<string, Buffer>
 }
 
-const INPUT_PNG = /^(?:(?:picture|island|swatch|actor)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
-const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|review\/[-\w]+)\.png$/
+const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
+const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
+
+/** M41 1-4: property order is part of the key. */
+export function tileMotionKey({ side, pattern, direction, cuts, loopMs, mask }: TileMotion): string {
+  return sha256(JSON.stringify({ side, pattern: pattern?.hash ?? null, direction, cuts, loopMs, mask: mask?.hash ?? null }))
+}
 
 // ── 설정 → Python 값 ───────────────────────────────────────
 
@@ -108,6 +114,19 @@ export async function runTilePython(root: string, request: TilePyRequest, pictur
       if (!(await lstat(path)).isFile()) throw new Error(`마무리 도구의 결과 PNG가 파일이 아닙니다. ${name}`)
       outputs.set(name, await readFile(path))
     }
+    if (request.mode === 'tileset-motion' && !result.failure) {
+      const { motion } = result
+      const used = request.args.motion
+      if (!motion || !used || motion.cuts.length !== used.cuts || motion.motionKey !== tileMotionKey({ ...used, mask: motion.mask })
+        || (used.mask && used.mask.hash !== motion.mask.hash)) {
+        throw new Error('움직임 결과의 컷 수나 입력 해시가 요청과 다릅니다.')
+      }
+      for (const [file, ref] of motionBlobFiles(motion)) {
+        if (ref.ext !== 'png' || sha256(outputs.get(file)!) !== ref.hash) {
+          throw new Error(`움직임 결과 PNG의 해시가 결과와 다릅니다. ${file}`)
+        }
+      }
+    }
     options.progress?.('마무리 결과를 읽었습니다', 1, 1)
     return { result, ...report, pictures: outputs }
   } finally {
@@ -115,11 +134,16 @@ export async function runTilePython(root: string, request: TilePyRequest, pictur
   }
 }
 
+function motionBlobFiles(motion: NonNullable<TilePyResult['motion']>): [string, BlobRef][] {
+  return [['motion-mask.png', motion.mask], ...motion.cuts.map((ref, k): [string, BlobRef] => [`motion-cuts/${k}.png`, ref])]
+}
+
 function resultPngs(result: TilePyResult): string[] {
   const names = result.review.map(({ file }) => file)
   for (const { file } of result.tiles ?? []) names.push(file)
   if (result.sheet) names.push(...result.sheet.tiles, ...(result.sheet.lower ? [result.sheet.lower] : []), ...result.sheet.variants.upper, ...result.sheet.variants.lower)
   if (result.wall) names.push(result.wall.high, result.wall.low)
+  if (result.motion) names.push('motion-cuts.png', ...motionBlobFiles(result.motion).map(([file]) => file))
   return names
 }
 
@@ -130,6 +154,8 @@ export type TileRunInput =
   | { mode: 'material-start'; settings: Settings<'material'>; document: PixelDocument; variants?: number }
   | { mode: 'material-check'; settings: Settings<'material'>; document: PixelDocument; finish: Finish<'material'> }
   | { mode: 'tileset-start'; settings: Settings<'tileset'>; document: PixelDocument; materials: Partial<Record<TileSide, Uint8Array>> }
+  | { mode: 'tileset-motion'; settings: Settings<'tileset'>; document: PixelDocument; finish: Finish<'tileset'>; motion: TileMotion
+      island?: Uint8Array | null; materials?: Partial<Record<TileSide, Uint8Array>> }
   | {
       mode: 'tileset-check'; settings: Settings<'tileset'>; document: PixelDocument; finish: Finish<'tileset'>
       /**
@@ -178,9 +204,10 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       break
     }
     case 'tileset-start':
+    case 'tileset-motion':
     case 'tileset-check': {
       for (const side of ['upper', 'lower'] as const) {
-        const material = input.materials[side]
+        const material = input.materials?.[side]
         if (material) pictures[`materials/${side}.png`] = material
       }
       if (input.mode === 'tileset-start') {
@@ -199,7 +226,12 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.island) pictures['island.png'] = input.island
       args.weights = finish.weights
-      if (input.transforms?.length) args.transforms = input.transforms
+      if (input.mode === 'tileset-motion') {
+        const { motion } = input
+        args.motion = motion
+        if (motion.pattern) pictures['motion-pattern.png'] = await asset.blobs.get(motion.pattern)
+        if (motion.mask) pictures['motion-mask.png'] = await asset.blobs.get(motion.mask)
+      } else if (input.transforms?.length) args.transforms = input.transforms
       break
     }
     case 'wall': {
@@ -212,10 +244,14 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
   return { request, pictures }
 }
 
-/** prepareTileRun, then runTilePython in `workRoot`. */
+/** Prepare and run a tile mode. Motion's mask and cut sheets are stored in the asset's blob store. */
 export async function runTileMode(asset: AssetHandle, input: TileRunInput, workRoot: string, options: TileRunOptions): Promise<TileRunOutput> {
   const { request, pictures } = await prepareTileRun(asset, input)
-  return runTilePython(workRoot, { ...request, skip: options.skip }, pictures, options)
+  const output = await runTilePython(workRoot, { ...request, skip: options.skip }, pictures, options)
+  if (output.result.motion) {
+    for (const [file] of motionBlobFiles(output.result.motion)) await asset.blobs.put(output.pictures.get(file)!, 'png')
+  }
+  return output
 }
 
 // ── 결과 → 마무리 값 ───────────────────────────────────────

@@ -21,6 +21,7 @@ MODES = {
     "material-check": kinds_material.check_tiles,
     "tileset-start": kinds_tileset.start,
     "tileset-check": kinds_tileset.check_tiles,
+    "tileset-motion": kinds_tileset.bake_motion,
     "wall": kinds_wall.run,
 }
 

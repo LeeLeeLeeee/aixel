@@ -4,7 +4,10 @@ No Aseprite, status files, attempts, manual variant strips or saved weights: the
 document's cuts and the weights in `finish.weights`. Same numbers as game-workbench for the same pictures.
 """
 from collections import Counter, defaultdict
+from hashlib import sha256
+import json
 import math
+from shutil import copyfile
 
 import numpy as np
 from PIL import Image
@@ -12,7 +15,7 @@ from PIL import Image
 from material_geometry import variant_difference, variant_minimum
 from pixel import load_rgba, off_palette
 from tile_fit import as_check, wants_check
-from tileset_geometry import (RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
+from tileset_geometry import (ISLAND, RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
                               patch_positions, permits_transparent_sky, position, sky_cell_alpha, tile_mask, tile_size,
                               valid_variant_weights)
 
@@ -105,23 +108,26 @@ def shared_pixels(settings, direction):
     return np.array(sorted(pairs)).T
 
 
-def check_neighbours(tiles, lower, settings):
+def check_neighbours(tiles, lower, settings, *, moving=None):
+    """Compare neighbour edges, optionally only where both pixels stay still."""
     mismatches, count = [], 0
     for direction in ("right", "bottom"):
-        if settings["view"] == "quarter":
-            ay, ax, by, bx = shared_pixels(settings, direction)
-        elif direction == "right":
-            ay = by = np.arange(tiles[0].shape[0])
-            ax, bx = -1, 0
-        else:
-            ax = bx = np.arange(tiles[0].shape[1])
-            ay, by = -1, 0
+        ay, ax, by, bx = edge_pairs(settings, direction)
         boundary = {i: tile[ay, ax] for i, tile in enumerate(tiles)}
         other = {i: tile[by, bx] for i, tile in enumerate(tiles)}
         boundary[-1], other[-1] = lower[ay, ax], lower[by, bx]
+        if moving is not None:
+            stationary_a = {i: mask[ay, ax, 0] == 0 for i, mask in moving.items()}
+            stationary_b = {i: mask[by, bx, 0] == 0 for i, mask in moving.items()}
         for a, b in neighbour_pairs(settings["layout"], direction):
+            different = np.any(boundary[a] != other[b], axis=1)
+            if moving is not None:
+                stationary = stationary_a[a] & stationary_b[b]
+                if not stationary.any():
+                    continue
+                different &= stationary
             count += 1
-            pixels = int(np.any(boundary[a] != other[b], axis=1).sum())
+            pixels = int(different.sum())
             if pixels:
                 mismatches.append({"a": a, "b": b, "direction": direction, "pixels": pixels})
     return mismatches, count
@@ -323,14 +329,14 @@ def harmonized_picture(tiles, lower, settings, audit):
     return assemble(marked, bottom, settings)
 
 
-def assemble(tiles, lower, settings):
-    result = Image.new("RGBA", canvas(settings))
+def assemble(tiles, lower, settings, grid=ISLAND):
+    result = Image.new("RGBA", canvas(settings, grid))
     lookup = {entry["bitmask"]: tiles[entry["index"]] for entry in entries(settings)}
-    cols, rows = island_size(settings)
+    cols, rows = island_size(settings, grid)
     for y in range(rows):
         for x in range(cols):
-            mask = mask_at(settings["layout"], x, y)
-            result.alpha_composite(Image.fromarray(lower if mask is None else lookup[mask]), position(settings, x, y))
+            mask = mask_at(settings["layout"], x, y, grid)
+            result.alpha_composite(Image.fromarray(lower if mask is None else lookup[mask]), position(settings, x, y, grid))
     return np.array(result)
 
 
@@ -448,9 +454,7 @@ def variant_rows(variants, tiles, lower, settings, skips=None):
     return rows
 
 
-def check_tiles(folder, spec, args, review, *, skips=None):
-    """tileset-check: size, alpha, palette, masks, neighbours, variants and weights of the 05 draft as it is now."""
-    settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
+def read_tiles(folder, settings):
     tiles = [load_rgba(folder / "sheet" / f"{i}.png") for i in range(settings["layout"])]
     lower = load_rgba(folder / "sheet" / "lower.png") if settings["layout"] == 47 else tiles[0].copy()
     w, h = tile_size(settings)
@@ -459,6 +463,13 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     variants = {side: [load_rgba(path) for path in sorted((folder / "variants").glob(f"{side}-*.png"),
                                                           key=lambda path: int(path.stem.rsplit("-", 1)[1]))]
                 for side in ("upper", "lower")}
+    return tiles, lower, variants
+
+
+def check_tiles(folder, spec, args, review, *, skips=None):
+    """tileset-check: size, alpha, palette, masks, neighbours, variants and weights of the 05 draft as it is now."""
+    settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
+    tiles, lower, variants = read_tiles(folder, settings)
     atlas = sheet(tiles)
     extra = [tile for side in ("upper", "lower") for tile in variants[side]]
     checks = [*atlas_checks(atlas, lower, settings, colors, skips, extra), masks_check(tiles, lower, settings, folder)]
@@ -488,3 +499,159 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     if asked:
         fields["maskTransforms"] = {key: previews.get(key, []) for key in sorted(asked)}
     return [as_check(row) for row in checks], fields
+
+
+SQUARE_SHIFT = {"down": (0, 1), "up": (0, -1), "left": (-1, 0), "right": (1, 0)}
+QUARTER_SHIFT = {"down": (1, 1), "up": (-1, -1), "left": (-1, 1), "right": (1, -1),
+                 "down-right": (1, 0), "down-left": (0, 1), "up-right": (0, -1), "up-left": (-1, 0)}
+
+
+def motion_pattern(pattern, settings, direction, cuts, k):
+    """One cut, in local tile coordinates (contract 2; matches shared/tileMotion.ts)."""
+    w, h = tile_size(settings)
+    y, x = np.ogrid[:h, :w]
+    quarter = settings["view"] == "quarter"
+    du, dv = (QUARTER_SHIFT if quarter else SQUARE_SHIFT)[direction]
+    u, v = ((2 * x + 4 * y + 3) // 4, (4 * y - 2 * x + 1) // 4) if quarter else (x, y)
+    size = len(pattern)
+    step = k % cuts * size // cuts
+    return pattern[(v - step * dv) % size, (u - step * du) % size]
+
+
+def initial_motion_mask(atlas, colours):
+    rgb = atlas[..., :3].astype(np.uint32) @ np.array([65536, 256, 1], dtype=np.uint32)
+    selected = np.isin(rgb, [r * 65536 + g * 256 + b for r, g, b in colours]) & (atlas[..., 3] == 255)
+    # The editor uses white over black. Only alpha carries the mask.
+    return np.repeat((selected.astype(np.uint8) * 255)[..., None], 4, axis=-1)
+
+
+def motion_input(path, ref):
+    data = path.read_bytes()
+    if ref != {"hash": sha256(data).hexdigest(), "ext": "png"}:
+        raise ValueError(f"{path.name}의 내용이 움직임 값의 해시와 다릅니다.")
+    return load_rgba(path)
+
+
+def motion_blob(path):
+    return {"hash": sha256(path.read_bytes()).hexdigest(), "ext": "png"}
+
+
+def bake_motion(folder, spec, args, review, *, skips=None):
+    """tileset-motion: bake 05 tiles through one lattice-aligned pattern and check both kinds of edge."""
+    from stage import check
+
+    settings = spec["tileset"]
+    motion = args["motion"]
+    side, direction, cuts, loop_ms = (motion[key] for key in ("side", "direction", "cuts", "loopMs"))
+    w, h = tile_size(settings)
+    quarter = settings["view"] == "quarter"
+    if quarter and w % 4:
+        raise ValueError("쿼터뷰는 칸 크기가 4의 배수일 때만 물결을 켤 수 있습니다.")
+    if (motion["version"] != 1 or side not in ("upper", "lower") or type(cuts) is not int or cuts not in (4, 8, 16)
+            or type(loop_ms) is not int or not 20 * cuts <= loop_ms <= 10000 * cuts
+            or direction not in (QUARTER_SHIFT if quarter else SQUARE_SHIFT)):
+        raise ValueError("움직이는 쪽, 방향, 컷 수와 시간을 확인해 주세요.")
+
+    tiles, lower, variants = read_tiles(folder, settings)
+    layout = settings["layout"]
+    atlas = sheet(tiles)
+    extra_row = atlas.shape[0]
+    extras = ([lower] if layout == 47 else []) + variants["upper"] + variants["lower"]
+    if any(len(group) > RULES["variants"]["limit"] for group in variants.values()):
+        raise ValueError("재질별 변형은 4장까지 넣을 수 있습니다.")
+    if any(tile.shape != (h, w, 4) for tile in extras):
+        raise ValueError(f"타일과 변형의 크기는 {w}×{h}px여야 합니다.")
+    if extras:
+        atlas = np.concatenate((atlas, sheet(extras)))
+
+    out = folder / "out"
+    mask_path = out / "motion-mask.png"
+    if motion["mask"] is None:
+        upper, bottom = material_colours(tiles, lower, settings, folder, tile_interior(settings))
+        colours = upper - bottom if side == "upper" else bottom - upper
+        mask = initial_motion_mask(atlas, colours)
+        save(mask, mask_path)
+    else:
+        source = folder / "motion-mask.png"
+        mask = motion_input(source, motion["mask"])
+        if mask.shape != atlas.shape or not np.isin(mask[..., 3], [0, 255]).all():
+            raise ValueError("움직임 마스크의 크기와 진하기(0 또는 255)를 확인해 주세요.")
+        for count, y in ((layout, 0), (len(extras), extra_row)):
+            if count % 8 and mask[y + count // 8 * h:y + (count // 8 + 1) * h, count % 8 * w:, 3].any():
+                raise ValueError("타일이 없는 칸은 움직임 마스크에서 비워 주세요.")
+        copyfile(source, mask_path)
+    mask_ref = motion_blob(mask_path)
+
+    pattern = None
+    clamped_alpha = 0
+    seams = {"vertical": 0, "horizontal": 0}
+    checks = []
+    if motion["pattern"] is not None:
+        pattern = motion_input(folder / "motion-pattern.png", motion["pattern"])
+        size = h
+        if pattern.shape != (size, size, 4):
+            raise ValueError(f"무늬 크기는 {size}×{size}px여야 합니다.")
+        alpha = pattern[..., 3]
+        clamped_alpha = int(((alpha != 0) & (alpha != 255)).sum())
+        pattern[alpha < 128] = 0
+        alpha[alpha >= 128] = 255
+        seams = {"vertical": int(np.any(pattern[0] != pattern[-1], axis=-1).sum()),
+                 "horizontal": int(np.any(pattern[:, 0] != pattern[:, -1], axis=-1).sum())}
+        checks.append(as_check(palette_check(spec["criteria"]["palette"]["colors"], pattern)))
+
+    def extra_at(image, index):
+        y, x = extra_row + index // 8 * h, index % 8 * w
+        return image[y:y + h, x:x + w]
+
+    def pieces(image):
+        cells = split(image, settings)
+        return cells, extra_at(image, 0) if layout == 47 else cells[0]
+
+    masks, lower_mask = pieces(mask[..., 3:4])
+    mask_mismatches, mask_pairs = check_neighbours(masks, lower_mask, settings)
+    moving = {**dict(enumerate(masks)), -1: lower_mask}
+    still_mismatches, still_pairs = [], 0
+    variants_same = {part: [True] * len(group) for part, group in variants.items()}
+    frames, sheets, island, river = [], [], [], []
+    river_grid = RULES["motionRiver"]
+    if side == "lower":
+        river_grid = [row.translate(str.maketrans("01", "10")) for row in river_grid]
+    for k in range(cuts):
+        frame = atlas.copy()
+        if pattern is not None:
+            stamp = np.tile(motion_pattern(pattern, settings, direction, cuts, k), (atlas.shape[0] // h, 8, 1))
+            paint = (mask[..., 3] == 255) & (stamp[..., 3] == 255)
+            frame[paint] = stamp[paint]
+        frame_tiles, frame_lower = pieces(frame)
+        if k == 0:
+            still_mismatches, still_pairs = check_neighbours(frame_tiles, frame_lower, settings, moving=moving)
+        index = int(layout == 47)
+        for part, base in (("upper", frame_tiles[-1]), ("lower", frame_lower)):
+            for i in range(len(variants_same[part])):
+                variants_same[part][i] &= np.array_equal(extra_at(frame, index), base)
+                index += 1
+        path = out / "motion-cuts" / f"{k}.png"
+        save(frame, path)
+        frames.append(motion_blob(path))
+        sheets.append(frame)
+        island.append(assemble(frame_tiles, frame_lower, settings))
+        river.append(assemble(frame_tiles, frame_lower, settings, river_grid))
+
+    save(np.concatenate(sheets), out / "motion-cuts.png")
+    review("island-frames.png", "섬 움직임", Image.fromarray(np.concatenate(island)))
+    review("river-frames.png", "꺾인 강 움직임", Image.fromarray(np.concatenate(river)))
+    drop = {part: [i for i, same in enumerate(group) if same] for part, group in variants_same.items()}
+    for name, label, pairs, mismatches in (
+        ("maskNeighbours", "움직임 경계", mask_pairs, mask_mismatches),
+        ("stillNeighbours", "멈춘 경계", still_pairs, still_mismatches),
+    ):
+        checks.append(check(name, label, not mismatches, f"{pairs}쌍 중 다른 쌍 {len(mismatches)}",
+                            "확인 필요" if mismatches else "맞음", level="block"))
+    key = {"side": side, "pattern": motion["pattern"]["hash"] if motion["pattern"] is not None else None,
+           "direction": direction, "cuts": cuts, "loopMs": loop_ms, "mask": mask_ref["hash"]}
+    return checks, {"motion": {
+        "motionKey": sha256(json.dumps(key, separators=(",", ":")).encode()).hexdigest(), "mask": mask_ref,
+        "maskPairs": mask_pairs, "maskMismatches": mask_mismatches, "stillPairs": still_pairs,
+        "stillMismatches": still_mismatches, "dropVariants": drop, "patternSeams": seams, "clampedAlpha": clamped_alpha,
+        "cuts": frames, "review": {"island": "review/island-frames.png", "river": "review/river-frames.png"},
+    }}

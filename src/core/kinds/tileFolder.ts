@@ -17,6 +17,8 @@
  *   tiles/<n>.png            material-check: variant n (1-based) as the 05 draft has it now
  *   sheet/<index>.png        tileset-check: tile `index` as the 05 draft has it now; `sheet/lower.png` for 47
  *   variants/<side>-<n>.png  tileset-check: extra plain tiles per side (`upper`, `lower`), 1-based
+ *   motion-pattern.png       tileset-motion: the chosen repeating pattern, when there is one
+ *   motion-mask.png          tileset-motion: the painted mask, when already set (null generates one)
  *   materials/<side>.png     tileset-*: first tile of a side's pinned material (side made from a material only), copied
  *                            into the tileset's own blobs when 01 pinned it
  *   actor.png                wall: the chosen actor's confirmed picture, when there is one
@@ -26,13 +28,17 @@
  *     tiles/<n>.png          material-start: the variants 05 starts with (n = 1…variants)
  *     sheet/<index>.png      tileset-start: tiles cut from the island, edges evened out; `sheet/lower.png` for 47
  *     variants/<side>-<n>.png tileset-start: plain-inside variants found in the island
+ *     motion-mask.png        tileset-motion: mask used for these cuts
+ *     motion-cuts.png        tileset-motion: cuts stacked vertically
+ *     motion-cuts/<k>.png    tileset-motion: one sheet per cut, numbered from 0
+ *     review/island-frames.png, review/river-frames.png: tileset-motion previews, stacked like the sheets
  *     walls.png              wall: high pieces side by side (`TILE_KIND_BUNDLE_FILES.wall.high`)
  *     walls-low.png          wall: low pieces side by side
  *     review/*.png           review pictures named in TilePyResult.review
  * ```
  */
 
-import type { RepeatDirection, TileView, TilesetLayout, WallLayout } from '../../shared/tileKinds'
+import type { RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallLayout } from '../../shared/tileKinds'
 
 /**
  * 02 of a material also writes `out/swatch.png` (only when the restored swatch is at least 2×2 tiles). The core puts it
@@ -84,9 +90,11 @@ export type TileStageSpec =
  *   variants (same transparent area and border as the side's base tile, different enough inside); `result.tileset` is
  *   `tileset.json`. Mask colours as `material_colours`: the plain upper and lower tiles of `island.png`, plus the colours
  *   of `materials/<side>.png` not seen in the island. A side made from words has no file and uses the island only.
+ * - `tileset-motion`: uses the same 05 pieces and material colours (M41 contract 3–4). Bakes cuts and checks
+ *   which moving and stationary edges meet.
  * - `wall`: ports `wall.py` without Aseprite. Picture checks, cuts the high and low pieces, seams, the sample room.
  */
-export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'wall'
+export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall'
 
 export interface TilePySpec {
   kind: 'material' | 'tileset' | 'wall'
@@ -116,7 +124,23 @@ export interface TilePyRequest {
     transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]
     /** tileset-check: weights per side (index 0 = the plain tile), or null for the defaults. */
     weights?: { upper: number[]; lower: number[] } | null
+    /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
+    motion?: TileMotion
   }
+}
+
+export interface TileMotionRunResult {
+  motionKey: string
+  mask: TileBlobRef
+  maskPairs: number
+  maskMismatches: TilesetJson['mismatches']
+  stillPairs: number
+  stillMismatches: TilesetJson['mismatches']
+  dropVariants: { upper: number[]; lower: number[] }
+  patternSeams: { vertical: number; horizontal: number }
+  clampedAlpha: number
+  cuts: TileBlobRef[]
+  review: { island: 'review/island-frames.png'; river: 'review/river-frames.png' }
 }
 
 export interface TilePyResult {
@@ -141,6 +165,8 @@ export interface TilePyResult {
   maskTransforms?: Record<string, [number, number, number][]>
   /** tileset-check: game-workbench `tileset.json` as `tileset.py` writes it (core fills `lower` and `variants.file`). */
   tileset?: Record<string, unknown>
+  /** tileset-motion: bake key, sheet blobs, and edge checks (M41 contract 4). */
+  motion?: TileMotionRunResult
   /** wall: the two strips under `out/` and the seam list (`05-wall/seams.json`). */
   wall?: { high: 'walls.png'; low: 'walls-low.png'; seams: { pairs: number; issues: Record<string, unknown>[] } }
   /** Review pictures under `out/` with the label the screen shows. */

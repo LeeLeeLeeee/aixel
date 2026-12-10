@@ -36,23 +36,23 @@ def mask_at(layout, x, y, rows=ISLAND):
     return normalize_blob(mask) if layout == 47 else mask
 
 
-def island_size(s):
+def island_size(s, grid=ISLAND):
     subtract = int(s["layout"] == 16)
-    return len(ISLAND[0]) - subtract, len(ISLAND) - subtract
+    return len(grid[0]) - subtract, len(grid) - subtract
 
 
 def tile_size(s):
     return s["tileSize"], math.ceil(s["tileSize"] / 2) if s["view"] == "quarter" else s["tileSize"]
 
 
-def canvas(s):
-    cols, rows = island_size(s)
+def canvas(s, grid=ISLAND):
+    cols, rows = island_size(s, grid)
     w, h = tile_size(s)
     return (math.ceil((cols + rows) * w / 2), math.ceil((cols + rows) * h / 2)) if s["view"] == "quarter" else (cols * w, rows * h)
 
 
-def position(s, x, y):
-    _, rows = island_size(s)
+def position(s, x, y, grid=ISLAND):
+    _, rows = island_size(s, grid)
     w, h = tile_size(s)
     return (math.floor((x - y + rows - 1) * w / 2 + .5), math.floor((x + y) * h / 2 + .5)) if s["view"] == "quarter" else (x * w, y * h)
 
