@@ -10,7 +10,7 @@ import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule } from '../asset'
-import { isAssetInputRef, inputKey } from '../kinds/tileRegistry'
+import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
 import { agyDrawSteps } from './agyDraw'
@@ -881,8 +881,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
+  const tileBackground = tile !== null && candidateAlphaRule(tile.fit, 'codex') === 'some-opaque'
   if (worker.type === 'cli' && worker.choice.tool === 'agy') {
-    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, refs.map(({ file }) => file))}`, count: design.count }
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, refs.map(({ file }) => file), tileBackground)}`, count: design.count }
   }
   if (claude) {
     const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
@@ -891,7 +892,10 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   const steps = [
     `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${refs.length ? '아래에 적힌 참조 PNG를 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
-    `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+    tileBackground
+      // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
+      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
+      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
   return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
