@@ -1,0 +1,156 @@
+/**
+ * M37 5절: the prop templates. A template fills layer names, kinds, order, blend, the numbers of value layers and the
+ * Codex request text; still, frames and scroll layers start empty. Positions are laid out as shares of the canvas, so
+ * one template fits every tile size.
+ */
+
+import type { EffectBody, EffectLayer } from '../effects/types'
+import type { PropLightColor, PropLightRange } from '../kinds'
+import { isHex, nearestPaletteColor } from './color'
+import type { LayeredDoc, LayeredTemplate, LoopLayer, LoopLayerBody } from './types'
+
+/** The prop settings a template starts from (화면이 칸을 채우고 사람이 고침). `empty` keeps the settings as they are. */
+export const TEMPLATE_PROP_SETTINGS: Readonly<Record<Exclude<LayeredTemplate, 'empty'>, {
+  cols: number; rows: number; heightAllowance: number; light: { color: PropLightColor; range: PropLightRange } | null
+}>> = {
+  waterfall: { cols: 2, rows: 3, heightAllowance: 2, light: null },
+  torch: { cols: 1, rows: 1, heightAllowance: 1, light: { color: 'warm', range: 'medium' } },
+  campfire: { cols: 2, rows: 2, heightAllowance: 1, light: { color: 'warm', range: 'medium' } }
+}
+
+export const TEMPLATE_LABELS: Readonly<Record<LayeredTemplate, string>> = {
+  waterfall: '폭포', torch: '횃불', campfire: '모닥불', empty: '빈 레이어 문서'
+}
+
+type Canvas = { width: number; height: number }
+
+const value = (id: string, body: EffectBody, extra: Partial<EffectLayer> = {}): EffectLayer => ({
+  ...body, id, trigger: 'inherit', delayMs: 0, follow: 'world', order: 0, offsetX: 0, offsetY: 0, scale: 1, ...extra
+} as EffectLayer)
+
+function layer(id: string, name: string, body: LoopLayerBody, at: { x: number; y: number }, extra: Partial<LoopLayer> = {}): LoopLayer {
+  return { id, name, blend: 'normal', x: at.x, y: at.y, phaseMs: 0, speed: 1, prompt: '', body, ...extra }
+}
+
+/** A box as shares of the canvas, at least 1 px. */
+function box(canvas: Canvas, x: number, y: number, w: number, h: number) {
+  return {
+    at: { x: Math.round(canvas.width * x), y: Math.round(canvas.height * y) },
+    width: Math.max(1, Math.round(canvas.width * w)),
+    height: Math.max(1, Math.round(canvas.height * h))
+  }
+}
+
+function baseLayer(canvas: Canvas, id: string, name: string, prompt: string): LoopLayer {
+  return layer(id, name, { kind: 'still', image: null, width: canvas.width, height: canvas.height }, { x: 0, y: 0 }, { base: true, prompt })
+}
+
+function frames(canvas: Canvas, id: string, name: string, share: [number, number, number, number], prompt: string): LoopLayer {
+  const b = box(canvas, ...share)
+  return layer(id, name, { kind: 'frames', width: b.width, height: b.height, cuts: [] }, b.at, { prompt })
+}
+
+const point = (canvas: Canvas, x: number, y: number) => ({ x: Math.round(canvas.width * x), y: Math.round(canvas.height * y) })
+
+function waterfall(canvas: Canvas): LoopLayer[] {
+  const stream = box(canvas, 0.35, 0.18, 0.3, 0.62)
+  const patternWidth = Math.max(2, Math.min(16, stream.width))
+  return [
+    layer('sparkle', '반짝이는 줄', {
+      kind: 'values', everyMs: 300, variants: 3, seed: 11,
+      layers: [value('glint', { style: 'sparks', params: { colorSource: 'fixed', colors: ['#ffffff', '#bfe8ff'], lifeMs: 600, count: 3, speed: 10, gravity: 20, spreadDeg: 360, size: 1, shape: 'star' } })]
+    }, point(canvas, 0.5, 0.45)),
+    layer('mist', '물안개', {
+      kind: 'values', everyMs: 200, variants: 4, seed: 7,
+      layers: [value('puff', { style: 'dust', params: { color: '#dff3ff', lifeMs: 700, count: 4, spread: Math.min(64, Math.max(6, Math.round(canvas.width * 0.3))), rise: 6, size: 2 } })]
+    }, point(canvas, 0.5, 0.85), { blend: 'add' }),
+    frames(canvas, 'spray', '물보라', [0.15, 0.6, 0.7, 0.3], '폭포가 떨어지는 웅덩이에서 튀는 물보라 6컷. 투명 바탕, 물보라만, 마지막 컷이 첫 컷으로 이어지게.'),
+    frames(canvas, 'foam', '아래 거품', [0.2, 0.75, 0.6, 0.2], '웅덩이 수면의 흰 거품 4컷. 투명 바탕, 거품만, 마지막 컷이 첫 컷으로 이어지게.'),
+    layer('stream', '물줄기', {
+      kind: 'scroll', width: stream.width, height: stream.height, pattern: null, patternWidth, patternHeight: 32,
+      mask: null, direction: 'down', pxPerSec: 24
+    }, stream.at, { prompt: '위아래가 이어지는 이음새 없는 물줄기 무늬 타일. 꽉 차게, 투명 없이. 모양(마스크)은 바탕을 참고해 바위 틈을 흰색, 나머지를 검정으로.' }),
+    baseLayer(canvas, 'rock', '바위', '물이 흘러내리는 바위 턱과 아래 웅덩이. 물줄기는 그리지 않음.')
+  ]
+}
+
+function torch(canvas: Canvas): LoopLayer[] {
+  return [
+    layer('embers', '불똥', {
+      kind: 'values', everyMs: 250, variants: 4, seed: 5,
+      layers: [value('ember', { style: 'sparks', params: { colorSource: 'fixed', colors: ['#ffd27a', '#ff8a3d'], lifeMs: 700, count: 2, speed: 30, gravity: 0, spreadDeg: 40, size: 1, shape: 'square' } })]
+    }, point(canvas, 0.5, 0.2), { blend: 'add' }),
+    layer('glow', '불빛 번짐', {
+      kind: 'values', everyMs: 400, variants: 1, seed: 3,
+      layers: [value('orb', { style: 'orb', params: { color: '#f4b56c', core: '#ffe2a8', lifeMs: 400, radius: Math.min(12, Math.max(2, Math.round(canvas.width * 0.12))), pulse: 30, pulseMs: 400 } })]
+    }, point(canvas, 0.5, 0.25), { blend: 'add' }),
+    frames(canvas, 'flame', '불꽃', [0.25, 0.05, 0.5, 0.4], '횃불 끝의 불꽃 4컷. 투명 바탕, 불꽃만, 마지막 컷이 첫 컷으로 이어지게.'),
+    baseLayer(canvas, 'stand', '받침', '벽이나 바닥에 서는 횃불 받침과 손잡이. 불꽃은 그리지 않음.')
+  ]
+}
+
+function campfire(canvas: Canvas): LoopLayer[] {
+  return [
+    layer('embers', '불똥', {
+      kind: 'values', everyMs: 250, variants: 4, seed: 9,
+      layers: [value('ember', { style: 'sparks', params: { colorSource: 'fixed', colors: ['#ffd27a', '#ff8a3d'], lifeMs: 800, count: 3, speed: 34, gravity: 0, spreadDeg: 60, size: 1, shape: 'square' } })]
+    }, point(canvas, 0.5, 0.45), { blend: 'add' }),
+    layer('smoke', '연기', {
+      kind: 'values', everyMs: 300, variants: 4, seed: 13,
+      layers: [value('puff', { style: 'dust', params: { color: '#8a8a8a', lifeMs: 900, count: 2, spread: 4, rise: Math.min(32, Math.max(6, Math.round(canvas.height * 0.3))), size: 2 } })]
+    }, point(canvas, 0.5, 0.4)),
+    frames(canvas, 'flame', '불꽃', [0.25, 0.2, 0.5, 0.5], '장작 위의 모닥불 불꽃 6컷. 투명 바탕, 불꽃만, 마지막 컷이 첫 컷으로 이어지게.'),
+    baseLayer(canvas, 'logs', '장작', '바닥에 쌓인 장작과 둘레 돌. 불꽃은 그리지 않음.')
+  ]
+}
+
+/** Every `#rrggbb` in the value layers moved to the nearest palette colour, so a template never starts blocked (6절). */
+export function snapLayeredColors(doc: LayeredDoc, palette: readonly string[]): LayeredDoc {
+  if (!palette.length) return doc
+  const snap = (input: unknown): unknown => {
+    if (isHex(input)) return nearestPaletteColor(input, palette)
+    if (Array.isArray(input)) return input.map(snap)
+    if (typeof input === 'object' && input !== null) return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, snap(v)]))
+    return input
+  }
+  return {
+    ...doc,
+    layers: doc.layers.map((item) => item.body.kind === 'values' ? { ...item, body: { ...item.body, layers: snap(item.body.layers) as EffectLayer[] } } : item)
+  }
+}
+
+/**
+ * The document a template starts the layer editor with: a base layer and the template layers, front first. With a
+ * palette, value colours are moved into it.
+ */
+export function layeredFromTemplate(template: LayeredTemplate, canvas: Canvas, palette?: readonly string[]): LayeredDoc {
+  const layers = template === 'waterfall' ? waterfall(canvas)
+    : template === 'torch' ? torch(canvas)
+      : template === 'campfire' ? campfire(canvas)
+        : [baseLayer(canvas, 'base', '바탕', '')]
+  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers }
+  return palette ? snapLayeredColors(doc, palette) : doc
+}
+
+/** The layers of a document with every picture taken out, for saving it as one's own template (3-1 `own`). */
+export function emptiedLayers(layers: readonly LoopLayer[]): LoopLayer[] {
+  return layers.map((item) => {
+    const body = item.body
+    if (body.kind === 'still') return { ...item, body: { ...body, image: null } }
+    if (body.kind === 'frames') return { ...item, body: { ...body, cuts: [] } }
+    if (body.kind === 'scroll') return { ...item, body: { ...body, pattern: null, mask: null } }
+    return structuredClone(item)
+  })
+}
+
+/**
+ * The document one's own template starts with: its layers emptied, a base layer added at the back when it has none,
+ * and still layers' boxes clamped to the canvas for the base.
+ */
+export function layeredFromOwn(layers: readonly LoopLayer[], canvas: Canvas, palette?: readonly string[]): LayeredDoc {
+  const emptied = emptiedLayers(layers).map((item) => item.base && item.body.kind === 'still'
+    ? { ...item, x: 0, y: 0, body: { ...item.body, width: canvas.width, height: canvas.height } } : item)
+  if (!emptied.some((item) => item.base)) emptied.push(baseLayer(canvas, emptied.some((item) => item.id === 'base') ? 'base-1' : 'base', '바탕', ''))
+  const doc: LayeredDoc = { version: 1, canvas: { ...canvas }, layers: emptied }
+  return palette ? snapLayeredColors(doc, palette) : doc
+}

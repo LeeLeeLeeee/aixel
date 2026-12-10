@@ -151,6 +151,8 @@ interface LayeredDoc {
 ```
 
 - `layered.template`: `waterfall` 폭포, `torch` 횃불, `campfire` 모닥불, `empty` 빈 레이어 문서(바탕만).
+- `layered.own`(선택): 내가 만든 템플릿 `{ id, name, layers: LoopLayer[] }`. `layers`는 그림 칸을 비운 것입니다(정지 `image: null`, 프레임 `cuts: []`, 흐르는 그림 `pattern`, `mask` null, `emptiedLayers`). `own`이 있으면 `template` 대신 `layeredFromOwn(own.layers, canvas, palette)`로 문서를 채웁니다. 바탕이 없으면 맨 뒤에 바탕을 더합니다. 타입은 M37b가 `LayeredRequest`에 `own?`으로 더합니다.
+- 내 템플릿 목록은 라이브러리 `prop-templates/`에 둡니다: `order.json`(보이는 순서), `<id>.json`(템플릿 하나), `names.json`(이름). M37b가 정합니다.
 - 새 에셋 요청 `KindAssetRequest`에 `layered?: LayeredRequest`를 더합니다. `method`는 보내지 않거나 `'pixel'`입니다.
 - 소품 설정(`PropSettings`)은 바뀌지 않습니다. 템플릿을 고르면 화면이 템플릿의 기본 설정(5절)으로 칸을 채우고, 사람이 고칠 수 있습니다.
 - `layered`와 `exitFrame: true`가 같이 오면 새 에셋을 거절합니다(1-6 글).
@@ -170,7 +172,7 @@ interface LayeredDoc {
 ### 3-3. `04-layers`를 열 때
 
 1. 작업본은 04 손질 확정 판의 사본입니다(`KIND_DRAFT_FROM_INPUT`).
-2. 작업본에 `layered`가 없으면 코어가 `layeredFromTemplate(request.layered.template, propCanvas(settings))`(A1 `templates.ts`)로 채웁니다. 바탕 레이어 하나와 템플릿 레이어들이 들어가고, 정지·프레임·흐르는 그림은 비어 있습니다.
+2. 작업본에 `layered`가 없으면 코어가 `layeredFromTemplate(request.layered.template, propCanvas(settings), 문서 palette)`(A1 `templates.ts`)로 채웁니다. 팔레트를 주면 값 레이어 색이 가장 가까운 팔레트 색으로 바뀌어(`snapLayeredColors`) 템플릿이 처음부터 막히지 않습니다. 바탕 레이어 하나와 템플릿 레이어들이 들어가고, 정지·프레임·흐르는 그림은 비어 있습니다.
 3. 04 손질이 새 판으로 바뀌어 「새 판에서 다시」를 고르면 칸(바탕)만 새 판으로 바꾸고 `layered`는 그대로 둡니다(`copyInput`).
 4. 확정을 막는 것: 1-6의 막는 것. 비어 있는 레이어와 숨긴 레이어는 막지 않습니다.
 
@@ -292,7 +294,7 @@ export.json           files에 위 파일 모두와 sha256
 | `campfire` 모닥불 | 2×2칸, 위쪽 여유 1, 빛 켬(따뜻한 색, 보통) → 64×64 | 불똥(값, 더하기) · 연기(값, 먼지) · 불꽃(프레임 6컷) · 장작(정지, 바탕) |
 | `empty` 빈 문서 | 바꾸지 않음 | 바탕(정지)만 |
 
-- 칸 크기와 보기는 프로필 값(없으면 16px 옆모습)을 그대로 씁니다. 템플릿 레이어의 위치와 상자는 캔버스 비율로 놓습니다.
+- 기본 설정은 `TEMPLATE_PROP_SETTINGS[template]`(`{ cols, rows, heightAllowance, light }`)입니다. 칸 크기와 보기는 프로필 값(없으면 16px 옆모습)을 그대로 씁니다. 템플릿 레이어의 위치와 상자는 캔버스 비율로 놓습니다.
 - 정지(바탕 말고)·프레임·흐르는 그림 레이어는 비어 있고, `prompt`에 요청 글이 들어 있습니다. 프레임 레이어의 컷 수는 요청 글과 A4 요청이 씁니다.
 - 값 레이어는 숫자가 채워져 있어 템플릿을 고르자마자 미리 보기에서 움직입니다.
 
@@ -335,9 +337,20 @@ export.json           files에 위 파일 모두와 sha256
 
 ## 8. 단위가 맡는 파일
 
+A1이 내는 함수(다른 단위가 부름):
+
+| 파일 | 함수 | 하는 일 |
+|---|---|---|
+| `validate.ts` | `parseLayered(value): LayeredDoc` | 꼴과 범위 검사, 틀리면 throw(까닭 한 줄씩) |
+| `validate.ts` | `layeredProblems(doc, { exitFrame? }): string[]` | 1-6 막는 것 |
+| `templates.ts` | `layeredFromTemplate(template, canvas, palette?)`, `layeredFromOwn(layers, canvas, palette?)`, `emptiedLayers(layers)`, `TEMPLATE_PROP_SETTINGS`, `TEMPLATE_LABELS` | 5절 |
+| `sample.ts` | `loopMs`, `localTime`, `drawLayerAt`, `drawLayerLocal`, `composeAt`, `finishPicture`, `inFinishPicture`, `isEmptyLayer`, `bakeCuts` | 2절, 3-4 |
+| `color.ts` | `nearestPaletteColor`, `nearestIndex` | 6절 |
+
+
 | 단위 | 이 문서의 절 | 파일 |
 |---|---|---|
-| A1 레이어 틀 | 1, 2-1, 2-2, 5 | `src/shared/layered/types.ts`, `sample.ts`, `validate.ts`, `templates.ts` |
+| A1 레이어 틀 | 1, 2-1, 2-2, 5 | `src/shared/layered/types.ts`, `sample.ts`, `validate.ts`, `templates.ts`, `color.ts` |
 | A2 단계 (M37b) | 3 | `src/shared/kinds.ts`, `src/core/kinds/registry.ts`, `src/core/stages/kinds.ts`, `src/core/methods/pixel/document.ts`(`layered` 칸), `src/core/kinds/run.ts`, `python/kinds.py`, 새 에셋 화면 |
 | A3 레이어 편집 화면 | 3-5 | `src/renderer/layers/`, `EffectStage.tsx`의 바닥 |
 | A4 Codex 레이어 요청 | 3-5 | `src/core/ai/`, `resources/stages/gen.sh`, `PictureFit`의 `canvas` |
