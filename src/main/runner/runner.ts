@@ -12,6 +12,7 @@ import type {
   AnyRunTarget,
   AnyRunView,
   BodySketchRunTarget,
+  ValueRequestRunTarget,
   RunAcceptRequest,
   RunActResult,
   RunLog,
@@ -30,7 +31,9 @@ import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketc
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
+import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
 import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
@@ -68,6 +71,7 @@ export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
 }
 
 export type BodySketchTask = Extract<RunTask, { kind: 'bodySketch' }>
+export type ValueCandidatesTask = Extract<RunTask, { kind: 'valueCandidates' }>
 
 export interface Runner {
   start(request: RunStartRequest): Promise<RunActResult>
@@ -75,6 +79,10 @@ export interface Runner {
   startBodySketch(target: BodySketchRunTarget, task: BodySketchTask, choice?: BodySketchChoice): Promise<RunActResult<RunView<BodySketchRunTarget>>>
   /** The sketch's runs, newest first. */
   sketchRuns(root: string, sketchId: string): Promise<RunView<BodySketchRunTarget>[]>
+  /** M33c: a library value request run (Codex writes effect value files; no AI draft, no key). The request folder must exist. */
+  startValueRequest(target: ValueRequestRunTarget, task: ValueCandidatesTask, choice?: ValueRequestChoice): Promise<RunActResult<RunView<ValueRequestRunTarget>>>
+  /** The request's runs, newest first. */
+  valueRuns(root: string, requestId: string): Promise<RunView<ValueRequestRunTarget>[]>
   retry(runId: string): Promise<RunActResult<AnyRunView>>
   cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
   result(runId: string): Promise<RunResult | null>
@@ -172,6 +180,7 @@ const ended = (state: RunState): boolean => state === 'done' || state === 'faile
 
 function runFolder(target: AnyRunTarget, runId: string): string {
   if (isBodySketchTarget(target)) return sketchRunFolder(target.root, target.bodySketch.sketchId, runId)
+  if (isValueRequestTarget(target)) return valueRunFolder(target.root, target.valueRequest.requestId, runId)
   return join(libraryPaths.asset(target.root, target.assetId), 'runs', runId)
 }
 
@@ -236,7 +245,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const emit = (l: Live<P, S>): void => {
     opts.onChanged?.({ ...l.record.view, progress: { ...l.record.view.progress }, refused: [...l.record.view.refused] })
     const { target } = l.record.view
-    if (!isBodySketchTarget(target)) opts.bridge.notifyStageChanged?.(target)
+    if (!isLibraryTarget(target)) opts.bridge.notifyStageChanged?.(target)
   }
   const save = (l: Live<P, S>): Promise<void> => {
     const file = join(l.folder, 'run.json')
@@ -307,10 +316,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const reading = (loading.get(key) ?? Promise.resolve()).then(async () => {
       const assets = libraryPaths.assets(key)
       const sketches = sketchesDir(key)
+      const values = valueRequestsDir(key)
       const runDirs = [
         ...(await exists(assets) ? (await readdir(assets)).map((assetId) => join(assets, assetId, 'runs')) : []),
         // M28: the library's body sketch runs.
-        ...(await exists(sketches) ? (await readdir(sketches)).map((sketchId) => sketchRunsDir(key, sketchId)) : [])
+        ...(await exists(sketches) ? (await readdir(sketches)).map((sketchId) => sketchRunsDir(key, sketchId)) : []),
+        // M33c: the library's value request runs.
+        ...(await exists(values) ? (await readdir(values)).map((requestId) => valueRunsDir(key, requestId)) : [])
       ]
       for (const dir of runDirs) {
         if (!(await exists(dir))) continue
@@ -377,7 +389,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       if (!l.record.method) return await recover()
       const { target, state } = l.record.view
-      if (state !== 'done' || isBodySketchTarget(target)) return
+      if (state !== 'done' || isLibraryTarget(target)) return
       const asset = await openTarget(target)
       await withMethodRunLock(asset, target.stageId, async () => {
         const current = parseRecord(await readJson(join(l.folder, 'run.json')))
@@ -393,7 +405,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const dropAiDraft = async (l: Live<P, S>): Promise<void> => {
     const draftId = l.record.aiDraft
     const { target, runId } = l.record.view
-    if (!draftId || isBodySketchTarget(target)) return
+    if (!draftId || isLibraryTarget(target)) return
     try {
       const asset = await openAsset(await openLibrary(target.root), target.assetId)
       await removeAiDraft(asset, target.stageId, runId)
@@ -656,6 +668,38 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message: null }
   }
 
+  const startValueRequest = async (
+    target: ValueRequestRunTarget, task: ValueCandidatesTask, choice?: ValueRequestChoice
+  ): Promise<RunActResult<RunView<ValueRequestRunTarget>>> => {
+    const worker = { type: 'cli', choice: { tool: 'codex', account: choice?.account ?? null, model: choice?.model ?? null, effort: choice?.effort ?? null } } as const
+    const problem = modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
+    if (problem) return refuse(problem)
+    if (task.count !== VALUE_CANDIDATE_COUNT) return refuse(`값 후보는 ${VALUE_CANDIDATE_COUNT}개씩 받습니다`)
+    const root = resolve(target.root)
+    const { requestId } = target.valueRequest
+    const meta = await readValueRequest(root, requestId)
+    if (!meta || meta.assetId !== target.valueRequest.assetId) return refuse('값 요청을 찾지 못했습니다')
+    await load(root)
+    const reason = task.reason?.trim()
+    const request: RunStartRequest<ValueRequestRunTarget> = {
+      target: { root, valueRequest: { requestId, assetId: meta.assetId } },
+      task: { kind: 'valueCandidates', count: task.count, request: meta.request, ...(reason ? { reason } : {}), ...(task.from ? { from: task.from } : {}) },
+      worker,
+      seenDraftHash: null
+    }
+    const runId = newRunId()
+    const folder = runFolder(request.target, runId)
+    const number = await nextNumber(root)
+    mkdirSync(join(folder, 'work'), { recursive: true })
+    const l = makeLive({ version: 1, view: queuedView(request, runId, number, null, []), request, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
+    runs.set(runId, l)
+    await save(l)
+    note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
+    emit(l)
+    pump()
+    return { ok: true, run: l.record.view, message: null }
+  }
+
   const retry = async (runId: string): Promise<RunActResult<AnyRunView>> => {
     const previous = runs.get(runId)?.record
     // Any stopped AI run is sent again as it was: after a login, or after its cause was fixed.
@@ -669,6 +713,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       try {
         const { account, model, effort } = previous.view.worker.choice
         return await startBodySketch(sketch, sketchTask, { account, model, effort })
+      } finally {
+        retrying.delete(runId)
+      }
+    }
+    if (isValueRequestTarget(sketch)) {
+      // Like a sketch: every run's candidates stay, retrying adds a run.
+      if (sketchTask.kind !== 'valueCandidates') return refuse('다시 보낼 값 요청을 찾지 못했습니다.')
+      retrying.add(runId)
+      try {
+        const { account, model, effort } = previous.view.worker.choice
+        return await startValueRequest(sketch, sketchTask, { account, model, effort })
       } finally {
         retrying.delete(runId)
       }
@@ -700,6 +755,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (isBodySketchTarget(a) || isBodySketchTarget(b)) {
       return isBodySketchTarget(a) && isBodySketchTarget(b) && a.bodySketch.sketchId === b.bodySketch.sketchId
     }
+    if (isValueRequestTarget(a) || isValueRequestTarget(b)) {
+      return isValueRequestTarget(a) && isValueRequestTarget(b) && a.valueRequest.requestId === b.valueRequest.requestId
+    }
     return a.assetId === b.assetId && a.stageId === b.stageId
   }
 
@@ -708,6 +766,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     emit(l)
     const { target } = l.record.view
     if (isBodySketchTarget(target)) return launchSketch(l, target)
+    if (isValueRequestTarget(target)) return launchValues(l, target)
     if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
     const { view, request, method } = l.record
     const prepared = method ? null : await preparedOf(l)
@@ -786,6 +845,25 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return runCli(l, worker.choice, {
       prompt, cwd: l.workDir, mcpUrl: '', token: '', write: [l.workDir], commands: [], design: true,
       draws: task.count, standalone: true, sketch: true, choice: worker.choice
+    }, null)
+  }
+
+  /** M33c: a value request run: Codex alone, no aixel tools, no pictures, writing only in its own folder. */
+  const launchValues = async (l: Live<P, S>, target: ValueRequestRunTarget): Promise<void> => {
+    const { task, worker } = l.record.request
+    if (task.kind !== 'valueCandidates' || worker.type !== 'cli' || worker.choice.tool !== 'codex') throw new Error('값 후보는 Codex로만 받습니다.')
+    const meta = await readValueRequest(target.root, target.valueRequest.requestId)
+    if (!meta) throw new Error('값 요청을 찾지 못했습니다.')
+    const from = task.from ? await readValueCandidate(target.root, meta, task.from) : null
+    if (task.from && !from) throw new Error('다시 요청할 후보를 읽지 못했습니다.')
+    const resourceRoot = await opts.bridge.methodResourceRoot?.() ?? process.cwd()
+    const prompt = await valueRequestPrompt(resourceRoot, meta, task, l.workDir, from)
+    await writeFileAtomic(join(l.workDir, 'prompt.txt'), `${prompt}\n`)
+    if (l.cancelRequested) return finishCanceled(l)
+    l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: task.count } }
+    return runCli(l, worker.choice, {
+      prompt, cwd: l.workDir, mcpUrl: '', token: '', write: [l.workDir], commands: [], design: false,
+      standalone: true, values: true, choice: worker.choice
     }, null)
   }
 
@@ -991,6 +1069,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await finishDone(l, answer, 'accepted')
   }
 
+  /** M33c: the candidates stay in the run folder; the value editor reads them (no AI draft to take). */
+  const finishValues = async (l: Live<P, S>, answer: string | null): Promise<void> => {
+    const { task } = l.record.request
+    const made = task.kind === 'valueCandidates' ? await valueOutputCount(join(l.workDir, 'out'), task.count) : 0
+    if (made === 0) return finishFailed(l, 'Codex가 값 후보를 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 후보 파일이 없습니다.', 350))
+    if (l.cancelRequested) return finishCanceled(l)
+    l.record.candidateIds = Array.from({ length: made }, (_, i) => valueCandidateId(l.record.view.runId, i + 1))
+    l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
+    await finishDone(l, answer, 'accepted')
+  }
+
   const issueMethodKey = (l: AssetLive<P, S>, method: MethodRecord) => {
     const { runId, target } = l.record.view
     return opts.keys.issue({
@@ -1074,6 +1163,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
       const { target } = l.record.view
       if (isBodySketchTarget(target)) return await finishSketch(l, answer)
+      if (isValueRequestTarget(target)) return await finishValues(l, answer)
       if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
       if (l.record.method) return await finishMethod(l, l.record.method, answer)
@@ -1265,6 +1355,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       .sort((a, b) => b.number - a.number)
   }
 
+  const valueRuns = async (root: string, requestId: string): Promise<RunView<ValueRequestRunTarget>[]> => {
+    await load(root)
+    return libraryRuns(root)
+      .map((l) => l.record.view)
+      .filter((view): view is RunView<ValueRequestRunTarget> => isValueRequestTarget(view.target) && view.target.valueRequest.requestId === requestId)
+      .sort((a, b) => b.number - a.number)
+  }
+
   const log = async (runId: string): Promise<RunLog | null> => {
     const l = runs.get(runId)
     if (!l) return null
@@ -1295,6 +1393,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     assetRuns,
     sketchRuns,
     startBodySketch,
+    startValueRequest,
+    valueRuns,
     log,
     get: (runId) => runs.get(runId)?.record.view ?? null,
     active: (target) => {
