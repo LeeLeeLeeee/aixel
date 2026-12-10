@@ -39,7 +39,7 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   })
 
   // A far part's children belong to the far side even if their own names omit it.
-  const removed = new Set(structure.parts.filter((p) => p.id.toLowerCase().includes('far') || grey(parseHex(p.color.toLowerCase()))).map((p) => p.id))
+  const removed = new Set(structure.parts.filter((p) => /(^|_)far(?=_|$)/i.test(p.id) || grey(parseHex(p.color.toLowerCase()))).map((p) => p.id))
   for (;;) {
     const before = removed.size
     for (const p of structure.parts) if (p.parent && removed.has(p.parent)) removed.add(p.id)

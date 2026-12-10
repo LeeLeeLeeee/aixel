@@ -7,13 +7,13 @@
  * Opening a library sets its confirmed versions as that library's plans (`setLibraryBodyPlans`), so a model, pose set
  * or motion reads its plan by id and version wherever it is read.
  */
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan
 } from '../shared/bodyPlan'
 import { bodiesDir, draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
-import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
+import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSketchSource, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
 import { openAsset } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { hashJson } from './hash'
@@ -25,6 +25,7 @@ import { draftPlan, partsDraftReport, partsFit, partsSourceProblem, readPartsSou
 import type { AssetHandle } from './asset'
 import type { PartsBodyStatus } from '../shared/stages'
 import type { BodySketchOrigin } from '../shared/bodySketch'
+import { readBodySketch } from './bodySketchStore'
 import { sketchToBody } from './sketchToBody'
 
 type Raw = Record<string, unknown>
@@ -264,6 +265,17 @@ export async function openBodyPlan(lib: Library, id: string): Promise<BodyPlanVi
     from: (document.from as BodyPlanView['from'] | undefined) ?? null, users: await users(lib, id), forAsset: forAsset ?? null,
     fromSketch: fromSketch ?? null
   }
+}
+
+/** Read the saved original once, independently of the draft updates made while editing. */
+export async function readBodyPlanSketchSource(lib: Library, id: string): Promise<BodyPlanSketchSource> {
+  const { fromSketch } = await readDraft(lib, id)
+  if (!fromSketch) return { png: null, request: null }
+  const [image, meta] = await Promise.all([
+    readFile(join(planDir(lib, id), 'sketch.png')).catch(() => null),
+    readBodySketch(lib.root, fromSketch.sketchId).catch(() => null)
+  ])
+  return { png: image ? `data:image/png;base64,${image.toString('base64')}` : null, request: meta?.request ?? null }
 }
 
 const writing = new Map<string, Promise<unknown>>()

@@ -75,11 +75,20 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages, read: readFor === library }
 }
 
-export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, initialDesign }: {
+export interface SketchCharacterFields {
+  bodyPlan: { id: string; version: number }
+  name: string
+  request: string
+}
+
+export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, initialDesign, initialBody, sketchId, onSketch }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   initialDesign?: DesignSelection
+  initialBody?: SketchCharacterFields
+  sketchId?: string
+  onSketch: (id?: string) => void
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -162,12 +171,12 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
+            <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }}>
               <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
-              <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
+              <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} />
               <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
             </NewAsset>
           </aside>
@@ -339,10 +348,17 @@ interface BodyChoice {
   bodyPlan?: { id: string; version: number }
 }
 
-function bodyChoices(bodies: BodyPlanList | null): BodyChoice[] {
+function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterFields): BodyChoice[] {
   // 리뷰 2, 7: the newest confirmed version that reads, by its own name (not the draft's).
   const plans = (bodies?.items ?? []).flatMap((item) => (item.version !== null && item.confirmed && item.id !== 'humanoid' && item.id !== 'quadruped'
     ? [{ ...item, version: item.version, label: item.confirmed.label, parts: item.confirmed.parts }] : []))
+  const pinnedValue = initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : null
+  const pinned: BodyChoice[] = initialBody && pinnedValue && !plans.some(({ id, version }) => `plan:${id}@${version}` === pinnedValue)
+    ? [{
+      value: pinnedValue, label: `${initialBody.name} v${initialBody.bodyPlan.version} (라이브러리)`,
+      hint: `${initialBody.name} 몸 틀 v${initialBody.bodyPlan.version}입니다. 모형으로 관절 단계를 채웁니다.`,
+      partRig: 'custom', bodyPlan: initialBody.bodyPlan
+    }] : []
   return [
     { value: '', label: '몸 틀 없음 (나중에 더할 수 있음)', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다. 몸 틀은 나중에 단계 화면에서 더할 수 있습니다.' },
     { value: 'biped', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
@@ -352,6 +368,7 @@ function bodyChoices(bodies: BodyPlanList | null): BodyChoice[] {
       hint: `${item.label} 몸 틀 v${item.version}, 부위 ${item.parts}개입니다. 모형으로 관절 단계를 채웁니다.`,
       partRig: 'custom', bodyPlan: { id: item.id, version: item.version }
     })),
+    ...pinned,
     { value: 'custom', label: '직접 구성 (모형 없음)', hint: '몸의 관절과 부위 구성을 직접 정합니다. 모형 단계는 넣지 않습니다.', partRig: 'custom' }
   ]
 }
@@ -380,8 +397,9 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, bodies, characters, onMade, initialDesign, children }: {
-  root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void; initialDesign?: DesignSelection; children: ReactNode
+function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody, children }: {
+  root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void
+  initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; children: ReactNode
 }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
@@ -394,13 +412,13 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
   const [design, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
-  const [request, setRequest] = useState('')
-  const [name, setName] = useState('')
+  const [request, setRequest] = useState(initialBody?.request ?? '')
+  const [name, setName] = useState(initialBody?.name ?? '')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
-  const [bodyValue, setBodyValue] = useState('')
+  const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : '')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
-  const [mannequin, setMannequin] = useState(false)
+  const [mannequin, setMannequin] = useState(!!initialBody)
   const painting = method === '2D 그림'
   const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
@@ -435,7 +453,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
   }, [loadProfiles, focus, root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
-  const choices = bodyChoices(bodies)
+  const choices = bodyChoices(bodies, initialBody)
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
   // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
@@ -628,7 +646,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
       {kind === 'character' ? (
         <>
           <label className="field-label" htmlFor="new-part-rig">몸 틀</label>
-          <select id="new-part-rig" className="input" value={body.value} aria-describedby="new-part-rig-hint"
+          <select id="new-part-rig" className="input" value={body.value} aria-describedby="new-part-rig-hint new-sketch-hint"
             onChange={(e) => {
               const next = choices.find((c) => c.value === e.target.value) ?? choices[0]
               setBodyValue(next.value)
@@ -638,6 +656,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
             {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
           <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
+          <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 몸 틀 카드의 「그림으로 새 몸 틀」로 만듭니다.</p>
           <label className="check-line body-check">
             <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
             {modelable ? '모형 단계 넣기' : '모형 단계 넣기 (몸 틀을 먼저 고르세요)'}
