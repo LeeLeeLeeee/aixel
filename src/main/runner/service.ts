@@ -2,7 +2,7 @@
 // No Electron here (ipc.ts registers it with the window).
 import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { RunTarget, RunView } from '../../shared/runs'
+import type { AnyRunView, RunTarget } from '../../shared/runs'
 import { completeKindStageCli, prepareKindStageCli } from '../../core/kinds/draw'
 import * as stages from '../../core/stages'
 import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '../../core/stages'
@@ -23,7 +23,7 @@ import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } 
 
 export interface RunService extends Runner {
   /** Every run change (state, progress line, decision). Returns an unsubscribe function. */
-  onChanged(listener: (run: RunView) => void): () => void
+  onChanged(listener: (run: AnyRunView) => void): () => void
 }
 
 let bridge: StageBridge<PreparedRun> = defaultBridge
@@ -143,7 +143,7 @@ export function stagesBridge(
 
 export function runService(): RunService {
   if (service) return service
-  const listeners = new Set<(run: RunView) => void>()
+  const listeners = new Set<(run: AnyRunView) => void>()
   const keys = aiKeys()
   const runner = createRunner({
     bridge,

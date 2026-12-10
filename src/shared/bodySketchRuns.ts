@@ -114,7 +114,6 @@ export interface AixelBodySketchApi {
 export const BODY_SKETCH_IPC = {
   start: 'bodySketch:start',
   rerun: 'bodySketch:rerun',
-  cancel: 'bodySketch:cancel',
   candidates: 'bodySketch:candidates',
   list: 'bodySketch:list',
   draft: 'bodySketch:draft'

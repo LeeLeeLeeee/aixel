@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
@@ -143,6 +143,17 @@ describe('M7a 라이브러리 정리', () => {
     expect(await knight.blobs.has({ hash: blobs[1], ext: 'png' })).toBe(true)
     expect((await readdir(join(knight.dir, 'stages', '01-design', 'checks'))).length).toBe(1)
     expect(JSON.parse(await readFile(join(mouse.dir, 'meta.json'), 'utf8')).name).toBe('생쥐')
+  })
+
+  it('M28 몸 그림 실행의 깨진 구조 글은 라이브러리 정리를 막지 않는다', async () => {
+    const { lib } = await library()
+    const before = (await previewCleanup(lib.root, { olderThanDays: 7, now: LATER() })).preview
+    const out = join(lib.root, 'mannequin', 'sketches', '20261210000000-abcdef12', 'runs', 'r1', 'work', 'out')
+    await mkdir(out, { recursive: true })
+    await writeFile(join(out, 'candidate-1.json'), '{"parts": ')
+    const { preview } = await previewCleanup(lib.root, { olderThanDays: 7, now: LATER() })
+    expect(preview.blocked).toEqual([])
+    expect(preview.targets.map(({ path }) => path)).toEqual(before.targets.map(({ path }) => path))
   })
 })
 

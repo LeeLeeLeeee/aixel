@@ -101,8 +101,9 @@ export interface MethodRunTask {
  */
 export type RigRunJob = { job: 'draw-hidden' | 'fix-look' | 'draw-short'; parts: string[] }
 
-export interface RunStartRequest {
-  target: RunTarget
+/** `RunStartRequest<BodySketchRunTarget>` is the runner's own record of a body sketch run (started by `startBodySketch`). */
+export interface RunStartRequest<T extends AnyRunTarget = RunTarget> {
+  target: T
   task: RunTask
   worker: RunWorker
   inputVersion?: number

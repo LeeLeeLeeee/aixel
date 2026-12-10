@@ -3,6 +3,9 @@ import { openStage } from '../../core/stages'
 import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
+import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
+import { bodySketchService } from './bodySketch'
+import { startBodyPlanFromSketch } from '../../core/bodyPlanLibrary'
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -32,6 +35,12 @@ export function registerRunIpc(): void {
   ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))
   ipcMain.handle(RUN_IPC.log, (_e, runId: string) => runs.log(runId))
+  const sketches = bodySketchService(runs, startBodyPlanFromSketch)
+  ipcMain.handle(BODY_SKETCH_IPC.start, (_e, request: BodySketchStartRequest) => sketches.start(request))
+  ipcMain.handle(BODY_SKETCH_IPC.rerun, (_e, request: BodySketchRerunRequest) => sketches.rerun(request))
+  ipcMain.handle(BODY_SKETCH_IPC.candidates, (_e, root: string, sketchId: string) => sketches.candidates(root, sketchId))
+  ipcMain.handle(BODY_SKETCH_IPC.list, (_e, root: string) => sketches.list(root))
+  ipcMain.handle(BODY_SKETCH_IPC.draft, (_e, root: string, sketchId: string, candidateId: string) => sketches.draft(root, sketchId, candidateId))
   runs.onChanged((run) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { RunAcceptRequest, RunActResult, RunResult, RunRigSnapshot, RunStartRequest, RunTarget, RunView } from '../../shared/runs'
+import type { AnyRunView, RunAcceptRequest, RunActResult, RunResult, RunRigSnapshot, RunStartRequest, RunTarget, RunView } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -20,9 +20,10 @@ import { oneLine } from './activity'
 import { acceptMethod, assertWaiting, methodResult, type MethodRecord } from './methodRun'
 import type { PreparedRun, ScriptResult, StageBridge } from './stageBridge'
 
-export interface RunResultRecord {
-  view: RunView
-  request: RunStartRequest
+/** `RunResultRecord<AnyRunView>`: the runner's records, a body sketch run's too; results are read for asset runs only. */
+export interface RunResultRecord<V extends AnyRunView = RunView> {
+  view: V
+  request: RunStartRequest<V['target']>
   /** The AI draft's stage store id, while it exists. */
   aiDraft: string | null
   /** The AI draft started from a given document (처음부터 다시): the result replaces the draft, no cell merge. */
