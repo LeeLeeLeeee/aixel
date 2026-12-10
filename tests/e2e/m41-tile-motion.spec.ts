@@ -155,6 +155,11 @@ test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 →
     expect(files).toEqual(expect.arrayContaining(['tiles.png', 'lower.png', 'tileset.json', 'motion/tiles.png', 'motion/lower.png']))
     const json = JSON.parse(await readFile(join(bundle, 'tileset.json'), 'utf8'))
     expect(json.motion).toMatchObject({ version: 1, side: 'lower', cuts: 8, durations: Array(8).fill(200) })
+
+    await setting.getByRole('button', { name: '없음', exact: true }).click()
+    await setting.getByRole('button', { name: '끄기', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '05 마무리', exact: true })).toBeVisible()
+    await expect(page.locator('.strip-box[title="06 움직임"]')).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(folder, { recursive: true, force: true })

@@ -258,7 +258,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
 /** 「움직임: 없음 / 흐르는 물」 in the asset's settings row (m41-tile-motion.md 1-1). Turning off asks first. */
 export function TileMotionSetting({ root, assetId, state, setMessage, onChanged, onOpen }: {
   root: string; assetId: string; state: { on: boolean; why: string | null }
-  setMessage: (message: string | null) => void; onChanged: () => void; onOpen: () => void
+  setMessage: (message: string | null) => void; onChanged: (on: boolean, message: string) => void; onOpen: () => void
 }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -268,9 +268,8 @@ export function TileMotionSetting({ root, assetId, state, setMessage, onChanged,
     const answer = await window.aixelStages.setTilesetMotion({ root, assetId }, on)
     setBusy(false)
     if (!answer.ok) return setMessage(`움직임을 바꾸지 못했습니다: ${answer.error}`)
-    setMessage(on ? '단계 끝에 「06 움직임」을 붙였습니다. 움직임을 처음 확정할 때까지 게임에는 지금처럼 조각 자르기 판을 보냅니다.'
+    onChanged(on, on ? '단계 끝에 「06 움직임」을 붙였습니다. 움직임을 처음 확정할 때까지 게임에는 지금처럼 조각 자르기 판을 보냅니다.'
       : '「06 움직임」을 뺐습니다. 만든 판은 남아 있어 다시 켜면 돌아옵니다.')
-    onChanged()
   }
   return <span className="hint tile-motion-setting">
     움직임

@@ -58,7 +58,7 @@ async function tilesetThrough05(settings: TilesetSettings) {
   await confirm('04-touch')
   await run('05-tileset')
   await confirm('05-tileset')
-  return { lib, asset, assetTarget, target, run, recheck, confirm }
+  return { lib, asset, assetTarget, target, prepare, run, recheck, confirm }
 }
 
 async function bundleFiles(root: string, assetId: string): Promise<Record<string, Buffer>> {
@@ -84,6 +84,22 @@ const settings: TilesetSettings = {
 }
 
 describe.skipIf(!pythonPath)('06 움직임 단계', () => {
+  it('검사 실행을 준비한 뒤 Codex 무늬를 골라도 새 작업본을 검사함', async () => {
+    const t = await tilesetThrough05(settings)
+    await setTilesetMotion(t.assetTarget, true)
+    const first = await t.run(TILESET_MOTION_STAGE)
+    const check = await t.prepare(TILESET_MOTION_STAGE, { kind: 'check', question: '다시 검사' })
+    const chosen = await putTileMotionPattern(t.target(TILESET_MOTION_STAGE), hash(first), fullPattern(tileMotionPatternSize(settings)), 'codex')
+
+    await runPixelStage(check, await tempDir())
+
+    const checked = await openStage(t.target(TILESET_MOTION_STAGE))
+    expect(hash(checked)).toBe(hash(chosen))
+    expect(checked.kindPanel?.tileMotion?.motion.patternFrom).toBe('codex')
+    expect(checked.kindPanel?.tileMotion?.result?.fresh).toBe(true)
+    expect(checked.checks?.checks.find(({ id }) => id === 'motion-pattern')?.ok).toBe(true)
+  }, 180_000)
+
   it('켜고 끄기, 첫 확정 전 05 보내기, 06 확정 뒤 motion 묶음', async () => {
     const t = await tilesetThrough05(settings)
     const ids = async () => (await listStages(t.assetTarget)).graph.stages.map(({ id }) => id)

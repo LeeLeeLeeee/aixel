@@ -27,6 +27,7 @@ export const WALL_FINISH_STAGE = '05-wall'
 
 /** M41: the moving-tile stage after 05, only on a tileset with `motion: 'scroll'` (m41-tile-motion.md 1-3). */
 export const TILESET_MOTION_STAGE = '06-tile-motion'
+export const TILESET_MOTION_DRAFT_CHANGED = '검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.'
 
 export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE] as const
 export type TileKindStageId = (typeof TILE_KIND_STAGE_IDS)[number]

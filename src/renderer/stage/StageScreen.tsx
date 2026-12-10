@@ -39,7 +39,7 @@ import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
@@ -1231,7 +1231,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
         {p.graph.tileMotion ? (
-          <TileMotionSetting root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage} onChanged={p.onGraphChanged}
+          <TileMotionSetting root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage}
+            onChanged={(on, message) => {
+              if (!on && stage.def.id === TILESET_MOTION_STAGE) p.onStage(TILESET_FINISH_STAGE, message)
+              else p.setMessage(message)
+              p.onGraphChanged()
+            }}
             onOpen={() => p.onStage(TILESET_MOTION_STAGE)} />
         ) : null}
         {characterExtras && (traits.touch || traits.mannequin) && p.graph.partRigAddable ? (

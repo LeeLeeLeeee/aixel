@@ -14,6 +14,7 @@ import { openAsset, type AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
 import { finishEdit } from '../kinds/finishChanges'
 import { runTileMode, tileMotionKey } from '../kinds/tileRun'
 import { openLibrary } from '../library'
@@ -29,7 +30,7 @@ import { graphLock, readDraft, saveStageArtifacts, stageArtifactsOf, store, view
 type StageAssetTarget = { root: string; assetId: string }
 import type { StageCheck, StageTarget, StageView } from '../../shared/stages'
 import {
-  TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, defaultTileMotion, tileMotionPatternSize, tileMotionProblem, tilesetSettingsProblem,
+  TILESET_FINISH_STAGE, TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE, defaultTileMotion, tileMotionPatternSize, tileMotionProblem, tilesetSettingsProblem,
   type TileKindFinish, type TileKindSettings, type TileMotion, type TileMotionMismatch, type TileMotionView
 } from '../../shared/tileKinds'
 import { tileMotionDurations } from '../../shared/tileMotion'
@@ -141,7 +142,7 @@ function patternCheck(motion: TileMotion, frameId: string): StageCheck {
 /**
  * Runs `tileset-motion`. A new run (`stage`) starts from the confirmed 05 with the draft's values kept (the mask is made
  * again: the sheet may have changed with 05). A check run (다시 검사, run by itself after every value change) reads the
- * draft; when its mask was cleared (other side, 「자동으로 다시 잡기」) the run's new mask is put into the draft.
+ * draft, with one retry if it was edited during the bake. A newly made mask is saved only to the draft it was made for.
  */
 export async function runTileMotion(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx } = prepared
@@ -154,43 +155,55 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
     const kept = draft?.document.finish?.kind === 'tileset' ? draft.document.finish.motion : null
     document = withMotion(document, kept ? { ...kept, mask: null } : await startingMotion(prepared, settings, document.palette))
   }
-  if (document.finish?.kind !== 'tileset' || !document.finish.motion) throw new Error('움직임 값이 없습니다. 06 움직임을 처음부터 실행해 주세요.')
-  const motion = document.finish.motion
-  const problem = tileMotionProblem(motion, settings.tileset)
-  if (problem) throw new Error(problem)
   const pinned = await tileMaterialPictures(prepared)
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
-  const output = await runTileMode(asset, {
-    mode: 'tileset-motion', settings, document, finish: document.finish, motion,
-    island: await islandPng(asset, document), materials: { upper: pinned.upper?.bytes, lower: pinned.lower?.bytes }
-  }, dir, toolOptions)
-  options.signal?.throwIfAborted()
-  const run = motionOf(output)
-  const judged = motion.mask ? document : withMotion(document, { ...motion, mask: { hash: run.mask.hash, ext: 'png' } })
-  const frameId = judged.frames[0].id
-  const checks = [...output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? frameId : row.frameId })), patternCheck(motion, frameId)]
-  const { cuts: _cuts, ...numbers } = run
-  const kind: KindArtifacts = {
-    suggestedCollision: null,
-    review: await Promise.all(output.result.review.map(async ({ file, label }) => ({ label, blob: await asset.blobs.put(output.pictures.get(file)!, 'png') }))),
-    tileMotion: { ...numbers, cuts: run.cuts }
-  }
-  if (!check) return { document: judged, checks, proposals: [], kind, skipped: output.skipped }
-  const saved = await graphLock(asset, async () => {
+  const bake = async (source: PixelDocument): Promise<PixelStageResult> => {
+    if (source.finish?.kind !== 'tileset' || !source.finish.motion) throw new Error('움직임 값이 없습니다. 06 움직임을 처음부터 실행해 주세요.')
+    const motion = source.finish.motion
+    const problem = tileMotionProblem(motion, settings.tileset)
+    if (problem) throw new Error(problem)
+    const output = await runTileMode(asset, {
+      mode: 'tileset-motion', settings, document: source, finish: source.finish, motion,
+      island: await islandPng(asset, source), materials: { upper: pinned.upper?.bytes, lower: pinned.lower?.bytes }
+    }, dir, toolOptions)
     options.signal?.throwIfAborted()
-    await assertStageInputs(prepared)
-    const current = await readDraft(ctx)
-    if (!current || documentHash(current.document) !== documentHash(prepared.baseDocument!)) {
-      throw new Error('검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.')
+    const run = motionOf(output)
+    const judged = motion.mask ? source : withMotion(source, { ...motion, mask: { hash: run.mask.hash, ext: 'png' } })
+    const frameId = judged.frames[0].id
+    const checks = [...output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? frameId : row.frameId })), patternCheck(motion, frameId)]
+    const kind: KindArtifacts = {
+      suggestedCollision: null,
+      review: await Promise.all(output.result.review.map(async ({ file, label }) => ({ label, blob: await asset.blobs.put(output.pictures.get(file)!, 'png') }))),
+      tileMotion: run
     }
-    if (judged !== document) {
-      await store(ctx).saveEdit({ author: 'tool:stage', reason: '움직이는 곳 자동으로 잡음', baseHash: documentHash(current.document), changes: [finishEdit(current.document, judged.finish ?? null)] })
-    }
-    await saveStageArtifacts(ctx, judged, { checks, proposals: [], kind, skipped: output.skipped })
-    return judged
-  })
-  return { document: saved, checks, proposals: [], kind, skipped: output.skipped }
+    return { document: judged, checks, proposals: [], kind, skipped: output.skipped }
+  }
+  if (!check) return bake(document)
+
+  const origin = hashJson(prepared.draft?.origin ?? null)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await bake(document)
+    const sourceHash = documentHash(document)
+    const next = await graphLock(asset, async () => {
+      options.signal?.throwIfAborted()
+      await assertStageInputs(prepared)
+      const current = await readDraft(ctx)
+      if (!current || hashJson(current.origin ?? null) !== origin) {
+        throw new Error(TILESET_MOTION_DRAFT_CHANGED)
+      }
+      if (documentHash(current.document) !== sourceHash) return current.document
+      const { document: judged, ...artifacts } = result
+      if (judged !== document) {
+        await store(ctx).saveEdit({ author: 'tool:stage', reason: '움직이는 곳 자동으로 잡음', baseHash: sourceHash, changes: [finishEdit(document, judged.finish ?? null)] })
+      }
+      await saveStageArtifacts(ctx, judged, artifacts)
+      return null
+    })
+    if (!next) return result
+    document = next
+  }
+  throw new Error(TILESET_MOTION_DRAFT_CHANGED)
 }
 
 async function motionDraft(target: StageTarget, draftHash: string) {

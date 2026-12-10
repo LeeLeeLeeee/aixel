@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import type { OverlapCell, RunChoice, RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
+import { TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
 import type { StageTraits } from './stageModel'
@@ -90,10 +91,12 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     })
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
-  // checks itself once per draft, as a save does; the person no longer meets 「막힘」 for a button press. A failed
-  // check is not run again on its own: its reason stays beside 다시 검사.
+  // checks itself once per draft, as a save does. A failed check stays beside 다시 검사, except that a 06 check
+  // superseded by an edit must not stop automatic checking of the new draft (including on older run records).
   const autoChecked = useRef(new Set<string>())
-  const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null && checkRun?.state !== 'failed' && stage.draft
+  const checkWasSuperseded = stage.def.id === TILESET_MOTION_STAGE && checkRun?.failure?.detail === TILESET_MOTION_DRAFT_CHANGED
+  const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null &&
+    (checkRun?.state !== 'failed' || checkWasSuperseded) && stage.draft
     ? stage.draft.documentHash : null
   useEffect(() => {
     if (!autoCheck || autoChecked.current.has(autoCheck)) return
