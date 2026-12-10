@@ -13,6 +13,7 @@ import { parseFinishSettings } from '../../shared/finish'
 import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
+import type { JsonValue } from '../json'
 import { getMethod } from '../method'
 import { chooseMethodUpstream, ensureMethodInput, viewMethodStage } from './methodStage'
 import { checkPixelDocument, type CheckFinding } from '../methods/pixel/checks'
@@ -24,7 +25,10 @@ import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
-import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, type KindFinish } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish } from '../../shared/kinds'
+import { finishFromLayers, layerBlobs, startingLayers } from '../kinds/layeredStages'
+import type { LayeredDoc } from '../../shared/layered/types'
+import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
@@ -300,6 +304,15 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
   }
   const document = (await readPinned(ctx.asset, input)).document
   if (ctx.id === MANNEQUIN_STAGE) return mannequinDraft(ctx, document)
+  // M37 (m37-layers.md 3-3, 3-4): 레이어 편집 starts from the 04 base with the template's layers; 05 마무리 of a
+  // layered prop gets the base and the normal still and first-cut pictures as one picture.
+  if (ctx.id === PROP_LAYERS_STAGE) {
+    const request = await readKindRequest(ctx.asset)
+    const layered = document.layered ?? (request && startingLayers(request, document.palette))
+    if (!layered) throw new Error('레이어 소품의 요청 파일에 템플릿이 없습니다.')
+    return { ...document, layered }
+  }
+  if (ctx.id === PROP_FINISH_STAGE && input.stageId === PROP_LAYERS_STAGE) return finishFromLayers(ctx.asset, document)
   if (ctx.id !== EFFECT_FRAMES_STAGE) return document
   // 04 프레임 starts from the 02 picture as cut 1, at the time the request asked for (2-1절).
   const request = await readKindRequest(ctx.asset)
@@ -679,12 +692,16 @@ async function ownMethodStage(target: StageTarget) {
   return { asset, def }
 }
 
-/** The draft's newest edit when it changed only the finishing values, or null. */
+/**
+ * The draft's newest edit when it changed only the panel's values, or null: `finish` on finishing stages, `layered` on
+ * the layer editing stage (M37, [되돌리기] in the layer editor).
+ */
 async function lastFinishEdit(ctx: StageContext, draft: PixelDraft) {
   const id = draft.history.done.at(-1)
   if (!id) return null
   const bundle = await store(ctx).readEdit(id)
-  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === 'finish')
+  const key = ctx.def.kindPanel === 'layers' ? 'layered' : 'finish'
+  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === key)
   return finishOnly ? bundle : null
 }
 
@@ -869,6 +886,8 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
     const panel = ctx.def.kindPanel
     if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }
+    // M37 3-3: a new 04 base keeps the layers made on the old one.
+    if (ctx.id === PROP_LAYERS_STAGE && old?.layered) doc = { ...doc, layered: structuredClone(old.layered) }
     await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
   })
   return viewStage(ctx)
@@ -893,6 +912,32 @@ export async function setFinish(target: StageTarget, finish: KindFinish, draftHa
   await store(ctx).saveEdit({ author: 'human', reason: '마무리 값 옮김', baseHash: draftHash, changes: [finishEdit(draft.document, finish)] })
   return viewStage(ctx)
 }
+
+/**
+ * M37 (m37-layers.md 3-5): every change on the layer editor, as one undoable value edit on `['layered']`. `seenHash` is
+ * the draft the person changed; a draft changed since is refused under the stage lock. `reason` is the edit's line
+ * (「물보라 속도 1 → 1.5배」).
+ */
+export async function setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서만 레이어를 고칠 수 있습니다.')
+  const draft = await readDraft(ctx)
+  if (!draft?.document.layered) throw new Error('레이어를 고칠 작업본이 없습니다. 단계를 다시 열어 주세요.')
+  if (documentHash(draft.document) !== seenHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요.')
+  const request = await readKindRequest(ctx.asset)
+  const parsed = parseLayered(next)
+  if (hashJson(parsed.canvas) !== hashJson(draft.document.layered.canvas)) throw new Error('레이어 문서의 캔버스 크기는 바꿀 수 없습니다.')
+  const problems = layeredProblems(parsed, { exitFrame: request?.settings.kind === 'prop' && request.settings.prop.exitFrame })
+  if (problems.length) throw new Error(problems[0])
+  for (const blob of layerBlobs(parsed)) {
+    if (!(await ctx.asset.blobs.has(blob))) throw new Error('레이어 그림 파일을 찾지 못했습니다. 그림을 다시 넣어 주세요.')
+  }
+  const change = { type: 'value' as const, path: ['layered'], before: json(draft.document.layered), after: json(parsed) }
+  await store(ctx).saveEdit({ author: 'human', reason: reason.trim() || '레이어 고침', baseHash: seenHash, changes: [change] })
+  return viewStage(ctx)
+}
+
+const json = (doc: LayeredDoc): JsonValue => doc as unknown as JsonValue // LayeredDoc is plain JSON data.
 
 /**
  * M6a (2-3): 「되돌리기」 on the stage screen. Takes back the draft's newest edit when it changed only the finishing

@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
+import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayerPaintPart } from '../../shared/layered/paint'
+import { LayerList } from './LayerList'
+import { LayerSide } from './LayerSide'
+import { LayerStage, type LayerFloor } from './LayerStage'
+import { RepeatBar } from './RepeatBar'
+import { SeamCompare } from './SeamCompare'
+import { barSpan, farOutside, type Edit } from './layerModel'
+import { useLayerPictures } from './useLayerPictures'
+import './layers.css'
+
+const SPEEDS = [0.25, 0.5, 1] as const
+/** The layer picked last, by `pickKey`: back from 직접 그리기 the same layer is still picked. */
+const lastPicked = new Map<string, string>()
+
+export interface LayerEditorProps {
+  view: LayeredStageView
+  /** Saving or no draft: every edit is off, playing and looking still work. */
+  busy: boolean
+  /** Why edits are off, shown in words, or null. */
+  why?: string | null
+  /** Saves one edit: the whole next document and its reason (one `['layered']` value edit). */
+  onChange: (next: LayeredDoc, reason: string) => void
+  /** The picture request of a layer (A4, a dialog over the editor) until `close`. Absent: [그림 요청] is off. */
+  renderRequest?: (layerId: string, close: () => void) => React.ReactNode
+  /** Opens the pixel editor on the base picture. Absent: [바탕 직접 그리기] is off. */
+  onEditBase?: () => void
+  /** 직접 그리기: opens the pixel editor on a layer's picture. Absent: the buttons are off. */
+  onPaint?: (layerId: string, part: LayerPaintPart) => void
+  /** Remembers the picked layer under this key while the app runs (the asset id). */
+  pickKey?: string
+  /** Buttons for the top row (템플릿으로 저장). */
+  actions?: React.ReactNode
+}
+
+/**
+ * M37 레이어 편집 화면 (설계 노트 9절, 시안 2·5판): layer list on the left, the layers on a map floor in the middle, the
+ * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
+ * seam view and version compare. Sizes never depend on playing, picking or solo.
+ */
+export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, onPaint, pickKey, actions }: LayerEditorProps): React.JSX.Element {
+  const { doc } = view
+  const sources = useLayerPictures(view.images, view.base, view.palette)
+  const [picked, pick] = useState(() => {
+    const kept = pickKey ? lastPicked.get(pickKey) : undefined
+    return kept && doc.layers.some((layer) => layer.id === kept) ? kept : doc.layers[0]?.id ?? ''
+  })
+  const setPicked = (id: string): void => {
+    if (pickKey) lastPicked.set(pickKey, id)
+    pick(id)
+  }
+  const [solo, setSolo] = useState<string | null>(null)
+  const [mode, setMode] = useState<'compose' | 'seam'>('compose')
+  const [floor, setFloor] = useState<LayerFloor>('tile')
+  const [playing, setPlaying] = useState(true)
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1)
+  const [t, setT] = useState(0)
+  const [requesting, setRequesting] = useState<string | null>(null)
+  const last = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!doc.layers.some((layer) => layer.id === picked)) setPicked(doc.layers[0]?.id ?? '')
+    if (solo && !doc.layers.some((layer) => layer.id === solo)) setSolo(null)
+  }, [doc, picked, solo])
+
+  useEffect(() => {
+    if (!playing) { last.current = null; return }
+    let frame = 0
+    const tick = (now: number) => {
+      if (last.current !== null) {
+        const step = (now - last.current) * speed
+        setT((value) => (value + step) % 600000)
+      }
+      last.current = now
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, speed])
+
+  const layer = doc.layers.find((item) => item.id === picked) ?? doc.layers[0]
+  const span = barSpan(doc)
+  const edit = (change: Edit) => { if (!busy) onChange(change.doc, change.reason) }
+  const shown = doc.layers.filter((item) => !item.hidden).length
+  const outside = useMemo(() => doc.layers.map((item) => farOutside(item, drawLayerAt(item, 0, sources), doc.canvas)).find(Boolean) ?? null, [doc, sources])
+  // 컷 ▶: one cut of the picked layer (its baked cut time), or 100 ms.
+  const stepMs = (() => {
+    const cuts = layer ? bakeCuts(layer).durations : []
+    return cuts.length > 1 ? Math.round(cuts.reduce((a, b) => a + b, 0) / cuts.length) : 100
+  })()
+
+  if (!layer) return <p className="hint">레이어가 없습니다.</p>
+  return (
+    <div className="layer-editor" data-testid="layer-editor">
+      <div className="layer-top">
+        <span className="hint">{why ?? `레이어 ${doc.layers.length}개 · 보이는 레이어 ${shown}개 · 고친 것은 작업본에 바로 들어갑니다`}</span>
+        <span className="side-push" />
+        {actions}
+        <span>보기</span>
+        <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습</button>
+        <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>
+      </div>
+      <div className={mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
+        <LayerList doc={doc} palette={view.palette} picked={layer.id} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit} />
+        {mode === 'compose' ? <>
+          <section className="layer-center card" aria-label="합친 미리 보기">
+            <div className="layer-head">
+              <h3>합친 미리 보기</h3>
+              <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown}개`}</span>
+            </div>
+            <LayerStage side={{ doc, sources }} view={view} t={t} solo={solo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" />
+            <div className="side-row">
+              <button className="btn btn-sm" type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
+              <button className="btn btn-sm" type="button" onClick={() => { setPlaying(false); setT((value) => Math.max(0, value - stepMs)) }}>◀ 컷</button>
+              <button className="btn btn-sm" type="button" onClick={() => { setPlaying(false); setT((value) => value + stepMs) }}>컷 ▶</button>
+              <input type="range" className="layer-time" min={0} max={span} value={Math.round(t % span)} aria-label="시각"
+                onChange={(event) => { setPlaying(false); setT(event.currentTarget.valueAsNumber) }} />
+              <span className="layer-time-text">{Math.round(t % span)}ms</span>
+            </div>
+            <div className="side-row">
+              <span>속도</span>
+              {SPEEDS.map((value) => <button key={value} type="button" className={speed === value ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={speed === value} onClick={() => setSpeed(value)}>{value}×</button>)}
+              <span>바닥</span>
+              <button type="button" className={floor === 'tile' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'tile'} onClick={() => setFloor('tile')}>맵 타일</button>
+              <button type="button" className={floor === 'black' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'black'} onClick={() => setFloor('black')}>검정</button>
+            </div>
+            <p className="layer-alert" data-testid="layer-alert">{outside ? <><span className="chip chip-wait">알림</span> {outside}</> : ' '}</p>
+          </section>
+          <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
+            onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
+            onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={() => setMode('seam')} />
+        </> : <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
+          onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
+      </div>
+      <RepeatBar doc={doc} t={t} picked={layer.id} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} />
+      {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}
+    </div>
+  )
+}

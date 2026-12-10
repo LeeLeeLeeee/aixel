@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LayerPaintPart } from '../../shared/layered/paint'
+import { ValueFields, ValueNumber } from '../effects/ValueFields'
+import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
+import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
+import { kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
+const ARROWS: Readonly<Record<ScrollDirection, string>> = { down: '↓', up: '↑', left: '←', right: '→' }
+
+function paint(ctx: CanvasRenderingContext2D, image: Rgba, x: number, y: number, alpha: number, scale: number): void {
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0)
+  ctx.globalAlpha = alpha
+  ctx.drawImage(canvas, x * scale, y * scale, image.width * scale, image.height * scale)
+  ctx.globalAlpha = 1
+}
+
+/** 「이 레이어만 · 바탕은 흐리게」: the picked layer at time t over a faded base. */
+function LayerAlone({ doc, layer, sources, t }: { doc: LayeredDoc; layer: LoopLayer; sources: SampleSources; t: number }): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const scale = Math.max(1, Math.floor(Math.min(300 / doc.canvas.width, 96 / doc.canvas.height)))
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, doc.canvas.width * scale, doc.canvas.height * scale)
+    const base = doc.layers.find((item) => item.base)
+    if (base && base.id !== layer.id) {
+      const drawn = drawLayerAt(base, 0, sources)
+      if (drawn) paint(ctx, drawn.image, drawn.x, drawn.y, 0.3, scale)
+    }
+    const drawn = drawLayerAt(layer, t, sources)
+    if (drawn) paint(ctx, drawn.image, drawn.x, drawn.y, 1, scale)
+  })
+  return <canvas ref={ref} className="layer-alone" width={doc.canvas.width * scale} height={doc.canvas.height * scale} role="img" aria-label={`${layer.name}만 보기`} />
+}
+
+/** 3 × 3 tiling of a scroll pattern, to see its seams. */
+function PatternTiles({ pattern }: { pattern: Rgba }): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const scale = Math.max(1, Math.floor(72 / Math.max(pattern.width, pattern.height)))
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.imageSmoothingEnabled = false
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) paint(ctx, pattern, x * pattern.width, y * pattern.height, 1, scale)
+  })
+  return <canvas ref={ref} width={pattern.width * 3 * scale} height={pattern.height * 3 * scale} role="img" aria-label="무늬 이어 붙여 보기 (3 × 3)" />
+}
+
+function NumberBox({ label, value, min, max, onValue, disabled, unit }: {
+  label: string; value: number; min: number; max: number; onValue: (value: number) => void; disabled: boolean; unit?: string
+}): React.JSX.Element {
+  const [typed, setTyped] = useState<string | null>(null)
+  useEffect(() => setTyped(null), [value])
+  const text = typed ?? String(value)
+  const ok = /^-?\d+$/.test(text) && Number(text) >= min && Number(text) <= max
+  return (
+    <label className="side-field">
+      <span>{label}</span>
+      <input className="input input-sm" value={text} disabled={disabled} aria-label={label} aria-invalid={!ok}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={() => { if (ok && Number(text) !== value) onValue(Number(text)); else setTyped(null) }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            const next = Math.max(min, Math.min(max, value + (event.key === 'ArrowUp' ? 1 : -1)))
+            if (next !== value) onValue(next)
+          }
+        }} />
+      {unit ? <span className="hint">{unit}</span> : null}
+    </label>
+  )
+}
+
+/**
+ * The picked layer's values. One height for every kind, scrolling inside, so picking another layer never moves the
+ * screen. Frames: time per cut. Scroll: direction, speed, pattern size and the edge check. Values: firing interval,
+ * variants and the M33 fields of one value layer.
+ */
+export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onSeam }: {
+  doc: LayeredDoc
+  layer: LoopLayer
+  sources: SampleSources
+  t: number
+  busy: boolean
+  palette: readonly string[]
+  onEdit: (edit: Edit) => void
+  /** Opens the picture request for this layer; null when it is not wired. */
+  onRequest: (() => void) | null
+  /** Opens the pixel editor on the base picture; null when it is not wired. */
+  onEditBase: (() => void) | null
+  /** 직접 그리기: opens the pixel editor on this layer's picture (frames: its cuts, scroll: the tile or the shape). */
+  onPaint: ((part: LayerPaintPart) => void) | null
+  onSeam: () => void
+}): React.JSX.Element {
+  const { body } = layer
+  const [valueId, setValueId] = useState<string | null>(null)
+  const fields = (patch: Parameters<typeof setLayerFields>[2], reason: string) => onEdit(setLayerFields(doc, layer.id, patch, reason))
+  const pattern = body.kind === 'scroll' && body.pattern ? sources.picture(body.pattern) : null
+  const valueLayer = body.kind === 'values' ? body.layers.find((item) => item.id === valueId) ?? body.layers[0] : null
+  return (
+    <section className="layer-side" aria-label="고른 레이어">
+      <div className="layer-head">
+        <h3>{layer.name}</h3>
+        <span className="chip chip-wait">{kindChip(layer)}</span>
+      </div>
+      <LayerAlone doc={doc} layer={layer} sources={sources} t={t} />
+      <div className="side-scroll">
+        {body.kind !== 'still' ? <div className="side-grid">
+          <label className="side-field"><span>속도</span>
+            <select className="input input-sm" value={layer.speed} disabled={busy} aria-label="속도"
+              onChange={(event) => fields({ speed: Number(event.target.value) }, `속도 ${layer.speed} → ${event.target.value}배`)}>
+              {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}배</option>)}
+            </select>
+          </label>
+          <NumberBox label="시작 어긋남" unit="ms" value={Math.round(layer.phaseMs)} min={0} max={600000} disabled={busy}
+            onValue={(phaseMs) => fields({ phaseMs }, `시작 어긋남 ${phaseMs}ms`)} />
+        </div> : null}
+        <div className="side-row">
+          <span>섞는 법</span>
+          {(['normal', 'add'] as const).map((blend) => (
+            <button key={blend} type="button" className={layer.blend === blend ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={layer.blend === blend}
+              disabled={busy} onClick={() => fields({ blend }, blend === 'add' ? '더하기로 섞기' : '보통으로 섞기')}>{blend === 'add' ? '더하기' : '보통'}</button>
+          ))}
+        </div>
+        {!layer.base ? <div className="side-grid">
+          <NumberBox label="위치 x" value={layer.x} min={-1024} max={2048} disabled={busy} onValue={(x) => fields({ x }, `위치 x ${x}`)} />
+          <NumberBox label="위치 y" value={layer.y} min={-1024} max={2048} disabled={busy} onValue={(y) => fields({ y }, `위치 y ${y}`)} />
+          <span className="hint side-wide">판 밖 음수도 됨 · 칸에서 ↑↓로 1칸씩</span>
+        </div> : null}
+
+        {body.kind === 'still' ? <p className="hint">{layer.base ? '바탕은 손질한 그림입니다. 고치려면 [바탕 직접 그리기]를 누릅니다.' : '움직이지 않는 그림 한 장입니다.'}</p> : null}
+
+        {body.kind === 'frames' ? <div className="side-cuts">
+          <div className="side-row"><span>컷마다 시간 (ms)</span><span className="hint">합 {body.cuts.reduce((sum, cut) => sum + cut.durationMs, 0)}ms</span></div>
+          {body.cuts.length ? <div className="side-cut-grid">
+            {body.cuts.map((cut, i) => <NumberBox key={i} label={`${i + 1}컷`} value={cut.durationMs} min={20} max={60000} disabled={busy}
+              onValue={(durationMs) => onEdit(setLayerBody(doc, layer.id, { ...body, cuts: body.cuts.map((other, n) => n === i ? { ...other, durationMs } : other) }, `${i + 1}컷 시간 ${durationMs}ms`))} />)}
+          </div> : <p className="hint">비어 있습니다. [그림 요청]으로 컷을 받거나 [직접 그리기]로 그립니다.</p>}
+        </div> : null}
+
+        {body.kind === 'scroll' ? <div className="side-scrollbody">
+          <div className="side-row">
+            <span>방향</span>
+            {(['down', 'up', 'left', 'right'] as const).map((direction) => (
+              <button key={direction} type="button" className={body.direction === direction ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={body.direction === direction}
+                aria-label={`방향 ${ARROWS[direction]}`} disabled={busy}
+                onClick={() => onEdit(setLayerBody(doc, layer.id, { ...body, direction }, `방향 ${ARROWS[direction]}`))}>{ARROWS[direction]}</button>
+            ))}
+          </div>
+          <div className="side-grid">
+            <NumberBox label="속도" unit="칸/초" value={Math.round(body.pxPerSec)} min={1} max={256} disabled={busy}
+              onValue={(pxPerSec) => onEdit(setLayerBody(doc, layer.id, { ...body, pxPerSec }, `흐르는 속도 ${pxPerSec}칸/초`))} />
+            <NumberBox label="무늬 가로" value={body.patternWidth} min={2} max={256} disabled={busy}
+              onValue={(patternWidth) => onEdit(setLayerBody(doc, layer.id, { ...body, patternWidth }, `무늬 가로 ${patternWidth}`))} />
+            <NumberBox label="무늬 세로" value={body.patternHeight} min={2} max={256} disabled={busy}
+              onValue={(patternHeight) => onEdit(setLayerBody(doc, layer.id, { ...body, patternHeight }, `무늬 세로 ${patternHeight}`))} />
+          </div>
+          <p className="side-note">{scrollLoopText(layer)} · 끝과 처음이 저절로 이어짐</p>
+          {pattern ? <>
+            <p className="side-note" data-testid="scroll-edge">
+              {(() => {
+                const diff = scrollEdgeDiff(body, pattern)
+                const edge = body.direction === 'up' || body.direction === 'down' ? '위아래' : '좌우'
+                return <><span className={diff ? 'chip chip-changed' : 'chip chip-mine'}>{diff ? `다름 ${diff}` : '통과'}</span> {edge} 가장자리 다른 칸 {diff}</>
+              })()}
+            </p>
+            <PatternTiles pattern={pattern} />
+          </> : <p className="hint">무늬가 비어 있습니다. [그림 요청]으로 받거나 [무늬 직접 그리기]로 그립니다.</p>}
+          <p className="hint">{body.mask ? '모양(마스크) 안에서만 보입니다.' : '모양(마스크)이 없어 상자 전체에 보입니다.'}</p>
+        </div> : null}
+
+        {body.kind === 'values' && valueLayer ? <div className="side-values">
+          <div className="side-grid">
+            <NumberBox label="뿜는 간격" unit="ms" value={body.everyMs} min={20} max={10000} disabled={busy}
+              onValue={(everyMs) => onEdit(setLayerBody(doc, layer.id, { ...body, everyMs }, `뿜는 간격 ${everyMs}ms`))} />
+            <NumberBox label="변형 수" value={body.variants} min={1} max={16} disabled={busy}
+              onValue={(variants) => onEdit(setLayerBody(doc, layer.id, { ...body, variants }, `변형 수 ${variants}`))} />
+          </div>
+          <p className="side-note">한 바퀴 = 간격 × 변형 수 = {body.everyMs * body.variants}ms · 저절로 이어짐</p>
+          {body.layers.length > 1 ? <div className="side-row">{body.layers.map((item) => (
+            <button key={item.id} type="button" className={item.id === valueLayer.id ? 'btn btn-sm btn-on' : 'btn btn-sm'} onClick={() => setValueId(item.id)}>{item.id}</button>
+          ))}</div> : null}
+          <fieldset disabled={busy} className="side-valuefields">
+            <ValueFields layer={valueLayer} palettes={{ game: palette }} seed={body.seed}
+              onChange={(next, reason) => onEdit(setLayerBody(doc, layer.id, { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} />
+          </fieldset>
+          <ValueNumber label="시드" value={body.seed} min={0} max={9999} step={1} slider={false}
+            onValue={(seed) => onEdit(setLayerBody(doc, layer.id, { ...body, seed }, `시드 ${seed}`))} />
+        </div> : null}
+      </div>
+      <div className="side-buttons">
+        {layer.base ? <button className="btn btn-sm" type="button" disabled={busy || !onEditBase} onClick={() => onEditBase?.()}>바탕 직접 그리기</button>
+          : body.kind !== 'values' ? <button className="btn btn-sm" type="button" disabled={busy || !onRequest} onClick={() => onRequest?.()}>그림 요청</button> : null}
+        {!layer.base && body.kind === 'scroll' ? <>
+          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('pattern')}>무늬 직접 그리기</button>
+          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('mask')}>모양 직접 그리기</button>
+        </> : !layer.base && (body.kind === 'frames' || body.kind === 'still')
+          ? <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.(body.kind === 'frames' ? 'cuts' : 'still')}>직접 그리기</button> : null}
+        <button className="btn btn-sm" type="button" onClick={onSeam}>이음새 보기</button>
+      </div>
+    </section>
+  )
+}

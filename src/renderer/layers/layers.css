@@ -1,0 +1,93 @@
+/* M37 레이어 편집 화면. 칸 크기는 재생, 고르기, 혼자 보기와 상관없이 고정. */
+.layer-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.layer-top { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.side-push { flex: 1; }
+.layer-main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 10px; height: 452px; }
+.layer-main-seam { grid-template-columns: 250px minmax(0, 1fr); }
+.layer-main > section { min-width: 0; min-height: 0; }
+.layer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.layer-head h3 { margin: 0; font-size: 13px; }
+.btn-on { background: #fff; color: #000; border-color: #fff; }
+.btn-on:hover:not(:disabled) { background: #e5e5e5; }
+
+.layer-list { display: flex; flex-direction: column; gap: 6px; background: #171717; border-radius: 10px; padding: 12px; }
+.layer-list .hint { margin: 0; font-size: 11px; }
+.layer-add { display: flex; flex-wrap: wrap; gap: 4px; }
+.layer-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow: auto; }
+.layer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 8px; background: #0f0f0f; height: 48px; flex: none; }
+.layer-row-picked { background: #f5f5f5; color: #000; }
+.layer-row-picked .btn { color: #000; border-color: #777; }
+.layer-row-picked .btn-on { background: #000; color: #fff; }
+.layer-pick { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; min-width: 0; padding: 0; }
+.layer-grip { color: #777; cursor: grab; }
+.layer-text { display: flex; flex-direction: column; min-width: 0; }
+.layer-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-state .chip { font-size: 10px; line-height: 14px; padding: 0 5px; }
+.layer-state { font-size: 11px; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-row-picked .layer-state { color: #404040; }
+.layer-toggle { min-width: 40px; padding-left: 6px; padding-right: 6px; }
+.layer-actions { display: flex; align-items: center; gap: 4px; min-height: 30px; }
+.layer-actions form { display: flex; gap: 4px; }
+.layer-actions-name { flex: 1; font-size: 11px; color: #a3a3a3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-still { background: #a3a3a3; }
+.kind-frames { background: #8fb3ff; }
+.kind-scroll { background: #7fd6c8; }
+.kind-values { background: #d6b27f; }
+
+.layer-center { min-width: 0; }
+.layer-stage { width: 100%; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
+.layer-stage canvas { image-rendering: pixelated; }
+.side-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+.layer-time { flex: 1; min-width: 80px; accent-color: #f08a5d; }
+.layer-time-text { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.layer-alert { margin: 0; min-height: 18px; font-size: 12px; color: #d4d4d4; }
+
+.layer-side { display: flex; flex-direction: column; gap: 6px; background: #171717; border-radius: 10px; padding: 12px; }
+.layer-alone { display: block; margin: 0 auto; background: #0a0a0a; image-rendering: pixelated; max-width: 100%; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; }
+.side-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.side-wide { grid-column: 1 / -1; margin: 0; }
+.side-field { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.side-field .input { min-width: 0; width: 100%; }
+.side-field input[aria-invalid='true'] { border-color: #f08a5d; }
+.side-cut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.side-note { margin: 0; font-size: 12px; }
+.side-values fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.side-values .value-numbers, .side-values .value-row, .side-values .value-size-strip { max-width: 100%; flex-wrap: wrap; }
+.side-buttons { display: flex; gap: 6px; min-height: 30px; }
+
+.repeat-bar { background: #171717; border-radius: 10px; padding: 8px 12px; }
+.repeat-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.repeat-head h3 { margin: 0; font-size: 13px; }
+.repeat-grid { display: grid; grid-template-columns: 110px minmax(0, 1fr) 140px; gap: 3px 8px; margin-top: 4px; align-items: center; }
+.repeat-row { display: contents; }
+.repeat-ticks { position: relative; height: 16px; font-size: 11px; color: #a3a3a3; }
+.repeat-ticks span { position: absolute; transform: translateX(-50%); }
+.repeat-ticks span:first-child { transform: none; }
+.repeat-ticks span:last-child { transform: translateX(-100%); }
+.repeat-name { background: none; border: 0; color: #d4d4d4; text-align: left; cursor: pointer; padding: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repeat-name-picked { color: #fff; font-weight: 700; }
+.repeat-track { position: relative; height: 14px; background: #0a0a0a; cursor: pointer; }
+.repeat-seg { position: absolute; top: 1px; bottom: 1px; border-right: 1px solid #171717; box-sizing: border-box; }
+.repeat-first { background: #f5c542; }
+.repeat-cut { background: #e5e5e5; }
+.repeat-band { background: #9fb4c8; }
+.repeat-still { background: #3f3a36; border-right: 0; }
+.repeat-gap { background: transparent; }
+.repeat-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #f08a5d; }
+.repeat-time { font-size: 12px; color: #d4d4d4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.seam-compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; min-width: 0; min-height: 0; }
+.seam-card { min-width: 0; overflow-y: auto; overflow-x: hidden; }
+.seam-box { display: flex; align-items: center; justify-content: center; height: 260px; background: #000; border-radius: 6px; overflow: hidden; }
+.seam-box canvas { image-rendering: pixelated; max-width: 100%; max-height: 100%; }
+.seam-under { min-height: 30px; display: flex; align-items: center; }
+.seam-order { display: flex; gap: 4px; margin: 0; }
+.seam-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seam-checks p { margin: 2px 0 0; font-size: 12px; }
+
+/* 레이어 편집 단계의 오른쪽 칸(검사와 확정만). */
+.stage-side.stage-side-narrow { width: 280px; }
+.layer-template { display: inline-flex; align-items: center; gap: 6px; }
+.layer-template form { display: inline-flex; gap: 4px; }
+.layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

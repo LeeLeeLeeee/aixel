@@ -21,6 +21,8 @@ const editorApi: AixelEditorApi = {
   editorCommit: (target, docHash) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
   editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
+  openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
+  applyLayerPaint: (target) => ipcRenderer.invoke(EDITOR_IPC.applyLayerPaint, target),
   onEditorChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
     ipcRenderer.on(EDITOR_IPC.changed, handler)
@@ -99,7 +101,10 @@ const stagesApi: AixelStagesApi = {
   probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
+  requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
+  putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
+  setLayered: (target, seenHash, next, reason) => ipcRenderer.invoke(STAGE_IPC.setLayered, target, seenHash, next, reason),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   setCutDurations: (target, durations, hash) => ipcRenderer.invoke(STAGE_IPC.setCutDurations, target, durations, hash),
   checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),
@@ -132,7 +137,8 @@ contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
-  sendToGame: (target, version) => ipcRenderer.invoke(EXPORT_IPC.send, target, version),
+  sendToGame: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId),
+  inspectLayeredProp: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectLayeredProp, target, version, gameId),
   inspectEffects: (root, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectEffects, root, entries, gameId),
   sendEffectSet: (root, setId, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffectSet, root, setId, entries, gameId),
   sendEffect: (root, entry, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffect, root, entry, gameId),
@@ -272,6 +278,7 @@ contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 // M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
+import { PROP_TEMPLATES_IPC, type AixelPropTemplatesApi } from '../shared/propTemplates'
 import { VALUE_CANDIDATES_IPC, type AixelValueCandidatesApi, type ValueRequestRunView } from '../shared/valueCandidates'
 import { isValueRequestTarget } from '../shared/runs'
 
@@ -305,6 +312,17 @@ const startShapesApi: AixelStartShapesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelStartShapes', startShapesApi)
+
+const propTemplatesApi: AixelPropTemplatesApi = {
+  list: (root) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.list, root),
+  saveFrom: (root, input) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.saveFrom, root, input),
+  rename: (root, id, name) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.rename, root, id, name),
+  move: (root, id, by) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.move, root, id, by),
+  remove: (root, id) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.remove, root, id),
+  restoreDefaults: (root) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.restoreDefaults, root)
+}
+
+contextBridge.exposeInMainWorld('aixelPropTemplates', propTemplatesApi)
 
 const valueCandidatesApi: AixelValueCandidatesApi = {
   start: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.start, request),

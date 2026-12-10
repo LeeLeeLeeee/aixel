@@ -1,4 +1,5 @@
 import type { RigMotionIssueCell } from '../../shared/motions'
+import { isLayerPaintStage } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
@@ -114,11 +115,14 @@ export function Editor({
   onStage,
   onRedoCuts,
   issueCell,
-  frameId
+  frameId,
+  onLayerPainted
 }: {
   target: EditorTarget
   onBack: () => void
   onStage: (() => void) | null
+  /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
+  onLayerPainted?: (message: string) => void
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
   onRedoCuts?: (frameIds: string[]) => void
   issueCell?: RigMotionIssueCell
@@ -137,6 +141,7 @@ export function Editor({
     apply: (edits: CellEdit[]) => boolean
   } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
+  const [putting, setPutting] = useState(false)
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
   const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
   const currentFrameId = useRef<string | null>(null)
@@ -855,10 +860,30 @@ export function Editor({
     </button>
   )
 
+  // M37f 「레이어에 넣기」: waits for strokes still being saved, then puts the picture into the layer document.
+  const putLayer = async (): Promise<void> => {
+    if (putting) return
+    setPutting(true)
+    try {
+      await queue.current
+      const result = await window.aixelEditor.applyLayerPaint(target)
+      if (result.ok) onLayerPainted?.(result.message)
+      else setNote({ text: result.error, refused: true })
+    } finally {
+      setPutting(false)
+    }
+  }
+
   return (
     <div className="app ed-app">
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
-        {onStage ? (
+        {onStage && isLayerPaintStage(target.stageId) ? (
+          <>
+            <span className="ed-state">고친 것은 [레이어에 넣기]를 눌러야 레이어에 들어갑니다</span>
+            <button type="button" className="ed-commit" disabled={putting} onClick={() => void putLayer()}>레이어에 넣기</button>
+            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={onStage}>넣지 않고 돌아가기</button>
+          </>
+        ) : onStage ? (
           <>
             {runText && touchRun && isEnded(touchRun) ? (
               <button type="button" className="ed-run-link" onClick={onStage}>

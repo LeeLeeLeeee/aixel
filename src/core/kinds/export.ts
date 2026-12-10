@@ -4,6 +4,7 @@ import {
 } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
 import { openAsset, type AssetHandle } from '../asset'
+import { bakeLayeredProp } from '../layeredBake'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -100,7 +101,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
   return bundle(iconVersion.document, 'item', files, exportFields, item.grip === null && !item.poseSet)
 }
 
-const exportProp: KindEntry['exportFiles'] = async (asset, { document: doc }) => {
+async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<PixelDocument>, gameId?: string | null) {
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
   const finish = doc.finish
@@ -115,6 +116,15 @@ const exportProp: KindEntry['exportFiles'] = async (asset, { document: doc }) =>
     ...(prop.exitFrame && { exitFrame: true })
   }
   const names = KIND_BUNDLE_FILES.prop
+  if (request.layered) {
+    if (prop.exitFrame) throw new Error('문틀 소품은 레이어로 만들 수 없습니다.')
+    const baked = await bakeLayeredProp(asset, doc, gameId)
+    if (baked.issues.length) throw new Error(baked.issues.join(' · '))
+    return bundle({ ...doc, palette: baked.colors }, 'prop', [
+      { path: names.picture, bytes: baked.picture }, json(names.json, { ...value, layers: 1 }),
+      json('layers/layers.json', baked.manifest), ...baked.files
+    ])
+  }
   return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)], {}, true)
 }
 
@@ -154,7 +164,8 @@ function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): 
   }
 }
 
-export function kindExporter(asset: AssetHandle, options: { resourceRoot?: string; pythonPath?: string } = {}): KindEntry['exportFiles'] | TileKindEntry['exportFiles'] | null {
+export function kindExporter(asset: AssetHandle, options: { resourceRoot?: string; pythonPath?: string; exportGameId?: string | null } = {}): KindEntry['exportFiles'] | TileKindEntry['exportFiles'] | null {
   if (asset.meta.method === 'pixel' && isTileKind(asset.meta.kind)) return tileExporter(options)
+  if (asset.meta.method === 'pixel' && asset.meta.kind === 'prop') return (asset, version) => exportProp(asset, version, options.exportGameId)
   return asset.meta.method === 'pixel' && isM6aKind(asset.meta.kind) ? KIND_EXPORTS[asset.meta.kind].exportFiles : null
 }

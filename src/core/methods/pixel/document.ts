@@ -3,6 +3,8 @@ import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
 import type { KindFinish } from '../../../shared/kinds'
 import { parseFinish } from '../../kinds/finishChanges'
+import { parseLayered } from '../../../shared/layered/validate'
+import type { LayeredDoc } from '../../../shared/layered/types'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
 import { parseMannequinFit } from './mannequin'
@@ -287,6 +289,11 @@ export interface PixelDocument {
    * and undo treat it like cells. Read by `parseFinish`; kept as the saved value.
    */
   finish?: KindFinish | null
+  /**
+   * M37: the layer document of a layered prop's 04-layers and 05-prop (docs/contracts/m37-layers.md 1-1). Changed only
+   * by value edits on `['layered']`, as `finish` is. Missing or null elsewhere.
+   */
+  layered?: LayeredDoc | null
   /** M5 (schema 3). Colour ramps (램프: 한 재질의 밝기 단계), dark to light. Every colour is in `palette`. */
   ramps?: Ramp[]
   /** M5. 07 only: which cut is which direction, and the mirrored ones. */
@@ -332,6 +339,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
+  if (raw.layered !== undefined && raw.layered !== null) doc.layered = parseLayered(raw.layered)
   return doc
 }
 

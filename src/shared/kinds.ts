@@ -10,6 +10,7 @@ import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 import type { EffectFramesView } from './effectStage'
+import type { LayeredRequest, LayeredStageView } from './layered/types'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -54,13 +55,16 @@ export const ITEM_POSES_STAGE = '06-poses'
 export const PROP_FINISH_STAGE = '05-prop'
 export const EFFECT_FRAMES_STAGE = '04-frames'
 export const EFFECT_FINISH_STAGE = '05-effect'
+/** M37: 레이어 편집 of a layered prop, between 04 손질 (the base) and 05 마무리 (m37-layers.md 3-2). */
+export const PROP_LAYERS_STAGE = '04-layers'
 
 export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
   [ITEM_FINISH_STAGE]: '05 마무리',
   [ITEM_POSES_STAGE]: '06 자세',
   [PROP_FINISH_STAGE]: '05 마무리',
   [EFFECT_FRAMES_STAGE]: '04 프레임',
-  [EFFECT_FINISH_STAGE]: '05 마무리'
+  [EFFECT_FINISH_STAGE]: '05 마무리',
+  [PROP_LAYERS_STAGE]: '레이어 편집'
 }
 
 /**
@@ -70,8 +74,9 @@ export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
  * - `prop`: anchor, collision box and light point on the tile grid.
  * - `effect-frames`: the M4 timeline (frames, durations, onion skin) for an effect's frames.
  * - `effect`: the sheet played at its durations, the anchor and 반복.
+ * - `layers`: M37 the layer editor of a layered prop (`KindPanelView.layered`).
  */
-export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' | TileKindPanel
+export type KindPanel = 'item' | 'poses' | 'prop' | 'effect-frames' | 'effect' | 'layers' | TileKindPanel
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
@@ -209,6 +214,8 @@ export interface KindPanelView {
   firstCut?: string | null
   /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
   effectFrames?: EffectFramesView
+  /** M37: 레이어 편집 of a layered prop: the layer document with its pictures (m37-layers.md 3-5). */
+  layered?: LayeredStageView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
@@ -252,6 +259,7 @@ export interface PropJson {
   collision: EdgeBox
   light?: { color: string; radius: number; at: [number, number] }
   exitFrame?: true
+  layers?: 1
 }
 
 /** `effect.json` in the bundle: the sheet only. The game keeps `id`, `name`, `description`, `style` and skill links. */
@@ -293,19 +301,21 @@ export interface KindAssetRequest {
   /** M26: as `CharacterRequest.palette` (character.ts). */
   palette?: PaletteRef | null
   settings: KindSettings
+  /** M37: a layered prop (m37-layers.md 3-1). Refused with `exitFrame` and on other kinds. */
+  layered?: LayeredRequest
 }
 
 // ── M6a-core ──────────────────────────────────────────────
 
 /** Every stage id the M6a kinds add; the stage context accepts these besides the character base. */
-export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, WALL_FINISH_STAGE] as const
+export const KIND_STAGE_IDS = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, WALL_FINISH_STAGE] as const
 export type KindStageId = (typeof KIND_STAGE_IDS)[number]
 
 /**
  * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
  * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
  */
-export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
 
 /** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
 export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE]

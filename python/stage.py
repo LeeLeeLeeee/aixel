@@ -129,11 +129,53 @@ def probe_grid(file, want, from_scene=None):
             "suggested": suggested, "coarse": found and grid["gridContrast"] < GRID_SURE and restored < want * GRID_COARSE}
 
 
+def fit_canvas(image, width, height, colors, part="picture"):
+    """Resize the whole picture, including its transparent margins, with a fixed origin."""
+    image = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
+    if part == "mask":
+        white = (image[..., 3] >= pixel.ALPHA) & (image[..., :3].mean(axis=2) >= 128)
+        return np.repeat((white[..., None] * 255).astype(np.uint8), 4, axis=2)
+    if part == "pattern" and (image[..., 3] < pixel.ALPHA).any():
+        raise ValueError("무늬는 투명한 칸 없이 타일을 채워야 합니다.")
+    return pixel.to_palette(image, colors)
+
+
+def fit_layer_candidates(run_dir):
+    spec = json.loads((run_dir / "layer.json").read_text(encoding="utf-8"))
+    width, height, count, columns = (spec[key] for key in ("width", "height", "count", "columns"))
+    rows = (count + columns - 1) // columns
+    out = run_dir / "out"
+    for candidate in sorted(path for path in out.glob("candidate-*.png") if path.stem.removeprefix("candidate-").isdigit()):
+        try:
+            with Image.open(candidate) as source:
+                sheet = np.asarray(source.convert("RGBA"))
+            h, w = sheet.shape[:2]
+            if w < columns or h < rows:
+                raise ValueError("받은 그림이 요청한 컷 격자보다 작습니다.")
+            cuts = []
+            for i in range(count):
+                x, y = i % columns, i // columns
+                tile = sheet[round(y * h / rows):round((y + 1) * h / rows),
+                             round(x * w / columns):round((x + 1) * w / columns)]
+                cuts.append(fit_canvas(tile, width, height, spec["palette"], spec["part"]))
+            if not any(image[..., 3].any() for image in cuts):
+                raise ValueError("받은 그림에 표시할 칸이 없습니다.")
+            for i, image in enumerate(cuts, 1):
+                Image.fromarray(image).save(out / f"{candidate.stem}-cut{i}.png")
+        except (OSError, ValueError) as error:
+            for cut in out.glob(f"{candidate.stem}-cut*.png"):
+                cut.unlink()
+            (out / f"{candidate.stem}-error.txt").write_text(f"{candidate.stem}: {error}", encoding="utf-8")
+
+
 def pixelize(image, spec, run_dir):
     width, height = spec["width"], spec["height"]
+    fit = spec.get("fit", "stand")
+    if fit == "canvas":
+        colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
+        return fit_canvas(image, width, height, colors), colors, None, None, fit, width
     want = spec["characterHeight"]
     check_design_alpha(image)
-    fit = spec.get("fit", "stand")
     if fit in ("object", "floor"):
         from kinds_picture import area_sample, place_design, trim
 
@@ -232,7 +274,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
         check("body", "기준 그림", count > 0, "그림에 불투명한 칸이 있습니다." if count else "그림이 비었습니다.", f"{count}칸", level="block"),
         check("canvas", "캔버스", image.shape[:2] == (height, width), f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
     ]
-    if wants("padding", "투명 여백", "block"):
+    if fit != "canvas" and wants("padding", "투명 여백", "block"):
         edge = np.zeros_like(opaque)
         edge[[0, -1], :] = opaque[[0, -1], :]
         edge[:, [0, -1]] = opaque[:, [0, -1]]
@@ -244,7 +286,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
         checks.append(check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi))
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
-    if fit not in ("object", "floor") and wants("height", "캐릭터 키"):
+    if fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
         checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
     if fit == "floor" and wants("floor", "바닥 닿음", "block"):
@@ -531,6 +573,12 @@ if __name__ == "__main__":
         try:
             print(json.dumps(probe_grid(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else None)))
         except (StageFailure, OSError, ValueError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--layer-candidates":
+        try:
+            fit_layer_candidates(Path(sys.argv[2]))
+        except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)
     run_dir = Path(sys.argv[1])

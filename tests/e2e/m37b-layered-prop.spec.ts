@@ -1,0 +1,124 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { createLibrary, listAssetIds } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { pixelDocument } from '../../src/core/stages/pictures'
+
+// M37b: 새 소품 → 레이어로 만들기 → 템플릿에서 → 폭포. 템플릿이 소품 설정과 바탕 요청을 채우고, 기본 템플릿은 이름만
+// 바꾸며, 만든 소품은 04 손질 다음에 레이어 편집 단계가 열립니다. 시안 요청은 PATH의 가짜 codex(fake-cli.mjs)가 받습니다.
+// AIXEL_E2E_SHOTS: save screenshots.
+const SRC = resolve('tests/fixtures/m2-design')
+const DARK = '#14121a'
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.AIXEL_E2E_SHOTS
+  if (dir) await page.screenshot({ path: join(dir, `${name}.png`) })
+}
+
+test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레이어 편집이 열림', async () => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m37b-'))
+  const bin = join(temp, 'bin')
+  await mkdir(bin)
+  await writeFile(join(bin, 'codex'), '#!/bin/sh\nFAKE_PLAN="$(cat "$AIXEL_FAKE_PLAN_FILE")" exec node "$AIXEL_FAKE_CLI" "$@"\n')
+  await chmod(join(bin, 'codex'), 0o755)
+  const plan = join(temp, 'codex-plan.json')
+  await writeFile(plan, JSON.stringify({ designFile: join(SRC, 'cand1.png') }))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'settings')}`],
+      env: {
+        ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(temp, 'codex-account'),
+        AIXEL_FAKE_PLAN_FILE: plan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs')
+      }
+    })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+
+    await button('소품').click()
+    await expect(button('한 장 그림')).toHaveAttribute('aria-pressed', 'true')
+    await button('레이어로 만들기').click()
+    // 템플릿 목록은 「템플릿에서」를 누른 뒤에만 보입니다.
+    await button('빈 레이어 문서로').click()
+    await expect(page.getByLabel('소품 템플릿')).toHaveCount(0)
+    await button('템플릿에서').click()
+    const templates = page.getByLabel('소품 템플릿')
+    await expect(templates.getByRole('button')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: '에셋 만들기' })).toBeDisabled()
+
+    await templates.getByRole('button', { name: /폭포/ }).click()
+    await expect(page.getByLabel('가로 칸')).toHaveValue('2')
+    await expect(page.getByLabel('세로 칸')).toHaveValue('3')
+    await expect(page.getByLabel('위쪽 여유')).toHaveValue('2')
+    await expect(page.locator('#new-request')).not.toHaveValue('')
+    await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('물안개')
+    await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('값 · 더하기')
+    await shot(page, 'm37b-1-waterfall')
+
+    // 한 장 그림이나 빈 레이어 문서로 갔다 오면 고른 템플릿이 풀립니다. 눌린 채로 보이면서 만들기가 꺼지지 않습니다.
+    const make = page.getByRole('button', { name: '에셋 만들기' })
+    const waterfall = templates.getByRole('button', { name: /폭포/ })
+    for (const away of ['한 장 그림', '빈 레이어 문서로']) {
+      await button(away).click()
+      if (away === '한 장 그림') await button('레이어로 만들기').click()
+      await button('템플릿에서').click()
+      await expect(waterfall).toHaveAttribute('aria-pressed', 'false')
+      await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toHaveCount(0)
+      await expect(make).toBeDisabled()
+      await waterfall.click()
+      await expect(waterfall).toHaveAttribute('aria-pressed', 'true')
+      await expect(make).toBeEnabled()
+    }
+
+    // 템플릿 관리: 기본은 이름만 바꾸고 지우지 못하며, 되살리기로 돌아옵니다.
+    await button('템플릿 관리').click()
+    const manage = page.getByLabel('템플릿 관리')
+    await expect(manage.getByRole('button', { name: '지우기' })).toBeDisabled()
+    await page.getByLabel('템플릿 이름').fill('바위 폭포')
+    await manage.getByRole('button', { name: '이름 바꾸기' }).click()
+    await expect(templates.getByRole('button', { name: /바위 폭포/ })).toBeVisible()
+    await manage.getByRole('button', { name: '기본 템플릿 되살리기' }).click()
+    await expect(templates.getByRole('button', { name: /^폭포/ })).toBeVisible()
+    await button('템플릿 관리 접기').click()
+    await shot(page, 'm37b-2-manage')
+
+    await page.locator('#new-tool').selectOption('codex')
+    const before = new Set(await listAssetIds(lib))
+    await page.getByRole('button', { name: '에셋 만들기' }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+    await expect(page.locator('.strip-box')).toHaveText([/01 디자인/, /02 픽셀/, /03 정리/, /04 손질/, /레이어 편집/, /05 마무리/])
+    const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
+    expect(made).toHaveLength(1)
+    const asset = await openAsset(lib, made[0])
+    const request = JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8'))
+    expect(request.layered).toEqual({ template: 'waterfall' })
+    expect(request.settings.prop).toMatchObject({ footprint: { cols: 2, rows: 3 }, heightAllowance: 2, exitFrame: false })
+    expect(asset.meta.method).toBe('pixel')
+
+    // 바탕(04 손질)을 확정하면 레이어 편집이 템플릿 레이어로 열립니다.
+    const { width, height } = request.defaults.canvas as { width: number; height: number }
+    const image = blankImage(width, height)
+    for (let x = 0; x < width; x++) setPixel(image, x, height - 1, DARK)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(width, height, [DARK], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    await page.locator('.strip-box').filter({ hasText: '레이어 편집' }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('레이어 편집')
+    const layers = page.locator('.stage-main')
+    for (const name of ['반짝이는 줄', '물안개', '물보라', '아래 거품', '물줄기', '바위']) await expect(layers).toContainText(name)
+    await shot(page, 'm37b-3-layers-stage')
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

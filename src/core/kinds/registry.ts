@@ -13,10 +13,11 @@ import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
+import type { LayeredRequest } from '../../shared/layered/types'
 import type { InputRef, VersionFile } from '../stage'
 import { defaultsFor } from '../stages/character'
 import {
-  EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE,
+  EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE,
   effectSettingsProblem, itemSettingsProblem, propCanvas, propSettingsProblem,
   type ItemSettings, type KindExportFields, type KindId, type KindSettings, type M6aKind
 } from '../../shared/kinds'
@@ -41,6 +42,8 @@ export interface KindRequestFile {
   references: { name: string; blob: BlobRef }[]
   /** M26: the palette the asset was made with, as it was then (a library version, or the profile's own colours); absent for none. */
   palette?: AssetPaletteSnapshot
+  /** M37: a layered prop (docs/contracts/m37-layers.md 3-1); absent on one-picture props. */
+  layered?: LayeredRequest
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */
@@ -71,7 +74,7 @@ export type KindStages = Omit<KindEntry, 'exportFiles'>
  * - `floor`: props. Shrunk by the long axis, never enlarged, centred across, the lowest opaque row on the bottom row.
  *   Checked for not empty, 1 transparent cell above and at the sides, and touching the bottom.
  */
-export type PictureFit = 'stand' | 'object' | 'floor'
+export type PictureFit = 'stand' | 'object' | 'floor' | 'canvas'
 
 /**
  * M4 그리기, shared by motions and effect frames (2-1절). M6a-tools takes the drawing part of
@@ -155,7 +158,14 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       return { ...withCanvas(profile, canvas, canvas.height - 1, 'floor'), view: prop.view === 'top-down' ? 'top' : 'side' }
     },
     graph(asset, request) {
-      return { kind: asset.meta.kind, method: asset.meta.method, stages: [...base('prop'), stage(PROP_FINISH_STAGE, 'script', TOUCH, false, 'prop')], exportStage: PROP_FINISH_STAGE }
+      // M37 (m37-layers.md 3-2): a layered prop edits its layers over the 04 base before 05 마무리.
+      const finishFrom = request.layered ? PROP_LAYERS_STAGE : TOUCH
+      const stages = [
+        ...base('prop'),
+        ...request.layered ? [stage(PROP_LAYERS_STAGE, 'human', TOUCH, true, 'layers')] : [],
+        stage(PROP_FINISH_STAGE, 'script', finishFrom, false, 'prop')
+      ]
+      return { kind: asset.meta.kind, method: asset.meta.method, stages, exportStage: PROP_FINISH_STAGE }
     },
     exportStage() {
       return PROP_FINISH_STAGE

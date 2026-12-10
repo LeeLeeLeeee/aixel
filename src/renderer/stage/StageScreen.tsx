@@ -1,3 +1,5 @@
+import { LayeredSendDialog } from '../layers/LayeredSendDialog'
+import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
@@ -569,6 +571,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const [effectSend, setEffectSend] = useState<number | null>(null)
+  const [layeredSend, setLayeredSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
@@ -579,6 +582,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (!sendable) return
     if (graph.kind === 'effect') {
       setEffectSend(sendable.version)
+      return
+    }
+    if (stage.def.id === '05-prop' && stage.def.inputs.includes('04-layers')) {
+      setLayeredSend(sendable.version)
       return
     }
     await once(async () => {
@@ -1149,6 +1156,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기 열기</button>
       <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
     </section>
+    // M37 레이어 편집: 픽셀 AI 시작·다시 요청은 쓰지 않습니다. 앞 판 고르기, 실행, 멈춘 실행 카드는 위에서 그대로 보입니다.
+    if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
@@ -1164,6 +1173,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
+      {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
+        defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
+          p.setMessage(message)
+          p.onGraphChanged()
+        }} /> : null}
       {effectSend !== null ? <EffectSendDialog root={root} title={p.assetName} entries={[{ assetId, version: effectSend }]}
         defaultGameId={game?.gameId}
         onClose={() => setEffectSend(null)} onEdit={() => p.onEditor(stage.def.id, graph.method)} onSent={p.onGraphChanged} /> : null}
@@ -1213,6 +1227,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
         <main className="stage-main">
+          {stage.kindPanel?.layered ? <>
+          <div className="stage-title">
+            <h1>{stage.def.label}</h1>
+            {chip ? <StateChip chip={chip} /> : null}
+          </div>
+          <LayersStage target={target} stage={stage} view={stage.kindPanel.layered} seenHash={stage.draft?.documentHash ?? null} busy={p.busy}
+            onApply={(result) => p.applyStage(result, stage.def.id)} onEditBase={() => p.onEditor(stage.def.id, graph.method)}
+            onEditPaint={(paintStageId) => p.onEditor(paintStageId, graph.method)} />
+          </> : <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
             {chip ? <StateChip chip={chip} /> : null}
@@ -1291,8 +1314,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
             countCells={!scene}
           />
+          </>}
         </main>
-        <aside className="stage-side">
+        {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
+        <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
             next={nextNode} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
@@ -1332,7 +1357,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 : window.aixelStages.addTileVariant(target, side, hash))}
               onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
               onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
-          ) : stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          ) : stage.kindPanel && stage.kindPanel.panel !== 'layers' ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
           {rig.cards}
           {aiJoints && !step?.edit && !going && !waiting ? (
             <section className="card rig-actions" aria-label="AI로 관절 놓기">
