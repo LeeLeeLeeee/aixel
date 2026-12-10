@@ -1,3 +1,4 @@
+import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
@@ -1213,6 +1214,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
         <main className="stage-main">
+          {stage.kindPanel?.layered ? <>
+          <div className="stage-title">
+            <h1>{stage.def.label}</h1>
+            {chip ? <StateChip chip={chip} /> : null}
+          </div>
+          <LayersStage target={target} stage={stage} view={stage.kindPanel.layered} seenHash={stage.draft?.documentHash ?? null} busy={p.busy}
+            onApply={(result) => p.applyStage(result, stage.def.id)} />
+          </> : <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
             {chip ? <StateChip chip={chip} /> : null}
@@ -1291,6 +1300,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
             countCells={!scene}
           />
+          </>}
         </main>
         <aside className="stage-side">
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
@@ -1332,7 +1342,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 : window.aixelStages.addTileVariant(target, side, hash))}
               onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
               onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
-          ) : stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
+          ) : stage.kindPanel && stage.kindPanel.panel !== 'layers' ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
           {rig.cards}
           {aiJoints && !step?.edit && !going && !waiting ? (
             <section className="card rig-actions" aria-label="AI로 관절 놓기">

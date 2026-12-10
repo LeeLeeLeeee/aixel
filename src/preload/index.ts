@@ -102,6 +102,7 @@ const stagesApi: AixelStagesApi = {
   requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
   putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
+  setLayered: (target, seenHash, next, reason) => ipcRenderer.invoke(STAGE_IPC.setLayered, target, seenHash, next, reason),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   setCutDurations: (target, durations, hash) => ipcRenderer.invoke(STAGE_IPC.setCutDurations, target, durations, hash),
   checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),
@@ -274,6 +275,7 @@ contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 // M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
+import { PROP_TEMPLATES_IPC, type AixelPropTemplatesApi } from '../shared/propTemplates'
 import { VALUE_CANDIDATES_IPC, type AixelValueCandidatesApi, type ValueRequestRunView } from '../shared/valueCandidates'
 import { isValueRequestTarget } from '../shared/runs'
 
@@ -307,6 +309,17 @@ const startShapesApi: AixelStartShapesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelStartShapes', startShapesApi)
+
+const propTemplatesApi: AixelPropTemplatesApi = {
+  list: (root) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.list, root),
+  saveFrom: (root, input) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.saveFrom, root, input),
+  rename: (root, id, name) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.rename, root, id, name),
+  move: (root, id, by) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.move, root, id, by),
+  remove: (root, id) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.remove, root, id),
+  restoreDefaults: (root) => ipcRenderer.invoke(PROP_TEMPLATES_IPC.restoreDefaults, root)
+}
+
+contextBridge.exposeInMainWorld('aixelPropTemplates', propTemplatesApi)
 
 const valueCandidatesApi: AixelValueCandidatesApi = {
   start: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.start, request),

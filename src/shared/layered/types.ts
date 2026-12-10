@@ -132,6 +132,11 @@ export type LayeredTemplate = (typeof LAYERED_TEMPLATES)[number]
 /** `kind-request.json` field of a layered prop (m37-layers.md 3-1). Absent on one-picture props. */
 export interface LayeredRequest {
   template: LayeredTemplate
+  /**
+   * 내가 만든 템플릿 (library `prop-templates/<id>.json`): its layers fill 04-layers instead of `template`'s, with the
+   * pictures left empty (image null, cuts [], pattern and mask null). `template` is then `empty`.
+   */
+  own?: { id: string; name: string; layers: LoopLayer[] }
 }
 
 // ── 화면과 무대 (04-layers, A2 ↔ A3) ─────────────────────────
