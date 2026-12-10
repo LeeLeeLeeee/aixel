@@ -169,7 +169,19 @@ export interface EffectSendRow extends EffectSendEntry {
   newerPublishedVersion: number | null
   alreadySent: boolean
   sheet: import('./kinds').EffectJson['sheet'] | null
+  /** M38: what a layered effect sends and the check rows the send dialog shows (m38-effect-layers.md 4절). */
+  layered?: LayeredEffectSendInfo | null
   issues: EffectSendIssue[]
+}
+
+/** M38 보내기 창: one layered effect, baked with the chosen game's palette. */
+export interface LayeredEffectSendInfo {
+  /** Sheet layers by name, with their cut count. */
+  sheets: { name: string; frameCount: number }[]
+  /** Names of the `once` value layers sent as value layers. */
+  values: string[]
+  /** 「통과」, 「바뀜」 (colours snapped while baking, with the marked sheets) and 「알림」 rows. */
+  checks: { level: 'pass' | 'changed' | 'note'; text: string; pictures?: { name: string; picture: string }[] }[]
 }
 
 export type EffectSendOutcome =

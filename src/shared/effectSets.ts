@@ -10,6 +10,7 @@
  */
 import type { EffectPreview } from './effectStage'
 import type { EffectFile } from './effects/types'
+import type { LayeredDoc } from './layered/types'
 
 export const SET_PHASES = ['cast', 'travel', 'hit', 'end'] as const
 export type SetPhase = (typeof SET_PHASES)[number]
@@ -59,14 +60,16 @@ export type SetEffectData =
     /** The picture's palette (`#rrggbb`, lower case): the colours a 색 변형 can swap. */
     colors: string[]
   }
+  /** M38 레이어 이펙트: the document (with `anchor` and `play`), its pictures by blob hash and the palette of its values. */
+  | { kind: 'layers'; doc: LayeredDoc; images: Record<string, string>; anchor: { x: number; y: number }; palettes: { game?: string[] } }
 
 export interface SetPhaseView {
   phase: SetPhase
   ref: PhaseRef | null
   /** 이펙트 이름. 칸이 비었으면 null. */
   name: string | null
-  /** 「값」 또는 「그림」. */
-  method: 'values' | 'frames' | null
+  /** 「값」, 「그림」 또는 「레이어」. */
+  method: 'values' | 'frames' | 'layers' | null
   /** 그 이펙트의 가장 새 판. */
   latestVersion: number | null
   /** 묶음 판보다 새 판이 있으면 그 판 번호. */
@@ -99,7 +102,7 @@ export interface EffectSetSummary {
 export interface EffectChoice {
   assetId: string
   name: string
-  method: 'values' | 'frames'
+  method: 'values' | 'frames' | 'layers'
   latestVersion: number
 }
 

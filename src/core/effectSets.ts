@@ -14,7 +14,7 @@ import {
 import { effectColors, recolorEffect, SET_TEMPLATE_DATA, swapMap, templateEffect } from '../shared/effectTemplates'
 import { openAsset, type AssetHandle } from './asset'
 import {
-  createFrameEffectV1, createValueEffectV1, effectMethodOf, latestEffectVersion, listEffectAssets, readEffectData, readValueVersion,
+  createFrameEffectV1, createValueEffectV1, effectMethodFor, effectMethodOf, latestEffectVersion, listEffectAssets, readEffectData, readValueVersion,
   removeEffectAsset
 } from './effectAssets'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -113,7 +113,7 @@ async function phaseView(lib: Library, phase: SetPhase, ref: PhaseRef | null): P
   if (!ref) return empty
   try {
     const asset = await openAsset(lib, ref.assetId)
-    const method = effectMethodOf(asset.meta)
+    const method = await effectMethodFor(asset)
     if (!method) return { ...empty, problem: '이펙트 에셋이 아닙니다' }
     const latestVersion = await latestEffectVersion(asset)
     const effect = await readEffectData(asset, ref.version).catch(() => null)
@@ -315,6 +315,7 @@ type VariantSource =
 async function variantSource(asset: AssetHandle, version: number): Promise<VariantSource> {
   if (effectMethodOf(asset.meta) === 'values') return { kind: 'values', asset, version, file: await readValueVersion(asset, version) }
   const data = await readEffectData(asset, version)
+  if (data.kind === 'layers') throw new Error('레이어 이펙트는 색 변형을 아직 쓸 수 없습니다.')
   if (data.kind !== 'frames') throw new Error('이펙트 에셋이 아닙니다.')
   return { kind: 'frames', asset, version, colors: data.colors }
 }

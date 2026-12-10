@@ -17,7 +17,8 @@ import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, trave
 import type { TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
-const methodWord = (p: SetPhaseView): string => p.method === 'values' ? '값' : '그림'
+const METHOD_WORDS = { values: '값', frames: '그림', layers: '레이어' } as const
+const methodWord = (p: SetPhaseView): string => METHOD_WORDS[p.method ?? 'frames']
 
 /** 묶음 화면이 다른 화면을 여는 길(App이 줌). 경로 그리기는 `openPathEditor`로 엽니다(M33e). */
 export interface EffectSetScreenProps {
@@ -181,7 +182,7 @@ function PhaseCard({ root, setId, setName, phase: p, busy, comparing, onAct, onE
           <select className="input input-sm" aria-label={picking === 'swap' ? `${label}에 넣을 이펙트` : `${label} 시작 모양`} value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">{picking === 'swap' ? '이펙트 고르기' : '시작 모양 고르기'}</option>
             {picking === 'swap'
-              ? (choices ?? []).map((c) => <option key={c.assetId} value={c.assetId}>{c.name} · {c.method === 'values' ? '값' : '그림'} · 판 {c.latestVersion}</option>)
+              ? (choices ?? []).map((c) => <option key={c.assetId} value={c.assetId}>{c.name} · {METHOD_WORDS[c.method]} · 판 {c.latestVersion}</option>)
               : (shapes ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.builtin ? '' : ' · 내가 만듦'}</option>)}
           </select>
           <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>{picking === 'swap' ? '넣기' : '만들어 넣기'}</button>
@@ -334,6 +335,7 @@ const PRESET_SWAPS: ColorSwap[] = COLOR_PRESETS.map((preset) => ({ kind: 'preset
 function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView; onMade: (setId: string) => void }): React.JSX.Element {
   const values = view.phases.flatMap((p) => p.effect?.kind === 'values' ? [{ phase: p, file: p.effect.file }] : [])
   const frames = view.phases.flatMap((p) => p.effect?.kind === 'frames' ? [p.effect.colors] : [])
+  const layered = view.phases.some((p) => p.effect?.kind === 'layers')
   // The same colours the main side swaps: every value colour and every frame effect's palette colour.
   const colors = useMemo(() => [...new Set([...values.flatMap((v) => effectColors(v.file)), ...frames.flat()])], [view])
   const [swap, setSwap] = useState<ColorSwap>(PRESET_SWAPS[0])
@@ -387,8 +389,9 @@ function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView;
             <span className="hint">
               이펙트 {values.length + frames.length}개를 색을 바꿔 복제해 새 묶음 1개를 만들고 「원본: {view.file.name}」을 적습니다. 원본을 고쳐도 따라 바뀌지 않습니다.
             </span>
-            <button type="button" className="btn" disabled={busy || values.length + frames.length === 0} onClick={() => void make()}>{newName} 만들기</button>
+            <button type="button" className="btn" disabled={busy || layered || values.length + frames.length === 0} onClick={() => void make()}>{newName} 만들기</button>
           </div>
+          {layered ? <p className="hint">레이어 이펙트는 색 변형을 아직 쓸 수 없습니다.</p> : null}
           <p className="hint" role="status">{error ?? ''}</p>
         </div>
       </details>

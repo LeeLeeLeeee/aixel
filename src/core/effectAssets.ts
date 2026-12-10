@@ -16,16 +16,27 @@ import { editPaletteColor } from './methods/pixel/docChanges'
 import type { PixelDocument } from './methods/pixel/document'
 import { readAssetPalette } from './palette'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { layerBlobs } from './kinds/layeredStages'
 import { encodePng } from './png'
 import { documentHash, StageStore } from './stage'
-import { exportStageOf } from './stages/kinds'
+import { pngUrl } from './stages/pictures'
+import { exportStageOf, readKindRequest } from './stages/kinds'
 
-export type EffectMethod = 'values' | 'frames'
+/** `layers`: a pixel effect made with layers (M38, `kind-request.json` has `layered`). */
+export type EffectMethod = 'values' | 'frames' | 'layers'
 
+/** The method the asset meta tells: a pixel effect counts as `frames` until `effectMethodFor` reads its request. */
 export function effectMethodOf(meta: Pick<AssetMeta, 'kind' | 'method'>): EffectMethod | null {
   if (meta.kind !== 'effect') return null
   if (meta.method === EFFECT_VALUES_METHOD) return 'values'
   return meta.method === 'pixel' ? 'frames' : null
+}
+
+/** The effect's method with layered pixel effects told apart (m38-effect-layers.md 5-3). */
+export async function effectMethodFor(asset: AssetHandle): Promise<EffectMethod | null> {
+  const method = effectMethodOf(asset.meta)
+  if (method !== 'frames') return method
+  return (await readKindRequest(asset))?.layered ? 'layers' : 'frames'
 }
 
 async function versionStage(asset: AssetHandle): Promise<string> {
@@ -51,12 +62,20 @@ export async function readValueDraft(asset: AssetHandle): Promise<EffectFile> {
   return (await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).readDraft()).document
 }
 
-/** One version as the set screen plays it: values as they are, frames as PNG cuts. */
+/** One version as the set screen plays it: values as they are, frames as PNG cuts, layers as their document and pictures. */
 export async function readEffectData(asset: AssetHandle, version: number): Promise<SetEffectData> {
-  const method = effectMethodOf(asset.meta)
+  const method = await effectMethodFor(asset)
   if (method === 'values') {
     const palettes = await effectPalettesFor(asset)
     return { kind: 'values', file: await readValueVersion(asset, version), palettes: palettes.game ? { game: [...palettes.game] } : {} }
+  }
+  if (method === 'layers') {
+    const doc = (await new StageStore<PixelDocument>(asset, await versionStage(asset)).readVersion(version)).document
+    const layered = doc.layered
+    if (!layered?.anchor) throw new Error('확정 판에 레이어 이펙트 문서가 없습니다.')
+    const images: Record<string, string> = {}
+    for (const blob of layerBlobs(layered)) images[blob.hash] ??= pngUrl(await asset.blobs.get(blob))
+    return { kind: 'layers', doc: layered, images, anchor: layered.anchor, palettes: { game: [...doc.palette] } }
   }
   if (method !== 'frames') throw new Error('이펙트 에셋이 아닙니다.')
   const stage = await versionStage(asset)
@@ -81,7 +100,7 @@ export async function listEffectAssets(lib: Library): Promise<{ asset: AssetHand
   for (const id of await listAssetIds(lib)) {
     try {
       const asset = await openAsset(lib, id)
-      const method = effectMethodOf(asset.meta)
+      const method = await effectMethodFor(asset)
       if (!method) continue
       const latestVersion = await latestEffectVersion(asset)
       if (latestVersion !== null) out.push({ asset, method, latestVersion })
