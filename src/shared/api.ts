@@ -20,6 +20,8 @@ export interface AssetRow {
   exportVersion?: number | null
   /** The game profile the asset was made with, in words; `changed` when the library's copy is not that version. */
   profile?: { text: string; changed: boolean } | null
+  /** M26. A warning when the library palette the asset was made with has moved on or is gone; null otherwise. */
+  palette?: string | null
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
 }
@@ -87,6 +89,8 @@ export type { AixelRunsApi } from './runs'
 export interface AssetGameInfo {
   /** The game profile the asset was made with, in words, or null when made without one. */
   profile: { text: string; changed: boolean } | null
+  /** M26: the palette warning when the asset's library palette lost a colour or is gone, or null. */
+  palette: string | null
   /** The bundle last sent, or null. */
   exported: { exportVersion: number; at: string } | null
 }

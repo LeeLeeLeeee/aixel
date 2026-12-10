@@ -106,7 +106,7 @@ describe('게임에 보내기 (M3)', () => {
     await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('확정한 판이 없어 게임에 보낼 수 없습니다')
     const stage = new StageStore(await openAsset(lib, assetId), '04-touch')
     await stage.commitVersion('human')
-    expect(await assetGameState(lib, assetId)).toEqual({ profile: null, exported: null })
+    expect(await assetGameState(lib, assetId)).toEqual({ profile: null, palette: null, exported: null })
 
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
     await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보냈습니다 (1번째 보냄).')

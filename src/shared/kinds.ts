@@ -5,6 +5,7 @@
  */
 
 import type { AssetInputChoice } from './assetInputs'
+import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
 
@@ -283,6 +284,8 @@ export interface KindAssetRequest {
   gameId: string | null
   /** The profile version shown; a different one in the library refuses the request. */
   profileVersion?: number
+  /** M26: as `CharacterRequest.palette` (character.ts). */
+  palette?: PaletteRef | null
   settings: KindSettings
 }
 

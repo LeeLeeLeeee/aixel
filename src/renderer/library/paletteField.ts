@@ -1,0 +1,51 @@
+import type { PaletteListItem, PaletteRef } from '../../shared/palettes'
+import type { StageDefaults } from '../../shared/stages'
+import { josa } from '../../shared/korean'
+
+/** One choice of the new-asset form's 팔레트 box (M26 D1). */
+export interface PaletteOption {
+  value: string
+  label: string
+  /** What the request sends: a library palette version, null for none, undefined for the profile's own colours. */
+  ref: PaletteRef | null | undefined
+  /** The colours shown under the box, or null when the design suggests them. */
+  colors: string[] | null
+  /** A line under the box, e.g. the older version the game still uses. */
+  note: string | null
+  /** The few words the 「더 정하기」 summary line shows. */
+  short: string
+}
+
+const PROFILE = 'profile'
+
+/**
+ * D1: the profile's linked palette at the library's current version, else the profile's own colours, else none; then the
+ * library's other palettes; 「고르지 않음」 last. `pickedPalette` gives the default.
+ */
+export function paletteOptions(profile: StageDefaults | null, palettes: PaletteListItem[]): PaletteOption[] {
+  const options: PaletteOption[] = []
+  const linkedId = profile?.paletteRef?.paletteId ?? null
+  const linked = palettes.find((p) => p.paletteId === linkedId) ?? null
+  const used = profile?.paletteRef?.version ?? null
+  if (linked) {
+    options.push({
+      value: PROFILE, label: `${linked.name} v${linked.version} (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
+      colors: linked.colors, note: used !== null && used < linked.version ? `게임은 v${used}${josa(used, '을', '를')} 쓰는 중` : null, short: `팔레트 ${linked.name} v${linked.version}`
+    })
+  } else if (profile?.palette) {
+    options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
+  }
+  for (const p of palettes) {
+    if (p === linked) continue
+    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} v${p.version}`, ref: { paletteId: p.paletteId, version: p.version },
+      colors: p.colors, note: null, short: `팔레트 ${p.name} v${p.version}` })
+  }
+  options.push({ value: 'none', label: '고르지 않음 (시안에서 제안)', ref: null, colors: null, note: null, short: '팔레트 제안' })
+  return options
+}
+
+/** The picked option, or the default when the pick is gone (another profile, a removed palette): the profile's, else none. */
+export function pickedPalette(options: PaletteOption[], value: string | null): PaletteOption {
+  const find = (wanted: string) => options.find((o) => o.value === wanted)
+  return (value === null ? undefined : find(value)) ?? find(PROFILE) ?? options[options.length - 1]
+}

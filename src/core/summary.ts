@@ -1,5 +1,6 @@
 import { openAsset, type AssetHandle, type AssetKind } from './asset'
-import { listAssetIds, assetProfileState, profileText, type Library } from './library'
+import { listAssetIds, assetProfileState, paletteWarning, profileText, type Library } from './library'
+import { assetPaletteState } from './palette'
 import { getMethod } from './method'
 import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './methods/pictureSet'
 import { SCENE_METHOD } from '../shared/scene'
@@ -38,6 +39,8 @@ export interface AssetSummary {
   profileText: string | null
   /** The game rules have changed, or the profile cannot be read. */
   profileChanged: boolean
+  /** M26 (design 5절): the palette warning, or null when the asset's library palette is unchanged or it has none. */
+  paletteText: string | null
   problem: string | null
 }
 
@@ -61,6 +64,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs })
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
+    const palette = await assetPaletteState(asset)
     const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
     const methodLabel = output?.shape === 'picture-set'
       ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
@@ -82,6 +86,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       previewPng: preview,
       profileText: profileText(profile),
       profileChanged: profile.state !== 'none' && profile.state !== 'same',
+      paletteText: paletteWarning(palette),
       problem: null
     }
   } catch (error) {
@@ -100,6 +105,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       previewPng: null,
       profileText: null,
       profileChanged: false,
+      paletteText: null,
       problem: error instanceof Error ? error.message : String(error)
     }
   }

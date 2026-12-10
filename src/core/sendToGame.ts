@@ -7,7 +7,8 @@ import { bundleDirections, pendingExport, writeExportBundle, type ExportOptions 
 import { sentFinish } from './exportFinish'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
-import { libraryPaths, assetProfileState, profileText, type Library } from './library'
+import { libraryPaths, assetProfileState, paletteWarning, profileText, type Library } from './library'
+import { assetPaletteState } from './palette'
 import { exportStageOf } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
@@ -69,6 +70,8 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
 /** What an asset screen says about the game: the profile it was made with and the last bundle sent. */
 export interface AssetGameState {
   profile: { text: string; changed: boolean } | null
+  /** M26 D6b: the palette warning (library.ts `paletteWarning`), or null. */
+  palette: string | null
   exported: { exportVersion: number; at: string } | null
 }
 
@@ -86,5 +89,6 @@ export async function assetGameState(lib: Library, assetId: string): Promise<Ass
   const asset = await openAsset(lib, assetId)
   const state = await assetProfileState(asset)
   const text = profileText(state)
-  return { profile: text === null ? null : { text, changed: state.state !== 'same' }, exported: await lastExport(lib, assetId) }
+  const palette = paletteWarning(await assetPaletteState(asset))
+  return { profile: text === null ? null : { text, changed: state.state !== 'same' }, palette, exported: await lastExport(lib, assetId) }
 }

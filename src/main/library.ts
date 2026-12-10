@@ -49,7 +49,8 @@ async function view(root: string): Promise<LibraryView> {
         previewSize: image ? { width: image.width, height: image.height } : null,
         problem: row.problem,
         exportVersion: row.exportVersion,
-        profile: row.profileText === null ? null : { text: row.profileText, changed: row.profileChanged }
+        profile: row.profileText === null ? null : { text: row.profileText, changed: row.profileChanged },
+        palette: row.paletteText
       }
     })
   }

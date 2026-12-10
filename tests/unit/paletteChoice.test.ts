@@ -1,0 +1,176 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { assetProfileState, libraryPaths, type Library } from '../../src/core/library'
+import { createPalette, savePalette } from '../../src/core/palette'
+import { assetGameState } from '../../src/core/sendToGame'
+import { StageStore } from '../../src/core/stage'
+import {
+  acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage
+} from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { summarizeAssets } from '../../src/core/summary'
+import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
+import type { PaletteListItem } from '../../src/shared/palettes'
+import type { RunStartRequest } from '../../src/shared/runs'
+import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageDefaults, type StageTarget, type StageView } from '../../src/shared/stages'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { DARK, RED, tempDir, tempLibrary } from './helpers'
+
+const [DESIGN, PIXEL] = PIXEL_CHARACTER_BASE
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const WHITE = '#ffffff'
+const BLUE = '#2a5a7a'
+const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
+
+const hash = (view: StageView): string => {
+  if (!view.draft) throw new Error('검토할 작업본이 없습니다')
+  return view.draft.documentHash
+}
+
+function figure(): Buffer {
+  const image = blankImage(80, 96)
+  for (let y = 10; y < 85; y++) {
+    for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === 84 || x === 54 ? DARK : RED)
+  }
+  return encodePng(image)
+}
+
+async function profile(lib: Library, extra: Record<string, unknown> = {}): Promise<void> {
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), {
+    schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', camera: 'side', tileSize: null, palette: [DARK, BLUE],
+    style: null, referenceHeight: null, characters: [], items: [], ...extra
+  })
+}
+
+const request = async (dir: string) => JSON.parse(await readFile(join(dir, 'character-request.json'), 'utf8'))
+
+async function confirmDesign(target: StageTarget): Promise<void> {
+  const [candidate] = await appendDesignCandidates(target, [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+  await confirmStage(target, hash(await pickCandidate(target, candidate.id)))
+}
+
+describe('새 에셋의 팔레트 (M26 P3)', () => {
+  it('고른 팔레트 판을 요청 파일에 복사하고 시안 요청 글의 팔레트 줄에 넣는다', async () => {
+    const lib = await tempLibrary()
+    await profile(lib)
+    const made = await createPalette(lib, '던전', [DARK, RED, WHITE])
+    const { asset, defaults } = await createCharacter(lib.root, {
+      name: '기사', request: '망토 기사', gameId: 'game-1', palette: { paletteId: made.paletteId, version: made.version }
+    })
+    expect(defaults).toMatchObject({ palette: [DARK, RED, WHITE], maxColors: 3 })
+    expect((await request(asset.dir)).palette).toEqual({ paletteId: made.paletteId, version: 1, colors: [DARK, RED, WHITE] })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+    const run = await prepareDesignRun(prepared, await tempDir())
+    expect(run.prompt).toContain(`팔레트 ${DARK} ${RED} ${WHITE}`)
+    expect(run.prompt).not.toContain(BLUE)
+  })
+
+  it('프로필 색은 id 없이 색만, 「고르지 않음」은 사본 없이 시안에서 제안으로 만든다', async () => {
+    const lib = await tempLibrary()
+    await profile(lib)
+    const own = await createCharacter(lib.root, { name: '가', request: '가', gameId: 'game-1' })
+    expect((await request(own.asset.dir)).palette).toEqual({ colors: [DARK, BLUE] })
+    expect(own.defaults.palette).toEqual([DARK, BLUE])
+    const none = await createCharacter(lib.root, { name: '나', request: '나', gameId: 'game-1', palette: null })
+    expect((await request(none.asset.dir)).palette).toBeUndefined()
+    expect(none.defaults).toMatchObject({ palette: null, maxColors: NO_PROFILE_DEFAULTS.maxColors })
+  })
+
+  it('아이템도 고른 팔레트를 kind-request.json에 복사한다 (D3)', async () => {
+    const lib = await tempLibrary()
+    const made = await createPalette(lib, '숲', [DARK, RED])
+    const { asset, defaults } = await createKindAsset({
+      root: lib.root, name: '칼', request: '짧은 칼', gameId: null, palette: { paletteId: made.paletteId, version: 1 },
+      settings: { kind: 'item', item: { size: 16, held: false, madeFor: null } }
+    })
+    expect(defaults.palette).toEqual([DARK, RED])
+    const saved = JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8'))
+    expect(saved.palette).toEqual({ paletteId: made.paletteId, version: 1, colors: [DARK, RED] })
+  })
+
+  it('팔레트에서 색을 빼면 에셋 줄과 단계 화면에 경고하고, 확정한 그림은 그대로 둔다', async () => {
+    const lib = await tempLibrary()
+    const made = await createPalette(lib, '던전', [DARK, RED, WHITE])
+    const { asset } = await createCharacter(lib.root, { name: '기사', request: '망토 기사', gameId: null, palette: { paletteId: made.paletteId, version: 1 } })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    await confirmDesign(target)
+    const store = new StageStore(asset, DESIGN)
+    const before = await store.readVersion(1)
+    expect((await summarizeAssets(lib))[0].paletteText).toBeNull()
+    // Adding a colour does not touch the asset's colours (D7): no line.
+    await savePalette(lib, made.paletteId, { name: '던전', colors: [DARK, RED, WHITE, BLUE] })
+    expect((await summarizeAssets(lib))[0].paletteText).toBeNull()
+    await savePalette(lib, made.paletteId, { name: '던전', colors: [DARK, BLUE] })
+    const warning = `팔레트 ${made.paletteId}이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준`
+    expect(made.paletteId).toBe('던전')
+    expect((await summarizeAssets(lib))[0].paletteText).toBe(warning)
+    expect((await assetGameState(lib, asset.meta.assetId)).palette).toBe(warning)
+    const after = await store.readVersion(1)
+    expect(after.documentHash).toBe(before.documentHash)
+    expect((await request(asset.dir)).palette).toEqual({ paletteId: made.paletteId, version: 1, colors: [DARK, RED, WHITE] })
+  })
+
+  it('팔레트 파일이 없으면 사본 기준이라고 알린다 (D11)', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
+    const req = await request(asset.dir)
+    await writeJsonAtomic(join(asset.dir, 'character-request.json'), { ...req, palette: { paletteId: 'gone', version: 3, colors: [DARK, RED] } })
+    expect((await summarizeAssets(lib))[0].paletteText).toBe('팔레트 gone를 찾을 수 없음 · 이 에셋은 v3 사본 기준')
+  })
+
+  it('팔레트 사본이 있는 에셋은 프로필 색이 바뀌어도 프로필 경고를 내지 않는다 (D2)', async () => {
+    const lib = await tempLibrary()
+    await profile(lib)
+    const made = await createPalette(lib, '던전', [DARK, RED])
+    const linked = await createCharacter(lib.root, { name: '가', request: '가', gameId: 'game-1', palette: { paletteId: made.paletteId, version: 1 } })
+    const own = await createCharacter(lib.root, { name: '나', request: '나', gameId: 'game-1' })
+    await profile(lib, { version: 2, palette: [DARK, WHITE] })
+    expect((await assetProfileState(linked.asset)).state).toBe('same')
+    expect(await assetProfileState(own.asset)).toMatchObject({ state: 'changed', from: 1, to: 2 })
+  })
+
+  it.skipIf(!pythonPath)('픽셀 단계가 고른 팔레트로 색을 맞춘다 (to_palette)', async () => {
+    const lib = await tempLibrary()
+    const made = await createPalette(lib, '던전', [DARK, RED, WHITE])
+    const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null, palette: { paletteId: made.paletteId, version: 1 } })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    await confirmDesign(target(DESIGN))
+    const pixel = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    const dir = await tempDir()
+    const result = await runPixelStage(pixel, dir)
+    expect(JSON.parse(await readFile(join(dir, 'input.json'), 'utf8')).palette).toEqual([DARK, RED, WHITE])
+    expect(result.document.palette).toEqual([DARK, RED, WHITE])
+    await acceptPixelStage(pixel, result, 'pixel-1')
+    await confirmStage(target(PIXEL), hash(await openStage(target(PIXEL))))
+    const confirmed = await new StageStore(asset, PIXEL).readVersion(1)
+    await savePalette(lib, made.paletteId, { name: '던전', colors: [DARK, BLUE] })
+    expect((await new StageStore(asset, PIXEL).readVersion(1)).documentHash).toBe(confirmed.documentHash)
+  }, 25_000)
+})
+
+describe('새 에셋 만들기의 팔레트 칸 (D1)', () => {
+  const base: StageDefaults = { ...NO_PROFILE_DEFAULTS, source: 'profile', gameId: 'game-1', palette: [DARK, BLUE] }
+  const item = (paletteId: string, name: string, version: number, colors: string[]): PaletteListItem => ({
+    schemaVersion: 1, paletteId, name, version, colors, updatedAt: '', assetCount: 0, profiles: []
+  })
+  const dungeon = item('dungeon', '던전', 4, [DARK, RED])
+  const forest = item('forest', '숲', 1, [WHITE])
+
+  it('프로필이 이은 팔레트의 지금 판을 기본으로 고르고, 게임이 옛 판이면 그 판을 알린다', () => {
+    const options = paletteOptions({ ...base, paletteRef: { paletteId: 'dungeon', version: 3 } }, [forest, dungeon])
+    expect(options.map((o) => o.label)).toEqual(['던전 v4 (프로필)', '숲 v1', '고르지 않음 (시안에서 제안)'])
+    expect(pickedPalette(options, null)).toMatchObject({ ref: { paletteId: 'dungeon', version: 4 }, note: '게임은 v3을 쓰는 중', colors: [DARK, RED] })
+  })
+
+  it('이은 팔레트가 없으면 프로필 색, 프로필 색도 없으면 「고르지 않음」이 기본이다', () => {
+    const own = paletteOptions(base, [forest])
+    expect(pickedPalette(own, null)).toMatchObject({ label: '프로필 색 (2색)', ref: undefined, colors: [DARK, BLUE] })
+    const none = paletteOptions(null, [forest])
+    expect(pickedPalette(none, null)).toMatchObject({ label: '고르지 않음 (시안에서 제안)', ref: null })
+    expect(pickedPalette(none, 'lib:forest').ref).toEqual({ paletteId: 'forest', version: 1 })
+  })
+})
