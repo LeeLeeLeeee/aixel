@@ -115,3 +115,7 @@ void app.whenReady().then(registerMotionsIpc)
 // 라이브러리 정리 (M7a).
 import { registerCleanupIpc } from './cleanup'
 void app.whenReady().then(registerCleanupIpc)
+
+// M33b 미리 보기 무대.
+import { registerEffectStageIpc } from './effectStage'
+void app.whenReady().then(registerEffectStageIpc)

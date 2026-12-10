@@ -13,6 +13,7 @@ import type { AixelMannequinApi } from '../shared/mannequinEditor'
 import type { AixelMannequinLibraryApi } from '../shared/mannequinLibrary'
 import type { AixelPalettesApi } from '../shared/palettes'
 import type { AixelBodySketchApi } from '../shared/bodySketchRuns'
+import type { AixelEffectStageApi } from '../shared/effectStage'
 
 declare global {
   interface Window {
@@ -30,5 +31,6 @@ declare global {
     aixelCleanup: AixelCleanupApi
     aixelPalettes: AixelPalettesApi
     aixelBodySketch: AixelBodySketchApi
+    aixelEffectStage: AixelEffectStageApi
   }
 }
