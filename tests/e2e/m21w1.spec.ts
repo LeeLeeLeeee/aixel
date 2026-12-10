@@ -53,12 +53,16 @@ test('한 색 여러 장 이펙트를 확정한 뒤 보내면 안내가 뜨고 �
       const sent = page.locator('.asset-export')
       await expect(sent).toContainText('아직 안 보냄')
       await send.click()
-      const alert = card.getByRole('alert')
-      await expect(alert.or(sent.filter({ hasNotText: '아직 안 보냄' }))).toBeVisible()
-      await expect(sent).toContainText('아직 안 보냄')
-      await expect(alert).toHaveText(
-        '게임에 보내지 못했습니다. 그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
+      const dialog = page.getByRole('dialog', { name: '게임에 보내기 · 흰 섬광' })
+      await expect(dialog.getByRole('heading', { name: '보내기 전 검사' })).toBeVisible()
+      const issue = dialog.getByRole('listitem').filter({ hasText: '고칠 것 · 보내기를 막음' })
+      await expect(issue).toBeVisible()
+      await expect(issue).toContainText(
+        '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
       )
+      await expect(dialog.getByRole('button', { name: '1개 보내기', exact: true })).toBeDisabled()
+      await dialog.getByRole('button', { name: '취소', exact: true }).click()
+      await expect(sent).toContainText('아직 안 보냄')
     } finally {
       await app.close()
     }
