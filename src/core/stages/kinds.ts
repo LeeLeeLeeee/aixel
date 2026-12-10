@@ -18,6 +18,7 @@ import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
+import { hashJson } from '../hash'
 import { ro, wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
@@ -214,8 +215,11 @@ export async function kindPanelView(
 /** M33b: the cuts of an effect's 04 프레임 with their times (pictures with the effect layers, as the game shows them). */
 async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
   const anchor = document.finish?.kind === 'effect' ? document.finish.anchor : { x: Math.floor(document.width / 2), y: document.height }
-  return {
-    frames: await Promise.all(document.frames.map(async ({ id, durationMs }) => ({ id, durationMs, preview: pngUrl(await framePng(asset, document, id, true)) }))),
-    width: document.width, height: document.height, loop, anchor
-  }
+  const cuts = (doc: PixelDocument) =>
+    Promise.all(doc.frames.map(async ({ id, durationMs }) => ({ id, durationMs, preview: pngUrl(await framePng(asset, doc, id, true)) })))
+  // 무대의 판 비교: 가장 최근 확정 판(지금 보이는 문서와 같으면 뺌).
+  const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()
+  const compare = latest && latest.document !== document && hashJson(latest.document) !== hashJson(document)
+    ? { version: latest.version, frames: await cuts(latest.document), width: latest.document.width, height: latest.document.height } : null
+  return { frames: await cuts(document), width: document.width, height: document.height, loop, anchor, latest: compare }
 }

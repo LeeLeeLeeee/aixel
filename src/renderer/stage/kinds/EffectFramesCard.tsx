@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { EffectFramesView, StageEffect } from '../../../shared/effectStage'
+import type { EffectFramesView, StageCompare, StageEffect } from '../../../shared/effectStage'
 import type { StageTarget } from '../../../shared/stages'
 import { OpacityControl } from '../../common/OpacityControl'
 import { EffectStageHost } from '../../effects/EffectStage'
@@ -64,6 +64,13 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
   const [overlap, setOverlap] = useState(false)
   const [opacity, setOpacity] = useState(50)
   const [stageOpen, setStageOpen] = useState(false)
+  const [picked, setPicked] = useState<string | null>(null)
+  const latest = view.latest ?? null
+  const compare: StageCompare | null = latest ? {
+    choices: [{ key: 'latest', label: `판 ${latest.version}` }],
+    picked, onPick: setPicked,
+    effect: picked ? framesStageEffect({ ...view, ...latest }) : null
+  } : null
   const last = view.frames[view.frames.length - 1]
   const first = view.frames[0]
 
@@ -126,7 +133,7 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
               <span className="strong">캐릭터 위에서 보기 · 지금 작업본</span>
               <button type="button" className="btn btn-sm" onClick={() => setStageOpen(false)}>닫기</button>
             </div>
-            <EffectStageHost root={target.root} assetId={target.assetId} effect={framesStageEffect(view)} />
+            <EffectStageHost root={target.root} assetId={target.assetId} effect={framesStageEffect(view)} compare={compare} />
           </div>
         </div>
       ) : null}
