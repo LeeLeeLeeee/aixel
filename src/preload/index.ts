@@ -255,3 +255,56 @@ const palettesApi: AixelPalettesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
+
+// M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
+import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
+import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
+import { VALUE_CANDIDATES_IPC, type AixelValueCandidatesApi, type ValueRequestRunView } from '../shared/valueCandidates'
+import { isValueRequestTarget } from '../shared/runs'
+
+const effectSetsApi: AixelEffectSetsApi = {
+  list: (root) => ipcRenderer.invoke(EFFECT_SETS_IPC.list, root),
+  read: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.read, root, setId),
+  create: (root, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.create, root, input),
+  setPhase: (root, setId, phase, assetId) => ipcRenderer.invoke(EFFECT_SETS_IPC.setPhase, root, setId, phase, assetId),
+  upgrade: (root, setId, phase) => ipcRenderer.invoke(EFFECT_SETS_IPC.upgrade, root, setId, phase),
+  setTravelPath: (root, setId, path) => ipcRenderer.invoke(EFFECT_SETS_IPC.setTravelPath, root, setId, path),
+  savePreview: (root, setId, preview) => ipcRenderer.invoke(EFFECT_SETS_IPC.savePreview, root, setId, preview),
+  saveVersion: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.saveVersion, root, setId),
+  undo: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.undo, root, setId),
+  redo: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.redo, root, setId),
+  newPhaseEffect: (root, setId, phase, startShapeId) => ipcRenderer.invoke(EFFECT_SETS_IPC.newPhaseEffect, root, setId, phase, startShapeId),
+  choices: (root) => ipcRenderer.invoke(EFFECT_SETS_IPC.choices, root),
+  phaseEffect: (root, assetId, version) => ipcRenderer.invoke(EFFECT_SETS_IPC.phaseEffect, root, assetId, version),
+  makeVariant: (root, setId, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.makeVariant, root, setId, input),
+  makeEffectVariant: (root, assetId, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.makeEffectVariant, root, assetId, input)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectSets', effectSetsApi)
+
+const startShapesApi: AixelStartShapesApi = {
+  list: (root) => ipcRenderer.invoke(START_SHAPES_IPC.list, root),
+  saveFrom: (root, input) => ipcRenderer.invoke(START_SHAPES_IPC.saveFrom, root, input),
+  rename: (root, id, name) => ipcRenderer.invoke(START_SHAPES_IPC.rename, root, id, name),
+  move: (root, id, by) => ipcRenderer.invoke(START_SHAPES_IPC.move, root, id, by),
+  duplicate: (root, id) => ipcRenderer.invoke(START_SHAPES_IPC.duplicate, root, id),
+  remove: (root, id) => ipcRenderer.invoke(START_SHAPES_IPC.remove, root, id)
+}
+
+contextBridge.exposeInMainWorld('aixelStartShapes', startShapesApi)
+
+const valueCandidatesApi: AixelValueCandidatesApi = {
+  start: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.start, request),
+  rerun: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.rerun, request),
+  cancel: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId),
+  latest: (root, assetId) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.latest, root, assetId),
+  onRunChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, run: AnyRunView): void => {
+      if (isValueRequestTarget(run.target)) listener(run as ValueRequestRunView)
+    }
+    ipcRenderer.on(RUN_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelValueCandidates', valueCandidatesApi)
