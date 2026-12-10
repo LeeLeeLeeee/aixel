@@ -126,8 +126,8 @@ export type ProfileState =
   | { state: 'unreadable'; gameId: string; version: number; problem: string }
 
 /**
- * Older assets may have a profile ID and version without a saved copy of its rules. M26 D2: an asset that keeps its own
- * palette copy (`palette` in its request file) leaves the profile's colours out, so the palette warning alone tells of them.
+ * Older assets may have a profile ID and version without a saved copy of its rules. M26 D2: a request with a library
+ * palette ID leaves the profile's colours out of this comparison because it gets a separate palette warning.
  */
 export async function assetProfileState(asset: AssetHandle): Promise<ProfileState> {
   const used = asset.meta.profile
@@ -150,8 +150,9 @@ export async function assetProfileState(asset: AssetHandle): Promise<ProfileStat
   return profileState(asset.lib, used, snapshot, ownPalette)
 }
 
-function profileRules({ view, tileSize, palette, style, referenceHeight }: GameProfile, withPalette = true): string {
-  return JSON.stringify({ view, tileSize, ...(withPalette ? { palette } : {}), style, referenceHeight })
+function profileRules({ view, camera, tileSize, palette, style, referenceHeight }: GameProfile, withPalette = true): string {
+  const effectiveCamera = camera ?? (view === 'top' ? 'top-down' : 'side')
+  return JSON.stringify({ view, camera: effectiveCamera, tileSize, ...(withPalette ? { palette } : {}), style, referenceHeight })
 }
 
 export async function profileState(lib: Library, used: { gameId: string; version: number } | null, snapshot: GameProfile | null = null, ownPalette = false): Promise<ProfileState> {
@@ -160,9 +161,7 @@ export async function profileState(lib: Library, used: { gameId: string; version
   if (!(await exists(path))) return { state: 'missing', ...used }
   try {
     const current = await readProfile(lib, used.gameId)
-    // Older request snapshots only recorded the broader side/top view.
-    const cameraChanged = snapshot?.camera !== undefined && current.camera !== undefined && snapshot.camera !== current.camera
-    if (snapshot ? !cameraChanged && profileRules(current, !ownPalette) === profileRules(snapshot, !ownPalette) : current.version === used.version) return { state: 'same', ...used }
+    if (snapshot ? profileRules(current, !ownPalette) === profileRules(snapshot, !ownPalette) : current.version === used.version) return { state: 'same', ...used }
     return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version }
   } catch (error) {
     return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }

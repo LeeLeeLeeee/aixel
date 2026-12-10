@@ -1,11 +1,16 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary, libraryPaths } from '../../src/core/library'
+import { createLibrary, libraryPaths, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { createPalette, savePalette } from '../../src/core/palette'
+import { PICTURE_SET_STAGE } from '../../src/core/methods/pictureSet'
+import { importPictureSet } from '../../src/core/methods/pictureSet/import'
+import { createPalette, readAssetPalette, savePalette } from '../../src/core/palette'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
@@ -24,10 +29,13 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m26p3-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const dungeon = await createPalette(lib, '던전', [DARK, RED, WHITE])
     await createPalette(lib, '숲', [DARK, BLUE])
+    const broken = await createPalette(lib, '손상', [DARK, WHITE])
+    await writeFile(join(libraryPaths.palettes(lib.root), `${broken.paletteId}.json`), '{')
     // The game linked v1; the library is at v2 now.
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), {
       schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', camera: 'side', referenceHeight: 48, tileSize: null,
@@ -38,8 +46,14 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     })
     // v2 drops white, which the 기사 copy has.
     await savePalette(lib, dungeon.paletteId, { name: '던전', colors: [DARK, RED, BLUE] })
+    const png = join(temp, 'preview.png')
+    const picture = blankImage(2, 2)
+    setPixel(picture, 0, 0, BLUE)
+    await writeFile(png, encodePng(picture))
+    const source = await importPictureSet(lib, png, { kind: 'character', name: '시작 그림' })
+    await new StageStore(source, PICTURE_SET_STAGE).commitVersion('human')
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 
@@ -86,8 +100,61 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await row.locator('.name-link').click()
     await expect(page.locator('.asset-line .hint-warn')).toHaveText(warning)
     await shot(page, 'p3-stage-warning')
-    await app.close()
+
+    // An unrelated corrupt palette must not prevent saving the current linked palette in the request.
+    await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
+    await page.locator('#new-request').fill('횃불을 든 고블린')
+    await side.locator('details.new-more > summary').click()
+    await side.locator('#new-name').fill('고블린')
+    await side.locator('#new-design-source').selectOption({ label: '시작 그림 · v1' })
+    const before = new Set(await listAssetIds(lib))
+    await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
+    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+    const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
+    expect(made).toHaveLength(1)
+    expect(await readAssetPalette(await openAsset(lib, made[0]))).toEqual({ paletteId: dungeon.paletteId, version: 2, colors: [DARK, RED, BLUE] })
   } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+for (const failure of ['list', 'linked'] as const) {
+  test(`M26 P3: the new-asset form blocks creation after a ${failure} palette read failure`, async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-palette-failure-'))
+    let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+    try {
+      const lib = await createLibrary(join(temp, 'lib'), '시험')
+      const palette = await createPalette(lib, '던전', [DARK, RED])
+      await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), {
+        schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', camera: 'side', referenceHeight: 48, tileSize: null,
+        palette: [DARK, RED], paletteRef: { paletteId: palette.paletteId, version: 1 }, style: null, characters: [], items: []
+      })
+      await savePalette(lib, palette.paletteId, { name: '던전', colors: [DARK, BLUE] })
+      const dir = libraryPaths.palettes(lib.root)
+      if (failure === 'list') {
+        await rm(dir, { recursive: true })
+        await writeFile(dir, '폴더가 아님')
+      } else {
+        await writeFile(join(dir, `${palette.paletteId}.json`), '{')
+      }
+
+      app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+      const page = await app.firstWindow()
+      await page.locator('#new-request').fill('횃불을 든 고블린')
+      await page.locator('#new-tool').selectOption('codex')
+      const reason = page.locator('#new-asset-why')
+      await expect(reason).toContainText(failure === 'list' ? '팔레트 목록을 읽지 못했습니다' : '프로필에 연결된 팔레트 던전을 읽지 못했습니다')
+      await expect(page.getByRole('button', { name: '에셋 만들기', exact: true })).toBeDisabled()
+      const side = page.locator('.lib-side')
+      await side.locator('details.new-more > summary').click()
+      await expect(side.locator('#new-palette')).toBeDisabled()
+      await expect(side.locator('.palette-strip span')).toHaveCount(0)
+      await shot(page, `p3-${failure}-palette-unreadable`)
+      expect(await listAssetIds(lib)).toEqual([])
+    } finally {
+      await app?.close()
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+}

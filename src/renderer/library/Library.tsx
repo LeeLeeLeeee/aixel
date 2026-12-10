@@ -24,7 +24,7 @@ import { StateChip } from '../stage/StateChip'
 import { useFocusCount } from '../useFocus'
 import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
-import type { PaletteListItem } from '../../shared/palettes'
+import type { PaletteListReply } from '../../shared/palettes'
 import { paletteOptions, pickedPalette } from './paletteField'
 
 const THUMB = { width: 112, height: 72 }
@@ -409,13 +409,14 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
-  const [palettes, setPalettes] = useState<PaletteListItem[]>([])
+  const [paletteRead, setPaletteRead] = useState<{ focus: number; reply: PaletteListReply } | null>(null)
   // The palette picked for this profile; another profile starts again from its own default.
   const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string } | null>(null)
 
   // Read again after a refused request: the game may have written a newer profile meanwhile.
-  const loadProfiles = useCallback(async (): Promise<void> => {
+  const loadProfiles = useCallback(async (active: () => boolean = () => true): Promise<void> => {
     const r = await window.aixelStageSetup.listProfiles(root)
+    if (!active()) return
     if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
     setProfiles(r.profiles)
     setGameId((id) => (r.profiles.some((p) => p.gameId === id) ? id : r.profiles[0]?.gameId ?? ''))
@@ -432,10 +433,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
     }
   }, [root, focus])
   useEffect(() => {
-    void loadProfiles()
     let active = true
-    void window.aixelPalettes.list(root).then((result) => {
-      if (active && result.ok) setPalettes(result.value)
+    // The default depends on both lists. Wait for the current profile before enabling the request.
+    void Promise.allSettled([window.aixelPalettes.list(root), loadProfiles(() => active)]).then(([palettes, profiles]) => {
+      if (!active) return
+      if (profiles.status === 'rejected') setError('게임 프로필을 읽지 못했습니다.')
+      setPaletteRead({
+        focus,
+        reply: palettes.status === 'fulfilled' ? palettes.value : { ok: false, error: '팔레트 목록을 읽지 못했습니다.' }
+      })
     })
     void window.aixelStageSetup.listAssetOutputs(root).then((result) => {
       if (active && result.ok) setOutputs(result.outputs)
@@ -444,8 +450,21 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
   }, [loadProfiles, focus, root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
+  const palettes = paletteList?.ok ? paletteList.value : []
+  const linkedId = chosen?.paletteRef?.paletteId
+  const pickedValue = paletteChoice?.gameId === gameId ? paletteChoice.value : null
+  const pickedId = pickedValue?.startsWith('lib:') ? pickedValue.slice('lib:'.length) : null
+  let paletteWhy: string | null = null
+  if (!paletteList) paletteWhy = '팔레트 목록을 읽는 중입니다…'
+  else if (!paletteList.ok) paletteWhy = '팔레트 목록을 읽지 못했습니다. 라이브러리를 다시 열어 주세요.'
+  else if (linkedId && !palettes.some((p) => p.paletteId === linkedId)) {
+    paletteWhy = `프로필에 연결된 팔레트 ${linkedId}${wordJosa(linkedId, '을', '를')} 읽지 못했습니다.`
+  } else if (pickedId && paletteList.unreadable?.includes(pickedId)) {
+    paletteWhy = `고른 팔레트 ${pickedId}${wordJosa(pickedId, '을', '를')} 읽지 못했습니다.`
+  }
   const paletteChoices = paletteOptions(chosen, palettes)
-  const palette = pickedPalette(paletteChoices, paletteChoice?.gameId === gameId ? paletteChoice.value : null)
+  const palette = pickedPalette(paletteChoices, pickedValue)
   const choices = bodyChoices(bodies)
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
@@ -487,14 +506,19 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
   const moreWords = [
     name.trim() || renderCut ? `이름 ${madeName}` : '이름은 요청 글에서',
     chosen ? `${chosen.gameId} 프로필` : '프로필 없음',
-    ...(painting ? [] : [palette.short]),
+    ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
-  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.') : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.') : !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.' : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-    : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
+  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.')
+    : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.')
+    : (painting ? null : paletteWhy) ?? (
+      !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.'
+        : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
+        : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
+    )
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -694,16 +718,17 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, children }:
       </p>
       {painting ? null : <>
         <label className="field-label" htmlFor="new-palette">팔레트</label>
-        <select id="new-palette" className="input" value={palette.value} aria-describedby="new-palette-hint"
+        <select id="new-palette" className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null} aria-describedby="new-palette-hint"
           onChange={(e) => setPaletteChoice({ gameId, value: e.target.value })}>
-          {paletteChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {paletteWhy ? <option value="">팔레트 확인 필요</option>
+            : paletteChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <div className="palette-strip" aria-hidden="true">
-          {(palette.colors ?? []).map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
+          {paletteWhy ? null : palette.colors?.map((color, i) => <span key={`${i}-${color}`} style={{ background: color }} />)}
         </div>
-        <p className="hint" id="new-palette-hint">{palette.colors
+        <p className="hint" id="new-palette-hint">{paletteWhy ?? (palette.colors
           ? [`${palette.colors.length}색. 시안을 이 색으로 바꾸고, 에셋에 이 색 목록을 복사해 둡니다.`, palette.note].filter(Boolean).join(' ')
-          : '팔레트 없이 만듭니다. 픽셀 단계가 고른 시안에서 색을 제안합니다.'}</p>
+          : '팔레트 없이 만듭니다. 픽셀 단계가 고른 시안에서 색을 제안합니다.')}</p>
       </>}
       {defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
       {kind === 'character' ? (

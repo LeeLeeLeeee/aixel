@@ -122,7 +122,7 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     expect((await summarizeAssets(lib))[0].paletteText).toBe('팔레트 gone를 찾을 수 없음 · 이 에셋은 v3 사본 기준')
   })
 
-  it('팔레트 사본이 있는 에셋은 프로필 색이 바뀌어도 프로필 경고를 내지 않는다 (D2)', async () => {
+  it('라이브러리 팔레트 사본이면 프로필 색 변경을 건너뛰고, 프로필 색 사본이면 알린다 (D2)', async () => {
     const lib = await tempLibrary()
     await profile(lib)
     const made = await createPalette(lib, '던전', [DARK, RED])
@@ -131,6 +131,20 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     await profile(lib, { version: 2, palette: [DARK, WHITE] })
     expect((await assetProfileState(linked.asset)).state).toBe('same')
     expect(await assetProfileState(own.asset)).toMatchObject({ state: 'changed', from: 1, to: 2 })
+  })
+
+  it('옛 탑다운 재질은 게임이 쿼터뷰로 바뀌면 알린다', async () => {
+    const lib = await tempLibrary()
+    const rules = { view: 'top', tileSize: { width: 16, height: 16 } }
+    await profile(lib, { ...rules, camera: undefined })
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '돌', request: '돌바닥', gameId: 'game-1',
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
+    })
+    await profile(lib, { ...rules, version: 2, camera: 'top-down' })
+    expect((await assetProfileState(asset)).state).toBe('same')
+    await profile(lib, { ...rules, version: 3, camera: 'quarter' })
+    expect(await assetProfileState(asset)).toMatchObject({ state: 'changed', from: 1, to: 3 })
   })
 
   it.skipIf(!pythonPath)('픽셀 단계가 고른 팔레트로 색을 맞춘다 (to_palette)', async () => {

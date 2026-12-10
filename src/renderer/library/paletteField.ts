@@ -32,7 +32,7 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
       value: PROFILE, label: `${linked.name} v${linked.version} (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
       colors: linked.colors, note: used !== null && used < linked.version ? `게임은 v${used}${josa(used, '을', '를')} 쓰는 중` : null, short: `팔레트 ${linked.name} v${linked.version}`
     })
-  } else if (profile?.palette) {
+  } else if (!linkedId && profile?.palette) {
     options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
   }
   for (const p of palettes) {
