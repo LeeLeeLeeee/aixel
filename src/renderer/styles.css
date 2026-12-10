@@ -749,3 +749,24 @@ input.step-chips-type {
 .pal-save { width: 200px; height: 34px; }
 .pal-note { min-height: 2.8em; margin: 0; }
 .pal-fields { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* M36a 「aixel에서 열기」: what an open request from the game could not do, over the screen (nothing moves). */
+.open-note {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0;
+  padding: 10px 12px;
+  background: #141414;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+}
+.open-note .btn {
+  flex: none;
+  white-space: nowrap;
+}

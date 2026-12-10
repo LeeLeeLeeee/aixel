@@ -1,0 +1,87 @@
+/// <reference lib="dom" />
+
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import type { OpenRequest } from '../../src/shared/openRequest'
+
+const ELECTRON = createRequire(__filename)('electron') as unknown as string
+const APP = join(__dirname, '..', '..')
+
+async function library(temp: string, name: string): Promise<{ root: string; assetId: string }> {
+  registerBuiltinMethods()
+  const lib = await createLibrary(join(temp, name), name)
+  const image = blankImage(16, 16)
+  for (let y = 4; y < 14; y++) for (let x = 5; x < 11; x++) setPixel(image, x, y, '#c0602e')
+  const png = join(temp, `${name}.png`)
+  await writeFile(png, encodePng(image))
+  const { assetId } = await importPicture(lib, png, { name: `${name} 인형`, palette: ['#c0602e'] })
+  return { root: lib.root, assetId }
+}
+
+/** What game-workbench does: a handoff start of this app with the request; 0 = the running window took it. */
+function handOff(userData: string, request: OpenRequest): Promise<number | null> {
+  return new Promise((done) => {
+    const child = spawn(ELECTRON, ['.'], { cwd: APP, stdio: 'ignore',
+      env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_OPEN: JSON.stringify(request), AIXEL_OPEN_HANDOFF: '1' } })
+    child.once('exit', (code) => done(code))
+  })
+}
+
+const lastLibrary = async (userData: string): Promise<string> => (JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8')) as { lastLibrary: string }).lastLibrary
+const pathName = (page: Page) => page.getByLabel('경로 이름')
+
+test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하면 화면과 마지막 라이브러리를 그대로 두고, 요청마다 새 편집기로 엽니다', async () => {
+  test.setTimeout(120_000)
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-m36a-'))
+  const userData = join(temp, 'user-data')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const a = await library(temp, 'A')
+    const b = await library(temp, 'B')
+    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // A 게임에서 경로 그리기를 열고 이름만 적어 둡니다(저장 안 함).
+    expect(await handOff(userData, { library: a.root, screen: 'path' })).toBe(0)
+    await expect(pathName(page)).toBeVisible()
+    await pathName(page).fill('첫 경로')
+    expect(await lastLibrary(userData)).toBe(a.root)
+
+    // B 라이브러리에 없는 에셋: 글로 알리고, 그리던 경로와 마지막 라이브러리는 그대로(막힘 2, 5).
+    expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: a.assetId })).toBe(0)
+    await expect(page.getByRole('status').filter({ hasText: '이 라이브러리에 그 에셋이 없습니다' })).toBeVisible()
+    await expect(pathName(page)).toHaveValue('첫 경로')
+    expect(await lastLibrary(userData)).toBe(a.root)
+
+    // B 게임의 경로 그리기: 먼저 묻습니다. 「계속 그리기」면 아무것도 바뀌지 않습니다(막힘 2).
+    expect(await handOff(userData, { library: b.root, screen: 'path' })).toBe(0)
+    const ask = page.getByRole('alertdialog', { name: '저장하지 않은 경로' })
+    await expect(ask).toBeVisible()
+    await ask.getByRole('button', { name: '계속 그리기' }).click()
+    await expect(pathName(page)).toHaveValue('첫 경로')
+    expect(await lastLibrary(userData)).toBe(a.root)
+
+    // 「버리고 열기」: B 라이브러리의 새 편집기, A의 이름은 따라오지 않습니다(막힘 1).
+    expect(await handOff(userData, { library: b.root, screen: 'path' })).toBe(0)
+    await ask.getByRole('button', { name: '버리고 열기' }).click()
+    await expect(pathName(page)).toHaveValue('')
+    expect(await lastLibrary(userData)).toBe(b.root)
+
+    // 그리던 것이 없으면 묻지 않고 엽니다.
+    expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: b.assetId })).toBe(0)
+    await expect(page.getByText('B 인형').first()).toBeVisible()
+    await expect(pathName(page)).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

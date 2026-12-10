@@ -79,4 +79,6 @@ export interface PathEditorProps {
   backdrop?: { characterAssetId?: string; motion?: string; startCut?: number }
   onAttached?: (attached: PathAttached) => void | Promise<void>
   onClose: () => void
+  /** M36a: whether the drawing has changes not saved as a version (an open request from the game asks first). */
+  onDirty?: (dirty: boolean) => void
 }

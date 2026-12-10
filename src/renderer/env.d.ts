@@ -19,10 +19,12 @@ import type { AixelEffectPathApi } from '../shared/effectPaths'
 import type { AixelEffectSetsApi } from '../shared/effectSets'
 import type { AixelStartShapesApi } from '../shared/startShapes'
 import type { AixelValueCandidatesApi } from '../shared/valueCandidates'
+import type { AixelOpenApi } from '../shared/openRequest'
 
 declare global {
   interface Window {
     aixel: AixelApi
+    aixelOpen: AixelOpenApi
     aixelEditor: AixelEditorApi
     aixelEffectEditor: AixelEffectEditorApi
     aixelPaintEditor: AixelPaintEditorApi

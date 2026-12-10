@@ -55,7 +55,7 @@ function uro(word: string): string {
 const targetWords = (target: PathTarget): string =>
   target.kind === 'valueLayer' ? `${target.name}의 경로 선` : target.kind === 'frameGuide' ? `${target.name} 밑그림` : `${target.name} 날아감 길`
 
-export function PathEditor({ root, open, use, target, backdrop, onAttached, onClose }: PathEditorProps): React.JSX.Element {
+export function PathEditor({ root, open, use, target, backdrop, onAttached, onClose, onDirty }: PathEditorProps): React.JSX.Element {
   const newEffectTarget = target?.kind === 'valueLayer' && target.assetId === null && target.newEffect ? target : null
   const [work, setWorkState] = useState<PathWork>(() => ({
     ...newWork(use ?? 'weaponTip', backdrop),
@@ -351,6 +351,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   const drafted = workToDraft(work, timed && motion ? { width: motion.width, height: motion.height, heightCells: motion.heightCells } : null)
   const dirty = base ? JSON.stringify(work) !== base.saved : work.points.length > 0 || !!work.name
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => onDirty?.(false), [onDirty])
   const savedText = loading ? '경로를 읽는 중입니다…' : base ? (dirty ? `판 ${base.latest} · 저장 안 한 고친 것 있음` : `판 ${base.latest} 저장됨`) : '아직 저장하지 않음'
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
