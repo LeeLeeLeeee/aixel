@@ -72,6 +72,7 @@ async function outcome(request: RunStartRequest, options: PrepareStageOptions = 
   }
 }
 
+// Fifty-odd scenes in one test: about 2 seconds alone, past the default 5 under a full parallel run.
 it('단계 실행 준비: 단계와 요청별 거절 글과 준비 결과', async () => {
   const lib = await tempLibrary()
   const root = lib.root
@@ -279,4 +280,4 @@ it('단계 실행 준비: 단계와 요청별 거절 글과 준비 결과', asyn
   await add('관절: 앞 판 번호 1', req(wolf, '05-joints', stage, script, { inputVersion: 1 }))
 
   await expect(`${JSON.stringify({ ids, record }, null, 2)}\n`).toMatchFileSnapshot('./stageRunRecord.json')
-})
+}, 30_000)

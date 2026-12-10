@@ -159,7 +159,7 @@ async function foxes(lib: Library): Promise<void> {
 async function shot(page: Page): Promise<Shot> {
   return page.evaluate(() => {
     const clean = (text: string | null | undefined): string | null => text == null ? null
-      : text.replace(/\d+분 \d+초|\d+초|\d+분/g, '#').replace(/\s+/g, ' ').trim()
+      : text.replace(/\d+분 \d+초|\d+초|\d+분/g, '#').replace(/\d+월 \d+일/g, '#월 #일').replace(/\s+/g, ' ').trim()
     const side = document.querySelector('.stage-side')?.cloneNode(true) as HTMLElement | undefined
     side?.querySelectorAll('.run-log').forEach((node) => node.remove())
     const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.stage-side button, .stage-main button'))

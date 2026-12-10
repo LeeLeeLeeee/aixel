@@ -1,4 +1,7 @@
 import { defineConfig } from 'vitest/config'
+import { useTestPython } from './tests/testPython'
+
+useTestPython()
 
 export default defineConfig({
   test: {

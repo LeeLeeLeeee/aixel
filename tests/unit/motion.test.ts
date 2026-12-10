@@ -49,7 +49,8 @@ async function fixture(kind: 'hold' | 'draw') {
   return { lib, assetId, temp, base, stage, target, prepare }
 }
 
-describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', () => {
+// The scripts run real Pillow work: under a full parallel run some tests pass the default 5 seconds (alone, 2–3).
+describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 30_000 }, () => {
   it('moves the confirmed source, reviews just the pictures, confirms and sends a separate motion version', async () => {
     const { lib, assetId, temp, stage, target, prepare, base } = await fixture('hold')
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
