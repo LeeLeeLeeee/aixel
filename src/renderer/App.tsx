@@ -19,6 +19,7 @@ import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
 import { useFocusCount } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
+import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
 import { RunNavContext, type RunNav } from './common/RunsMenu'
 
@@ -35,6 +36,8 @@ type Screen =
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
   | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string } }
+  /** M26 「라이브러리 › 팔레트 › 이름」. */
+  | { kind: 'palette'; id: string }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -95,6 +98,9 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
 
   if (library && screen.kind !== 'library' && !bodies.list) {
     return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀을 읽지 못했습니다 · ${bodies.error}` : '몸 틀을 읽는 중입니다…'}</p></main>
+  }
+  if (library && screen.kind === 'palette') {
+    return <PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} assets={library.assets} onBack={toLibrary} />
   }
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
@@ -183,5 +189,6 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
   const fromRender = screen.kind === 'library' ? screen.fromRender : undefined
   return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={fromRender?.root === library?.root ? fromRender?.design : undefined}
-    bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload} />
+    bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
+    onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
 }
