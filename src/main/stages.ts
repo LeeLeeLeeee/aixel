@@ -25,6 +25,7 @@ import { listAccounts } from './runner/executable'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { setCutDurations } from '../core/effectFrames'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -325,6 +326,9 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))
+  )
+  ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
+    act(target, () => setCutDurations(target, durations, hash))
   )
   ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
     act(target, () => chooseUpstream(target, id, choice, pick))
