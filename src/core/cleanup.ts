@@ -177,7 +177,9 @@ async function scanAsset(lib: Library, assetId: string): Promise<AssetScan> {
 async function scanLibraryFiles(lib: Library, assetIds: string[]): Promise<{ refs: Set<string>; problem: string | null }> {
   const refs = new Set<string>()
   const visible = new Set(assetIds.map((id) => libraryPaths.asset(lib.root, id)))
-  const skip = (path: string): boolean => visible.has(path) || path === join(lib.root, PREVIEW_DIR)
+  // M28: body sketch runs keep their own PNGs and the AI's JSON, never a blob: an odd file there must not stop cleanup.
+  const sketches = join(lib.root, 'mannequin', 'sketches')
+  const skip = (path: string): boolean => visible.has(path) || path === join(lib.root, PREVIEW_DIR) || path === sketches
   for (const path of await walk(lib.root, skip)) {
     if (!path.endsWith('.json')) continue
     try {

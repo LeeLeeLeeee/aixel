@@ -2,7 +2,7 @@
 // A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
-// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body? }
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { match, strictEqual } from 'node:assert'
 import { copyFile, realpath } from 'node:fs/promises'
@@ -27,6 +27,19 @@ if (plan.loginRequired) {
 if (codex && args.includes('-i') && !args.slice(args.indexOf('-i')).includes('--')) {
   process.stderr.write('No prompt provided via stdin.\n')
   process.exit(1)
+}
+
+// FAKE_PLAN.sketch (M28 몸 그림): [{ png, json? }] files copied to out/candidate-N.png and .json (json left out:
+// no structure). Only a standalone Codex run with image generation on draws them.
+if (codex && plan.sketch) {
+  strictEqual(args.includes('--ignore-user-config') && args.includes('image_generation'), true)
+  for (const [i, { png, json }] of plan.sketch.entries()) {
+    await copyFile(png, join(process.cwd(), 'out', `candidate-${i + 1}.png`))
+    if (json) await copyFile(json, join(process.cwd(), 'out', `candidate-${i + 1}.json`))
+  }
+  out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message ?? `몸 그림 ${plan.sketch.length}장을 남겼습니다.` } })
+  out({ type: 'turn.completed' })
+  process.exit(0)
 }
 
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.

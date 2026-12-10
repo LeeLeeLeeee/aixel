@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
+import { isAssetRun, modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
 import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
@@ -33,7 +33,7 @@ export function useAssetRuns(root: string, assetId: string): RunView[] {
     void window.aixelRuns.assetRuns(root, assetId).then((list) => live && setRuns(list), () => undefined)
     const off = window.aixelRuns.onRunChanged((run) => {
       // Asset ids are unique; the root may be written another way (resolved path), so only the id is compared.
-      if (run.target.assetId !== assetId) return
+      if (!isAssetRun(run) || run.target.assetId !== assetId) return
       setRuns((list) => [run, ...list.filter((r) => r.runId !== run.runId)].sort((a, b) => b.number - a.number))
     })
     return () => {

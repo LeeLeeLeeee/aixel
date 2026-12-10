@@ -1,10 +1,12 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import type { RunQueueView, RunView } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, type RunQueueView, type RunView } from '../../shared/runs'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
   open: (run: RunView) => void
+  /** M28: a body sketch run opens the library's 몸 틀 card at that sketch. */
+  openSketch: (sketchId: string) => void
   nameOf: (assetId: string) => string
   /** The asset and stage (or motion) on screen now: its row says 「보는 중」 instead of a button. */
   current: { assetId: string; stageId: string | null } | null
@@ -34,7 +36,7 @@ export function RunsMenu({ root, queue }: { root: string | null; queue: RunQueue
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
   const runs = queue ? [...queue.running, ...queue.waiting] : []
-  const labels = useStageLabels(root, [...new Set(runs.map(({ target }) => target.assetId))], open)
+  const labels = useStageLabels(root, [...new Set(runs.filter(isAssetRun).map(({ target }) => target.assetId))], open)
   useEffect(() => {
     if (!open) return
     setNow(Date.now())
@@ -52,18 +54,23 @@ export function RunsMenu({ root, queue }: { root: string | null; queue: RunQueue
       {open ? (
         <ul className="runs-menu" aria-label="도는 실행">
           {runs.map((run) => {
-            const { assetId, stageId } = run.target
-            const here = nav.current?.assetId === assetId && nav.current.stageId === stageId
+            const asset = isAssetRun(run) ? run.target : null
+            const here = !!asset && nav.current?.assetId === asset.assetId && nav.current.stageId === asset.stageId
             const queued = run.state === 'queued'
+            const go = (): void => {
+              setOpen(false)
+              if (isBodySketchTarget(run.target)) nav.openSketch(run.target.bodySketch.sketchId)
+              else if (isAssetRun(run)) nav.open(run)
+            }
             return (
               <li key={run.runId}>
                 <div>
-                  <p className="strong">{nav.nameOf(assetId)} · {labels.get(`${assetId}/${stageId}`) ?? '동작'}</p>
+                  <p className="strong">{asset ? `${nav.nameOf(asset.assetId)} · ${labels.get(`${asset.assetId}/${asset.stageId}`) ?? '동작'}` : '몸 그림'}</p>
                   <p className="hint">
                     실행 {run.number} · {workerLabel(run.worker)} · {queued ? '기다리는 중' : `실행 중 · ${elapsedText(run.startedAt, now)}`}{here ? ' · 지금 보는 화면' : ''}
                   </p>
                 </div>
-                <button type="button" className="btn btn-sm" disabled={here} onClick={() => { setOpen(false); nav.open(run) }}>{here ? '보는 중' : '그 화면으로'}</button>
+                <button type="button" className="btn btn-sm" disabled={here} onClick={go}>{here ? '보는 중' : '그 화면으로'}</button>
               </li>
             )
           })}

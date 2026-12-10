@@ -31,12 +31,13 @@ const editorApi: AixelEditorApi = {
 contextBridge.exposeInMainWorld('aixelEditor', editorApi)
 
 // AI runs (M2).
-import { RUN_IPC, type AixelRunsApi, type RunAcceptResult, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
+import { isBodySketchTarget, RUN_IPC, type AixelRunsApi, type AnyRunView, type RunAcceptResult, type RunActResult, type RunLog, type RunQueueView, type RunResult, type RunView } from '../shared/runs'
+import { BODY_SKETCH_IPC, type AixelBodySketchApi, type BodySketchRunView } from '../shared/bodySketchRuns'
 
 const runsApi: AixelRunsApi = {
   startRun: (request) => ipcRenderer.invoke(RUN_IPC.start, request) as Promise<RunActResult>,
-  retryRun: (runId) => ipcRenderer.invoke(RUN_IPC.retry, runId) as Promise<RunActResult>,
-  cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult>,
+  retryRun: (runId) => ipcRenderer.invoke(RUN_IPC.retry, runId) as Promise<RunActResult<AnyRunView>>,
+  cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult<AnyRunView>>,
   runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
   acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunAcceptResult>,
   discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
@@ -44,13 +45,32 @@ const runsApi: AixelRunsApi = {
   assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,
   runLog: (runId) => ipcRenderer.invoke(RUN_IPC.log, runId) as Promise<RunLog | null>,
   onRunChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, run: RunView): void => listener(run)
+    const handler = (_event: Electron.IpcRendererEvent, run: AnyRunView): void => listener(run)
     ipcRenderer.on(RUN_IPC.changed, handler)
     return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
   }
 }
 
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
+
+// 그림으로 새 몸 틀 (M28): library body sketch runs on the same queue.
+const bodySketchApi: AixelBodySketchApi = {
+  start: (request) => ipcRenderer.invoke(BODY_SKETCH_IPC.start, request),
+  rerun: (request) => ipcRenderer.invoke(BODY_SKETCH_IPC.rerun, request),
+  cancel: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId),
+  candidates: (root, sketchId) => ipcRenderer.invoke(BODY_SKETCH_IPC.candidates, root, sketchId),
+  list: (root) => ipcRenderer.invoke(BODY_SKETCH_IPC.list, root),
+  draft: (root, sketchId, candidateId) => ipcRenderer.invoke(BODY_SKETCH_IPC.draft, root, sketchId, candidateId),
+  onRunChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, run: AnyRunView): void => {
+      if (isBodySketchTarget(run.target)) listener(run as BodySketchRunView)
+    }
+    ipcRenderer.on(RUN_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 
 // Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
