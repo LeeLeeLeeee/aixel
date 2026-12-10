@@ -21,7 +21,8 @@ import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 
 // M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the words under the view,
 // and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
-// AIXEL_SNAPSHOT_WRITE=1 writes the record again.
+// AIXEL_SNAPSHOT_WRITE=1 writes the record again. M29 wrote it again for the 모형 editor's band round the canvas: only
+// its 1x and zoomed previews changed (64→80 and 256→240 for the 64×64 canvas), not the saved values or the words.
 // Review A-1: the two editors build a drag on different values. The 모형 editor builds on the fit it shows now (its
 // preview, once the drag has moved); the 동작 editor on the pose taken when the drag began, which for a motion with
 // rootYCells is the root height already turned from cells into 키 units. model-ring-outside-edit holds what that

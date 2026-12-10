@@ -106,6 +106,10 @@ def draw_hidden(root, out, scratch, args):
         (previous / png).replace(target / png)
         meta = f"{name}.in.json"
         (previous / meta).replace(target / meta)
+        # M29: the model's outline of the part, which the prompt names as the third image.
+        shape = previous / f"{name}.shape.png"
+        if shape.is_file():
+            shape.replace(target / shape.name)
         (target / f"{name}.prompt.txt").write_text(read_json(target / meta)["prompt"], encoding="utf-8")
 
 

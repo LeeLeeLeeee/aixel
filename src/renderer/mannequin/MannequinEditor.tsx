@@ -35,6 +35,8 @@ const ELEVATION_STEPS: Step<number>[] = [0, 20, 30, 40, 50].map((n) => ({ text: 
 const ZOOM_BOX = 256
 const ZOOM_BOX_NARROW = 160
 const NARROW = '(max-width: 1279px)'
+/** M29: cells drawn round the canvas in the overlay, dimmed, so a model past the edge shows where it went. */
+const outsideCells = (canvas: { width: number; height: number }): number => Math.max(4, Math.ceil(Math.max(canvas.width, canvas.height) / 8))
 
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches)
@@ -354,19 +356,44 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── 04 겹쳐 보기 ──
 
-  const zoom = view ? Math.max(1, Math.min(4, Math.floor(zoomBox / Math.max(view.canvas.width, view.canvas.height)))) : 4
+  const margin = view ? outsideCells(view.canvas) : 0
+  const drawn = { width: (view?.canvas.width ?? 64) + 2 * margin, height: (view?.canvas.height ?? 64) + 2 * margin }
+  const zoom = view ? Math.max(1, Math.min(4, Math.floor(zoomBox / Math.max(drawn.width, drawn.height)))) : 4
   useEffect(() => {
     if (!view || !fit || !model) return
     const { width, height } = view.canvas
-    const mask = partMask(fit, model, width, height)
-    const guide = guideRgba(mask, showJoints ? projectJoints(fit, model) : null)
-    const cells = new ImageData(width, height)
+    const m = outsideCells(view.canvas)
+    const [w, h] = [width + 2 * m, height + 2 * m]
+    // The model alone, over the canvas and a band round it. Where the model lies in the band it is dimmed;
+    // the band itself is darkened here only with no picture (the picture canvas darkens it otherwise).
+    const shifted = { ...fit, ground: { x: fit.ground.x + m, y: fit.ground.y + m } }
+    const mask = partMask(shifted, model, w, h)
+    const guide = guideRgba(mask, showJoints ? projectJoints(shifted, model) : null)
+    const cells = new ImageData(w, h)
     cells.data.set(guide)
+    for (let i = 0; i < w * h; i++) {
+      const [x, y] = [(i % w) - m, Math.floor(i / w) - m]
+      if (x >= 0 && y >= 0 && x < width && y < height) continue
+      const g = guide.subarray(i * 4, i * 4 + 4)
+      if (g[3] > 0) cells.data[i * 4 + 3] = 110
+      else if (!picture) cells.data.set([0, 0, 0, 110], i * 4)
+    }
     drawScaled(cells, [[small.current, 1], [zoomed.current, zoom]])
-  }, [view, fit, model, showJoints, zoom])
+  }, [view, fit, model, picture, showJoints, zoom])
   useEffect(() => {
-    if (picture) drawScaled(picture, [[smallPicture.current, 1], [zoomedPicture.current, zoom]])
-  }, [picture, zoom])
+    if (!picture || !view) return
+    // The picture on the same padded grid as the model, with the band round the canvas darkened.
+    const { width, height } = view.canvas
+    const m = outsideCells(view.canvas)
+    const [w, h] = [width + 2 * m, height + 2 * m]
+    const cells = new ImageData(w, h)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const [px, py] = [x - m, y - m]
+      if (px < 0 || py < 0 || px >= width || py >= height) cells.data.set([0, 0, 0, 110], (y * w + x) * 4)
+      else if (px < picture.width && py < picture.height) cells.data.set(picture.data.subarray((py * picture.width + px) * 4, (py * picture.width + px) * 4 + 4), (y * w + x) * 4)
+    }
+    drawScaled(cells, [[smallPicture.current, 1], [zoomedPicture.current, zoom]])
+  }, [picture, view, zoom])
   const overlayOpacity = picture ? guideOpacity / 100 : 1
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
@@ -377,7 +404,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const cellAt = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const box = handleBox.current?.getBoundingClientRect()
     if (!box || !view || !box.width || !box.height) return null
-    return { x: ((clientX - box.left) / box.width) * view.canvas.width, y: ((clientY - box.top) / box.height) * view.canvas.height }
+    return { x: ((clientX - box.left) / box.width) * drawn.width - margin, y: ((clientY - box.top) / box.height) * drawn.height - margin }
   }
   /** The scale that puts the model's top at `height` cells over the ground, kept in range and said when it stops. */
   const scaleTo = (start: MannequinFit, from: number, height: number): MannequinFit => {
@@ -659,7 +686,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             note="빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 고리와 화살표는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다." />
           <div className="mq-overlay">
             <div className="mq-overlay-one">
-              <div className="mq-box" style={{ width: view?.canvas.width ?? 64, height: view?.canvas.height ?? 64 }}>
+              <div className="mq-box" style={{ width: drawn.width, height: drawn.height }}>
                 <div className="mq-image-stack">
                   <canvas ref={smallPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
                   <canvas ref={small} className="mq-pixel" style={{ opacity: overlayOpacity }} aria-label="손질 그림과 모형 1배" />
@@ -669,22 +696,22 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             </div>
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: zoomBox, height: zoomBox }} onWheel={wheelScale}>
-                <div ref={handleBox} className="mq-handles" style={{ width: (view?.canvas.width ?? 64) * zoom, height: (view?.canvas.height ?? 64) * zoom }}>
+                <div ref={handleBox} className="mq-handles" style={{ width: drawn.width * zoom, height: drawn.height * zoom }}>
                   <canvas ref={zoomedPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
                   <canvas ref={zoomed} className="mq-pixel mq-guide" style={{ opacity: overlayOpacity }} aria-label={`손질 그림과 모형 ${zoom}배`} />
                   {fit && top !== null && view ? <>
                     <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
                       title="끌거나 방향키로 바닥 기준점을 옮깁니다 (반 칸씩, Shift는 5칸씩)"
-                      style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(fit.ground.y * zoom, view.canvas.height * zoom) }}
+                      style={{ left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((fit.ground.y + margin) * zoom, drawn.height * zoom) }}
                       onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
                     <button type="button" className="mq-handle mq-handle-scale" aria-label="크기"
                       title="위아래로 끌거나, 휠을 굴리거나, ↑↓를 눌러 크기를 바꿉니다 (바닥 기준점은 그대로)"
-                      style={{ left: edgeClamp(fit.ground.x * zoom, view.canvas.width * zoom), top: edgeClamp(top * zoom, view.canvas.height * zoom) }}
+                      style={{ left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((top + margin) * zoom, drawn.height * zoom) }}
                       onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
                 </div>
               </div>
-              <span className="dim-text">{zoom}배 · 손질 그림 위에 부위 색, 관절은 검은 점</span>
+              <span className="dim-text">{zoom}배 · 손질 그림 위에 부위 색, 관절은 검은 점 · 어두운 둘레는 캔버스 밖</span>
             </div>
             <div className="mq-overlay-side">
               <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />

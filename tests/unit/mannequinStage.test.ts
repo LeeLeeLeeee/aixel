@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { Matrix4 } from 'three'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
-import { guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { guidePng, initialFit, mannequinChanges, mannequinChecks, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addMannequin, confirmStage, createCharacter, listStages, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { bodyPlanFor } from '../../src/shared/bodyPlan'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
-import { clampShift, fitEdits, ringValue } from '../../src/shared/mannequinHandles'
+import { clampShift, fitEdits, fitToPicture, ringValue } from '../../src/shared/mannequinHandles'
 import { angleFrame, angleMatrix, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../src/shared/stages'
 import type { RigBody } from '../../src/shared/stageSetup'
 import { DARK, RED, tempLibrary } from './helpers'
+import { join } from 'node:path'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths } from '../../src/core/library'
+import { openAsset } from '../../src/core/asset'
 
 const TOUCH = PIXEL_CHARACTER_BASE[3]
 
@@ -102,6 +106,27 @@ describe('모형 단계 (M10a)', () => {
     const reread = parsePixelDocument(JSON.parse(JSON.stringify(version!.document)))
     expect(mannequinLayer(reread)!.layer.mannequin).toEqual(after)
     expect(documentHash(reread)).toBe(version!.documentHash)
+  })
+
+  // M29 (M25 A08): a top-down biped's model started facing right (e), so 07 took e as the base and refused e, which the
+  // screen still offered; the person turned the model to the front and confirmed 모형, 05 and 06 again.
+  it('탑다운 두발 캐릭터의 모형은 정면(s)을 보고, 네발은 오른옆(e)을 본다 (M29)', async () => {
+    const facing = async (partRig: RigBody) => {
+      const lib = await tempLibrary()
+      await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'top-game.json'), {
+        schemaVersion: 1, gameId: 'top-game', version: 1, view: 'top', camera: 'top-down', tileSize: null, palette: null,
+        style: null, referenceHeight: null, characters: [], items: []
+      })
+      const { asset } = await createCharacter(lib.root, { name: '탑다운', request: '서 있는 사람', gameId: 'top-game', partRig, mannequin: false })
+      const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+      await addMannequin(target(TOUCH))
+      await confirmedTouch(await openAsset(lib, asset.meta.assetId))
+      await openStage(target(MANNEQUIN_STAGE))
+      const { document } = await new StageStore<PixelDocument>(await openAsset(lib, asset.meta.assetId), MANNEQUIN_STAGE).readDraft()
+      return mannequinLayer(document)!.layer.mannequin.view
+    }
+    expect(await facing('biped')).toEqual({ azimuth: 0, elevation: 50 })
+    expect(await facing('quadruped')).toEqual({ azimuth: 270, elevation: 50 })
   })
 
   it('모형이 없는 문서는 판 3과 해시를 그대로 둔다', async () => {
@@ -206,5 +231,27 @@ describe('모형 검사', () => {
     expect(gone.ok).toBe(false)
     expect(gone.text).toContain('모형 전체가 캔버스 밖에 있습니다')
     expect(canvas({ ...SIDE, rest: { 'root.y': 2 } }).text).toContain('모형 전체가 캔버스 밖에 있습니다')
+  })
+
+  // M29: M25 B03 물고기 755칸, B05 네발 14칸, M27 A 꼬리 사람 151칸. The first fit and 「손질 그림에 맞추기」 matched the
+  // painted box's height (a long body then runs past both sides) and moved across to the feet (a tail drawn to one side
+  // pushed the model past that edge).
+  it('처음 맞춘 모형과 손질 그림에 맞추기는 캔버스 안에 들어온다 (M29)', () => {
+    const paint = (width: number, height: number, cells: (x: number, y: number) => boolean) => {
+      const image = blankImage(width, height)
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (cells(x, y)) setPixel(image, x, y, RED)
+      return image
+    }
+    const inside = (fit: MannequinFit, image: ReturnType<typeof blankImage>) => mannequinChecks(fit, image).find(({ id }) => id === 'canvas')!
+    // A fish seen from the side, 60 cells long and 44 high on an 80×64 canvas.
+    const fish = paint(80, 64, (x, y) => x >= 10 && x <= 69 && y >= 15 && y <= 58)
+    const fishFit = initialFit('fish', { azimuth: 270, elevation: 0 }, fish)
+    expect(inside(fishFit, fish)).toMatchObject({ ok: true, text: '모형이 캔버스 안에 있습니다' })
+    // A beast seen from above at 45°, its lower half drawn mostly near the right edge (old: 95 cells past it).
+    const beast = paint(64, 64, (x, y) => (y >= 20 && y <= 40 && x >= 4 && x <= 50) || (y > 40 && y <= 59 && x >= 40 && x <= 62))
+    const beastFit = initialFit('quadruped', { azimuth: 315, elevation: 30 }, beast)
+    expect(inside(beastFit, beast)).toMatchObject({ ok: true })
+    // 「손질 그림에 맞추기」 from a model moved away gives the same place.
+    expect({ ...fishFit, ...fitToPicture({ ...fishFit, scale: 20, ground: { x: 0, y: 10 } }, fish) }).toEqual(fishFit)
   })
 })

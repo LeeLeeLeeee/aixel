@@ -21,6 +21,7 @@ import { readRigCheckReport, rigCheck, setupInputs } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PreparedStageRun } from './runs'
 import { directionTargets, modelBehind, writeDirectionGuides } from './directionParts'
 import { writeJsonAtomic } from '../fsx'
+import { wordJosa } from '../../shared/korean'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
 
 const directionNames = DIRECTION_WORDS
@@ -35,6 +36,11 @@ function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): {
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
   const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
   if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
+  // M29 (M25 A08): the screen offers every direction before the first run, so say which one is the base and why.
+  if (selected.includes(set.base)) {
+    throw new Error(`${directionNames[set.base]}${wordJosa(directionNames[set.base].replace(/\(.*\)$/, ''), '은', '는')} 기준 그림의 방향이라 그릴 방향에서 빼 주세요${model && !previous
+      ? '. 기준 방향은 모형이 보는 방향입니다. 손질 그림이 다른 쪽을 보면 모형 단계에서 모형 방향을 고쳐 확정해 주세요' : ''}`)
+  }
   if (new Set(selected).size !== selected.length || selected.some((name) => name === set.base || !allowed.includes(name))) {
     throw new Error('기준 방향과 겹치지 않는 같은 묶음의 방향을 골라 주세요')
   }

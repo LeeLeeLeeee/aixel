@@ -63,9 +63,10 @@ export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
         images.push(join(dir, shape))
         await writeFile(join(dir, shape), await result.read(`draw/${name}.shape.png`))
       }
-      const prompt = (await result.read(`draw/${name}.prompt.txt`)).toString('utf8')
+      const text = (await result.read(`draw/${name}.prompt.txt`)).toString('utf8')
         .replace('The first image', `The image in ${file}`).replace('The second image', 'The image in reference-00.png')
-        .replace('The third image', `The image in ${shape}`)
+      // M29: the outline sentence goes only with its picture (the AI read "The image in null" and drew without it).
+      const prompt = shape ? text.replace('The third image', `The image in ${shape}`) : text.replace(/\s*The third image[\s\S]*$/, '')
       const seeShape = shape ? ` ${shape}는 모형에서 이 부위만 그린 실루엣(같은 크기, 같은 자리)이니 가려진 곳의 모양을 맞추는 데 쓰세요.` : ''
       instructions.push(`${file}에서 부위만 손질하고 reference-00.png는 캐릭터 전체를 보는 데 쓰세요.${seeShape} 결과는 out/candidate-${index + 1}.png로 저장하세요.\n${prompt}`)
     }
