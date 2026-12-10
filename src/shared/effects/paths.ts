@@ -257,3 +257,31 @@ export function strokeTrace(path: PathRevision): StrokeTrace {
     ? { kind: 'timed', points: path.points, ...(path.backdrop.heightPx ? { heightPx: path.backdrop.heightPx } : {}) }
     : { kind: 'shape', closed: path.closed ?? false, points: path.points }
 }
+
+// ── 묶음 날아감 길(M33c 이어 보기) ────────────────────────────
+
+/** 그린 투사체 길에서 이어 보기의 비행 거리(끝 점까지 가로 칸)와 비행 시간(경로 길이). */
+export function travelFromPath(points: readonly TimedPoint[]): { distance: number; travelMs: number } {
+  const first = points[0]
+  const last = points.at(-1)!
+  return { distance: Math.max(1, Math.round(Math.abs(last.x - first.x))), travelMs: last.tMs }
+}
+
+/**
+ * 날아감 시각 `t`(시전 뒤 날아가기 시작부터)의 몸통 자리. 길은 시전 위치(공격자 발밑 + 시전 컷)를 0으로 하고,
+ * 왼쪽을 보면 x를 뒤집습니다. 길이 끝나면 끝 점에 머뭅니다.
+ */
+export function travelPointAt(points: readonly TimedPoint[], t: number, left = false): PathPoint {
+  const first = points[0]
+  const p = pathPointAt(points, t)
+  const x = p.x - first.x
+  return { x: left ? -x : x, y: p.y - first.y }
+}
+
+/** 곧게 날아가지 않는 길인지(시작과 끝을 잇는 선에서 2칸 넘게 벗어남). 게임 투사체는 곧게 날아가므로 칸에 알립니다. */
+export function isCurvedTravel(points: readonly PathPoint[]): boolean {
+  const a = points[0]
+  const b = points.at(-1)!
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  return points.some((p) => Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / length > 2)
+}
