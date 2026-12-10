@@ -74,7 +74,7 @@ export type KindStages = Omit<KindEntry, 'exportFiles'>
  * - `floor`: props. Shrunk by the long axis, never enlarged, centred across, the lowest opaque row on the bottom row.
  *   Checked for not empty, 1 transparent cell above and at the sides, and touching the bottom.
  */
-export type PictureFit = 'stand' | 'object' | 'floor'
+export type PictureFit = 'stand' | 'object' | 'floor' | 'canvas'
 
 /**
  * M4 그리기, shared by motions and effect frames (2-1절). M6a-tools takes the drawing part of

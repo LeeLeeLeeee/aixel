@@ -22,7 +22,7 @@ import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 const exec = promisify(execFile)
 export const sheetColumns = (count: number): number => Math.ceil(Math.sqrt(count))
 
-export async function writeDrawSheet(folder: string, reference: Uint8Array, palette: string[], input: DrawFramesInput, rows = input.rows): Promise<void> {
+export async function writeDrawSheet(folder: string, reference: Uint8Array, palette: string[], input: Pick<DrawFramesInput, 'rows' | 'maxCuts' | 'firstCut'> & Partial<DrawFramesInput>, rows = input.rows): Promise<void> {
   if (input.rows.length < 1 || input.rows.length > input.maxCuts || rows.length < 1 || rows.length > input.maxCuts) {
     throw new Error(`시트의 컷 수는 1장부터 ${input.maxCuts}장까지입니다.`)
   }

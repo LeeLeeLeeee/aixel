@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
-import { StageStore } from '../core/stage'
+import { documentHash, StageStore } from '../core/stage'
 import { getMethod } from '../core/method'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
@@ -21,7 +21,14 @@ import {
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
-import { listAccounts } from './runner/executable'
+import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
+import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
+import { stageAsset } from '../core/stages/character'
+import { framePng } from '../core/kinds/run'
+import { setLayered } from '../core/stages/state'
+import type { PixelDocument } from '../core/methods/pixel/document'
+import type { LayeredDoc } from '../shared/layered/types'
+import type { LayerPictureRequest, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
@@ -178,6 +185,19 @@ async function act(target: StageTarget, operation: () => Promise<StageView>, mes
   }
 }
 
+async function layerPictureDraft(target: StageTarget, seenHash: string) {
+  const asset = await stageAsset(target)
+  if (target.stageId !== '04-layers' || asset.meta.kind !== 'prop' || asset.meta.method !== 'pixel') {
+    throw new Error('레이어 소품의 04 레이어 단계에서 그림을 넣어 주세요.')
+  }
+  const store = new StageStore<PixelDocument & { layered?: LayeredDoc | null }>(asset, target.stageId)
+  if (!await store.hasDraft()) await openStage(target)
+  const { document } = await store.readDraft()
+  if (documentHash(document) !== seenHash) throw new Error('작업본이 바뀌었습니다. 최신 작업본에서 다시 열어 주세요.')
+  if (!document.layered) throw new Error('레이어 문서를 먼저 열어 주세요.')
+  return { asset, document, layered: document.layered }
+}
+
 async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null): Promise<StageResult> {
   let message: string | null = null
   return act(target, async () => {
@@ -203,6 +223,29 @@ async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | n
 }
 
 export function registerStageIpc(): void {
+  ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
+    try {
+      const { asset, document, layered } = await layerPictureDraft(target, hash)
+      const options = await getSettings()
+      const located = await findTool('codex')
+      if ('problem' in located) throw new Error(located.problem)
+      const env = withAccount('codex', options.runDefaults.codex.account, await toolEnv(located.path))
+      const result = await drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
+        resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
+        env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
+      })
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.putLayerImage, (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection) =>
+    act(target, async () => {
+      const { asset, document, layered } = await layerPictureDraft(target, hash)
+      const next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId, png)
+      return setLayered(target, hash, next, typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택')
+    })
+  )
   ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>
     act(target, () => passRigLook(target, request), () => '부위 검토 지적과 넘어가는 까닭을 기록했습니다.')
   )

@@ -1,0 +1,88 @@
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { applyLayerPicture, drawLayerPictures, layerPng, layerPicturePrompt } from '../../src/core/ai/layerPictures'
+import { BlobStore } from '../../src/core/blobs'
+import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import type { LayerPictureRequest } from '../../src/shared/layered/pictureRequests'
+import type { LayeredDoc } from '../../src/shared/layered/types'
+import { DARK, RED, tempDir } from './helpers'
+
+const doc: LayeredDoc = {
+  version: 1, canvas: { width: 8, height: 6 },
+  layers: [
+    { id: 'spray', name: '물보라', x: 2, y: 1, speed: 1, phaseMs: 0, blend: 'normal', prompt: '물방울',
+      body: { kind: 'frames', width: 4, height: 3, cuts: [] } },
+    { id: 'stream', name: '물줄기', x: 1, y: 0, speed: 1, phaseMs: 0, blend: 'normal', prompt: '흐르는 물',
+      body: { kind: 'scroll', width: 4, height: 3, pattern: null, mask: null, patternWidth: 2, patternHeight: 3, direction: 'down', pxPerSec: 8 } }
+  ]
+}
+const frames: LayerPictureRequest = { layerId: 'spray', part: 'picture', prompt: '여섯 장의 물보라', count: 6 }
+const python = process.env.AIXEL_TEST_PYTHON
+
+it('요청에 바탕 캔버스와 그릴 상자, 컷 수와 격자를 적습니다', () => {
+  const prompt = layerPicturePrompt(doc, frames, [RED, DARK])
+  expect(prompt).toContain('reference-01.png')
+  expect(prompt).toContain('8×6px')
+  expect(prompt).toContain('(2, 1)')
+  expect(prompt).toContain('컷 6장')
+  expect(prompt).toContain('3열 × 2행')
+  expect(layerPicturePrompt(doc, { ...frames, layerId: 'stream', part: 'mask', count: 1 }, [RED])).toContain('흰색(#ffffff)')
+  expect(layerPicturePrompt(doc, { ...frames, layerId: 'stream', part: 'pattern', count: 1 }, [RED])).toContain('2×3')
+})
+
+describe.skipIf(!python)('M37d 후보 픽셀화', () => {
+  it('투명 여백과 각 컷 안의 좌표를 보존하고 선택한 컷과 위치를 담습니다', async () => {
+    const sheet = blankImage(24, 12)
+    for (let i = 0; i < 6; i++) {
+      const left = (i % 3) * 8 + 2 * (i % 4)
+      const top = Math.floor(i / 3) * 6 + 2
+      for (let dx = 0; dx < 2; dx++) for (let dy = 0; dy < 2; dy++) setPixel(sheet, left + dx, top + dy, RED)
+    }
+    const { result, root } = await fakeRequest(encodePng(sheet), frames)
+    expect(result.candidates).toHaveLength(3)
+    const { cuts } = result.candidates[1]
+    expect(cuts).toHaveLength(6)
+    for (const [i, png] of cuts.entries()) {
+      const { image } = layerPng(png, 4, 3)
+      expect(pixelAt(image, i % 4, 1)).toBe(RED)
+      expect(pixelAt(image, i % 4, 0)).toBeNull()
+    }
+    const blobs = new BlobStore(join(root, 'blobs'))
+    const chosen = await applyLayerPicture(doc, [DARK, RED], blobs, 'spray', { part: 'picture', cuts, x: -1, y: 3, prompt: frames.prompt })
+    expect(chosen.layers[0]).toMatchObject({ x: -1, y: 3, prompt: frames.prompt })
+    const body = chosen.layers[0].body
+    if (body.kind !== 'frames') throw new Error('프레임 레이어가 필요합니다.')
+    expect(body.cuts).toHaveLength(6)
+    expect(await blobs.get(body.cuts[1].image)).toEqual(layerPng(cuts[1], 4, 3).bytes)
+  })
+
+  it('마스크에 나타나는 칸은 흰색, 나머지는 투명으로 맞춥니다', async () => {
+    const mask = blankImage(4, 3)
+    setPixel(mask, 0, 0, '#000000')
+    setPixel(mask, 1, 0, '#808080')
+    setPixel(mask, 2, 0, '#7f7f7f')
+    setPixel(mask, 3, 0, '#ffffff')
+    const { result } = await fakeRequest(encodePng(mask), { layerId: 'stream', part: 'mask', count: 1, prompt: '마스크' })
+    const { image } = layerPng(result.candidates[0].cuts[0], 4, 3)
+    expect(Array.from({ length: 4 }, (_, x) => pixelAt(image, x, 0))).toEqual([null, '#ffffff', null, '#ffffff'])
+  })
+})
+
+async function fakeRequest(source: Buffer, request: LayerPictureRequest) {
+  const root = await tempDir()
+  const stageScripts = join(root, 'resources', 'stages')
+  await mkdir(stageScripts, { recursive: true })
+  await writeFile(join(root, 'drawing.png'), source)
+  await writeFile(join(stageScripts, 'gen.sh'), `#!/bin/sh
+mkdir -p out
+for i in 1 2 3; do cp "$LAYER_TEST_DRAWING" "out/candidate-$i.png"; done
+`, { mode: 0o755 })
+  await symlink(join(process.cwd(), 'python'), join(root, 'python'), 'dir')
+  const base = blankImage(8, 6)
+  setPixel(base, 1, 5, DARK)
+  const result = await drawLayerPictures(root, doc, encodePng(base), [DARK, RED], request, {
+    resourceRoot: root, pythonPath: python!, env: { ...process.env, LAYER_TEST_DRAWING: join(root, 'drawing.png') }
+  })
+  return { root, result }
+}
