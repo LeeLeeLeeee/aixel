@@ -441,7 +441,8 @@ def fit(kind, source, settings, colors):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
     Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
-    plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`).
+    plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
+    "snapped" for a tileset: the pixels its boundary snap changed (M44, `kinds_tileset.snap_island`).
     Checks are game-workbench rows ({"id", "ok", "detail"}); stage.py turns them into aixel check rows.
     """
     if kind == "wall":
@@ -503,6 +504,9 @@ def fit(kind, source, settings, colors):
         elif postprocess:
             adjustments = postprocess[1]
             alpha_detail += f" (가장자리 {adjustments['filledCells']}칸 채움, {adjustments['clippedCells']}칸 잘라냄)"
+    if tileset and tile_alpha and shape_check["ok"]:
+        from kinds_tileset import snap_island
+        placed, result["snapped"] = snap_island(placed, settings)
     sb = grid["blockSize"]
     grid_detail = grid.get("notice") if material and "notice" in grid else f"격자 {sb[0]}×{sb[1]}px, 맞음 {grid['fitScore']}"
     bad = off_palette(placed, colors)

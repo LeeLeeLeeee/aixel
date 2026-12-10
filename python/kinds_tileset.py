@@ -27,33 +27,49 @@ def palette_check(colors, *images):
 
 def material_colours(tiles, lower, settings, folder, interior):
     """Colours of each side: the plain tiles of the confirmed island, plus a chosen material's colours it lacks."""
-    def colours(pixels):
-        return Counter(map(tuple, pixels[pixels[..., 3] == 255, :3].tolist()))
-
     def registered(part):
         path = folder / "materials" / f"{part}.png"
         size = settings["tileSize"]
-        return set(colours(load_rgba(path)[:size, :size])) if path.is_file() else set()
+        return set(pixel_colours(load_rgba(path)[:size, :size])) if path.is_file() else set()
 
     confirmed = folder / "island.png"
     if confirmed.exists():
-        image = load_rgba(confirmed)
-        w, h = tile_size(settings)
-        cols, rows = island_size(settings)
-        layout = settings["layout"]
-        full, empty = RULES["layouts"][str(layout)][-1], 0 if layout == 16 else None
-        pure = {full: Counter(), empty: Counter()}
-        for y in range(rows):
-            for x in range(cols):
-                mask = mask_at(layout, x, y)
-                if mask not in pure:
-                    continue
-                px, py = position(settings, x, y)
-                pure[mask].update(colours(image[py:py + h, px:px + w][interior]))
-        upper, bottom = pure[full], pure[empty]
+        upper, bottom = island_colours(load_rgba(confirmed), settings, interior)
     else:
-        upper, bottom = colours(tiles[-1][interior]), colours(lower[interior])
-    ref_upper, ref_bottom = registered("upper"), registered("lower")
+        upper, bottom = pixel_colours(tiles[-1][interior]), pixel_colours(lower[interior])
+    return split_colours(upper, bottom, registered("upper"), registered("lower"))
+
+
+def pixel_colours(pixels):
+    return Counter(map(tuple, pixels[pixels[..., 3] == 255, :3].tolist()))
+
+
+def pure_cells(settings):
+    """Island cells of one material only: {"upper": [(x, y)…], "lower": [(x, y)…]}."""
+    cols, rows = island_size(settings)
+    layout = settings["layout"]
+    full, empty = RULES["layouts"][str(layout)][-1], 0 if layout == 16 else None
+    cells = {"upper": [], "lower": []}
+    for y in range(rows):
+        for x in range(cols):
+            mask = mask_at(layout, x, y)
+            if mask in (full, empty):
+                cells["upper" if mask == full else "lower"].append((x, y))
+    return cells
+
+
+def island_colours(image, settings, interior):
+    w, h = tile_size(settings)
+    counts = {}
+    for side, cells in pure_cells(settings).items():
+        counts[side] = Counter()
+        for x, y in cells:
+            px, py = position(settings, x, y)
+            counts[side].update(pixel_colours(image[py:py + h, px:px + w][interior]))
+    return counts["upper"], counts["lower"]
+
+
+def split_colours(upper, bottom, ref_upper, ref_bottom):
     seen = upper.keys() | bottom.keys()
     # Compare shares because the sample can contain very different numbers of pixels of each material.
     upper_colours = (upper.keys() - bottom.keys()) | (ref_upper - ref_bottom - seen)
@@ -247,20 +263,46 @@ def mask_spans(pixels):
     return spans
 
 
-def masks_check(tiles, lower, settings, folder, failures=None, *, preview_tile=None, previews=None):
-    """Classify by the two materials' colours, then inspect confident corner/side regions."""
+def tile_shape(mask, settings):
+    """Where a tile's upper material belongs (the reference's shape) and the nine corner and side regions 05 judges:
+    inside the tile's own face, away from the shared edges and the band where the shape may bend."""
     w, h = tile_size(settings)
     yy, xx = np.mgrid[:h, :w]
     u = (xx + .5) / w + (yy + .5) / h - .5 if settings["view"] == "quarter" else (xx + .5) / w
     v = (yy + .5) / h - (xx + .5) / w + .5 if settings["view"] == "quarter" else (yy + .5) / h
-    interior = tile_interior(settings)
-    upper, bottom = material_colours(tiles, lower, settings, folder, interior)
-    sky = permits_transparent_sky(settings) and (lower[..., 3] == 0).all()
-    if not sky and (not upper or not bottom):
-        return {"id": "masks", "ok": False, "detail": MASK_COLOURS_UNKNOWN + ". 위·아래 재질을 다른 색으로 그리세요."}
-    upper_rgb, lower_rgb = np.array(sorted(upper), float), np.array(sorted(bottom), float)
+    if mask is None:
+        expected, confident = np.zeros((h, w), bool), np.ones((h, w), bool)
+    elif settings["layout"] == 16:
+        weight = sum(weight for bit, weight in ((1, (1-u)*(1-v)), (2, u*(1-v)), (4, u*v), (8, (1-u)*v)) if mask & bit)
+        expected = np.broadcast_to(np.asarray(weight) >= .5, (h, w))
+        confident = np.broadcast_to(np.abs(np.asarray(weight) - .5) >= .12, (h, w))
+    else:
+        dx, dy = np.where(u < .25, -1, np.where(u > .75, 1, 0)), np.where(v < .25, -1, np.where(v > .75, 1, 0))
+        expected = (dx == 0) & (dy == 0)
+        for bit in RULES["neighbors"]:
+            if mask & bit["bit"]:
+                expected |= (dx == bit["dx"]) & (dy == bit["dy"])
+        confident = (np.minimum(abs(u - .25), abs(u - .75)) >= .04) & (np.minimum(abs(v - .25), abs(v - .75)) >= .04)
     region_x = np.clip((u * 3).astype(int), 0, 2)
     region_y = np.clip((v * 3).astype(int), 0, 2)
+    interior = tile_interior(settings)
+    return expected, [interior & confident & (region_x == cx) & (region_y == cy) for cy in range(3) for cx in range(3)]
+
+
+def failed_pixels(classified_upper, expected, regions):
+    """The wrong pixels of the regions that fail: more than 40% of a region on the wrong material."""
+    wrong = classified_upper != expected
+    wrong_pixels = np.zeros(wrong.shape, bool)
+    # Test regions separately so the majority material cannot hide a wrong corner or side.
+    for region in regions:
+        if region.any() and wrong[region].mean() > .4:
+            wrong_pixels |= region & wrong
+    return wrong_pixels
+
+
+def classifier(upper, bottom, sky):
+    """True where a tile's pixel is the upper material: by colour, or by alpha over a transparent sky."""
+    upper_rgb, lower_rgb = np.array(sorted(upper), float), np.array(sorted(bottom), float)
 
     def classify(tile):
         if sky:
@@ -269,35 +311,73 @@ def masks_check(tiles, lower, settings, folder, failures=None, *, preview_tile=N
         up = ((rgb[..., None, :] - upper_rgb) ** 2).sum(axis=-1).min(axis=-1)
         down = ((rgb[..., None, :] - lower_rgb) ** 2).sum(axis=-1).min(axis=-1)
         return up < down
+    return classify
 
-    def failed_pixels(classified_upper, expected, regions):
-        wrong = classified_upper != expected
-        wrong_pixels = np.zeros((h, w), bool)
-        # Test regions separately so the majority material cannot hide a wrong corner or side.
-        for region in regions:
-            if region.any() and wrong[region].mean() > .4:
-                wrong_pixels |= region & wrong
-        return wrong_pixels
+
+def snap_island(picture, settings):
+    """02 of a tileset (M44): put the drawn boundary on the reference's shape where 05's mask check would fail.
+
+    Only the wrong pixels of failing regions change, so a cell that already passes, the band where the shape may bend
+    (rounded corners, a shore line) and a hand-drawn island stay as drawn. A changed pixel takes the pixel at the same
+    place of a plain cell of the wanted material, so the drawn texture goes on. Returns (picture, changed pixels);
+    nothing changes when the two materials' colours cannot be told apart (05 says so)."""
+    w, h = tile_size(settings)
+    cols, rows = island_size(settings)
+    pure = pure_cells(settings)
+    changed = np.zeros(picture.shape[:2], bool)
+    if not pure["upper"] or not pure["lower"]:
+        return picture, changed
+    crop = lambda pic, x, y: pic[position(settings, x, y)[1]:][:h, position(settings, x, y)[0]:][:, :w]
+    sky = permits_transparent_sky(settings) and all((crop(picture, x, y)[tile_mask(settings), 3] == 0).all() for x, y in pure["lower"])
+    upper, bottom = split_colours(*island_colours(picture, settings, tile_interior(settings)), set(), set())
+    if not sky and (not upper or not bottom):
+        return picture, changed
+    classify = classifier(upper, bottom, sky)
+    sources = {side: [(crop(picture, x, y).copy(), classify(crop(picture, x, y))) for x, y in cells] for side, cells in pure.items()}
+    counts = island_colours(picture, settings, tile_interior(settings))
+    fallback = {side: (*max(count, key=count.get), 255) if count else (0, 0, 0, 0) for side, count in zip(("upper", "lower"), counts)}
+    if sky:
+        fallback["lower"] = (0, 0, 0, 0)
+    result = picture.copy()
+    for y in range(rows):
+        for x in range(cols):
+            expected, regions = tile_shape(mask_at(settings["layout"], x, y), settings)
+            tile = crop(result, x, y)
+            wrong = failed_pixels(classify(tile), expected, regions)
+            if not wrong.any():
+                continue
+            for side, want in (("upper", wrong & expected), ("lower", wrong & ~expected)):
+                left = want.copy()
+                plain = sources[side]
+                for i in range(len(plain)):
+                    source, is_upper = plain[(x + y + i) % len(plain)]
+                    take = left & (is_upper if side == "upper" else ~is_upper)
+                    tile[take] = source[take]
+                    left &= ~take
+                    if not left.any():
+                        break
+                tile[left] = fallback[side]
+            px, py = position(settings, x, y)
+            changed[py:py + h, px:px + w] |= wrong
+    return result, changed
+
+
+def masks_check(tiles, lower, settings, folder, failures=None, *, preview_tile=None, previews=None):
+    """Classify by the two materials' colours, then inspect confident corner/side regions."""
+    w, h = tile_size(settings)
+    interior = tile_interior(settings)
+    upper, bottom = material_colours(tiles, lower, settings, folder, interior)
+    sky = permits_transparent_sky(settings) and (lower[..., 3] == 0).all()
+    if not sky and (not upper or not bottom):
+        return {"id": "masks", "ok": False, "detail": MASK_COLOURS_UNKNOWN + ". 위·아래 재질을 다른 색으로 그리세요."}
+    classify = classifier(upper, bottom, sky)
 
     bad, issues = [], []
     samples = [(entry["index"], entry["bitmask"], tile) for entry, tile in zip(entries(settings), tiles)]
     if settings["layout"] == 47:
         samples.append((-1, None, lower))
     for index, mask, tile in samples:
-        if mask is None:
-            expected, confident = np.zeros((h, w), bool), np.ones((h, w), bool)
-        elif settings["layout"] == 16:
-            weight = sum(weight for bit, weight in ((1, (1-u)*(1-v)), (2, u*(1-v)), (4, u*v), (8, (1-u)*v)) if mask & bit)
-            expected = np.broadcast_to(np.asarray(weight) >= .5, (h, w))
-            confident = np.broadcast_to(np.abs(np.asarray(weight) - .5) >= .12, (h, w))
-        else:
-            dx, dy = np.where(u < .25, -1, np.where(u > .75, 1, 0)), np.where(v < .25, -1, np.where(v > .75, 1, 0))
-            expected = (dx == 0) & (dy == 0)
-            for bit in RULES["neighbors"]:
-                if mask & bit["bit"]:
-                    expected |= (dx == bit["dx"]) & (dy == bit["dy"])
-            confident = (np.minimum(abs(u - .25), abs(u - .75)) >= .04) & (np.minimum(abs(v - .25), abs(v - .75)) >= .04)
-        regions = [interior & confident & (region_x == cx) & (region_y == cy) for cy in range(3) for cx in range(3)]
+        expected, regions = tile_shape(mask, settings)
         classified_upper = classify(tile)
         wrong_pixels = failed_pixels(classified_upper, expected, regions)
         if index == preview_tile and previews is not None:

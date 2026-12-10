@@ -369,9 +369,36 @@ def tile_pixelize(image, spec, run_dir):
             if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
                 notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
                                    row["detail"] + " 04 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+    snapped = result.get("snapped")
+    if snapped is not None and snapped.any():
+        notes.append(snap_note(snapped, spec["kindSpec"][kind]))
     if result.get("swatch") is not None:
         Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
     return result["placed"], colors, plain(result["grid"]), notes
+
+
+SNAP_REDRAWN = .15  # above this share of the island the app, not the design, drew the boundary
+
+
+def snap_note(snapped, settings):
+    """The 02 notice of a tileset boundary snap: one marked cell per changed island cell, so the marks spread over the
+    island instead of filling the first rows (check() keeps the first 40)."""
+    from tileset_geometry import island_size, position, tile_size
+    w, h = tile_size(settings)
+    cols, rows = island_size(settings)
+    marks = np.zeros_like(snapped)
+    for y in range(rows):
+        for x in range(cols):
+            px, py = position(settings, x, y)
+            hit = np.argwhere(snapped[py:py + h, px:px + w])
+            if len(hit):
+                marks[py + hit[len(hit) // 2][0], px + hit[len(hit) // 2][1]] = True
+    count = int(snapped.sum())
+    text = f"경계 {count:,}픽셀을 참조 모양에 맞췄습니다."
+    if count > snapped.size * SNAP_REDRAWN:
+        text += " 시안이 참조와 많이 달라 경계를 앱이 다시 그렸습니다. 다른 시안도 볼 만합니다."
+    row = check("snap", "경계 맞춤", False, text, f"{count:,}픽셀", mask=marks)
+    return {**row, "cellCount": count}
 
 
 def tile_inspect(image, spec, colors, skips):

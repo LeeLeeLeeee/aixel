@@ -45,7 +45,7 @@ def upper_shape(mask, layout, w, h):
     return result
 
 
-def island(settings, *, grow=0, water=WATER):
+def island(settings, *, grow=0, grass=GRASS, water=WATER):
     """The sample canvas painted from the reference: upper material where the shape says so, lower elsewhere."""
     w, h = tile_size(settings)
     cols, rows = island_size(settings)
@@ -65,7 +65,7 @@ def island(settings, *, grow=0, water=WATER):
     yy, xx = np.mgrid[:height, :width]
     pick = (xx * 7 + yy * 3) % 5 == 0
     picture = np.zeros((height, width, 4), np.uint8)
-    picture[up] = np.where(pick[up, None], GRASS[1], GRASS[0])
+    picture[up] = np.where(pick[up, None], grass[1], grass[0])
     picture[face & ~up] = np.where(pick[face & ~up, None], water[1], water[0])
     return picture
 
@@ -128,6 +128,50 @@ class FlatMarginCut(unittest.TestCase):
         self.assertNotIn("#ff00ff", colors)
         self.assertEqual(sorted(colors), sorted(COLORS))
         self.assertFalse((placed[..., :3] == (255, 0, 255)).all(-1).any())
+
+
+class BoundarySnap(unittest.TestCase):
+    def test_a_bloated_16_island_passes_05_after_02(self):
+        settings = settings_of(16)
+        source = on_canvas(island(settings, grow=3), 4, 84)
+        before, _ = masks_after_05(island(settings, grow=3), settings)
+        self.assertFalse(before["ok"])  # what the generator's picture does to 05 without the snap
+        spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": COLORS, "maxColors": 16}
+        with tempfile.TemporaryDirectory() as run_dir:
+            placed, _, _, notes = stage.tile_pixelize(source, spec, Path(run_dir))
+        check, mismatched = masks_after_05(placed, settings)
+        self.assertTrue(check["ok"], check["detail"])
+        self.assertFalse(mismatched)
+        note = next(row for row in notes if row["id"] == "snap")
+        self.assertEqual(note["level"], "notice")
+        self.assertIn("참조 모양에 맞췄습니다", note["text"])
+        # One marked cell per changed island cell, spread over the island rather than its first rows.
+        self.assertGreater(len({cell["y"] // 16 for cell in note["cells"]}), 3)
+
+    def test_a_bloated_47_island_passes_05_after_02(self):
+        settings = settings_of(47)
+        result = tile_fit.fit("tileset", on_canvas(island(settings, grow=3), 3, 60), settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        check, _ = masks_after_05(result["placed"], settings)
+        self.assertTrue(check["ok"], check["detail"])
+
+    def test_a_reference_island_is_left_as_drawn(self):
+        for layout in (16, 47):
+            settings = settings_of(layout)
+            drawn = island(settings, grow=1)  # inside the band 05 does not judge: passes already
+            self.assertTrue(masks_after_05(drawn, settings)[0]["ok"])
+            spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": COLORS, "maxColors": 16}
+            with tempfile.TemporaryDirectory() as run_dir:
+                placed, _, _, notes = stage.tile_pixelize(on_canvas(drawn, 3, 30), spec, Path(run_dir))
+            np.testing.assert_array_equal(placed, drawn)
+            self.assertEqual([row for row in notes if row["id"] == "snap"], [])
+
+    def test_materials_of_one_colour_are_left_for_05(self):
+        settings = settings_of(16)
+        drawn = island(settings, grow=3, grass=[GRASS[0]] * 2, water=[GRASS[0]] * 2)
+        result = tile_fit.fit("tileset", on_canvas(drawn, 4, 84), settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        np.testing.assert_array_equal(result["placed"], drawn)
 
 
 if __name__ == "__main__":
