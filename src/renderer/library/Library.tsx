@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
+import { PathCard } from '../effects/PathCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -182,6 +183,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             }}>
               <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
               <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} />
+              <PathCard root={library.root} />
               <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} />
               <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
             </NewAsset>

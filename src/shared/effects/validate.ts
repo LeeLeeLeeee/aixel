@@ -1,4 +1,5 @@
 import { PARAM_SPECS, START_SHAPES } from './params'
+import { readStroke } from './stroke'
 import { EFFECT_PALETTES, type EffectBody, type EffectColor, type EffectFile, type EffectLayer, type EffectPalettes, type ProceduralStyle } from './types'
 
 const HEX = /^#[0-9a-f]{6}$/
@@ -116,8 +117,8 @@ function checkTimes(points: readonly { t: number }[], label: string, problems: s
 function readEffectLayer(value: unknown, index: number, out: string[]): EffectLayer {
   const source = isRecord(value) ? value : {}
   const r = new Reader(source, '')
-  const style = r.oneOf('style', [...START_SHAPES, 'trail'] as const)
-  const body = readParams(style, r.record('params'), r.problems)
+  const style = r.oneOf('style', [...START_SHAPES, 'trail', 'stroke'] as const)
+  const body = style === 'stroke' ? readStroke(source, r.problems) : readParams(style, r.record('params'), r.problems)
   if (source.trigger !== undefined && source.trigger !== 'inherit') r.problems.push('trigger: inherit여야 합니다')
   if (source.hidden !== undefined && typeof source.hidden !== 'boolean') r.problems.push('hidden: 참/거짓이어야 합니다')
   const layer: EffectLayer = {

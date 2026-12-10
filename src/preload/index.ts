@@ -320,3 +320,17 @@ const valueCandidatesApi: AixelValueCandidatesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelValueCandidates', valueCandidatesApi)
+
+// M33e 경로 그리기.
+import { EFFECT_PATH_IPC, type AixelEffectPathApi } from '../shared/effectPaths'
+
+const effectPathApi: AixelEffectPathApi = {
+  list: (root) => ipcRenderer.invoke(EFFECT_PATH_IPC.list, root),
+  get: (root, ref) => ipcRenderer.invoke(EFFECT_PATH_IPC.get, root, ref),
+  revisions: (root, pathId) => ipcRenderer.invoke(EFFECT_PATH_IPC.revisions, root, pathId),
+  save: (root, base, draft) => ipcRenderer.invoke(EFFECT_PATH_IPC.save, root, base, draft),
+  tipTrack: (root, assetId, motion, facing, startCut) => ipcRenderer.invoke(EFFECT_PATH_IPC.tipTrack, root, assetId, motion, facing, startCut),
+  attach: (root, ref, target) => ipcRenderer.invoke(EFFECT_PATH_IPC.attach, root, ref, target)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectPath', effectPathApi)

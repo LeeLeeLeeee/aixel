@@ -60,8 +60,8 @@ export interface AixelEffectPathApi {
   revisions(root: string, pathId: string): Promise<PathReply<number[]>>
   /** `base`가 null이면 새 경로(판 1). 아니면 `latestRevision` 다음 판; 그사이 판이 늘었으면 거절합니다. */
   save(root: string, base: { pathId: string; latestRevision: number } | null, draft: PathDraft): Promise<PathReply<PathRevision>>
-  /** 캐릭터 동작의 컷마다 리그 뼈 끝 자리(발밑 기준). */
-  tipTrack(root: string, assetId: string, motion: string, facing: 'right' | 'left'): Promise<PathReply<TipTrack>>
+  /** 캐릭터 동작의 시작 컷(1부터)부터 컷마다 리그 뼈 끝 자리(발밑 기준). */
+  tipTrack(root: string, assetId: string, motion: string, facing: 'right' | 'left', startCut: number): Promise<PathReply<TipTrack>>
   attach(root: string, ref: PathRef, target: PathTarget): Promise<PathReply<PathAttached>>
 }
 
