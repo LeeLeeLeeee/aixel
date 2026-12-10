@@ -8,8 +8,9 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { writeRigFolder } from '../methods/pixel/rigFolderIo'
+import { rigDrawOrder } from '../methods/pixel/render'
 import type { RigLookJson } from '../methods/pixel/rigFolder'
-import type { PixelDocument } from '../methods/pixel/document'
+import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
 import { encodePng } from '../png'
 import { documentHash } from '../stage'
 import { body } from './pictures'
@@ -74,13 +75,48 @@ export async function readRigLook(stageDir: string) {
   return { ...look, accepted, problems: look.problems.filter((item) => !known.has(key(item))) }
 }
 
+/**
+ * M29: each part's own data (the part, its shapes, its places in every cut, the parts drawn under it). A finding stays
+ * current while its part's hash is the one the review saw, so fixing one part leaves the other findings usable.
+ */
+export function lookPartHashes(layer: RigPartLayer): Record<string, string> {
+  const ids = layer.parts.map(({ id }) => id)
+  const frames = Object.keys(layer.frames).sort()
+  const drawn = new Map(frames.map((frameId) => [frameId, rigDrawOrder(ids, layer.frames[frameId]).map(({ partId }) => partId)]))
+  // 리뷰 2: the parts drawn under each of its places, so a change of front and back makes an overlap finding old.
+  const under = (id: string) => frames.map((frameId) => {
+    const order = drawn.get(frameId) ?? []
+    return order.flatMap((partId, at) => partId === id ? [[...new Set(order.slice(0, at).filter((other) => other !== id))].sort()] : [])
+  })
+  return Object.fromEntries(ids.map((id) => [id, hashJson({
+    part: layer.parts.find((part) => part.id === id),
+    shapes: layer.shapes.filter((shape) => shape.partId === id),
+    places: frames.map((frameId) => [frameId, layer.frames[frameId].filter((place) => place.partId === id)]),
+    under: under(id)
+  })]))
+}
+
+/** Whether a finding still speaks of the draft: its part is unchanged, or (looks from before M29) the whole rig is. */
+function findingCurrent(look: RigLookJson, layer: RigPartLayer, part: string, now = lookPartHashes(layer)): boolean {
+  if (!look.partHashes) return look.rigHash === hashJson(layer)
+  return look.partHashes[part] !== undefined && look.partHashes[part] === now[part]
+}
+
+/** The findings that still speak of this rig layer (`fix-look` may only take these). */
+export function currentLookProblems(look: RigLookJson, layer: RigPartLayer): RigLookJson['problems'] {
+  const now = lookPartHashes(layer)
+  return look.problems.filter((item) => findingCurrent(look, layer, item.part, now))
+}
+
 export async function rigLookChecks(stageDir: string, doc: PixelDocument): Promise<StageCheck[]> {
   const layer = rigLayer(doc)
   const look = layer && await readRigLook(stageDir)
   if (!layer || !look) return []
   const amount = look.rigHash === hashJson(layer) ? '' : '지난 결과'
+  const now = lookPartHashes(layer)
   const checks = look.problems.map((item) => ({
-    ...rigCheck(checkId(item), false, `${item.part} · ${item.kind} · ${item.note}`), label: '다른 모델의 부위 검토', amount
+    ...rigCheck(checkId(item), false, `${item.part} · ${item.kind} · ${item.note}`), label: '다른 모델의 부위 검토',
+    amount: findingCurrent(look, layer, item.part, now) ? '' : '지난 결과'
   }))
   if (!checks.length) checks.push({ ...rigCheck('look', true, '두 번 검토한 그림에 새로 알릴 지적이 없습니다.'), amount })
   return [...checks, ...look.accepted.map((item) => ({
@@ -97,11 +133,11 @@ export async function passRigLook(target: StageTarget, request: PassRigLookReque
     const layer = draft && rigLayer(draft.document)
     const stageDir = store(ctx).dir
     const look = await readRigLook(stageDir)
-    if (!draft || draft.origin?.pending || documentHash(draft.document) !== request.documentHash || !layer || look?.rigHash !== hashJson(layer)) {
+    if (!draft || draft.origin?.pending || documentHash(draft.document) !== request.documentHash || !layer || !look) {
       throw new Error('작업본 또는 검토 결과가 바뀌었습니다. 다시 읽어 주세요')
     }
     const finding = look.problems.find((item) => checkId(item) === request.checkId)
-    if (!finding) throw new Error('지금 작업본에서 넘어갈 지적을 찾을 수 없습니다')
+    if (!finding || !findingCurrent(look, layer, finding.part)) throw new Error('지금 작업본에서 넘어갈 지적을 찾을 수 없습니다')
     const { part, kind } = finding
     await writeJsonAtomic(join(stageDir, 'look-accepted.json'), [...look.accepted, { part, kind, reason }])
   })
@@ -154,7 +190,7 @@ export async function completeRigLook(
     const accepted = await readAccepted(stageDir)
     const known = new Set(accepted.map(key))
     const shown = problems.filter((item) => !known.has(key(item)))
-    const look: RigLookJson = { rigHash: hashJson(layer), asks, problems: shown, accepted }
+    const look: RigLookJson = { rigHash: hashJson(layer), partHashes: lookPartHashes(layer), asks, problems: shown, accepted }
     await writeJsonAtomic(join(stageDir, 'look.json'), look)
     await saveStageArtifacts(ctx, baseDocument, { ...report, proposals: [] })
   })

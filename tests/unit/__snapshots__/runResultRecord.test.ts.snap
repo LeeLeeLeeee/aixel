@@ -84,6 +84,28 @@ exports[`AI 작업본 결과 > 기준 자세 그림 변경 거절 > 읽은 결�
   "mineCount": 0,
   "outsidePainted": [],
   "overlaps": [],
+  "partPictures": {
+    "parts": [
+      "arm",
+    ],
+    "pictures": [
+      {
+        "after": "png:36076db08656b68212e77ff62afc93d4f3cfd571b452f2d4ef34082ff57d0548",
+        "before": "png:c09f3740a97fd94c16507aa7f1c1ef0c0ec2513c3c96788d91e457cf27fb5de3",
+        "cells": [
+          {
+            "x": 0,
+            "y": 1,
+          },
+          {
+            "x": 1,
+            "y": 1,
+          },
+        ],
+        "part": "arm",
+      },
+    ],
+  },
   "rig": {
     "blocked": null,
     "summary": "부위 1개, 컷 1이 바뀜",
@@ -133,6 +155,19 @@ exports[`AI 작업본 결과 > 다른 레이어 변경 거절 > 읽은 결과 1`
   "mineCount": 0,
   "outsidePainted": [],
   "overlaps": [],
+  "partPictures": {
+    "parts": [
+      "arm",
+    ],
+    "pictures": [
+      {
+        "after": "png:c09f3740a97fd94c16507aa7f1c1ef0c0ec2513c3c96788d91e457cf27fb5de3",
+        "before": "png:c09f3740a97fd94c16507aa7f1c1ef0c0ec2513c3c96788d91e457cf27fb5de3",
+        "cells": [],
+        "part": "arm",
+      },
+    ],
+  },
   "rig": null,
   "runId": "<id>",
 }
@@ -222,6 +257,19 @@ exports[`AI 작업본 결과 > 범위 밖 부위 변경 거절 > 읽은 결과 1
   "mineCount": 0,
   "outsidePainted": [],
   "overlaps": [],
+  "partPictures": {
+    "parts": [
+      "arm",
+    ],
+    "pictures": [
+      {
+        "after": "png:c09f3740a97fd94c16507aa7f1c1ef0c0ec2513c3c96788d91e457cf27fb5de3",
+        "before": "png:c09f3740a97fd94c16507aa7f1c1ef0c0ec2513c3c96788d91e457cf27fb5de3",
+        "cells": [],
+        "part": "arm",
+      },
+    ],
+  },
   "rig": {
     "blocked": null,
     "summary": "부위 1개가 바뀜",

@@ -1,0 +1,159 @@
+// M29 부위 단계 막힘 (M27 A ①③): 부위 편집기에서 모양 「복제」를 누르면 새 모양이 생기고(전에는 「모양 이름은 영어 소문자…」로
+// 늘 거절), 그 부위만 바뀌었으니 다른 부위의 검토 지적은 「이 부위만 다시」와 「넘기기」를 그대로 쓸 수 있다(전에는 모든 지적이
+// 「지난 결과」). 라이브러리는 임시 폴더, AI는 돌리지 않는다.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { hashJson } from '../../src/core/hash'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { lookPartHashes } from '../../src/core/stages/rigLook'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+const LIGHT = '#f0c09a'
+const W = 32
+const H = 24
+
+/** A small 네발 rig with the 3D model's part ids (`fl_l_up`), so every name on screen comes from an id. */
+function rigJson(): RigFolderJson {
+  const bone = (name: string, parent: string | null, pivot: [number, number], part: string) => ({ name, parent, pivot, radius: 1, part })
+  return {
+    version: 1,
+    char: 'test',
+    body: 'quadruped',
+    canvas: [W, H],
+    ground_y: 22,
+    height: 20,
+    bones: [
+      bone('spine', null, [8, 10], 'spine'),
+      bone('chest', 'spine', [20, 10], 'spine'),
+      bone('neck', 'chest', [22, 8], 'head'),
+      bone('head', 'neck', [24, 6], 'head'),
+      bone('tail_1', 'spine', [6, 9], 'tail_1'),
+      bone('fl_l_up', 'chest', [19, 13], 'fl_l_up'),
+      bone('fl_l_lo', 'fl_l_up', [19, 17], 'fl_l_lo'),
+      bone('hl_l_thigh', 'spine', [8, 13], 'hl_l_thigh'),
+      bone('hl_l_shin', 'hl_l_thigh', [8, 17], 'hl_l_shin')
+    ],
+    ik: { fl_l: { bones: ['fl_l_up', 'fl_l_lo'], end: [19, 21], bend: -1 }, hl_l: { bones: ['hl_l_thigh', 'hl_l_shin'], end: [8, 21], bend: 1 } },
+    slots: ['tail_1', 'hl_l_thigh', 'hl_l_shin', 'spine', 'fl_l_up', 'fl_l_lo', 'head'].map((name) => ({
+      name, bone: name === 'head' ? 'neck' : name, part: name, bones: name === 'spine' ? ['spine', 'chest'] : name === 'head' ? ['neck', 'head'] : [name]
+    })),
+    tips: { head: [27, 4], tail_1: [2, 8] },
+    rest: null,
+    thickness: {},
+    edits: [],
+    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT },
+    base: 'base.png'
+  } as unknown as RigFolderJson
+}
+
+const rows = (w: number, h: number, c: string): string[] => Array.from({ length: h }, () => c.repeat(w))
+const PARTS: Record<string, { at: [number, number]; rows: string[] }> = {
+  spine: { at: [6, 8], rows: rows(16, 5, '1') },
+  head: { at: [22, 3], rows: rows(6, 6, '2') },
+  tail_1: { at: [2, 8], rows: rows(4, 2, '1') },
+  fl_l_up: { at: [18, 13], rows: rows(2, 4, '3') },
+  fl_l_lo: { at: [18, 17], rows: rows(2, 5, '3') },
+  hl_l_thigh: { at: [7, 13], rows: rows(2, 4, '3') },
+  hl_l_shin: { at: [7, 17], rows: rows(2, 5, '3') }
+}
+
+test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-m29parts-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`), scale: 'css' })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, 'base.png')
+    const picture = blankImage(W, H)
+    const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT }
+    for (const { at, rows: lines } of Object.values(PARTS)) {
+      lines.forEach((line, y) => [...line].forEach((c, x) => { if (colors[c]) setPixel(picture, at[0] + x, at[1] + y, colors[c]) }))
+    }
+    await writeFile(png, encodePng(picture))
+    const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
+    const meta = join(lib.root, 'assets', assetId, 'meta.json')
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
+    const asset = await openAsset(lib, assetId)
+    const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+    const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
+    const parts = new StageStore<PixelDocument>(asset, '06-parts')
+    await parts.createDraft({ ...base, layers: [layer] } as PixelDocument, 'tool:test')
+    // 부위 검토 결과를 앱이 쓰는 모양 그대로: 왼 앞다리 위와 머리에 지적 하나씩.
+    const problem = (part: string) => ({ part, kind: '빠진 곳', pose: 'rest', severity: 'visible', note: `${part} 끝이 비었습니다`, both: true })
+    await writeJsonAtomic(join(parts.dir, 'look.json'), {
+      rigHash: hashJson(layer), partHashes: lookPartHashes(layer), asks: [], problems: [problem('fl_l_up'), problem('head')], accepted: []
+    })
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('네발 시험').click()
+      await page.getByRole('button', { name: /06 부위/ }).first().click()
+
+      // ① 부위 편집기에서 왼 앞다리 위의 모양을 복제한다.
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
+      await expect(page.locator('h1')).toContainText('손질 화면')
+      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
+      const shapes = page.locator('.ed-rig-facts .ed-rig-shape')
+      await expect(shapes).toHaveCount(1)
+      await shapes.first().getByRole('button', { name: '복제', exact: true }).click()
+      await expect(shapes).toHaveCount(2)
+      await expect(shapes.nth(1)).toContainText('base_copy')
+      await expect(page.getByText(/거절함/)).toHaveCount(0)
+      await shot(page, 'm29-1-shape-copied')
+      await expect.poll(async () => {
+        const rig = (await parts.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
+        return rig?.kind === 'rig-part' ? rig.shapes.map((s) => s.id).filter((id) => id.startsWith('fl_l_up.')) : []
+      }).toEqual(['fl_l_up.base', 'fl_l_up.base_copy'])
+      await button('단계 화면으로').click()
+
+      // ③ 바뀐 부위(왼 앞다리 위)의 지적만 지난 결과, 머리 지적은 이 부위만 다시와 넘기기를 그대로 쓴다.
+      const folded = page.locator('.checks-folded').getByRole('button', { name: '펼치기' })
+      await folded.click()
+      // 검토 줄은 지적 순서대로(왼 앞다리 위, 머리)이고, 무엇에 대한 지적인지는 줄을 골라야 보인다.
+      const rows = page.locator('.check-row').filter({ hasText: '다른 모델의 부위 검토' })
+      await expect(rows).toHaveCount(2)
+      await rows.nth(0).click()
+      await expect(rows.nth(0)).toContainText('지난 결과')
+      await expect(button('이 부위만 다시')).toHaveCount(0)
+      await rows.nth(1).click()
+      await expect(rows.nth(1)).not.toContainText('지난 결과')
+      await expect(button('이 부위만 다시')).toBeVisible()
+      await expect(page.getByText('「머리」 부위만 AI가 다시 그립니다')).toBeVisible()
+      await shot(page, 'm29-3-head-still-current')
+      await page.locator('#pass-rig-look').fill('머리 끝은 모자로 가려 둡니다')
+      await button('넘기기').click()
+      await expect(rows).toHaveCount(1)
+      await expect(page.locator('.check-row').filter({ hasText: '넘어간 지적' })).toHaveCount(1)
+      expect(JSON.parse(await readFile(join(parts.dir, 'look-accepted.json'), 'utf8'))).toEqual([
+        { part: 'head', kind: '빠진 곳', reason: '머리 끝은 모자로 가려 둡니다' }
+      ])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

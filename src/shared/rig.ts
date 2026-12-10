@@ -121,6 +121,24 @@ export interface RigLookProblem {
 }
 
 /** A finding the person decided to pass (game-workbench `look-accepted.json`). */
+/** A shape name the rig keeps in its ids (`<part>.<name>`): lowercase letters, digits and `_`, up to 32. */
+export const SHAPE_NAME = /^[a-z0-9_]{1,32}$/
+
+/**
+ * M29: the name 「복제」 gives a copy: the shape's own id name (or its name) made to fit `SHAPE_NAME`, then `_copy`,
+ * `_copy2`, … until `<part>.<name>` is free. Screen names like 「팔 모양」 keep only what fits, else `shape`.
+ */
+export function shapeCopyName(shape: { id: string; name: string }, partId: string, takenIds: readonly string[]): string {
+  const own = shape.id.startsWith(`${partId}.`) ? shape.id.slice(partId.length + 1) : shape.id
+  const fit = (text: string): string => text.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
+  const stem = fit(own) || fit(shape.name) || 'shape'
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? '_copy' : `_copy${n}`
+    const name = `${stem.slice(0, 32 - tail.length)}${tail}`
+    if (!takenIds.includes(`${partId}.${name}`)) return name
+  }
+}
+
 export interface RigLookAccepted {
   part: string
   kind: string

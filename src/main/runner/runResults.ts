@@ -12,7 +12,8 @@ import type { PixelDocument } from '../../core/methods/pixel/document'
 import { findRigLayer } from '../../core/methods/pixel/rigChanges'
 import { rigOnlyProblem } from '../../core/methods/pixel/rigScope'
 import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
-import { encodePng } from '../../core/png'
+import type { MethodContext } from '../../core/method'
+import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { takeUnderlay } from '../../core/underlay'
@@ -81,6 +82,32 @@ function rigSnapshot(doc: PixelDocument): RunRigSnapshot {
     tips: skeleton?.tips ?? {},
     partCount: layer?.parts.length ?? 0
   }
+}
+
+/**
+ * M29: a 06 part run (가려진 곳 그리기, 이 부위만 다시) in the setup cut, each chosen part drawn alone, so the cells the
+ * whole picture hides show, even where one chosen part covers another (리뷰 1), and the cells that differ.
+ */
+async function partPictures(before: PixelDocument, after: PixelDocument, parts: string[], ctx: MethodContext): Promise<NonNullable<RunResult['partPictures']>> {
+  const only = (doc: PixelDocument, part: string): PixelDocument => ({
+    ...doc,
+    layers: doc.layers.flatMap((layer) => layer.kind !== 'rig-part' ? [] : [{
+      ...layer,
+      parts: layer.parts.filter(({ id }) => id === part),
+      frames: Object.fromEntries(Object.entries(layer.frames).map(([id, list]) => [id, list.filter(({ partId }) => partId === part)]))
+    }])
+  })
+  const frameId = before.frames[0].id
+  const url = (image: Rgba): string => `data:image/png;base64,${encodePng(image).toString('base64')}`
+  const pictures = await Promise.all(parts.map(async (part) => {
+    const [a, b] = await Promise.all([before, after].map((doc) => renderFrame(only(doc, part), ctx, frameId, PREVIEW_KINDS)))
+    const cells = []
+    for (let y = 0; y < a.height; y++) {
+      for (let x = 0; x < a.width; x++) if (pixelAt(a, x, y) !== pixelAt(b, x, y)) cells.push({ x, y })
+    }
+    return { part, before: url(a), after: url(b), cells }
+  }))
+  return { parts, pictures }
 }
 
 /** Cells in one recorded change (pixel `cells` changes; other kinds count none). */
@@ -220,6 +247,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
+      ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
       ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
     }
