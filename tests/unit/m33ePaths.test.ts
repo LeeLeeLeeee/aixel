@@ -5,7 +5,9 @@ import { listPaths, pathRevisions, PATH_STALE, PATH_UNCHANGED, readPath, savePat
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { attachPath, frameGuideSheet, guideCutPictures, withStrokeLayer } from '../../src/core/pathAttach'
-import { decodePng } from '../../src/core/png'
+import { readPreview } from '../../src/core/effectPreview'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import { rigTipTrack, TIP_NO_RIG, TIP_NO_TIPS } from '../../src/core/rigTipTrack'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -177,7 +179,9 @@ describe('M33e 붙이기', () => {
     const { openAsset } = await import('../../src/core/asset')
     const doc = (await new StageStore<EffectFile>(await openAsset(lib, made.ownerId), EFFECT_VALUES_STAGE).readDraft()).document
     expect(doc.layers.map((l) => l.style)).toEqual(['stroke'])
-    expect(doc.layers[0].offsetY).toBe(32)
+    // 발밑 기준 길은 층을 옮기지 않고, 무대의 붙는 곳을 「공격자 발밑」으로 둡니다.
+    expect(doc.layers[0].offsetY).toBe(0)
+    expect((await readPreview(lib.root, made.ownerId)).attach).toBe('feet')
     const other = await createEffectValues(lib, { name: '불꽃', startShape: 'ring' })
     await attachPath(lib, ref, { kind: 'valueLayer', assetId: other.meta.assetId, name: '불꽃' })
     const after = (await new StageStore<EffectFile>(other, EFFECT_VALUES_STAGE).readDraft()).document
@@ -199,6 +203,24 @@ describe('M33e 붙이기', () => {
     const sheet = await frameGuideSheet(asset, [80, 80, 80, 80], [1, 2, 3], 2, 32, 32)
     const png = decodePng(sheet!)
     expect([png.width, png.height]).toEqual([64, 64])
+  })
+
+  it('밑그림 다시 붙이기: 작업본의 밑그림 층 하나를 같은 자리에서 바꿈', async () => {
+    const lib = await tempLibrary()
+    const first = await savePath(lib.root, null, draftOf(crescent))
+    const second = await savePath(lib.root, null, { ...draftOf(crescent), name: '찌르기' })
+    const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 4, durationMs: 80, loop: false } } })
+    const frames = new StageStore<PixelDocument>(asset, '04-frames')
+    await frames.createDraft(pixelDocument(32, 32, ['#ffffff'], await asset.blobs.put(encodePng(blankImage(32, 32)), 'png')), 'human', { inputs: [], startedFrom: null })
+    const guides = async () => (await frames.readDraft()).document.layers.filter((l) => l.kind === 'reference' && l.name.startsWith('밑그림 · '))
+    await attachPath(lib, { pathId: first.id, revision: 1 }, { kind: 'frameGuide', assetId: asset.meta.assetId, name: '불꽃' })
+    const [before] = await guides()
+    await attachPath(lib, { pathId: second.id, revision: 1 }, { kind: 'frameGuide', assetId: asset.meta.assetId, name: '불꽃' })
+    const after = await guides()
+    expect(after.map((l) => l.name)).toEqual(['밑그림 · 찌르기'])
+    expect(after[0].id).toBe(before.id)
+    expect((await frames.readDraft()).document.layers.findIndex((l) => l.id === before.id)).toBe(0)
   })
 })
 

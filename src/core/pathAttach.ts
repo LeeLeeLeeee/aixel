@@ -7,10 +7,10 @@ import { openAsset, type AssetHandle } from './asset'
 import { readJson, writeJsonAtomic } from './fsx'
 import { readProfile, type Library } from './library'
 import { createEffectValues } from './methods/effectValues'
-import { addReferenceLayer } from './methods/pixel/docChanges'
-import type { PixelDocument } from './methods/pixel/document'
+import { addReferenceLayer, replaceReferenceImage } from './methods/pixel/docChanges'
+import { isUserReference, type PixelDocument } from './methods/pixel/document'
 import { blankImage, encodePng, setPixel, type Rgba } from './png'
-import { readPreview, savePreview, stageMotion } from './effectPreview'
+import { readPreview, savePreview } from './effectPreview'
 import { readPath } from './effectPaths'
 import { defaultsFor } from './stages/character'
 import { chosenPalette } from './stages/paletteChoice'
@@ -141,13 +141,16 @@ async function attachFrameGuide(lib: Library, ref: PathRef, assetId: string): Pr
   references.push({ name: guideReferenceName(path), blob })
   await writeJsonAtomic(requestFile(asset), { ...request, references, guide: { path: ref, name: path.name, kind: path.kind } })
   // 편집기 밑바탕: 프레임 그리기 단계 작업본이 있으면 선 그림을 되돌릴 수 있는 참조 층으로 깝니다.
+  // 다시 붙이면 앞서 깐 밑그림 층을 같은 자리에서 바꿉니다(층 순서와 보이기는 그대로).
   const stage = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
   if (!(await stage.hasDraft())) return
   const draft = await stage.readDraft()
   if (draft.document.width !== width || draft.document.height !== height) return
+  const name = `${GUIDE_PREFIX}${path.name}`
+  const old = draft.document.layers.find((layer) => isUserReference(layer) && layer.name.startsWith(GUIDE_PREFIX))
   await stage.saveEdit({
-    author: 'human', reason: `${GUIDE_PREFIX}${path.name} 밑바탕 깔기`, baseHash: documentHash(draft.document),
-    changes: addReferenceLayer(draft.document, blob, `${GUIDE_PREFIX}${path.name}`).changes
+    author: 'human', reason: `${name} 밑바탕 ${old ? '바꾸기' : '깔기'}`, baseHash: documentHash(draft.document),
+    changes: old ? replaceReferenceImage(draft.document, old.id, blob, name) : addReferenceLayer(draft.document, blob, name).changes
   })
 }
 
@@ -183,17 +186,24 @@ export function withStrokeLayer(doc: EffectFile, ref: PathRef, path: PathRevisio
   return { doc: { ...doc, layers: [...doc.layers, layer] }, layerId: layer.id }
 }
 
-/** 공격자 발밑에 맞추기: 무대의 「공격자」 붙는 곳은 몸 가운데라, 키의 반만큼 내립니다. */
-async function feetOffset(root: string, path: PathRevision): Promise<number> {
+/**
+ * 경로 점은 기준점(발밑 길이면 공격자 발밑)에서 센 칸이라, 층을 옮기지 않고 무대의 붙는 곳을 그 기준점에 둡니다.
+ * 발밑 길이면 미리 보기를 「공격자 발밑」으로, 그린 캐릭터와 동작이 있고 미리 보기에 공격자가 없으면 그것도 넣습니다.
+ */
+async function placePreview(root: string, assetId: string, path: PathRevision, fresh: boolean): Promise<void> {
+  if (path.anchor !== 'actorFeet') return
+  const preview = await readPreview(root, assetId)
   const { characterAssetId, motion } = path.backdrop
-  if (path.anchor !== 'actorFeet') return 0
-  const scene = characterAssetId && motion ? await stageMotion(root, characterAssetId, motion).catch(() => null) : null
-  return Math.round((scene?.heightCells ?? path.backdrop.heightPx ?? 0) / 2)
+  const drawnOn = characterAssetId && motion ? { assetId: characterAssetId, motion } : null
+  const takeDrawn = drawnOn && (fresh || !preview.attacker)
+  await savePreview(root, assetId, {
+    ...preview, backdrop: 'character', attach: 'feet',
+    ...(takeDrawn ? { attacker: drawnOn, startCut: path.backdrop.startCut ?? 1, facing: path.backdrop.facing ?? 'right' } : {})
+  })
 }
 
 async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<PathTarget, { kind: 'valueLayer' }>): Promise<string> {
   const path = await readPath(lib.root, ref)
-  const offsetY = await feetOffset(lib.root, path)
   if (target.assetId === null) {
     const setup = target.newEffect
     if (setup?.gameId && (setup.gameId.startsWith('.') || /[/\\]/.test(setup.gameId))) throw new Error('게임 프로필 ID가 올바르지 않습니다')
@@ -207,16 +217,9 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
     const palette = setup ? await chosenPalette(lib, setup.palette, defaultsFor(profile)) : null
     const empty: EffectFile = { version: 2, id: 'effect-new', name: path.name, description: '', layers: [] }
     const { doc } = withStrokeLayer(empty, ref, path)
-    const layers = doc.layers.map((layer) => ({ ...layer, offsetY }))
     const name = setup ? target.name : [...`${path.name} 궤적`].slice(0, 40).join('')
-    const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, document: { ...doc, layers } })
-    if (path.backdrop.characterAssetId && path.backdrop.motion) {
-      const preview = await readPreview(lib.root, asset.meta.assetId)
-      await savePreview(lib.root, asset.meta.assetId, {
-        ...preview, backdrop: 'character', attacker: { assetId: path.backdrop.characterAssetId, motion: path.backdrop.motion },
-        startCut: path.backdrop.startCut ?? 1, attach: 'attacker', facing: path.backdrop.facing ?? 'right'
-      })
-    }
+    const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, document: doc })
+    await placePreview(lib.root, asset.meta.assetId, path, true)
     return asset.meta.assetId
   }
   const asset = await openAsset(lib, target.assetId)
@@ -225,12 +228,9 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
   const draft = await stage.readDraft()
   await stage.saveEdit({
     author: 'human', reason: `경로 선 · ${path.name} 붙이기`, baseHash: documentHash(draft.document),
-    prepare: async (current) => {
-      const { doc, layerId } = withStrokeLayer(current.document, ref, path, target.layerId)
-      const after = target.layerId ? doc : { ...doc, layers: doc.layers.map((layer) => layer.id === layerId ? { ...layer, offsetY } : layer) }
-      return [{ type: 'effect-values', before: current.document, after }]
-    }
+    prepare: async (current) => [{ type: 'effect-values', before: current.document, after: withStrokeLayer(current.document, ref, path, target.layerId).doc }]
   })
+  await placePreview(lib.root, asset.meta.assetId, path, false)
   return asset.meta.assetId
 }
 

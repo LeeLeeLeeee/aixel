@@ -30,8 +30,12 @@ export type StageEffect =
       loop: boolean
       /** 한 바퀴 길이. 반복이 아니면 이 시각 뒤로는 그리지 않습니다. */
       durationMs: number
-      draw: (ctx: CanvasRenderingContext2D, tMs: number) => void
+      /** `pass`가 있으면 그 쪽 층만(값 층 순서 0 미만이 캐릭터 뒤). 없으면 모든 층. */
+      draw: (ctx: CanvasRenderingContext2D, tMs: number, pass?: StagePass) => void
     }
+
+/** 무대는 캐릭터 뒤 층을 먼저, 캐릭터를 그 위에, 앞 층을 맨 위에 그립니다. 프레임 이펙트는 모두 앞입니다. */
+export type StagePass = 'behind' | 'front'
 
 /** 이펙트 한 바퀴 길이(ms). */
 export function effectDuration(effect: StageEffect): number {
@@ -54,11 +58,12 @@ export interface StageMotion {
   heightCells: number
 }
 
-/** 바닥으로 고를 수 있는 타일셋 에셋: 한 타일 그림. */
+/** 바닥으로 고를 수 있는 타일셋 에셋: 한 타일 그림. 쿼터뷰 타일은 마름모라 반 칸씩 엇갈려 깝니다. */
 export interface StageTileset {
   assetId: string
   name: string
   tile: string
+  quarter?: boolean
 }
 
 /** 프레임 이펙트 단계(04 프레임) 화면의 컷들: 시간 막대, 이음새 보기, 무대가 씁니다. */
@@ -80,11 +85,14 @@ export type StageSpeed = (typeof STAGE_SPEEDS)[number]
 export const STAGE_SCALES = [1, 2, 3] as const
 export type StageScale = (typeof STAGE_SCALES)[number]
 
-/** game-workbench와 같은 네 곳. 미리 보기에만 씁니다. */
-export const STAGE_ATTACHES = ['attacker', 'target', 'contact', 'ground'] as const
+/**
+ * game-workbench와 같은 네 곳에 공격자 「발밑」을 더했습니다. 미리 보기에만 씁니다.
+ * 발밑은 캐릭터 그림의 발 자리(`StageMotion.foot`)이고, 경로 그리기의 「공격자 발밑 기준」 길이 여기에 맞습니다.
+ */
+export const STAGE_ATTACHES = ['attacker', 'feet', 'target', 'contact', 'ground'] as const
 export type StageAttach = (typeof STAGE_ATTACHES)[number]
 export const STAGE_ATTACH_LABELS: Readonly<Record<StageAttach, string>> = {
-  attacker: '공격자', target: '피격자', contact: '접촉점', ground: '바닥'
+  attacker: '공격자', feet: '공격자 발밑', target: '피격자', contact: '접촉점', ground: '바닥'
 }
 
 export type StageFloor = { kind: 'light' } | { kind: 'dark' } | { kind: 'tileset'; assetId: string }
@@ -149,6 +157,8 @@ export interface EffectStageProps {
   caption?: (sceneMs: number, effectMs: number | null) => string
   /** 대상까지 거리(그림 칸). M33c 이어 보기의 비행 거리. 생략하면 64. */
   targetDistance?: number
+  /** 좁은 칸(묶음 화면 오른쪽)에 한 줄로: 무대와 재생이 위, 장면 설정과 크기가 아래. */
+  narrow?: boolean
 }
 
 /**
@@ -164,6 +174,7 @@ export interface EffectStageHostProps {
   targetDistance?: number
   preview?: EffectPreview
   onPreview?: (next: EffectPreview) => void
+  narrow?: boolean
 }
 
 // ── IPC ────────────────────────────────────────────────────

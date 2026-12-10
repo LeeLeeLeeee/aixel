@@ -48,7 +48,8 @@ async function library(temp: string): Promise<{ root: string; motion: string; fr
 
 async function effectValuesAssets(root: string): Promise<string[]> {
   const ids: string[] = []
-  for (const id of await readdir(join(root, 'assets'))) {
+  // 만드는 중인 에셋은 `.asset-…` 임시 폴더에 있다가 옮겨집니다.
+  for (const id of (await readdir(join(root, 'assets'))).filter((name) => !name.startsWith('.'))) {
     const meta = JSON.parse(await readFile(join(root, 'assets', id, 'meta.json'), 'utf8')) as { method: string }
     if (meta.method === 'effect-values') ids.push(id)
   }
@@ -107,8 +108,9 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     const [made] = await effectValuesAssets(root)
     const draft = JSON.parse(await readFile(join(root, 'assets', made, 'stages', 'values', 'draft.json'), 'utf8')) as { document: { layers: { style: string; path: { revision: number } }[] } }
     expect(draft.document.layers.map((l) => [l.style, l.path.revision])).toEqual([['stroke', 1]])
-    const preview = JSON.parse(await readFile(join(root, 'assets', made, 'preview.json'), 'utf8')) as { attacker: { motion: string }; startCut: number; attach: string }
-    expect(preview).toMatchObject({ attacker: { motion }, startCut: 1, attach: 'attacker' })
+    // 발밑 기준 길이라 무대 붙는 곳은 「공격자 발밑」(M34a).
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', made, 'preview.json'), 'utf8').catch(() => '{}')))
+      .toMatchObject({ attacker: { motion }, startCut: 1, attach: 'feet' })
 
     // 다른 화면에서 열기: 프레임 이펙트 밑그림을 붙일 곳으로 넘기면 머리에 「저장하고 … 붙이기」.
     const listed = JSON.parse(await readFile(join(root, 'paths', (await readdir(join(root, 'paths')))[0], '1.json'), 'utf8')) as { id: string }

@@ -1300,6 +1300,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
               checks.select(todo.focus.checkKey)
               rig.clearPass()
             }} /> : null}
+          {/* 프레임 이펙트: 시간 막대와 이음새를 검사보다 위에 두어 1440×900 첫 화면에 들어오게 합니다. */}
+          {stage.kindPanel?.effectFrames ? (
+            <EffectFramesCard target={target} view={stage.kindPanel.effectFrames}
+              why={!stage.draft ? '작업본이 생긴 뒤 시간을 고칠 수 있습니다.' : rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)}
+              onDurations={(durations) => void editTile((hash) => window.aixelStages.setCutDurations(target, durations, hash))} />
+          ) : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           <div ref={checksPanel} tabIndex={-1}>
             <ChecksCard stage={stage} folded={traits.character} selected={checks.selected}
@@ -1327,11 +1333,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
               onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
           ) : stage.kindPanel ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
-          {stage.kindPanel?.effectFrames ? (
-            <EffectFramesCard target={target} view={stage.kindPanel.effectFrames}
-              why={!stage.draft ? '작업본이 생긴 뒤 시간을 고칠 수 있습니다.' : rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)}
-              onDurations={(durations) => void editTile((hash) => window.aixelStages.setCutDurations(target, durations, hash))} />
-          ) : null}
           {rig.cards}
           {aiJoints && !step?.edit && !going && !waiting ? (
             <section className="card rig-actions" aria-label="AI로 관절 놓기">

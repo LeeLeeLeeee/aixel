@@ -1,14 +1,15 @@
 /* M33c 스킬 그림 묶음, 값 후보, 시작 모양. 상태는 글자로 보이고, 재생하거나 고를 때 자리가 바뀌지 않게 칸 크기를 정해 둡니다. */
 .effect-flow { display: flex; gap: 8px; align-items: center; padding: 8px 24px; border-bottom: 1px solid #262626; }
-.effect-set-main { display: flex; gap: 16px; padding: 14px 24px; flex-wrap: wrap; align-items: flex-start; }
-.effect-set-left { flex: 1 1 100%; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* 네 칸과 알림은 왼쪽, 이어 보기 무대는 오른쪽(1440×900 첫 화면에 같이 보임). */
+.effect-set-main { display: flex; gap: 16px; padding: 14px 24px; align-items: flex-start; }
+.effect-set-left { flex: 1 1 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .effect-set-phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .effect-phase { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .effect-phase-name { display: flex; flex-direction: column; gap: 2px; min-height: 40px; }
 .effect-phase-state { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-height: 92px; }
 .effect-phase-actions, .effect-phase-path, .effect-phase-pick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .effect-set-note { margin: 4px 0; }
-.effect-set-preview { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.effect-set-preview { flex: 0 0 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .effect-set-empty { min-height: 200px; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; }
 .effect-set-strip { display: flex; gap: 2px; height: 22px; font-size: 11px; line-height: 22px; text-align: center; }
 .effect-set-strip span { background: #333; border-radius: 3px; overflow: hidden; white-space: nowrap; }

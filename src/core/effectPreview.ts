@@ -11,7 +11,7 @@ import type { PixelDocument } from './methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { encodePng, type Rgba } from './png'
 import { StageStore } from './stage'
-import { exportStageOf } from './stages/kinds'
+import { exportStageOf, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { pngUrl } from './stages/pictures'
 import {
@@ -90,7 +90,9 @@ export async function stageScene(root: string, assetId?: string): Promise<{ char
     }
     if (asset.meta.kind === 'tileset') {
       const tile = await tilePicture(asset).catch(() => null)
-      if (tile) tilesets.push({ assetId: id, name: asset.meta.name, tile })
+      const settings = (await readTileRequest(asset).catch(() => null))?.settings
+      const quarter = settings?.kind === 'tileset' && settings.tileset.view === 'quarter'
+      if (tile) tilesets.push({ assetId: id, name: asset.meta.name, tile, ...(quarter ? { quarter } : {}) })
     }
   }
   const own = assetId ? await openAsset(lib, assetId).catch(() => null) : null
@@ -98,7 +100,7 @@ export async function stageScene(root: string, assetId?: string): Promise<{ char
   return { characters: characters.sort(byName), tilesets: tilesets.sort(byName), tileSize: await tileSizeOf(lib, own) }
 }
 
-/** 타일셋의 보내는 단계 그림(확정 판, 없으면 작업본). 무대가 왼쪽 위 한 타일을 잘라 깝니다. */
+/** 타일셋의 보내는 단계 그림(확정 판, 없으면 작업본): 타일 한 장. 무대가 이 그림을 통째로 되풀이해 깝니다. */
 async function tilePicture(asset: AssetHandle): Promise<string | null> {
   const stage = new StageStore(asset, await exportStageOf(asset))
   const doc = (await stage.latestVersion())?.document ?? (await stage.hasDraft() ? (await stage.readDraft()).document : null)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_PREVIEW, STAGE_ATTACHES, STAGE_ATTACH_LABELS, STAGE_SCALES, STAGE_SPEEDS, effectDuration,
   type EffectPreview, type EffectStageHostProps, type EffectStageProps, type StageCompareMode, type StageEffect, type StageMotion,
-  type StageCharacter, type StageTileset
+  type StageCharacter, type StagePass, type StageTileset
 } from '../../shared/effectStage'
 import { cutAt, effectTimeAt, sceneLength, sceneTimeAt, sceneTiming, sizeText, stepScene, type SceneTiming } from './previewScene'
 import './effectStage.css'
@@ -56,16 +56,19 @@ export function placeScene(preview: EffectPreview, attackerHeight: number, targe
   const th = targetHeight ?? attackerHeight
   const front = { x: ax + Math.round(attackerHeight * 0.45 * s), y: GROUND - Math.round(attackerHeight * 0.55 * s) }
   const anchor = preview.attach === 'attacker' ? { x: ax, y: GROUND - Math.round((attackerHeight / 2) * s) }
+    : preview.attach === 'feet' ? { x: ax, y: GROUND }
     : preview.attach === 'target' ? { x: tx, y: GROUND - Math.round((th / 2) * s) }
     : preview.attach === 'ground' ? { x: target ? tx : front.x, y: GROUND }
     : target ? { x: tx - Math.round(th * 0.25 * s), y: GROUND - Math.round(th * 0.55 * s) } : front
   return { attacker: { x: ax, height: attackerHeight }, target, anchor }
 }
 
-function drawEffect(ctx: CanvasRenderingContext2D, effect: StageEffect, t: number, at: { x: number; y: number }, s: number, images: Map<string, HTMLImageElement>): void {
+function drawEffect(ctx: CanvasRenderingContext2D, effect: StageEffect, t: number, at: { x: number; y: number }, s: number,
+  images: Map<string, HTMLImageElement>, pass: StagePass): void {
   const left = at.x - effect.anchor.x * s
   const top = at.y - effect.anchor.y * s
   if (effect.kind === 'frames') {
+    if (pass === 'behind') return
     const cut = cutAt(effect.frames.map((f) => f.durationMs), t, effect.loop ? 'loop' : 'once')
     const image = cut === null ? undefined : images.get(effect.frames[cut].image)
     if (image) ctx.drawImage(image, left, top, effect.width * s, effect.height * s)
@@ -74,7 +77,7 @@ function drawEffect(ctx: CanvasRenderingContext2D, effect: StageEffect, t: numbe
   ctx.save()
   ctx.translate(left, top)
   ctx.scale(s, s)
-  effect.draw(ctx, t)
+  effect.draw(ctx, t, pass)
   ctx.restore()
 }
 
@@ -95,16 +98,25 @@ function drawCharacter(ctx: CanvasRenderingContext2D, motion: StageMotion | null
   ctx.fill()
 }
 
-function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, tileSize: number): void {
+function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, quarter: boolean): void {
   const s = preview.scale
   if (preview.floor.kind === 'light') ctx.fillStyle = '#e6e6e6'
   else ctx.fillStyle = preview.floor.kind === 'tileset' ? '#262626' : '#141414'
   ctx.fillRect(0, 0, STAGE_W, STAGE_H)
   if (preview.floor.kind === 'tileset' && tile) {
-    const size = Math.min(tileSize, tile.naturalWidth, tile.naturalHeight)
-    for (let y = GROUND; y < STAGE_H; y += size * s) {
-      for (let x = 0; x < STAGE_W; x += size * s) ctx.drawImage(tile, 0, 0, size, size, x, y, size * s, size * s)
+    // 타일 그림 한 장을 통째로 되풀이합니다. 쿼터뷰 마름모는 반 칸 아래, 반 칸 옆으로 엇갈려 맞물립니다.
+    const w = tile.naturalWidth * s
+    const h = tile.naturalHeight * s
+    const rowStep = quarter ? h / 2 : h
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, GROUND, STAGE_W, STAGE_H - GROUND)
+    ctx.clip()
+    for (let row = 0, y = GROUND - (quarter ? h / 2 : 0); y < STAGE_H; row++, y += rowStep) {
+      const shift = quarter && row % 2 ? w / 2 : 0
+      for (let x = shift - (quarter ? w : 0); x < STAGE_W; x += w) ctx.drawImage(tile, x, y, w, h)
     }
+    ctx.restore()
   } else if (preview.backdrop === 'character') {
     ctx.fillStyle = preview.floor.kind === 'light' ? '#cfcfcf' : '#202020'
     ctx.fillRect(0, GROUND, STAGE_W, STAGE_H - GROUND)
@@ -252,15 +264,11 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     const s = preview.scale
     ctx.imageSmoothingEnabled = false
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    drawFloor(ctx, preview, tileset ? images.get(tileset.tile) : undefined, tileSize)
+    drawFloor(ctx, preview, tileset ? images.get(tileset.tile) : undefined, tileset?.quarter ?? false)
     if (preview.grid) drawGrid(ctx, preview, tileSize)
     const mirror = (): void => { if (preview.facing === 'left') ctx.setTransform(-1, 0, 0, 1, STAGE_W, 0) }
     mirror()
-    if (onCharacters) {
-      if (placed.target) drawCharacter(ctx, targetMotion, 0, placed.target.x, s, images)
-      drawCharacter(ctx, motion, motionCut ?? 0, placed.attacker.x, s, images)
-    }
-    const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number): void => {
+    const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number, pass: StagePass): void => {
       if (time === null) return
       ctx.save()
       if (clip) {
@@ -271,22 +279,31 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         mirror()
       }
       ctx.globalAlpha = opacity
-      drawEffect(ctx, e, time, placed.anchor, s, images)
+      drawEffect(ctx, e, time, placed.anchor, s, images, pass)
       ctx.restore()
     }
     const line = Math.round((pos / 100) * STAGE_W)
-    if (comparing && other) {
-      const otherT = effectTimeAt(timing, shownMs, 'compare')
-      if (mode === 'slide') {
-        effectAt(other, otherT, [0, line], 1)
-        if (effect) effectAt(effect, effectT, [line, STAGE_W], 1)
-      } else {
-        effectAt(other, otherT, null, 1)
-        if (effect) effectAt(effect, effectT, null, alpha / 100)
+    // 값 층의 「캐릭터 뒤」(순서 0 미만)는 캐릭터 아래, 나머지는 위에 그립니다.
+    const effects = (pass: StagePass): void => {
+      if (comparing && other) {
+        const otherT = effectTimeAt(timing, shownMs, 'compare')
+        if (mode === 'slide') {
+          effectAt(other, otherT, [0, line], 1, pass)
+          if (effect) effectAt(effect, effectT, [line, STAGE_W], 1, pass)
+        } else {
+          effectAt(other, otherT, null, 1, pass)
+          if (effect) effectAt(effect, effectT, null, alpha / 100, pass)
+        }
+      } else if (effect) {
+        effectAt(effect, effectT, null, 1, pass)
       }
-    } else if (effect) {
-      effectAt(effect, effectT, null, 1)
     }
+    effects('behind')
+    if (onCharacters) {
+      if (placed.target) drawCharacter(ctx, targetMotion, 0, placed.target.x, s, images)
+      drawCharacter(ctx, motion, motionCut ?? 0, placed.attacker.x, s, images)
+    }
+    effects('front')
     if (preview.cross) drawCross(ctx, placed.anchor)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
   })
@@ -311,7 +328,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   }
 
   return (
-    <section className="effect-stage" aria-label="미리 보기 무대">
+    <section className={props.narrow ? 'effect-stage fxs-narrow' : 'effect-stage'} aria-label="미리 보기 무대">
       <div className="card fxs-scene">
         <h3>장면</h3>
         <Pills label="바탕" values={['character', 'plain'] as const} value={preview.backdrop} words={(v) => (v === 'character' ? '캐릭터 위' : '원본 크기')}
@@ -472,7 +489,8 @@ export function EffectStageHost(props: EffectStageHostProps): React.JSX.Element 
   return (
     <>
       <EffectStage effect={props.effect} preview={preview} onPreview={onPreview} characters={scene.characters} loadMotion={loadMotion}
-        tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance} />
+        tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance}
+        narrow={props.narrow} />
       {problem ? <p className="hint">{problem}</p> : null}
     </>
   )
