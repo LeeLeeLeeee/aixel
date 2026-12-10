@@ -1150,6 +1150,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <button type="button" className="btn btn-sm" disabled={!ownDraft} onClick={() => onEditor?.()}>2D 편집기 열기</button>
       <p className="hint">{editWhy ?? '직접 손질하거나, 마스크로 고칠 곳을 표시하고 AI에게 다시 요청할 수 있습니다.'}</p>
     </section>
+    // M37 레이어 편집: 픽셀 AI 시작·다시 요청은 쓰지 않습니다. 앞 판 고르기, 실행, 멈춘 실행 카드는 위에서 그대로 보입니다.
+    if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
@@ -1356,8 +1358,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
-          {/* M37 레이어 편집: 픽셀 AI 다시 요청은 쓰지 않습니다(실행 중인 그림 요청 카드만 남김). */}
-          {stage.kindPanel?.layered && !run ? null : action}
+          {action}
           {pictureSet ? (
             <section className="card">
               <button type="button" className="btn" disabled>게임에 보내기</button>

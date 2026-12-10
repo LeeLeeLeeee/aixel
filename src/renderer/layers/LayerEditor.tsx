@@ -89,7 +89,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
         <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>
       </div>
       <div className={mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
-        <LayerList doc={doc} picked={layer.id} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit} />
+        <LayerList doc={doc} palette={view.palette} picked={layer.id} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit} />
         {mode === 'compose' ? <>
           <section className="layer-center card" aria-label="합친 미리 보기">
             <div className="layer-head">

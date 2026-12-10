@@ -692,12 +692,16 @@ async function ownMethodStage(target: StageTarget) {
   return { asset, def }
 }
 
-/** The draft's newest edit when it changed only the finishing values, or null. */
+/**
+ * The draft's newest edit when it changed only the panel's values, or null: `finish` on finishing stages, `layered` on
+ * the layer editing stage (M37, [되돌리기] in the layer editor).
+ */
 async function lastFinishEdit(ctx: StageContext, draft: PixelDraft) {
   const id = draft.history.done.at(-1)
   if (!id) return null
   const bundle = await store(ctx).readEdit(id)
-  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === 'finish')
+  const key = ctx.def.kindPanel === 'layers' ? 'layered' : 'finish'
+  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === key)
   return finishOnly ? bundle : null
 }
 

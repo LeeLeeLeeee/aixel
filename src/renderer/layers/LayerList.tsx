@@ -10,8 +10,10 @@ const KIND_CHIP: Readonly<Record<LoopLayerKind, string>> = { still: 'kind-still'
  * Layer list: 보임/숨김 and 혼자 as words, drag to reorder (top = front), + 레이어, and 복제 / 이름 바꾸기 / 지우기 for the
  * picked layer. Hidden layers are preview-only; everything is sent.
  */
-export function LayerList({ doc, picked, solo, busy, onPick, onSolo, onEdit }: {
+export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, onEdit }: {
   doc: LayeredDoc
+  /** The game palette: a new value layer's colours start in it. */
+  palette: readonly string[]
   picked: string
   solo: string | null
   busy: boolean
@@ -34,7 +36,7 @@ export function LayerList({ doc, picked, solo, busy, onPick, onSolo, onEdit }: {
       <div className="layer-add" style={adding ? undefined : { display: 'none' }}>
         {(['frames', 'scroll', 'values', 'still'] as const).map((kind) => (
           <button key={kind} className="btn btn-sm" type="button" disabled={busy}
-            onClick={() => { setAdding(false); const edit = addLayer(doc, kind); onEdit(edit); onPick(edit.doc.layers[0].id) }}>{KIND_LABELS[kind]}</button>
+            onClick={() => { setAdding(false); const edit = addLayer(doc, kind, palette); onEdit(edit); onPick(edit.doc.layers[0].id) }}>{KIND_LABELS[kind]}</button>
         ))}
       </div>
       <ol className="layer-rows">

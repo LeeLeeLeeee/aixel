@@ -99,6 +99,18 @@ describe('M37 레이어 편집: 글자', () => {
 })
 
 describe('M37 레이어 편집: 고치기', () => {
+  it('새 값 레이어의 색은 게임 팔레트의 가장 가까운 색으로 시작 (보내기에서 막히지 않음)', () => {
+    const doc = layeredFromTemplate('empty', { width: 32, height: 32 })
+    const palette = ['#14121a', '#e8e0d0']
+    const added = addLayer(doc, 'values', palette).doc.layers[0]
+    if (added.body.kind !== 'values') throw new Error('값 레이어여야 합니다')
+    const colors = JSON.stringify(added.body.layers).match(/#[0-9a-f]{6}/gi) ?? []
+    expect(colors.length).toBeGreaterThan(0)
+    for (const color of colors) expect(palette).toContain(color.toLowerCase())
+    // 다른 레이어의 색은 건드리지 않습니다.
+    expect(addLayer(doc, 'values', palette).doc.layers.slice(1)).toEqual(doc.layers)
+  })
+
   it('더하기, 복제, 이름 바꾸기, 지우기 뒤에도 문서가 검사를 통과', () => {
     let d = addLayer(doc, 'values').doc
     expect(d.layers[0].body.kind).toBe('values')

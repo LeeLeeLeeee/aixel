@@ -5,7 +5,7 @@ import type { KindRequestFile } from '../../src/core/kinds/registry'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { confirmStage, listStages, openStage, setLayered } from '../../src/core/stages'
+import { confirmStage, listStages, openStage, setLayered, undoFinish } from '../../src/core/stages'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { framePng, runKindPython } from '../../src/core/kinds/run'
@@ -108,6 +108,19 @@ describe('M37b 레이어 소품 단계', () => {
     const edit = draft.history.done.at(-1)!
     await store.undoEdit({ id: edit, author: 'human', baseHash: documentHash(draft.document) })
     expect((await store.readDraft()).document.layered?.layers.find(({ id }) => id === 'spray')?.speed).toBe(1)
+  })
+
+  it('레이어 편집 단계의 [되돌리기]는 잘못 지운 레이어를 살림 (undoFinish가 layered 편집을 받음)', async () => {
+    const { asset, target } = await make()
+    await confirmBase(asset)
+    const opened = await openStage(target('04-layers'))
+    const doc = opened.kindPanel!.layered!.doc
+    const removed = await setLayered(target('04-layers'), opened.draft!.documentHash, { ...doc, layers: doc.layers.filter(({ id }) => id !== 'spray') }, '물보라 지우기')
+    expect(removed.kindPanel?.layered?.doc.layers.some(({ id }) => id === 'spray')).toBe(false)
+    expect(removed.kindPanel?.lastFinishEdit).toBe('물보라 지우기')
+    const undone = await undoFinish(target('04-layers'), removed.draft!.documentHash)
+    expect(undone.kindPanel?.layered?.doc.layers.map(({ id }) => id)).toEqual(doc.layers.map(({ id }) => id))
+    expect(undone.kindPanel?.lastFinishEdit).toBeNull()
   })
 
   it('05 마무리는 바탕, 정지, 보통 프레임의 첫 컷만 합친 그림을 받고 물안개와 더하기 레이어는 뺍니다', async () => {

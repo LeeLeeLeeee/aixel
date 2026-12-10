@@ -5,6 +5,7 @@
 
 import { newEffectLayer, TEMPLATES } from '../../shared/effects/params'
 import { baseLoopMs, bakeCuts, frameIndexAt, isEmptyLayer, localTime, loopMs } from '../../shared/layered/sample'
+import { snapLayeredColors } from '../../shared/layered/templates'
 import type { LayeredDoc, LoopLayer, LoopLayerKind, ScrollBody } from '../../shared/layered/types'
 import type { Rgba } from '../../shared/layered/sample'
 
@@ -140,8 +141,11 @@ export function removeLayer(doc: LayeredDoc, id: string): Edit {
   return { doc: { ...doc, layers: doc.layers.filter((layer) => layer.id !== id) }, reason: `${named(doc, id)} 지우기` }
 }
 
-/** A new empty layer of a kind, put on top. */
-export function addLayer(doc: LayeredDoc, kind: LoopLayerKind): Edit {
+/**
+ * A new empty layer of a kind, put on top. A value layer's colours start as the nearest colours of `palette` (the game
+ * palette), so a new layer never blocks sending (m37-layers.md 6절).
+ */
+export function addLayer(doc: LayeredDoc, kind: LoopLayerKind, palette: readonly string[] = []): Edit {
   const { width, height } = doc.canvas
   const id = freeId(doc, { still: 'still', frames: 'frames', scroll: 'scroll', values: 'values' }[kind])
   const common = { id, name: `새 ${KIND_LABELS[kind]}`, blend: 'normal' as const, x: 0, y: 0, phaseMs: 0, speed: 1, prompt: '' }
@@ -149,7 +153,8 @@ export function addLayer(doc: LayeredDoc, kind: LoopLayerKind): Edit {
     : kind === 'frames' ? { ...common, body: { kind, width, height, cuts: [] } }
       : kind === 'scroll' ? { ...common, body: { kind, width, height, pattern: null, patternWidth: Math.min(16, Math.max(2, width)), patternHeight: 32, mask: null, direction: 'down', pxPerSec: 24 } }
         : { ...common, x: Math.round(width / 2), y: Math.round(height / 2), body: { kind, everyMs: 200, variants: 4, seed: 1, layers: [newEffectLayer('v1', TEMPLATES.dust)] } }
-  return { doc: { ...doc, layers: [layer, ...doc.layers] }, reason: `${KIND_LABELS[kind]} 레이어 더하기` }
+  const [added] = snapLayeredColors({ ...doc, layers: [layer] }, palette).layers
+  return { doc: { ...doc, layers: [added, ...doc.layers] }, reason: `${KIND_LABELS[kind]} 레이어 더하기` }
 }
 
 /** Changes shared fields (blend, x, y, phase, speed) of one layer. */

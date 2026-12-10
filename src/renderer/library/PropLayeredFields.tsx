@@ -80,7 +80,7 @@ export function PropLayeredFields({ root, choice, onChange, onTemplate }: {
     <div className="prop-layered">
       <div className="field-label">그림을 어떻게 만들까요</div>
       <div className="pill-row">
-        <button type="button" className="pill" aria-pressed={!choice.layered} onClick={() => { onChange({ ...choice, layered: false }); onTemplate(null) }}>한 장 그림</button>
+        <button type="button" className="pill" aria-pressed={!choice.layered} onClick={() => { onChange({ ...choice, layered: false, templateId: null }); onTemplate(null) }}>한 장 그림</button>
         <button type="button" className="pill" aria-pressed={choice.layered} onClick={() => onChange({ ...choice, layered: true })}>레이어로 만들기</button>
       </div>
       <p className="hint">{choice.layered
@@ -89,7 +89,7 @@ export function PropLayeredFields({ root, choice, onChange, onTemplate }: {
       {choice.layered ? <>
         <div className="field-label">어디서 시작할까요</div>
         <div className="pill-row">
-          <button type="button" className="pill" aria-pressed={choice.start === 'empty'} onClick={() => { onChange({ ...choice, start: 'empty' }); onTemplate(null) }}>빈 레이어 문서로</button>
+          <button type="button" className="pill" aria-pressed={choice.start === 'empty'} onClick={() => { onChange({ ...choice, start: 'empty', templateId: null }); onTemplate(null) }}>빈 레이어 문서로</button>
           <button type="button" className="pill" aria-pressed={choice.start === 'template'} onClick={() => onChange({ ...choice, start: 'template' })}>템플릿에서</button>
         </div>
         <p className="hint">{choice.start === 'empty'

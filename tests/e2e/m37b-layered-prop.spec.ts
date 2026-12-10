@@ -65,6 +65,21 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toContainText('값 · 더하기')
     await shot(page, 'm37b-1-waterfall')
 
+    // 한 장 그림이나 빈 레이어 문서로 갔다 오면 고른 템플릿이 풀립니다. 눌린 채로 보이면서 만들기가 꺼지지 않습니다.
+    const make = page.getByRole('button', { name: '에셋 만들기' })
+    const waterfall = templates.getByRole('button', { name: /폭포/ })
+    for (const away of ['한 장 그림', '빈 레이어 문서로']) {
+      await button(away).click()
+      if (away === '한 장 그림') await button('레이어로 만들기').click()
+      await button('템플릿에서').click()
+      await expect(waterfall).toHaveAttribute('aria-pressed', 'false')
+      await expect(page.getByLabel('고른 템플릿의 레이어 (위가 앞)')).toHaveCount(0)
+      await expect(make).toBeDisabled()
+      await waterfall.click()
+      await expect(waterfall).toHaveAttribute('aria-pressed', 'true')
+      await expect(make).toBeEnabled()
+    }
+
     // 템플릿 관리: 기본은 이름만 바꾸고 지우지 못하며, 되살리기로 돌아옵니다.
     await button('템플릿 관리').click()
     const manage = page.getByLabel('템플릿 관리')

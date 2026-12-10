@@ -49,7 +49,7 @@ function SaveTemplate({ target }: { target: StageTarget }): React.JSX.Element {
 }
 
 /** M37 레이어 편집 단계: the layer editor (A3) saving each edit with `setLayered`. */
-export function LayersStage({ target, view, seenHash, busy, onApply, onEditBase }: LayersStageProps): React.JSX.Element {
+export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase }: LayersStageProps): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   const why = !seenHash ? '작업본이 없어 고칠 수 없습니다.' : saving || busy ? '저장하는 중입니다.' : null
   const save = (next: LayeredDoc, reason: string): void => {
@@ -57,7 +57,16 @@ export function LayersStage({ target, view, seenHash, busy, onApply, onEditBase 
     setSaving(true)
     void window.aixelStages.setLayered(target, seenHash, next, reason).then(onApply).finally(() => setSaving(false))
   }
-  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<SaveTemplate target={target} />}
+  // 되돌리기: the draft's newest edit when it was a layer edit (`undoFinish` takes `['layered']` on this stage).
+  const last = stage.kindPanel?.lastFinishEdit ?? null
+  const undo = (): void => {
+    if (!seenHash || saving || !last) return
+    setSaving(true)
+    void window.aixelStages.undoFinish(target, seenHash).then(onApply).finally(() => setSaving(false))
+  }
+  const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
+    title={last ? `「${last}」 전으로 돌아갑니다.` : '가장 최근 편집이 레이어 고치기가 아니라 되돌릴 것이 없습니다.'}>되돌리기</button>
+  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<>{undoButton}<SaveTemplate target={target} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />
 }
