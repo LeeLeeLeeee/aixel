@@ -53,6 +53,7 @@ test('몸통은 같은 맥동 주기로 반복되고 마지막과 처음 컷 사
   const orb = newEffectLayer('orb', { ...TEMPLATES.orb, params: { ...TEMPLATES.orb.params, radius: 9, pulse: 100 } })
   const { spec, image } = bakeEffectSheet(doc(orb), {}, true)
   expect(spec).toMatchObject({ frameCount: 10, durations: Array(10).fill(20), loop: true })
+  expect(bakeEffectSheet(doc(orb), { referenceHeight: 1 }).issues).toContainEqual({ level: 'warn', text: expect.stringContaining('검사 기준 캐릭터 키') })
   const { frameWidth, frameHeight, frameCount } = spec!
   const counts = Array<number>(frameCount).fill(0)
   for (let row = 0; row < frameHeight; row++) {

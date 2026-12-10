@@ -51,7 +51,7 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
 export function EffectSendNext(): React.JSX.Element {
   return <ol className="effect-send-next">
     <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li>
-    <li>설치한 이펙트 화면마다 「Godot용 시트 굽기」를 한 번 누릅니다.</li>
+    <li>설치한 이펙트에서 「Godot용 시트 굽기」를 누릅니다. 투사체 몸통은 굽기 전에 「층」의 「움직임」을 「따라감」으로 정합니다.</li>
     <li>스킬 화면에서 이펙트를 붙입니다.</li>
   </ol>
 }

@@ -4,6 +4,7 @@ import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { EffectFile } from '../shared/effects/types'
 import { KIND_BUNDLE_FILES, type EffectJson } from '../shared/kinds'
 import { openAsset } from './asset'
+import { effectSheetSizeIssue } from './effectBakeSheet'
 import { writeExportBundle, type ExportOptions } from './exportBundle'
 import { kindExporter } from './kinds/export'
 import type { Library } from './library'
@@ -39,6 +40,8 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
   const profile = await effectCheckProfile(asset, gameId)
   const palette = new Set(profile?.colors?.map((color) => color.toLowerCase()))
   const issues: EffectSendRow['issues'] = []
+  const sizeIssue = effectSheetSizeIssue(sheet, profile?.referenceHeight)
+  if (sizeIssue) issues.push(sizeIssue)
   if (palette.size) {
     const { data } = decodePng(Buffer.from(png.bytes))
     const outside = new Set<string>()

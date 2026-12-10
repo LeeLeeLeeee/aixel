@@ -16,6 +16,15 @@ function paletteColors(colors: readonly string[] | null | undefined): string[] {
   return [...new Set(colors?.map((color) => color.toLowerCase()).filter(isHexColor))]
 }
 
+export function effectSheetSizeIssue(
+  { frameWidth, frameHeight }: Pick<EffectJson['sheet'], 'frameWidth' | 'frameHeight'>, referenceHeight?: number | null
+): EffectSendIssue | null {
+  if (!referenceHeight) return null
+  const ratio = Math.max(frameWidth, frameHeight) / referenceHeight
+  if (ratio > 0.1 && ratio < 4) return null
+  return { level: 'warn', text: `이펙트 크기는 검사 기준 캐릭터 키의 ${Number(ratio.toPrecision(2))}배입니다.` }
+}
+
 export function bakeEffectSheet(
   doc: EffectFile, options: BakeOptions = {}, makeImage = false
 ): { spec: EffectJson['sheet'] | null; issues: EffectSendIssue[]; palette: string[]; image: Rgba | null } {
@@ -80,12 +89,8 @@ export function bakeEffectSheet(
     frameWidth, frameHeight, frameCount, durations: Array<number>(frameCount).fill(frameMs),
     anchor: { x: -left || 0, y: -top || 0 }, loop
   }
-  if (options.referenceHeight) {
-    const ratio = Math.max(frameWidth, frameHeight) / options.referenceHeight
-    if (ratio >= 4 || ratio <= 0.1) {
-      issues.push({ level: 'warn', text: `이펙트 크기는 검사 기준 캐릭터 키의 ${Number(ratio.toPrecision(2))}배입니다.` })
-    }
-  }
+  const sizeIssue = effectSheetSizeIssue(spec, options.referenceHeight)
+  if (sizeIssue) issues.push(sizeIssue)
 
   const image = makeImage ? blankImage(frameWidth * frameCount, frameHeight) : null
   const pixels = blankImage(frameWidth, frameHeight).data
