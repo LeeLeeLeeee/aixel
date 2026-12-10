@@ -1,5 +1,5 @@
 import type { RigMotionIssueCell } from '../../shared/motions'
-import { isLayerPaintStage } from '../../shared/layered/paint'
+import { isLayerPaintStage, MASK_PALETTE_WHY, parseLayerPaintStage } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
@@ -1208,6 +1208,7 @@ export function Editor({
           {fxPanel ?? (<>
           <PalettePanel
             view={view}
+            lockedWhy={parseLayerPaintStage(target.stageId)?.part === 'mask' ? MASK_PALETTE_WHY : null}
             color={paintColor}
             note={palNote}
             onPick={(hex) => {

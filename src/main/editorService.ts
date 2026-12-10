@@ -28,7 +28,7 @@ import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../sha
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
-import { LAYER_PAINT_LAYER, parseLayerPaintStage } from '../shared/layered/paint'
+import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, parseLayerPaintStage } from '../shared/layered/paint'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -412,6 +412,9 @@ export class EditorSession {
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
     const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
+    const paint = parseLayerPaintStage(this.stage.stageId)
+    if (paint?.part === 'mask' && (action.type === 'addColor' || action.type === 'editColor')) throw new Error(MASK_PALETTE_WHY)
+    if (paint && action.type === 'setDuration' && action.ms < LAYER_PAINT_MIN_MS) throw new Error(LAYER_PAINT_MIN_MS_WHY)
     switch (action.type) {
       case 'cells': {
         const frameId = action.frameId ?? this.shownFrame(doc)
