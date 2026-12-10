@@ -82,6 +82,7 @@
 | M34 | 끝 (2026-12-10) | aixel 합침 4d61cdb(m34/batch) | M33 화면 다듬기(묶음 무대 오른쪽, 이음새 칸 첫 화면, 값 층 앞뒤, 발밑 경로 기준점, 밑그림 다시 붙이기, 타일셋 바닥), 묶음에 컷별 손 위치(hand)와 부위 자리(partRig) |
 | M35 | 끝 (2026-12-10) | aixel 합침 3311e7c, game-workbench 합침 d987115d(m35/batch) | game-workbench 대기 풀기: 가져올 때 저절로 굽기, 값 이펙트를 값 그대로 보내고 받기, 스킬 「묶음 붙이기」, aixel 팔레트 고르기, 받은 부위 자리로 상자 제안·받은 손 위치, game-workbench 정리(옛 제작기 남은 코드·빛 미리 보기 지움, 이펙트·경로 편집기 읽기 전용) |
 | M36 | 끝 (2026-12-10) | aixel 합침 b79382f, game-workbench 합침 f4dc9cf2(m36/batch) | 「aixel에서 열기」(game-workbench 에셋·이펙트·경로·동작 요청 → aixel 그 화면), game-workbench의 원래 실패하던 e2e 둘 고침 |
+| M37 | 끝 (2026-12-10) | aixel 합침 a15083b, game-workbench 합침 fbbb1188(m37/batch) | 레이어를 겹쳐 만드는 움직이는 소품: 레이어 문서(정지·프레임·흐르는 그림·값), 템플릿(폭포·횃불·모닥불)과 관리, 레이어 편집 화면, Codex 레이어 그림 요청, 레이어 그림 직접 그리기, 레이어별 시트 굽기와 보내기, game-workbench 받기·Godot 재생 |
 
 ## M1 기록
 
@@ -466,6 +467,17 @@
 - M36b(codex-b, 리뷰 claude-a 막힘 0, 4467befc): 두 시험 모두 앱이 아니라 시험 준비가 옛 상태였음. smoke 동작 검사 배지는 예제가 12월 8일 5프레임으로 바뀌어 사본 기준을 6으로, todo 지난 실험 시도는 지운 아이템 제작 대신 실험 기록을 준비.
 - 묶음: aixel typecheck·vitest·build·pytest·e2e 101 중 editor.spec 1개가 창 뜨기 30초 초과(따로 3초 통과, e2e 다시 돌려 101 통과). game-workbench vitest 2263, e2e 258 모두 통과.
 
+## M37 레이어 소품 (2026-12-10)
+
+- 사용자: 「폭포같은 건 뭔가 레이어를 겹쳐서 애니메이션을 풍부하게 하던데 … 이펙트도 그런 겹쳐서 생성할 수 있는 프로세스가 필요한 거 같고 프롭하고 이런 겹쳐서 생성하는 기능 작업할 수 있게 툴 구성해줘」. 설계 노트(claude-a-2) → agy 검토(높음 6: 이펙트 계약, 옛 game-workbench 거절, map.gd 이중 그리기, 등록, 흐름 마스크, 굽기 팔레트) → 소품 먼저(M37), 이펙트는 M38. 화면 시안 v1(claude-a-2) → agy·Codex 리뷰 27건 → v2(claude-a, D8UG9p1vNk4D2zLgcwmVxK) → 「ㄱㄱ」. 결정: 레이어별 시트 + 합친 첫 컷, 더하기 + 빛 무시, 굽다 생긴 섞인 색은 가장 가까운 팔레트 색, 템플릿 셋, Codex 바탕 먼저·레이어마다, game-workbench 맵은 멈춘 첫 컷(움직임은 Godot).
+- M37a(claude-a-2, 리뷰 claude-a 막힘 1): 약속 문서 docs/contracts/m37-layers.md(그림 방식은 pixel 그대로 + kind-request.json layered 칸, PixelDocument.layered, 04-touch → 04-layers → 05-prop, 묶음 prop.json "layers":1 + layers/layers.json), src/shared/layered(반복 계산·검사·템플릿·가장 가까운 색), 레이어 편집 화면(목록, 맵 타일 위 합친 미리 보기, 반복 막대, 이음새, 판 비교, [템플릿으로 저장]).
+- M37b(claude-a, 리뷰 claude-a-2 막힘 1): 새 소품 「한 장 그림 / 레이어로 만들기」 → 「빈 레이어 문서로 / 템플릿에서」, 템플릿 관리(prop-templates/, 기본 셋은 지우기 안 됨), 단계 연결, 05는 바탕·정지·보통 프레임 첫 컷만 합쳐 충돌 계산.
+- M37d(codex-b-2, 리뷰 codex-b 막힘 1): Codex 레이어 그림 요청(바탕 참고, 프레임 여러 컷, 흐르는 그림 무늬·마스크 따로, fit canvas, 후보 셋, 맞춰 붙이기), 레이어별 시트 굽기(섞인 색 바꿈, 합친 첫 컷), 보내기 창. 실제 Codex 폭포: 무늬는 이음새 0칸으로 맞았지만 물보라는 11px 내려야 했고 마스크는 좁고 짧았음 → M37f.
+- M37e(codex-b, 리뷰 claude-a-2 막힘 0): game-workbench 레이어 묶음 검사·등록(늘 묶음째, 손수정 첫 컷이면 옛 판 유지와 글자, 바꾸면 보관 후 빠진 레이어 파일 정리), map.gd 레이어 재생(PROP_LAYER_API, 부모 첫 컷 알파 0, Raise, 더하기 + LIGHT_MODE_UNSHADED), 애드온 갱신 안내, 방 소품 목록 「움직임 있음」.
+- M37f(claude-a-2, 리뷰 codex-b 막힘 2): 레이어 그림 직접 그리기(프레임 컷·정지·무늬·모양 흑백을 2D 편집기로, 바탕이 밑바탕, [레이어에 넣기]·되돌리기, 빈 레이어도).
+- 고침: 바탕 새 판 뒤 레이어 편집에서 앞 판 카드 숨김, 레이어 편집 되돌리기, 값 레이어 기본 색, 템플릿 눌림 표시, 게임 팔레트 색 번호, 캔버스 크기 마스크 압축, 빈 레이어 안내, 새 레이어 픽셀 유실, 모양에 다른 색, 컷 20ms, 시작 어긋남 — 모두 옛 코드 실패 시험.
+- 묶음: aixel vitest 906·pytest·e2e 통과. e2e 창 안 뜸(firstWindow 30초)은 M36a 단일 인스턴스 잠금 + 사용자 폴더를 같이 쓰던 e2e 8개 파일이 원인 → 임시 --user-data-dir(a15083b). game-workbench vitest 2269, e2e 260 통과. 끝까지 확인(codex-b-2): 실제 Codex 폭포의 마스크·물보라를 직접 그리기로 손질 → 보내기 → game-workbench 설치·첫 방 배치·애드온 갱신 → Godot에서 1,333ms 반복 확인, 횃불 템플릿도 불꽃 직접 그려 보냄.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -536,3 +548,4 @@
 - M34(뒤로): motion-region e2e와 stageRunRecord 단위 시험이 부하 중 한 번씩 흔들림(혼자 통과).
 - M35(뒤로): game-workbench 시험 셋은 main 697731cf에서도 실패(smoke 「asset tab: motion checks and 확인 badge」, todo 「previous experiment attempt」)하거나 부하 중 시간 초과(codex-assets-create 100 valid lines). 팔레트 고른 뒤 새 판이 나와도 지난 성공 글이 남음. 게임 사본은 원본 경로가 든 이전 기록 때문에 에셋 목록이 안 열림(사본 문제). 다음 후보: 「aixel에서 열기」, 새 판 알림을 스킬·할 일에도, 이동 잔상 그리기, aixel 경로를 스킬 안내선으로.
 - M36(뒤로): 손으로 aixel을 두 번 띄운 뒤 첫 창만 닫으면 남은 창을 쓰지 않고 새로 띄움. aixel → game-workbench 반대 방향 열기는 두 앱을 다 바꾸는 일이라 뺌. 합친 뒤 aixel을 한 번 npm run dev로 띄워야 out/main이 새것(옛 빌드면 단추가 새로 띄우기로 감). todo.spec에 쓰지 않는 도우미 남음.
+- M37(뒤로): 레이어 그림을 고친 뒤 마무리의 앞 단계 변경 안내가 다시 시작 전에는 「0칸」으로 나옴. 그림 크기 키우기 도구 없음. 내가 만든 템플릿을 칸 크기가 다른 소품에 쓰면 자리 어긋남. 옆으로 캔버스 밖에 나간 레이어가 Godot 카메라 범위를 넓힘. 레이어 속도 극단값은 보내기 창 안내만. game-workbench 맵 화면 레이어 재생(지금은 멈춘 첫 컷). paint-editor e2e 하나가 부하 중 5초 poll 초과(따로 통과). 다음: M38 이펙트 레이어(effect.json 레이어 시트, 시전 뒤 지속, 마법진·폭발 템플릿), 그 뒤 움직이는 타일.
