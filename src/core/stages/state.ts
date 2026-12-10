@@ -519,6 +519,26 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
   return wanted !== null && wanted > 1 && (draft?.frames.length ?? 1) === 1
 }
 
+/** M26 C 리뷰 2: draft start previews, by stage folder and draft creation (a new attempt gets a new time). */
+const startPreviews = new Map<string, string>()
+
+/** The draft as it started, before every edit in its history; null when the history cannot be walked back. */
+async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>): Promise<string | null> {
+  const key = `${ctx.asset.dir}\0${ctx.id}\0${draft.createdAt}`
+  const known = startPreviews.get(key)
+  if (known) return known
+  let start: PixelDocument | null = null
+  let steps = 0
+  for await (const doc of store(ctx).earlierDocuments(draft)) {
+    start = doc
+    steps++
+  }
+  if (!start || steps !== draft.history.done.length) return null
+  const url = await preview(ctx.asset, start)
+  startPreviews.set(key, url)
+  return url
+}
+
 export async function viewStage(ctx: StageContext): Promise<StageView> {
   const view = await viewUnheld(ctx)
   // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
@@ -615,7 +635,10 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     })),
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
-    draft: ready && hash ? { documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document) } : null,
+    draft: ready && hash ? {
+      documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document),
+      ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
+    } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},

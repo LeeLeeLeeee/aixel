@@ -677,7 +677,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
       const designInput = scriptWaiting && !!inputPreview && !!align01(pinned?.stageId, result.afterPreview)
         && (run?.task.kind === 'stage' || (run?.task.kind === 'redo' && run.task.redo.kind === 'restart'))
-      const draftPreview = designInput ? null : stage.draft?.preview
+      // M26 C 리뷰 1: an existing draft is what accepting replaces, so it is the left picture unless 01 is picked.
+      const draftPreview = designInput && (!stage.draft || compareWith?.kind === 'input') ? null : stage.draft?.preview
       const before = draftPreview ?? inputPreview ?? result.beforePreview ?? null
       const beforeLabel = draftPreview ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
       const afterLabel = scriptWaiting ? '스크립트 결과' :
@@ -750,7 +751,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (ordinaryPair) {
       return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
         afterLabel: `${stage.draft ? '작업본' : `v${latest?.version}`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
-        pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, shownPreview) : null })
+        pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null })
     }
     return (
       <Single
