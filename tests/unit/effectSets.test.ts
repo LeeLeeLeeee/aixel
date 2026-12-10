@@ -1,3 +1,4 @@
+import type { EditChange } from '../../src/core/edits'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -25,9 +26,12 @@ async function commitNext(lib: Library, assetId: string, change: (doc: EffectFil
   const store = new StageStore<EffectFile>(await openAsset(lib, assetId), EFFECT_VALUES_STAGE)
   const before = (await store.readDraft()).document
   const after = change(structuredClone(before))
-  await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [{ type: 'effect-values', before, after }] })
+  await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [effectValuesChange(before, after)] })
   return (await store.commitVersion('human')).version
 }
+
+/** The value editor's change record (`MethodChange` names only its type). */
+const effectValuesChange = (before: EffectFile, after: EffectFile): EditChange => ({ type: 'effect-values', before, after } as EditChange)
 
 describe('M33c 묶음 템플릿', () => {
   it('템플릿 4종의 값은 모두 값 범위 안이고, 만들어질 것을 단계 순서로 적는다', () => {
@@ -36,6 +40,7 @@ describe('M33c 묶음 템플릿', () => {
         const file = templateEffect(template, phase)
         if (!file) continue
         for (const layer of file.layers) {
+          if (layer.style === 'stroke') throw new Error('템플릿에는 경로 선 층이 없습니다.')
           for (const spec of PARAM_SPECS[layer.style]) {
             const value = (layer.params as unknown as Record<string, number>)[spec.key]
             expect(value, `${template} ${phase} ${layer.style}.${spec.key}`).toBeGreaterThanOrEqual(spec.min)

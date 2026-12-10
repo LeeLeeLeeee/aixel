@@ -5,18 +5,20 @@ import {
   type ColorSwap, type EffectChoice, type EffectSetView, type SetPhase, type SetPhaseView, type SetPreview
 } from '../../shared/effectSets'
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
+import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
 import { josa } from '../../shared/korean'
 import { TopBar } from '../common/TopBar'
 import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
+import { openPathEditor } from './pathNav'
 import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption } from './setSequence'
 import './effectSet.css'
 
 const methodWord = (p: SetPhaseView): string => p.method === 'values' ? '값' : '그림'
 
-/** 묶음 화면이 다른 화면을 여는 길(App이 줌). 경로 그리기는 M33e가 붙입니다. */
+/** 묶음 화면이 다른 화면을 여는 길(App이 줌). 경로 그리기는 `openPathEditor`로 엽니다(M33e). */
 export interface EffectSetScreenProps {
   root: string
   setId: string
@@ -25,9 +27,6 @@ export interface EffectSetScreenProps {
   onEdit: (assetId: string) => void
   /** 색 변형으로 만든 새 묶음 열기. */
   onOpenSet: (setId: string) => void
-  /** [길 그리기], [길 고르기](M33e). 없으면 단추를 끄고 까닭을 적습니다. */
-  onDrawPath?: (setId: string, name: string) => void
-  onPickPath?: (setId: string, name: string) => void
 }
 
 export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element {
@@ -85,9 +84,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
           <div className="effect-set-phases">
             {phases.map((p) => (
               <PhaseCard key={p.phase} root={root} setId={setId} phase={p} busy={busy} comparing={comparing === p.phase}
-                onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? p.phase : null)}
-                onDrawPath={props.onDrawPath && (() => props.onDrawPath?.(setId, file.name))}
-                onPickPath={props.onPickPath && (() => props.onPickPath?.(setId, file.name))} />
+                setName={file.name} onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? p.phase : null)} />
             ))}
           </div>
           <section className="card" aria-label="알림">
@@ -118,17 +115,16 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   )
 }
 
-function PhaseCard({ root, setId, phase: p, busy, comparing, onAct, onEdit, onCompare, onDrawPath, onPickPath }: {
+function PhaseCard({ root, setId, setName, phase: p, busy, comparing, onAct, onEdit, onCompare }: {
   root: string
   setId: string
+  setName: string
   phase: SetPhaseView
   busy: boolean
   comparing: boolean
   onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
   onEdit: (assetId: string) => void
   onCompare: (on: boolean) => void
-  onDrawPath?: () => void
-  onPickPath?: () => void
 }): React.JSX.Element {
   const label = SET_PHASE_LABELS[p.phase]
   const [picking, setPicking] = useState<'swap' | 'new' | null>(null)
@@ -191,16 +187,55 @@ function PhaseCard({ root, setId, phase: p, busy, comparing, onAct, onEdit, onCo
           <span className="hint">{picking === 'swap' ? (choices && !choices.length ? '판으로 저장한 이펙트가 없습니다' : '가장 새 판으로 넣습니다') : '값 이펙트를 판 1로 만들어 넣습니다'}</span>
         </div>
       ) : null}
-      {p.phase === 'travel' ? (
-        <div className="effect-phase-path">
-          <span className="hint">길 · {p.ref?.path ? `경로 판 ${p.ref.path.revision}` : '곧게'}</span>
-          <button type="button" className="btn" disabled={!p.ref || !onPickPath} onClick={onPickPath}>길 고르기</button>
-          <button type="button" className="btn" disabled={!p.ref || !onDrawPath} onClick={onDrawPath}>길 그리기</button>
-          {p.ref?.path ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setTravelPath(root, setId, null))}>곧게로 되돌리기</button> : null}
-          {p.ref?.path ? <span className="hint">게임에서는 곧게 날아감 · 길은 안내로 보냄</span> : null}
+      {p.phase === 'travel' ? <TravelPath root={root} setId={setId} setName={setName} phase={p} busy={busy} onAct={onAct} /> : null}
+    </section>
+  )
+}
+
+/** 날아감 칸의 길(M33e 경로): 그리기는 경로 화면에서, 고르기는 저장된 경로 목록에서. 실제 게임 투사체는 곧게 날아갑니다. */
+function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
+  root: string
+  setId: string
+  setName: string
+  phase: SetPhaseView
+  busy: boolean
+  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
+}): React.JSX.Element {
+  const [paths, setPaths] = useState<PathListItem[] | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [pick, setPick] = useState('')
+  const path = p.ref?.path ?? null
+  useEffect(() => {
+    if (!path && !picking) return
+    void window.aixelEffectPath.list(root).then((r) => setPaths(r.ok ? r.value.paths : []))
+  }, [root, path?.pathId, picking])
+  // Projectile paths first: they are the ones drawn for 날아감.
+  const listed = [...(paths ?? [])].sort((a, b) => Number(b.use === 'projectile') - Number(a.use === 'projectile'))
+  const name = path ? paths?.find((x) => x.pathId === path.pathId)?.name ?? '경로' : null
+  const put = async (): Promise<void> => {
+    const chosen = listed.find((x) => x.pathId === pick)
+    if (!chosen) return
+    await onAct(window.aixelEffectSets.setTravelPath(root, setId, { pathId: chosen.pathId, revision: chosen.revision }))
+    setPicking(false)
+  }
+  return (
+    <div className="effect-phase-path">
+      <span className="hint" data-testid="travel-path">길 · {path ? `${name} 판 ${path.revision}` : '곧게'}</span>
+      <button type="button" className="btn" disabled={!p.ref} aria-pressed={picking} onClick={() => { setPicking(!picking); setPick('') }}>길 고르기</button>
+      <button type="button" className="btn" disabled={!p.ref}
+        onClick={() => openPathEditor({ use: 'projectile', open: path, target: { kind: 'setTravel', setId, name: setName } })}>{path ? '길 고치기' : '길 그리기'}</button>
+      {path ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setTravelPath(root, setId, null))}>곧게로 되돌리기</button> : null}
+      {picking ? (
+        <div className="effect-phase-pick">
+          <select className="input input-sm" aria-label="날아감 길" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{paths === null ? '읽는 중' : listed.length ? '경로 고르기' : '저장한 경로가 없습니다'}</option>
+            {listed.map((x) => <option key={x.pathId} value={x.pathId}>{x.name} · 판 {x.revision}{x.use === 'projectile' ? ' · 투사체' : ''}</option>)}
+          </select>
+          <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>이 길 쓰기</button>
         </div>
       ) : null}
-    </section>
+      <span className="hint">{path ? '게임에서는 곧게 날아감 · 길은 안내로 보냄' : '없으면 곧게 날아갑니다'}</span>
+    </div>
   )
 }
 

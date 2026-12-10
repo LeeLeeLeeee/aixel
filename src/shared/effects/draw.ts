@@ -3,6 +3,7 @@ import type {
   LinesParams, OrbParams, RingParams, SlashParams, SparksParams, StreakParams
 } from './types'
 import { resolveEffectColor } from './validate'
+import { paintStroke } from './stroke'
 
 export const effectMirrored = (directionX: number, flip = true): boolean => flip && directionX < 0
 
@@ -174,6 +175,8 @@ export function paintMaterial(
       else if (effect.style === 'lines') linesDots(effect.params, age, x0, y0, scale, seed, flip, dot)
       else streakDots(effect.params, age, x0, y0, scale, flip, dot)
     }, (x, y, shade) => paint(x, y, 1, 1, ink, alpha ?? shade))
+  } else if (effect.style === 'stroke') {
+    paintStroke(effect, age, origin, scale, flip, color, alpha, paint)
   } else if (effect.style === 'orb') {
     const p = effect.params
     orbDots(p, age, Math.round(origin.x), Math.round(origin.y), scale, (x, y, core) => paint(x, y, 1, 1, core ? p.core : color ?? p.color, alpha ?? 1))

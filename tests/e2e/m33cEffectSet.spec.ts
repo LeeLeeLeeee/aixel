@@ -3,12 +3,17 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { savePath } from '../../src/core/effectPaths'
 import { createEffectSet, effectSetView } from '../../src/core/effectSets'
 import { createLibrary } from '../../src/core/library'
+import type { EditChange } from '../../src/core/edits'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import type { EffectFile } from '../../src/shared/effects/types'
+
+/** The value editor's change record (`MethodChange` names only its type). */
+const effectValuesChange = (before: EffectFile, after: EffectFile): EditChange => ({ type: 'effect-values', before, after } as EditChange)
 
 const shot = async (page: Page, name: string): Promise<void> => {
   if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `${name}.png`) })
@@ -31,8 +36,11 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     const store = new StageStore<EffectFile>(await openAsset(lib, body), EFFECT_VALUES_STAGE)
     const before = (await store.readDraft()).document
     const after = { ...before, layers: before.layers.map((l) => ({ ...l, scale: 2 })) }
-    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [{ type: 'effect-values', before, after }] })
+    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [effectValuesChange(before, after)] })
     await store.commitVersion('human')
+    // A saved projectile path for 「길 고르기」.
+    await savePath(lib.root, null, { kind: 'timed', name: '포물선', view: 'side', meaning: '투사체가 날아가는 길', use: 'projectile', anchor: 'actorFeet',
+      backdrop: { width: 128, height: 64 }, points: [{ x: 0, y: 0, tMs: 0 }, { x: 40, y: -20, tMs: 300 }, { x: 80, y: 0, tMs: 600 }] })
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -77,6 +85,14 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.getByRole('button', { name: '다시 하기', exact: true }).click()
       await page.getByRole('button', { name: '판으로 저장', exact: true }).click()
       await expect(head).toHaveText('스킬 그림 묶음 · 판 2 · 템플릿 「불덩이」에서 시작')
+
+      // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.
+      await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
+      await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 판 1 · 투사체' })
+      await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
+      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 판 1')
+      await travel.getByRole('button', { name: '곧게로 되돌리기', exact: true }).click()
+      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 곧게')
 
       // 사라짐 [새로]: a start shape becomes a new value effect in the phase.
       const end = page.getByRole('region', { name: '사라짐' })

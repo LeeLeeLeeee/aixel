@@ -121,3 +121,5 @@ void app.whenReady().then(registerCleanupIpc)
 // M33b 미리 보기 무대.
 import { registerEffectStageIpc } from './effectStage'
 void app.whenReady().then(registerEffectStageIpc)
+import { registerEffectPathIpc } from './effectPaths'
+void app.whenReady().then(registerEffectPathIpc)

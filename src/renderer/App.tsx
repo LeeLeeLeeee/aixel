@@ -25,6 +25,9 @@ import { RunNavContext, type RunNav } from './common/RunsMenu'
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
+import { PathEditor } from './effects/PathEditor'
+import { onOpenPathEditor, type PathOpenRequest } from './effects/pathNav'
+import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -52,6 +55,8 @@ type Screen =
   /** M33c 스킬 그림 묶음과 시작 모양 관리. */
   | { kind: 'effectSet'; setId: string }
   | { kind: 'startShapes' }
+  /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
+  | { kind: 'path'; request: PathOpenRequest; back: Screen }
 
 export function App(): React.JSX.Element {
   return <StageSettingsProvider><Screens /></StageSettingsProvider>
@@ -67,6 +72,8 @@ function Screens(): React.JSX.Element {
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
+  // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
+  useEffect(() => onOpenPathEditor((request) => setScreen((back) => ({ kind: 'path', request, back }))), [])
   const effectSetNav: EffectSetNav = {
     openSet: (setId) => setScreen({ kind: 'effectSet', setId }),
     openStartShapes: () => setScreen({ kind: 'startShapes' })
@@ -123,6 +130,17 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
 
   if (library && screen.kind !== 'library' && !bodies.list) {
     return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀을 읽지 못했습니다 · ${bodies.error}` : '몸 틀을 읽는 중입니다…'}</p></main>
+  }
+  if (library && screen.kind === 'path') {
+    const { request, back } = screen
+    return <PathEditor key={JSON.stringify(request)} root={library.root} {...request} onClose={() => setScreen(back)}
+      onAttached={(attached) => {
+        // 베기 궤적: 새 값 이펙트의 값 맞추기 단계로. 그 밖에는 연 화면으로 돌아갑니다(직접 열었으면 경로 화면에 남음).
+        if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
+          void window.aixel.currentLibrary().then(setResult)
+          setScreen({ kind: 'stage', assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note: '경로 선 층으로 만든 베기 궤적입니다.' })
+        } else if (request.target) setScreen(back)
+      }} />
   }
   if (library && screen.kind === 'effectSet') {
     const { setId } = screen
