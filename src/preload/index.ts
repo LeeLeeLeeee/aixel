@@ -352,6 +352,7 @@ import { OPEN_IPC, type AixelOpenApi } from '../shared/openRequest'
 
 const openApi: AixelOpenApi = {
   takeOpenRequest: () => ipcRenderer.invoke(OPEN_IPC.take),
+  useLibrary: (root) => ipcRenderer.invoke(OPEN_IPC.useLibrary, root),
   onOpenRequest: (listener) => {
     const handler = (): void => listener()
     ipcRenderer.on(OPEN_IPC.waiting, handler)

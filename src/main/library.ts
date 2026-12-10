@@ -72,16 +72,26 @@ export async function currentLibrary(): Promise<LibraryResult> {
 }
 
 /**
- * M36a: makes `root` the library the window shows (an open request from the game names its library). Null when done,
- * else why not, in words.
+ * M36a: why an open request for `root` (and `assetId` in it) cannot be shown, in words; null when it can. Writes
+ * nothing, so a request that fails leaves the window and settings.json as they were.
  */
-export async function switchLibrary(root: string): Promise<string | null> {
-  const same = async (a: string, b: string): Promise<boolean> => (await realpath(a).catch(() => a)) === (await realpath(b).catch(() => b))
+export async function openProblem(root: string, assetId?: string): Promise<string | null> {
   if (!(await exists(libraryPaths.info(root)))) return `aixel 라이브러리가 아닙니다(library.json 없음): ${root}`
+  if (assetId && !(await exists(join(libraryPaths.asset(root, assetId), 'meta.json')))) return `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).`
   const current = await lastLibrary()
-  if (current && (await same(current, root))) return null
+  if (current && (await sameFolder(current, root))) return null
   if (process.env.AIXEL_LIBRARY) return `이 aixel 창은 AIXEL_LIBRARY로 다른 라이브러리(${process.env.AIXEL_LIBRARY})에 묶여 있어 ${root}를 열지 않았습니다.`
-  await writeJsonAtomic(settingsPath(), { lastLibrary: root })
+  return null
+}
+
+const sameFolder = async (a: string, b: string): Promise<boolean> => (await realpath(a).catch(() => a)) === (await realpath(b).catch(() => b))
+
+/** M36a: makes `root` the library the window shows, once the window goes ahead with an open request. */
+export async function switchLibrary(root: string): Promise<string | null> {
+  const problem = await openProblem(root)
+  if (problem) return problem
+  const current = await lastLibrary()
+  if (!current || !(await sameFolder(current, root))) await writeJsonAtomic(settingsPath(), { lastLibrary: root })
   return null
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
@@ -56,7 +56,7 @@ type Screen =
   /** M26 「라이브러리 › 팔레트 › 이름」. */
   | { kind: 'palette'; id: string }
   /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
-  | { kind: 'path'; request: PathOpenRequest; back: Screen }
+  | { kind: 'path'; request: PathOpenRequest; back: Screen; /** M36a: each open request from the game gets its own editor. */ openId?: number }
   /** M33c 스킬 그림 묶음과 시작 모양 관리. */
   | { kind: 'effectSet'; setId: string }
   | { kind: 'startShapes' }
@@ -83,43 +83,63 @@ function Screens(): React.JSX.Element {
   }
   // M36a 「aixel에서 열기」: game-workbench asks for a screen; the window takes the request on start and when told.
   const [openNote, setOpenNote] = useState<string | null>(null)
+  /** The path editor's unsaved drawing lives only in its state: an open request asks before it goes (M36a review). */
+  const pathDirty = useRef(false)
+  const openSeq = useRef(0)
+  const [asking, setAsking] = useState<OpenDelivery | null>(null)
+  const go = async (delivery: OpenDelivery): Promise<void> => {
+    setAsking(null)
+    const switched = await window.aixelOpen.useLibrary(delivery.request.library)
+    if (switched) return setOpenNote(switched)
+    const next = await window.aixel.currentLibrary()
+    const opened = await openedScreen(delivery, next, ++openSeq.current)
+    setOpenNote(opened.note)
+    if (!opened.screen) return
+    setResult(next)
+    setScreen(opened.screen)
+  }
   useEffect(() => {
     // Taking clears the request in main, so a taken one is always shown (even after StrictMode's first cleanup in dev).
+    // A request that cannot be opened leaves the screen as it is.
     const take = (): void => {
-      void window.aixelOpen.takeOpenRequest().then(async (delivery) => {
+      void window.aixelOpen.takeOpenRequest().then((delivery) => {
         if (!delivery) return
-        const next = await window.aixel.currentLibrary()
-        const opened = await openedScreen(delivery, next)
-        setResult(next)
-        setScreen(opened.screen)
-        setOpenNote(opened.note)
+        if (delivery.error) return setOpenNote(delivery.error)
+        if (pathDirty.current) return setAsking(delivery)
+        void go(delivery)
       })
     }
     const off = window.aixelOpen.onOpenRequest(take)
     take()
     return off
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- go only uses setters and refs
   }, [])
   return (
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
-        <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} />
-        {openNote && <p className="open-note" role="status">{openNote}
-          <button type="button" className="btn" onClick={() => setOpenNote(null)}>닫기</button></p>}
+        <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} />
+        {asking ? <div className="open-note" role="alertdialog" aria-label="저장하지 않은 경로">저장하지 않은 경로가 있습니다.
+          <button type="button" className="btn" onClick={() => void go(asking)}>버리고 열기</button>
+          <button type="button" className="btn" onClick={() => setAsking(null)}>계속 그리기</button></div>
+          : openNote && <p className="open-note" role="status">{openNote}
+            <button type="button" className="btn" onClick={() => setOpenNote(null)}>닫기</button></p>}
       </EffectSetNavContext.Provider>
     </RunNavContext.Provider>
   )
 }
 
-/** The screen an open request asks for (shared/openRequest.ts), and what to say when it cannot be shown as asked. */
-async function openedScreen({ request, error }: OpenDelivery, result: LibraryResult): Promise<{ screen: Screen; note: string | null }> {
+/**
+ * The screen an open request asks for (shared/openRequest.ts), and what to say when it cannot be shown as asked.
+ * `screen: null`: it could not be opened; the window stays where it is.
+ */
+async function openedScreen({ request }: OpenDelivery, result: LibraryResult, openId: number): Promise<{ screen: Screen | null; note: string | null }> {
   const library: Screen = { kind: 'library' }
-  if (error) return { screen: library, note: error }
-  if (!result.ok) return { screen: library, note: `라이브러리를 열지 못했습니다${result.error ? ` · ${result.error}` : ''}` }
+  if (!result.ok) return { screen: null, note: `라이브러리를 열지 못했습니다${result.error ? ` · ${result.error}` : ''}` }
   const root = result.library.root
-  if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library }, note: null }
+  if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library, openId }, note: null }
   const assetId = request.assetId ?? ''
   const row = result.library.assets.find((asset) => asset.assetId === assetId)
-  if (!row) return { screen: library, note: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).` }
+  if (!row) return { screen: null, note: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).` }
   if (request.screen === 'motions') {
     try {
       const list = await window.aixelMotions.list({ root, assetId })
@@ -128,7 +148,7 @@ async function openedScreen({ request, error }: OpenDelivery, result: LibraryRes
       const note = request.motion && !found ? `${row.name}에 「${request.motion}」 동작이 아직 없습니다. 여기서 새 동작을 요청하세요.` : null
       return { screen: { kind: 'motion', assetId, stageId: found?.stageId ?? null }, note }
     } catch (e) {
-      return { screen: library, note: `${row.name}의 동작을 열지 못했습니다 · ${e instanceof Error ? e.message : String(e)}` }
+      return { screen: null, note: `${row.name}의 동작을 열지 못했습니다 · ${e instanceof Error ? e.message : String(e)}` }
     }
   }
   // Like a library row: the stage to work on now; an effect with values opens its value editor.
@@ -139,11 +159,12 @@ async function openedScreen({ request, error }: OpenDelivery, result: LibraryRes
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen }: {
+function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: (screen: Screen) => void
+  pathDirty: { current: boolean }
 }): React.JSX.Element {
 
   // Read on start and whenever the window comes back to the front: the game may have written a newer profile.
@@ -189,7 +210,9 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
   }
   if (library && screen.kind === 'path') {
     const { request, back } = screen
-    return <PathEditor key={JSON.stringify(request)} root={library.root} {...request} onClose={() => setScreen(back)}
+    // Keyed by library and open request too: a request from another game never shows (or saves) this drawing (M36a review).
+    return <PathEditor key={`${library.root}|${screen.openId ?? ''}|${JSON.stringify(request)}`} root={library.root} {...request}
+      onDirty={(dirty) => { pathDirty.current = dirty }} onClose={() => setScreen(back)}
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
           void window.aixel.currentLibrary().then(setResult)

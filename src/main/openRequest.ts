@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { HANDOFF_NOBODY, OPEN_IPC, parseOpenRequest, type OpenDelivery, type OpenRequest } from '../shared/openRequest'
-import { switchLibrary } from './library'
+import { openProblem, switchLibrary } from './library'
 
 /**
  * M36a 「aixel에서 열기」 (shared/openRequest.ts). Every start asks for the single-instance lock; the first aixel holds
@@ -23,6 +23,8 @@ export function claimOpenRequests(): void {
 }
 
 export function registerOpenRequests(createWindow: () => BrowserWindow): void {
+  // The window switches the library only when it goes ahead (after asking about an unsaved path, M36a review).
+  ipcMain.handle(OPEN_IPC.useLibrary, (_event, root: string) => switchLibrary(root))
   ipcMain.handle(OPEN_IPC.take, () => {
     const taken = pending
     pending = null
@@ -36,7 +38,7 @@ export function registerOpenRequests(createWindow: () => BrowserWindow): void {
 }
 
 async function deliver(request: OpenRequest, createWindow: () => BrowserWindow): Promise<void> {
-  const error = await switchLibrary(request.library).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+  const error = await openProblem(request.library, request.assetId).catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
   pending = { request, error }
   const win = BrowserWindow.getAllWindows()[0] ?? createWindow()
   if (win.isMinimized()) win.restore()

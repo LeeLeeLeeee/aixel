@@ -44,7 +44,7 @@ export function parseOpenRequest(raw: unknown): OpenRequest | null {
   return { library: v.library, screen, ...(assetId ? { assetId } : {}), ...(motion ? { motion } : {}) }
 }
 
-/** What the window takes: the request, or why it cannot be opened (the library could not be switched). */
+/** What the window takes: the request, or why it cannot be opened (nothing was changed then). */
 export type OpenDelivery = { request: OpenRequest; error: string | null }
 
 export interface AixelOpenApi {
@@ -52,6 +52,8 @@ export interface AixelOpenApi {
   takeOpenRequest(): Promise<OpenDelivery | null>
   /** Called when a request is waiting; the window then takes it. */
   onOpenRequest(listener: () => void): () => void
+  /** Makes the request's library the current one (settings.json); null when done, else why not. */
+  useLibrary(root: string): Promise<string | null>
 }
 
-export const OPEN_IPC = { take: 'open:take', waiting: 'open:waiting' } as const
+export const OPEN_IPC = { take: 'open:take', waiting: 'open:waiting', useLibrary: 'open:use-library' } as const
