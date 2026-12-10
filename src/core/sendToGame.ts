@@ -69,6 +69,7 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
 
 /** What an asset screen says about the game: the profile it was made with and the last bundle sent. */
 export interface AssetGameState {
+  gameId?: string
   profile: { text: string; changed: boolean } | null
   /** M26 D6b: the palette warning (library.ts `paletteWarning`), or null. */
   palette: string | null
@@ -90,5 +91,5 @@ export async function assetGameState(lib: Library, assetId: string): Promise<Ass
   const state = await assetProfileState(asset)
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
-  return { profile: text === null ? null : { text, changed: state.state !== 'same' }, palette, exported: await lastExport(lib, assetId) }
+  return { gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' }, palette, exported: await lastExport(lib, assetId) }
 }

@@ -87,6 +87,7 @@ export type { AixelRunsApi } from './runs'
 // 게임에 보내기 (M3): an asset's newest confirmed version goes to `exports/<assetId>/` as the next bundle version.
 
 export interface AssetGameInfo {
+  gameId?: string
   /** The game profile the asset was made with, in words, or null when made without one. */
   profile: { text: string; changed: boolean } | null
   /** M26: the palette warning when the asset's library palette lost a colour or is gone, or null. */
