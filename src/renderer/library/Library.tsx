@@ -20,6 +20,8 @@ import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './Kind
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
 import type { StartShape } from '../../shared/startShapes'
 import { EffectPicture } from '../effects/EffectPicture'
+import { openPathEditor } from '../effects/pathNav'
+import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, type DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
@@ -592,17 +594,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           setError(made.error)
           return void loadProfiles()
         }
-        let note: string | undefined
-        if (description) {
-          try {
-            const opened = await window.aixelEffectEditor.open({ root, assetId: made.assetId, stageId: EFFECT_VALUES_STAGE })
-            if (!opened.ok) throw new Error(opened.error)
-            const started = await window.aixelValueCandidates.start({ root, assetId: made.assetId, request: description, base: opened.value.document })
-            if (!started.ok) throw new Error(started.error)
-          } catch (error) {
-            note = `값 후보 요청을 시작하지 못했습니다. ${error instanceof Error ? error.message : String(error)}`
-          }
-        }
+        const note = await startRequestedValueCandidates(root, made.assetId, description)
         setRequest('')
         setName('')
         onMade({ assetId: made.assetId, stageId: EFFECT_VALUES_STAGE, note })
@@ -710,14 +702,23 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           <div className="pill-row">
             <button type="button" className="pill" aria-pressed={effectStart === 'direct'} onClick={() => setEffectStart('direct')}>직접 그리기</button>
             <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
-            <button type="button" className="pill" disabled>선으로 모양 그리기</button>
           </div>
           {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
             {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
               onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
               <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
             </button>)}
-          </div> : null}
+          </div> : <><div className="pill-row">
+            <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
+              onClick={() => void make()}>빈 편집기</button>
+            <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
+              onClick={() => openPathEditor({
+                use: 'effectShape', target: {
+                  kind: 'valueLayer', assetId: null, name: madeName,
+                  newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim() }
+                }
+              })}>선으로 모양 그리기</button>
+          </div><p id="new-asset-why" className="hint hint-warn why-slot">{error ?? why}</p></>}
         </> : null}
         <div className="kind-fields">
           <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
@@ -903,7 +904,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {fields}
         {children}
       </div>
-      {!effectSet ? <div className="new-asset-actions">
+      {!effectSet && (!valueEffect || effectStart !== 'direct') ? <div className="new-asset-actions">
         <div className="card">
           <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
             {valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}

@@ -12,6 +12,8 @@ import type { PixelDocument } from './methods/pixel/document'
 import { blankImage, encodePng, setPixel, type Rgba } from './png'
 import { readPreview, savePreview, stageMotion } from './effectPreview'
 import { readPath } from './effectPaths'
+import { defaultsFor } from './stages/character'
+import { chosenPalette } from './stages/paletteChoice'
 import { documentHash, StageStore } from './stage'
 import type { KindRequestFile } from './kinds/registry'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../shared/effects/editor'
@@ -193,13 +195,21 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
   const path = await readPath(lib.root, ref)
   const offsetY = await feetOffset(lib.root, path)
   if (target.assetId === null) {
+    const setup = target.newEffect
+    if (setup?.gameId && (setup.gameId.startsWith('.') || /[/\\]/.test(setup.gameId))) throw new Error('게임 프로필 ID가 올바르지 않습니다')
     const owner = path.backdrop.characterAssetId ? await openAsset(lib, path.backdrop.characterAssetId).catch(() => null) : null
-    const profile = owner?.meta.profile ? await readProfile(lib, owner.meta.profile.gameId).catch(() => null) : null
+    const profile = setup
+      ? (setup.gameId ? await readProfile(lib, setup.gameId) : null)
+      : (owner?.meta.profile ? await readProfile(lib, owner.meta.profile.gameId).catch(() => null) : null)
+    if (profile && setup?.profileVersion !== undefined && profile.version !== setup.profileVersion) {
+      throw new Error('게임 프로필이 바뀌었습니다. 새 이펙트 화면에서 프로필을 다시 골라 주세요.')
+    }
+    const palette = setup ? await chosenPalette(lib, setup.palette, defaultsFor(profile)) : null
     const empty: EffectFile = { version: 2, id: 'effect-new', name: path.name, description: '', layers: [] }
     const { doc } = withStrokeLayer(empty, ref, path)
     const layers = doc.layers.map((layer) => ({ ...layer, offsetY }))
-    const name = [...`${path.name} 궤적`].slice(0, 40).join('')
-    const asset = await createEffectValues(lib, { name, description: path.meaning, profile, document: { ...doc, name, layers } })
+    const name = setup ? target.name : [...`${path.name} 궤적`].slice(0, 40).join('')
+    const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, document: { ...doc, layers } })
     if (path.backdrop.characterAssetId && path.backdrop.motion) {
       const preview = await readPreview(lib.root, asset.meta.assetId)
       await savePreview(lib.root, asset.meta.assetId, {
