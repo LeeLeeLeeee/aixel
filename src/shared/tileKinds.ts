@@ -25,13 +25,17 @@ export const MATERIAL_FINISH_STAGE = '05-material'
 export const TILESET_FINISH_STAGE = '05-tileset'
 export const WALL_FINISH_STAGE = '05-wall'
 
-export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE] as const
+/** M41: the moving-tile stage after 05, only on a tileset with `motion: 'scroll'` (m41-tile-motion.md 1-3). */
+export const TILESET_MOTION_STAGE = '06-tile-motion'
+
+export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE] as const
 export type TileKindStageId = (typeof TILE_KIND_STAGE_IDS)[number]
 
 export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> = {
   [MATERIAL_FINISH_STAGE]: '05 마무리',
   [TILESET_FINISH_STAGE]: '05 마무리',
-  [WALL_FINISH_STAGE]: '05 마무리'
+  [WALL_FINISH_STAGE]: '05 마무리',
+  [TILESET_MOTION_STAGE]: '06 움직임'
 }
 
 /**
@@ -41,7 +45,7 @@ export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> =
  * - `tileset`: the assembled island (default) or the tile sheet; tile number, mask in words and neighbour state.
  * - `wall`: the sample room (high back wall, low front wall, a standing character) and the seam list.
  */
-export type TileKindPanel = 'material' | 'tileset' | 'wall'
+export type TileKindPanel = 'material' | 'tileset' | 'wall' | 'tile-motion'
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
@@ -80,6 +84,8 @@ export interface TilesetSettings {
   /** 위 재질(땅) and 아래 재질(빈 곳). Slots are independent. Descriptions must differ. Words are 1–200 characters. */
   upper: TilesetMaterialChoice
   lower: TilesetMaterialChoice
+  /** M41: 'scroll' adds 06-tile-motion after 05. Left out = a still tileset. */
+  motion?: 'scroll'
 }
 
 export type WallLayout = 6 | 10
@@ -142,6 +148,8 @@ export type TileKindFinish =
       variants: { upper: string[]; lower: string[] }
       weights: { upper: number[]; lower: number[] } | null
       harmonized: { changedPixels: number } | null
+      /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
+      motion?: TileMotion | null
     }
   | { kind: 'wall'; pieces: { high: TileBlobRef; low: TileBlobRef } | null }
 
@@ -229,8 +237,89 @@ export interface TileMotion {
 
 export const TILE_MOTION_LIMITS = { cuts: [4, 8, 16], cutMs: { min: 20, max: 10000 }, loopMs: 1600 } as const
 
+export const TILE_MOTION_DIRECTIONS_SQUARE: readonly TileMotionDirection[] = ['down', 'up', 'left', 'right']
+export const TILE_MOTION_DIRECTIONS_QUARTER: readonly TileMotionDirection[] = [...TILE_MOTION_DIRECTIONS_SQUARE, 'down-right', 'down-left', 'up-right', 'up-left']
+export const TILE_MOTION_DIRECTION_LABELS: Readonly<Record<TileMotionDirection, string>> = {
+  down: '↓ 아래로', up: '↑ 위로', left: '← 왼쪽으로', right: '→ 오른쪽으로',
+  'down-right': '↘ 오른쪽 아래로', 'down-left': '↙ 왼쪽 아래로', 'up-right': '↗ 오른쪽 위로', 'up-left': '↖ 왼쪽 위로'
+}
+export const QUARTER_MOTION_WHY = '쿼터뷰는 칸 크기가 4의 배수일 때만 물결을 켤 수 있습니다.'
+
+/** Side of the pattern: w for side and top-down, S = w/2 for quarter (contract 1-2). */
+export function tileMotionPatternSize(tileset: Pick<TilesetSettings, 'tileSize' | 'view'>): number {
+  return tileset.view === 'quarter' ? tileset.tileSize / 2 : tileset.tileSize
+}
+
+/** Why motion cannot be turned on for these settings, or null (contract 1-1). */
+export function tileMotionSettingsProblem(tileset: Pick<TilesetSettings, 'tileSize' | 'view'>): string | null {
+  return tileset.view === 'quarter' && tileset.tileSize % 4 ? QUARTER_MOTION_WHY : null
+}
+
+/** The values a first 06 run starts with; the pattern comes from a material side, else from Codex later. */
+export function defaultTileMotion(tileset: Pick<TilesetSettings, 'view'>): TileMotion {
+  return {
+    version: 1, side: 'lower', pattern: null, patternFrom: 'codex', material: null,
+    direction: tileset.view === 'quarter' ? 'down-right' : 'down', cuts: 8, loopMs: TILE_MOTION_LIMITS.loopMs, mask: null
+  }
+}
+
+/** Why `motion` is out of range for this tileset, or null (contract 1-2). Blobs are the core's to find. */
+export function tileMotionProblem(motion: TileMotion, tileset: Pick<TilesetSettings, 'view'>): string | null {
+  const blob = (ref: TileBlobRef | null) => ref === null || (typeof ref?.hash === 'string' && /^[a-f0-9]{64}$/.test(ref.hash) && ref.ext === 'png')
+  if (motion?.version !== 1) return '움직임 값의 판이 올바르지 않습니다.'
+  if (motion.side !== 'upper' && motion.side !== 'lower') return '움직일 쪽을 골라 주세요.'
+  const directions = tileset.view === 'quarter' ? TILE_MOTION_DIRECTIONS_QUARTER : TILE_MOTION_DIRECTIONS_SQUARE
+  if (!directions.includes(motion.direction)) return tileset.view === 'quarter' ? '흐름 방향을 골라 주세요.' : '대각선 흐름은 쿼터뷰에서만 쓸 수 있습니다.'
+  if (!(TILE_MOTION_LIMITS.cuts as readonly number[]).includes(motion.cuts)) return '컷 수는 4, 8, 16 가운데 골라 주세요.'
+  const { min, max } = TILE_MOTION_LIMITS.cutMs
+  if (!Number.isInteger(motion.loopMs) || motion.loopMs < min * motion.cuts || motion.loopMs > max * motion.cuts) {
+    return `한 바퀴 시간은 ${min * motion.cuts}ms부터 ${max * motion.cuts}ms까지입니다(컷마다 ${min}ms 이상).`
+  }
+  if (!['material', 'codex', 'drawn'].includes(motion.patternFrom)) return '무늬 출처를 확인해 주세요.'
+  if ((motion.material !== null) !== (motion.patternFrom === 'material')) return '재질에서 가져온 무늬의 판 기록을 확인해 주세요.'
+  if (motion.material && (typeof motion.material.assetId !== 'string' || !Number.isSafeInteger(motion.material.version))) return '재질 판 기록을 확인해 주세요.'
+  if (!blob(motion.pattern) || !blob(motion.mask)) return '무늬나 모양 그림의 기록이 올바르지 않습니다.'
+  return null
+}
+
 /** Bundle files a moving tileset adds; cut k is the k-th band from the top in all three (contract 5-1). */
 export const TILE_MOTION_FILES = { tiles: 'motion/tiles.png', lower: 'motion/lower.png', variants: 'motion/variants.png' } as const
+
+/** One edge pair whose two sides differ (contract 4-1, same shape as `tileset.json` `mismatches`; -1 = the lower tile). */
+export interface TileMotionMismatch { a: number; b: number; direction: 'right' | 'bottom'; pixels: number }
+
+/** What the 06 stage screen shows (`KindPanelView.tileMotion`). Pictures are data: URLs. */
+export interface TileMotionView {
+  motion: TileMotion
+  view: TileView
+  /** Pattern side in px (w, or w/2 for quarter). */
+  patternSize: number
+  sides: Record<'upper' | 'lower', string>
+  /** Each side made from a material asset: its name, the version this tileset pinned and its newest confirmed version. */
+  materials: Record<'upper' | 'lower', { assetId: string; name: string; version: number; newest: number } | null>
+  pattern: string | null
+  /** The mask sheet as the editor paints it (white moves, black stays), or null before the first run. */
+  mask: string | null
+  /** Cut 0 of the last run (tile sheet with the extra cells), for the mask overlay. */
+  sheet: string | null
+  /** The last run on this draft, null before it; `fresh` = it ran with these very values (motion key). */
+  result: {
+    fresh: boolean
+    maskPairs: number; maskMismatches: TileMotionMismatch[]
+    stillPairs: number; stillMismatches: TileMotionMismatch[]
+    dropVariants: { upper: number[]; lower: number[] }
+    patternSeams: { vertical: number; horizontal: number }
+    clampedAlpha: number
+  } | null
+  durations: number[]
+  /** Review pictures: every cut stacked downwards (cut k = k-th band). */
+  island: string | null
+  river: string | null
+  /** 판 비교: the latest confirmed 06's island cuts, or the 05 island (one band) before any. */
+  compare: { label: string; image: string; cuts: number } | null
+  /** 「움직임을 처음 확정할 때까지 게임에는 조각 자르기 판 N을 보냅니다」, or null once 06 is confirmed. */
+  exportNote: string | null
+}
 
 /** `tileset.json` `motion` (contract 5-2). `files.variants` only when `variants` is present. */
 export interface TilesetMotionJson {
@@ -314,6 +403,11 @@ function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boole
 export function tilesetSettingsProblem(tileset: TilesetSettings): string | null {
   if (!whole(tileset.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (tileset.view === 'quarter' && tileset.tileSize % 2) return EVEN_TEXT
+  if (tileset.motion !== undefined && tileset.motion !== 'scroll') return '움직임은 없음이나 흐르는 물로 골라 주세요.'
+  if (tileset.motion) {
+    const motion = tileMotionSettingsProblem(tileset)
+    if (motion) return motion
+  }
   const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
   if (words) return words
   if (sameMaterial(tileset.upper, tileset.lower)) return '위와 아래에 서로 다른 재질을 고르거나 설명해 주세요.'
@@ -414,7 +508,8 @@ export function wallSlots(wall: WallSettings): { width: number; height: number; 
 export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonly string[]>> = {
   [MATERIAL_FINISH_STAGE]: ['seams'],
   [TILESET_FINISH_STAGE]: ['neighbours'],
-  [WALL_FINISH_STAGE]: []
+  [WALL_FINISH_STAGE]: [],
+  [TILESET_MOTION_STAGE]: ['maskNeighbours', 'stillNeighbours']
 }
 export const CONFIRM_REASON_LIMIT = 200
 

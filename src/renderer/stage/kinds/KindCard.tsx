@@ -24,7 +24,7 @@ function rows(finish: KindFinish | null, view: KindPanelView): [string, string][
 }
 
 const TITLES: Record<KindPanelView['panel'], string> = {
-  material: '재질 변형', tileset: '타일과 변형', wall: '벽 조각',
+  material: '재질 변형', tileset: '타일과 변형', wall: '벽 조각', 'tile-motion': '움직임',
   item: '마무리 · 아이템', poses: '자세 넷', prop: '마무리 · 소품', 'effect-frames': '이펙트 프레임', effect: '마무리 · 이펙트', layers: '레이어 편집'
 }
 

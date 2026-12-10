@@ -28,7 +28,7 @@ import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../sha
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
-import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, parseLayerPaintStage } from '../shared/layered/paint'
+import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -241,7 +241,7 @@ export class EditorSession {
       assetId: this.asset.meta.assetId,
       assetName: this.asset.meta.name,
       stageLabel: parseLayerPaintStage(this.stage.stageId)
-        ? `레이어 편집 · ${doc.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? ''}` : stageLabel(this.stage.stageId),
+        ? `${parseLayerPaintStage(this.stage.stageId)?.layerId === TILE_MOTION_PAINT ? '06 움직임' : '레이어 편집'} · ${doc.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? ''}` : stageLabel(this.stage.stageId),
       width: doc.width,
       height: doc.height,
       palette: doc.palette,

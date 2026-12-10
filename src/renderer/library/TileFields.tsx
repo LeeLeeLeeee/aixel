@@ -1,6 +1,6 @@
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import type { StageDefaults } from '../../shared/stages'
-import { REPEAT_LABELS, tileKindSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
+import { REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 
 const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
@@ -20,9 +20,11 @@ interface TileForm {
   height: number
   walls: 6 | 10
   actor: string
+  /** M41: 「움직임: 흐르는 물」 adds 06 움직임 after 05 (tilesets only). */
+  motion: boolean
 }
 
-export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 47, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '' }
+export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 47, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '', motion: false }
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
 
@@ -48,7 +50,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: choice('lower') } }
+      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
   const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 색을 더하면 ${palette.size}색입니다. 재질이나 고른 팔레트의 색을 줄여 주세요.` : null)
   return { settings, why, inputs }
@@ -61,6 +63,8 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
   const materials = outputs.filter(({ kind }) => kind === 'material')
   const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
   const unavailable = materials.filter((row) => !usable.includes(row))
+  const view = form.view || (profile?.camera === 'quarter' ? 'quarter' : profile?.view === 'top' ? 'top-down' : 'side')
+  const motionWhy = tileMotionSettingsProblem({ tileSize: size, view })
   return <div className="kind-fields">
     <StepChips label="한 칸 크기" value={form.size} onPick={(v) => onChange({ ...form, size: v })}
       steps={[{ value: '', text: `게임 기본 ${defaultSize(profile)}px` }, ...[16, 24, 32, 48, 64].map((n) => ({ value: String(n), text: `${n}px` }))]}
@@ -102,6 +106,16 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           onChange={(e) => onChange({ ...form, [side]: e.target.value })} /> : null}
       </div>
       })}
+      <fieldset className="tile-motion-pick">
+        <legend>움직임</legend>
+        <div className="seg" role="group" aria-label="움직임">
+          <button type="button" aria-pressed={!form.motion} onClick={() => onChange({ ...form, motion: false })}>없음</button>
+          <button type="button" aria-pressed={form.motion} onClick={() => onChange({ ...form, motion: true })}>흐르는 물</button>
+        </div>
+        <p className="hint">{form.motion
+          ? (motionWhy ?? '조각 자르기 뒤에 「움직임」 단계가 붙습니다. 움직일 쪽, 무늬, 방향은 그 단계에서 정합니다.')
+          : '물이나 용암처럼 한쪽 재질이 흐르게 하려면 「흐르는 물」을 고릅니다.'}</p>
+      </fieldset>
       {unavailable.map(({ assetId, name, output }) => <p className="hint" key={assetId}>
         {name} · {output?.shape === 'picture' ? `한 칸 크기 ${output.width}px라 고를 수 없습니다.` : '05 마무리를 확정해야 고를 수 있습니다.'}
       </p>)}

@@ -8,9 +8,12 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '
 import { documentHash, StageStore } from '../stage'
 import { framePng } from '../kinds/run'
 import { pngUrl } from './pictures'
-import { setLayered } from './state'
+import { setLayered, stageArtifactsOf } from './state'
 import { PROP_LAYERS_STAGE } from '../../shared/kinds'
-import { LAYER_PAINT_LABELS, LAYER_PAINT_LAYER, MASK_PALETTE_WHY, layerPaintStage, parseLayerPaintStage, type LayerPaintPart } from '../../shared/layered/paint'
+import { LAYER_PAINT_LABELS, LAYER_PAINT_LAYER, MASK_PALETTE_WHY, TILE_MOTION_PAINT, layerPaintStage, parseLayerPaintStage, type LayerPaintPart } from '../../shared/layered/paint'
+import { TILESET_MOTION_STAGE, tileMotionPatternSize } from '../../shared/tileKinds'
+import { readTileRequest } from './kinds'
+import { putTileMotionMask, putTileMotionPattern } from './tileMotion'
 import type { LayerBlob, LayeredDoc } from '../../shared/layered/types'
 import type { StageTarget, StageView } from '../../shared/stages'
 
@@ -89,6 +92,7 @@ function maskPicture(painted: Rgba): Rgba {
  * Pictures placed on the canvas (cuts, still, mask) get the base laid underneath at the layer's place, to line up with.
  */
 export async function openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<string> {
+  if (target.stageId === TILESET_MOTION_STAGE) return openTileMotionPaint(target, seenHash, part)
   if (target.stageId !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서 그림을 그려 주세요.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const { document, layered } = await layersDraft(asset)
@@ -148,6 +152,7 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   const parsed = parseLayerPaintStage(target.stageId)
   if (!parsed) throw new Error('레이어 그림을 그리던 화면이 아닙니다.')
   const { part, layerId } = parsed
+  if (layerId === TILE_MOTION_PAINT) return applyTileMotionPaint(target, part)
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
   if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 레이어 편집에서 다시 열어 주세요.')
@@ -184,4 +189,63 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
   const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, documentHash(document), next, reason)
   await rm(scratchStore.dir, { recursive: true, force: true })
   return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
+}
+
+/**
+ * M41 06 움직임: 「직접 그리기」 (pattern, at its fixed size) and 「모양 고치기」 (the mask sheet in white and black, the
+ * last run's cut 0 underneath to line up with) open in the same scratch stage as a layer picture.
+ */
+async function openTileMotionPaint(target: StageTarget, seenHash: string, part: LayerPaintPart): Promise<string> {
+  if (part !== 'pattern' && part !== 'mask') throw new Error('06 움직임에서는 무늬와 모양만 그립니다.')
+  const asset = await openAsset(await openLibrary(target.root), target.assetId)
+  const motionStore = new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE)
+  const { document } = await motionStore.readDraft()
+  if (documentHash(document) !== seenHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요.')
+  const motion = document.finish?.kind === 'tileset' ? document.finish.motion : null
+  if (!motion) throw new Error('움직임 작업본이 없습니다. 06 움직임을 먼저 실행해 주세요.')
+  const settings = (await readTileRequest(asset))?.settings
+  if (settings?.kind !== 'tileset') throw new Error('타일셋에서만 그릴 수 있습니다.')
+  let picture: Rgba
+  const layers: Layer[] = []
+  if (part === 'pattern') {
+    const size = tileMotionPatternSize(settings.tileset)
+    picture = motion.pattern ? await blobImage(asset, motion.pattern) : blankImage(size, size)
+  } else {
+    if (!motion.mask) throw new Error('모양이 아직 없습니다. 다시 검사가 끝난 뒤 고쳐 주세요.')
+    const mask = await blobImage(asset, motion.mask)
+    picture = maskCells(mask, mask.width, mask.height)
+    const saved = await stageArtifactsOf(asset, TILESET_MOTION_STAGE, document)
+    const cut = saved && 'kind' in saved ? saved.kind?.tileMotion?.cuts[0] : undefined
+    if (cut) layers.push({ id: BASE_LAYER, name: '첫 컷', kind: 'reference', visible: true, image: { hash: cut.hash, ext: 'png' }, x: 0, y: 0 })
+  }
+  const { hash, ext } = await asset.blobs.put(encodePng(picture), 'png')
+  const frames = [{ id: 'cut-1', durationMs: 1000 }]
+  layers.push({ id: LAYER_PAINT_LAYER, name: part === 'pattern' ? '흐르는 무늬' : '움직이는 곳', kind: 'pixel', visible: true, cels: { 'cut-1': { image: { hash, ext }, x: 0, y: 0, z: 0 } } })
+  const scratch: PixelDocument = { schemaVersion: document.schemaVersion, width: picture.width, height: picture.height, palette: part === 'mask' ? MASK_PALETTE : document.palette, frames, tags: [], layers }
+  const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, TILE_MOTION_PAINT))
+  await rm(store.dir, { recursive: true, force: true })
+  await store.createDraft(scratch, 'human')
+  return store.stageId
+}
+
+async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart): Promise<{ stage: StageView; message: string }> {
+  const asset = await openAsset(await openLibrary(target.root), target.assetId)
+  const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
+  if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 06 움직임에서 다시 열어 주세요.')
+  const scratch = (await scratchStore.readDraft()).document
+  const drawn = scratch.layers.filter((item) => (item.kind === 'pixel' || item.kind === 'fx') && item.visible)
+  if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
+  const picture = await renderFrame({ ...scratch, layers: drawn }, { blobs: asset.blobs }, scratch.frames[0].id, ['pixel', 'fx'], true)
+  const motionStore = new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE)
+  const hash = documentHash((await motionStore.readDraft()).document)
+  const where = { ...target, stageId: TILESET_MOTION_STAGE }
+  let stage: StageView
+  if (part === 'mask') {
+    refuseMaskColors(picture, null)
+    stage = await putTileMotionMask(where, hash, maskPicture(picture))
+  } else {
+    stage = await putTileMotionPattern(where, hash, pngUrl(encodePng(picture)), 'drawn')
+  }
+  await rm(scratchStore.dir, { recursive: true, force: true })
+  return { stage, message: part === 'mask' ? '움직이는 곳을 넣었습니다. 06 움직임이 새 모양으로 다시 검사합니다.' : '무늬를 넣었습니다. 06 움직임이 새 무늬로 다시 굽습니다.' }
 }

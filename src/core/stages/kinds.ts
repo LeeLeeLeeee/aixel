@@ -23,6 +23,7 @@ import { readStartShape } from '../startShapes'
 import { ro, wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
+import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -34,6 +35,7 @@ import { createEffectValues } from '../methods/effectValues'
 import { layeredStageView } from '../kinds/layeredStages'
 import { characterGraph, defaultsFor, profilePicture } from './character'
 import { pngUrl } from './pictures'
+import { tileMotionView, type TileMotionRun } from './tileMotion'
 import { chosenPalette, withPalette } from './paletteChoice'
 
 /** What the finishing script left beside its checks (`saveStageArtifacts`, under the judged document's hash). */
@@ -44,6 +46,8 @@ export interface KindArtifacts {
   tileSourceHash?: string
   /** Review pictures with the label the screen shows. */
   review: { label: string; blob: BlobRef }[]
+  /** M41 06 움직임: the numbers of the tileset-motion run (contract 4-1) with its mask and cut sheets. */
+  tileMotion?: TileMotionRun
 }
 
 const requestPath = (asset: AssetHandle): string => join(asset.dir, 'kind-request.json')
@@ -66,7 +70,12 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
   const method = getMethod(asset.meta.method)
   if (method.graph) return method.graph(asset)
   const tile = await readTileRequest(asset)
-  if (tile) return TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
+  if (tile) {
+    const graph = TILE_KIND_STAGES[tile.settings.kind].graph(asset, tile)
+    // M41 1-3: 06 is sent only once it has a confirmed version; until then the confirmed 05 goes out as before.
+    if (graph.exportStage !== TILESET_MOTION_STAGE || await new StageStore(asset, TILESET_MOTION_STAGE).latestVersion()) return graph
+    return { ...graph, exportStage: TILESET_FINISH_STAGE }
+  }
   const request = await readKindRequest(asset)
   if (!request || !isM6aKind(asset.meta.kind)) return { ...characterGraph(asset), exportStage: await bundleStage(asset) }
   return KIND_STAGES[asset.meta.kind].graph(asset, request)
@@ -240,6 +249,7 @@ export async function kindPanelView(
       tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
     }),
     ...(def.kindPanel === 'layers' && document && request && { layered: await layeredStageView(asset, def.id, document, request) }),
+    ...(def.kindPanel === 'tile-motion' && document && { tileMotion: await tileMotionView(asset, document, saved) }),
     ...(def.kindPanel === 'effect-frames' && document && request?.settings.kind === 'effect' && {
       effectFrames: await effectFramesView(asset, document, request.settings.effect.loop)
     }),

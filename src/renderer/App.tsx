@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { isLayerPaintStage } from '../shared/layered/paint'
+import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
+import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
@@ -275,14 +276,16 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
     // M37f: a layer picture opened from 레이어 편집 goes back there (its scratch stage has no stage screen).
     const paintStage = isLayerPaintStage(stageId)
+    // M41: 06 움직임's pattern and mask go back to 06.
+    const paintBack = parseLayerPaintStage(stageId)?.layerId === TILE_MOTION_PAINT ? TILESET_MOTION_STAGE : PROP_LAYERS_STAGE
     // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={toLibrary}
-        onStage={motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: PROP_LAYERS_STAGE, note: null })
+        onStage={motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: null })
           : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
-        onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: PROP_LAYERS_STAGE, note: message })}
+        onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: message })}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
         issueCell={screen.issueCell}
         frameId={screen.frameId}

@@ -31,6 +31,8 @@ import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, Layer
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
+import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
+import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 
@@ -375,6 +377,39 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.setFinish, (_event, target: StageTarget, finish: KindFinish, hash: string) =>
     act(target, () => setFinish(target, finish, hash))
+  )
+  ipcMain.handle(STAGE_IPC.setTileMotion, (_event, target: StageTarget, hash: string, motion: TileMotion, reason: string) =>
+    act(target, () => setTileMotion(target, hash, motion, reason))
+  )
+  ipcMain.handle(STAGE_IPC.takeTileMotionMaterial, (_event, target: StageTarget, hash: string) =>
+    act(target, () => takeMaterialPattern(target, hash))
+  )
+  ipcMain.handle(STAGE_IPC.putTileMotionPattern, (_event, target: StageTarget, hash: string, png: string) =>
+    act(target, () => putTileMotionPattern(target, hash, png, 'codex'))
+  )
+  ipcMain.handle(STAGE_IPC.requestTileMotionPattern, async (_event, target: StageTarget, hash: string, prompt: string): Promise<LayerPictureResult> => {
+    try {
+      const { layered, base, palette, request } = await tileMotionPictureJob(target, hash, prompt)
+      const options = await getSettings()
+      const located = await findTool('codex')
+      if ('problem' in located) throw new Error(located.problem)
+      const env = withAccount('codex', options.runDefaults.codex.account, await toolEnv(located.path))
+      const result = await drawLayerPictures(app.getPath('temp'), layered, base, palette, request, {
+        resourceRoot: app.getAppPath(), pythonPath: options.pythonPath, env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
+      })
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.setTilesetMotion, async (_event, target: AssetTarget, on: boolean) => {
+    try {
+      await setTilesetMotion(target, on)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  }
   )
   ipcMain.handle(STAGE_IPC.setLayered, (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))

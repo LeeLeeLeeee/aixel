@@ -1,0 +1,145 @@
+/**
+ * M41 T2: 06 움직임 as a stage (m41-tile-motion.md 1, 3, 5). A words-only tileset goes through 05, turns motion on,
+ * runs 06 with a drawn pattern and sends; the bundle keeps cut 0 in the usual files and adds `motion/`.
+ */
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { libraryPaths, openLibrary } from '../../src/core/library'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { sendToGame } from '../../src/core/sendToGame'
+import {
+  acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage
+} from '../../src/core/stages'
+import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
+import { pngUrl } from '../../src/core/stages/pictures'
+import { putTileMotionPattern, setTileMotion, setTilesetMotion } from '../../src/core/stages/tileMotion'
+import { openAsset } from '../../src/core/asset'
+import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
+import type { RunStartRequest } from '../../src/shared/runs'
+import type { StageTarget, StageView } from '../../src/shared/stages'
+import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
+import { tempDir, tempLibrary } from './helpers'
+
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
+const hash = (view: StageView): string => {
+  if (!view.draft) throw new Error('작업본이 없습니다')
+  return view.draft.documentHash
+}
+
+async function tilesetThrough05(settings: TilesetSettings) {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '강가 풀밭', request: '강가 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+  const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
+  const target = (stageId: string): StageTarget => ({ ...assetTarget, stageId })
+  const prepare = async (stageId: string, task: { kind: 'stage' } | { kind: 'check'; question: string }) => {
+    const seen = (await openStage(target(stageId))).draft?.documentHash ?? null
+    return prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen }, { pythonPath })
+  }
+  const run = async (stageId: string): Promise<StageView> => {
+    const prepared = await prepare(stageId, { kind: 'stage' })
+    await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), `${stageId}-run`)
+    return openStage(target(stageId))
+  }
+  const recheck = async (stageId: string): Promise<StageView> => {
+    await runPixelStage(await prepare(stageId, { kind: 'check', question: '다시 검사' }), await tempDir())
+    return openStage(target(stageId))
+  }
+  const confirm = async (stageId: string, note?: { reason: string; checks: string[] }): Promise<StageView> =>
+    confirmStage(target(stageId), hash(await openStage(target(stageId))), note)
+  const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: tilesetReferencePng(settings, 1), runId: 'design-run', tool: 'codex' }])
+  await confirmStage(target('01-design'), hash(await pickCandidate(target('01-design'), candidate.id)))
+  for (const stageId of ['02-pixel', '03-clean']) {
+    await run(stageId)
+    await confirm(stageId)
+  }
+  await openStage(target('04-touch'))
+  await confirm('04-touch')
+  await run('05-tileset')
+  await confirm('05-tileset')
+  return { lib, asset, assetTarget, target, run, recheck, confirm }
+}
+
+async function bundleFiles(root: string, assetId: string): Promise<Record<string, Buffer>> {
+  const dir = libraryPaths.export(root, assetId)
+  const out: Record<string, Buffer> = {}
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const path = join(entry.parentPath, entry.name)
+    out[path.slice(dir.length + 1)] = await readFile(path)
+  }
+  return out
+}
+
+/** A full pattern (every cell opaque), so every variant of the moving side is covered and goes out of the bundle. */
+function fullPattern(size: number): string {
+  const image = blankImage(size, size)
+  for (let i = 0; i < size * size; i++) image.data.set(i % 3 ? [40, 90, 200, 255] : [90, 150, 230, 255], i * 4)
+  return pngUrl(encodePng(image))
+}
+
+const settings: TilesetSettings = {
+  tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' }
+}
+
+describe.skipIf(!pythonPath)('06 움직임 단계', () => {
+  it('켜고 끄기, 첫 확정 전 05 보내기, 06 확정 뒤 motion 묶음', async () => {
+    const t = await tilesetThrough05(settings)
+    const ids = async () => (await listStages(t.assetTarget)).graph.stages.map(({ id }) => id)
+    const before = await ids()
+    expect(before).not.toContain(TILESET_MOTION_STAGE)
+    const v05 = (await openStage(t.target('05-tileset'))).versions[0].version
+
+    await setTilesetMotion(t.assetTarget, true)
+    expect(await ids()).toEqual([...before, TILESET_MOTION_STAGE])
+    // 06을 처음 확정하기 전에는 05를 그대로 보냅니다.
+    expect((await stageGraph(await openAsset(await openLibrary(t.lib.root), t.asset.meta.assetId))).exportStage).toBe('05-tileset')
+    await sendToGame(await openLibrary(t.lib.root), t.asset.meta.assetId, v05, { resourceRoot: process.cwd(), pythonPath })
+    const still = await bundleFiles(t.lib.root, t.asset.meta.assetId)
+    expect(Object.keys(still).filter((file) => file.startsWith('motion/'))).toEqual([])
+    expect(JSON.parse(still['tileset.json'].toString()).motion).toBeUndefined()
+
+    const first = await t.run(TILESET_MOTION_STAGE)
+    const panel = first.kindPanel?.tileMotion
+    expect(panel?.motion).toMatchObject({ side: 'lower', direction: 'down', cuts: 8, loopMs: 1600, pattern: null })
+    expect(panel?.motion.mask).not.toBeNull()
+    expect(panel?.exportNote).toContain('조각 자르기 판')
+    expect(first.confirmWhy).not.toBeNull()
+
+    const size = tileMotionPatternSize(settings)
+    await putTileMotionPattern(t.target(TILESET_MOTION_STAGE), hash(first), fullPattern(size), 'drawn')
+    const drawn = await t.recheck(TILESET_MOTION_STAGE)
+    const result = drawn.kindPanel?.tileMotion?.result
+    expect(result?.fresh).toBe(true)
+    expect(drawn.kindPanel?.tileMotion?.island).toMatch(/^data:image\/png/)
+
+    // 컷 수를 바꾸면 굽기가 지난 값이 되고 확정이 막힙니다.
+    const four = await setTileMotion(t.target(TILESET_MOTION_STAGE), hash(drawn), { ...drawn.kindPanel!.tileMotion!.motion, cuts: 4, loopMs: 800 }, '컷 수 8 → 4')
+    expect(four.kindPanel?.tileMotion?.result?.fresh ?? false).toBe(false)
+    const rebaked = await t.recheck(TILESET_MOTION_STAGE)
+    expect(rebaked.kindPanel?.tileMotion?.result?.fresh).toBe(true)
+    const note = rebaked.confirmReason ? { reason: '경계 검사 확인함', checks: rebaked.confirmReason.checks } : undefined
+    const confirmed = await t.confirm(TILESET_MOTION_STAGE, note)
+    expect(confirmed.versions[0]).toBeDefined()
+    expect((await stageGraph(await openAsset(await openLibrary(t.lib.root), t.asset.meta.assetId))).exportStage).toBe(TILESET_MOTION_STAGE)
+
+    await sendToGame(await openLibrary(t.lib.root), t.asset.meta.assetId, confirmed.versions[0].version, { resourceRoot: process.cwd(), pythonPath })
+    const moving = await bundleFiles(t.lib.root, t.asset.meta.assetId)
+    expect(Object.keys(moving)).toEqual(expect.arrayContaining(['tiles.png', 'lower.png', 'tileset.json', 'motion/tiles.png', 'motion/lower.png']))
+    const json = JSON.parse(moving['tileset.json'].toString())
+    expect(json.motion).toMatchObject({ version: 1, side: 'lower', cuts: 4, durations: [200, 200, 200, 200], files: { tiles: 'motion/tiles.png', lower: 'motion/lower.png' } })
+    const tiles = decodePng(moving['tiles.png'])
+    const stacked = decodePng(moving['motion/tiles.png'])
+    expect([stacked.width, stacked.height]).toEqual([tiles.width, tiles.height * 4])
+    expect(Buffer.from(stacked.data.subarray(0, tiles.data.length)).equals(Buffer.from(tiles.data))).toBe(true)
+    const lower = decodePng(moving['motion/lower.png'])
+    expect([lower.width, lower.height]).toEqual([16, 64])
+    // 꽉 찬 무늬라 아래 쪽 변형은 순수 조각과 같아져 빠지고, 비중은 순수 조각으로 갑니다.
+    if (json.variants) expect(json.variants.lower).toBe(0)
+    else expect(moving['motion/variants.png']).toBeUndefined()
+
+    await setTilesetMotion(t.assetTarget, false)
+    expect(await ids()).toEqual(before)
+  }, 180_000)
+})

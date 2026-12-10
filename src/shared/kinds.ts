@@ -7,7 +7,7 @@ import type { StartShape } from './effects/params'
 
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
-import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
+import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint } from './stages'
 import type { EffectFramesView } from './effectStage'
 import type { LayeredRequest, LayeredStageView } from './layered/types'
@@ -216,6 +216,8 @@ export interface KindPanelView {
   effectFrames?: EffectFramesView
   /** M37: 레이어 편집 of a layered prop: the layer document with its pictures (m37-layers.md 3-5). */
   layered?: LayeredStageView
+  /** M41: 06 움직임 of a moving tileset (m41-tile-motion.md 1). */
+  tileMotion?: TileMotionView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
@@ -318,7 +320,7 @@ export type KindStageId = (typeof KIND_STAGE_IDS)[number]
 export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
 
 /** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
-export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE]
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE]
 
 const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
 

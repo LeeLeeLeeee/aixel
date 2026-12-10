@@ -12,6 +12,7 @@ import { body, changedCells } from './pictures'
 import { rigLookChecks } from './rigLook'
 import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { isTileKindStage, readPinned, store } from './state'
+import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 
 /** What a stage's saved checks file gives the checks worked out here: its rows, and for a tile kind the finish it judged. */
 export interface SavedChecks {
@@ -42,6 +43,7 @@ export function stageCheckRule(stageId: string): StageCheckRule {
   if (direction) return directionPartsRule(direction)
   if (stageId === DIRECTIONS_STAGE) return DIRECTIONS_RULE
   if (stageId === TOUCH) return TOUCH_RULE
+  if (stageId === TILESET_MOTION_STAGE) return TILE_MOTION_RULE
   if (isTileKindStage(stageId)) return TILE_KIND_RULE
   return NO_RULE
 }
@@ -126,6 +128,14 @@ const TOUCH_RULE: StageCheckRule = {
       text: occupied ? '기준 그림이 있습니다.' : '확정할 기준 그림을 그려 주세요.',
       amount: occupied ? '1장' : '0장', cells: [], cellCount: 0, frameId: doc.frames[0].id, candidateId: null, proposalId: null
     }]
+  }
+}
+
+/** M41 06 움직임 keeps 05's tileset finish and adds `motion` to it. */
+const TILE_MOTION_RULE: StageCheckRule = {
+  async after(_ctx, doc) {
+    if (doc.finish?.kind === 'tileset' && doc.finish.motion) return []
+    return [rigCheck('tileFinish', false, '06 움직임을 실행하고 결과를 받아들여 주세요.', 'block')]
   }
 }
 

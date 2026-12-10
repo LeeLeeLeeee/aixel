@@ -1,7 +1,7 @@
 import type { AssetInputSlot } from '../../shared/assetInputs'
 import type { StageDef } from '../../shared/stages'
 import {
-  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, materialCanvas, tileKindSettingsProblem,
+  MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, materialCanvas, tileKindSettingsProblem,
   tilesetCanvas, wallSlots, type TileKind, type TileKindSettings
 } from '../../shared/tileKinds'
 import { TOUCH } from '../stages/character'
@@ -34,13 +34,20 @@ function entry(kind: TileKind, id: string): TileKindStages {
       const fit = settings.kind === 'material' ? 'tile' : settings.kind === 'tileset' ? 'island' : 'wall'
       return { ...withCanvas(profile, { width: canvas.width, height: canvas.height }, canvas.height, fit), view: view === 'top-down' ? 'top' : 'side' }
     },
-    graph(asset) {
+    graph(asset, request) {
       const finish: StageDef = {
         id, label: '05 마무리', branch: 'base', runner: 'script', inputs: [TOUCH],
         candidates: false, editable: kind !== 'wall', autoNext: null, kindPanel: kind,
         ...(kind === 'wall' ? {} : { redoRunner: 'ai' })
       }
-      return { kind, method: asset.meta.method, stages: [...base(kind), finish], exportStage: id }
+      // M41 (m41-tile-motion.md 1-3): a moving tileset gets 06 움직임 after 05. Which of the two is sent is
+      // `stageGraph`'s to say (06 only once it has a confirmed version).
+      const moving = request.settings.kind === 'tileset' && request.settings.tileset.motion === 'scroll'
+      const motion: StageDef = {
+        id: TILESET_MOTION_STAGE, label: '06 움직임', branch: 'base', runner: 'script', inputs: [TILESET_FINISH_STAGE],
+        candidates: false, editable: false, autoNext: null, kindPanel: 'tile-motion'
+      }
+      return { kind, method: asset.meta.method, stages: [...base(kind), finish, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : id }
     },
     exportStage: () => id,
     assetInputs: (request) => tileInputSlots(request.settings)

@@ -6,8 +6,8 @@
 
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  TILE_KIND_BUNDLE_FILES, tilesetTileSize,
-  type MaterialJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
+  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, tilesetTileSize,
+  type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
   type TilesetExportFields, type TilesetJson, type TilesetMaterialChoice, type WallJson, type WallSettings
 } from '../../shared/tileKinds'
 import { openAsset, type AssetHandle } from '../asset'
@@ -17,6 +17,7 @@ import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
 import type { VersionFile } from '../stage'
 import { runTileMode, type TileRunOptions } from './tileRun'
+import { tileMotionDurations } from '../../shared/tileMotion'
 
 type Files = MethodExport['files']
 type TileExport = MethodExport & { exportFields: Partial<TilesetExportFields> }
@@ -86,6 +87,7 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {} }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
   if (failed || !output.result.tileset) throw new Error(`05 마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, output.result.tileset as unknown as TilesetJson, options) // checked by tileset-check
   const names = TILE_KIND_BUNDLE_FILES.tileset
   const sheet = blankImage(8 * w, Math.ceil(layout / 8) * h)
   for (const [i, tile] of tiles.entries()) paste(sheet, tile, (i % 8) * w, Math.floor(i / 8) * h)
@@ -101,6 +103,71 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
     delete value.variants
   }
   files.push(json(names.json, value))
+  const materials = { upper: await materialChoice(asset, settings.tileset.upper), lower: await materialChoice(asset, settings.tileset.lower) }
+  return bundle(doc, 'tileset', files, { materials })
+}
+
+function crop(image: Rgba, x: number, y: number, width: number, height: number): Rgba {
+  const out = blankImage(width, height)
+  for (let row = 0; row < height; row++) {
+    const from = ((y + row) * image.width + x) * 4
+    out.data.set(image.data.subarray(from, from + width * 4), row * width * 4)
+  }
+  return out
+}
+
+/** Cut k as the k-th band from the top (m41-tile-motion.md 5-1). */
+function stack(images: Rgba[]): Rgba {
+  const out = blankImage(images[0].width, images[0].height * images.length)
+  for (const [k, image] of images.entries()) out.data.set(image.data, k * image.data.length)
+  return out
+}
+
+/**
+ * M41 (m41-tile-motion.md 3-7, 5): a confirmed 06 goes out as cut 0 in the usual four files plus `motion/`. The numbers
+ * come from running tileset-motion on the version again: the still-edge check replaces the neighbour numbers, and the
+ * variants a full pattern made equal to the plain tile are left out, their weight going to the plain tile.
+ */
+async function exportMovingTileset(
+  asset: AssetHandle, doc: PixelDocument, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: Finish<'tileset'>,
+  motion: TileMotion, base: TilesetJson, options: RunOptions
+): Promise<TileExport> {
+  if (!motion.pattern || !motion.mask) throw new Error('06 움직임의 무늬나 모양이 없습니다. 06 움직임을 다시 확정해 주세요.')
+  const output = await runTileMode(asset, { mode: 'tileset-motion', settings, document: doc, finish, motion }, options.workRoot, options)
+  const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['maskNeighbours', 'stillNeighbours'].includes(check.id))
+  const run = output.result.motion
+  if (failed || !run) throw new Error(`06 움직임 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  const { layout } = settings.tileset
+  const { width: w, height: h } = tilesetTileSize(settings.tileset)
+  const rows = Math.ceil(layout / 8)
+  const cuts = await Promise.all(run.cuts.map(async (ref) => decodePng(await asset.blobs.get(ref))))
+  const extra = (cut: Rgba, i: number) => crop(cut, (i % 8) * w, (rows + Math.floor(i / 8)) * h, w, h)
+  const first = layout === 47 ? 1 : 0
+  const kept = (['upper', 'lower'] as const).flatMap((side) => finish.variants[side].flatMap((_, i) =>
+    run.dropVariants[side].includes(i) ? [] : [first + (side === 'lower' ? finish.variants.upper.length : 0) + i]))
+  const bands = cuts.map((cut) => crop(cut, 0, 0, 8 * w, rows * h))
+  const lowers = cuts.map((cut) => layout === 47 ? extra(cut, 0) : crop(cut, 0, 0, w, h))
+  const variantRows = kept.length ? cuts.map((cut) => row(kept.map((i) => extra(cut, i)), w, h)) : []
+  const names = TILE_KIND_BUNDLE_FILES.tileset
+  const value: TilesetJson = { ...base, lower: layout === 47 ? names.lower : null, mismatches: run.stillMismatches, pairs: run.stillPairs }
+  if (finish.harmonized) value.harmonized = finish.harmonized
+  const counts = { upper: finish.variants.upper.length - run.dropVariants.upper.length, lower: finish.variants.lower.length - run.dropVariants.lower.length }
+  const weights = (side: 'upper' | 'lower') => {
+    const all = finish.weights?.[side] ?? [1]
+    const dropped = run.dropVariants[side].reduce((sum, i) => sum + (all[i + 1] ?? 0), 0)
+    return [all[0] + dropped, ...all.slice(1).filter((_, i) => !run.dropVariants[side].includes(i))]
+  }
+  if (counts.upper + counts.lower) value.variants = { file: names.variants, ...counts, weights: { upper: weights('upper'), lower: weights('lower') } }
+  else delete value.variants
+  const moving: TilesetMotionJson = {
+    version: 1, side: motion.side, cuts: motion.cuts, durations: tileMotionDurations(motion.cuts, motion.loopMs),
+    files: { tiles: TILE_MOTION_FILES.tiles, lower: TILE_MOTION_FILES.lower, ...(kept.length && { variants: TILE_MOTION_FILES.variants }) }
+  }
+  const files: Files = [{ path: names.tiles, bytes: encodePng(bands[0]) }, { path: names.lower, bytes: encodePng(lowers[0]) }]
+  if (kept.length) files.push({ path: names.variants, bytes: encodePng(variantRows[0]) })
+  files.push(json(names.json, { ...value, motion: moving }))
+  files.push({ path: TILE_MOTION_FILES.tiles, bytes: encodePng(stack(bands)) }, { path: TILE_MOTION_FILES.lower, bytes: encodePng(stack(lowers)) })
+  if (kept.length) files.push({ path: TILE_MOTION_FILES.variants, bytes: encodePng(stack(variantRows)) })
   const materials = { upper: await materialChoice(asset, settings.tileset.upper), lower: await materialChoice(asset, settings.tileset.lower) }
   return bundle(doc, 'tileset', files, { materials })
 }

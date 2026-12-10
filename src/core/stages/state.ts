@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILE_KIND_STAGE_IDS } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
@@ -367,6 +367,11 @@ export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, 
   await writeJsonAtomic(artifactPath(store(ctx), judged), { documentHash: judged, ...artifacts })
 }
 
+/** M41: what a stage's script left for `document` (06 compares with the confirmed version's island). */
+export async function stageArtifactsOf(asset: AssetHandle, stageId: string, document: PixelDocument): Promise<StageArtifacts | null> {
+  return readStageArtifacts(new StageStore<PixelDocument>(asset, stageId), documentHash(document))
+}
+
 async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
   const path = artifactPath(stage, hash)
   const file = await exists(path) ? path : artifactPath(stage, hash, true)
@@ -529,6 +534,8 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
   if (versions > 0) return false
   // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
   if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
+  // M41 06 움직임 keeps the tileset finish and adds motion to it.
+  if (ctx.id === TILESET_MOTION_STAGE) return !(draft?.finish?.kind === 'tileset' && draft.finish.motion)
   if (isTileKindStage(ctx.id)) return draft?.finish?.kind !== ctx.def.kindPanel
   if (KIND_JUDGED_STAGES.includes(ctx.id)) return !(await judgedOnce(ctx))
   const wanted = await effectFrameCount(ctx.asset, ctx.def)
@@ -618,7 +625,8 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
   const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
-    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+    ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
+      : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0
@@ -753,9 +761,11 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
+  const tile = (await readTileRequest(asset))?.settings
+  const tileset = tile?.kind === 'tileset' ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
-    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}) }, stages }
+    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }) }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {

@@ -913,3 +913,25 @@ h3.checks-fold-line > .hint { flex: 1; }
 .todo-next-choices { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin: 0; padding: 0; list-style: none; }
 .todo-next-choices li { display: contents; }
 .todo-next-choices .hint { margin: 0; }
+
+/* M41 06 움직임 */
+.tile-motion-card fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+.tile-motion-card legend { font-weight: 600; margin-bottom: 4px; }
+.motion-head { display: flex; align-items: center; gap: 8px; }
+.why-slot { min-height: 1.4em; }
+.motion-pattern { display: flex; gap: 10px; align-items: center; }
+.motion-tile { width: 48px; height: 48px; image-rendering: pixelated; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.motion-tiled { width: 96px; height: 96px; background-size: 32px 32px; image-rendering: pixelated; }
+.motion-candidates { display: flex; gap: 8px; min-height: 84px; align-items: flex-start; }
+.motion-candidates figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
+.motion-directions button { min-width: 32px; }
+.motion-preview { height: 240px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--surface-2, #1d1d22); }
+.motion-band { height: 100%; max-width: 100%; background-repeat: no-repeat; image-rendering: pixelated; }
+.motion-stack { position: relative; height: 100%; display: flex; }
+.motion-split { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; transform: translateX(-1px); }
+.motion-empty { color: var(--muted, #888); }
+.motion-bars { display: flex; gap: 12px; align-items: center; min-height: 32px; }
+.motion-checks { margin: 0; padding-left: 18px; }
+.motion-loop { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.motion-loop input { width: 72px; }
+.tile-motion-setting { display: inline-flex; align-items: center; gap: 6px; }

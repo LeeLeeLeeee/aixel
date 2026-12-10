@@ -37,6 +37,9 @@ import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
+import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
+import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
+import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
@@ -555,7 +558,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       if (result.ok) setConfirmReason('')
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
       // the character's plan (M12d 이어서: the 06 card stayed at 「06 부위를 확정하면」 until the asset was opened again).
-      if (result.ok && (directionStage || partsStage || traits.mannequin)) p.onGraphChanged()
+      // M41: the first 06 움직임 version makes 06 the stage the bundle is sent from.
+      if (result.ok && (directionStage || partsStage || traits.mannequin || stage.def.id === TILESET_MOTION_STAGE)) p.onGraphChanged()
       if (result.ok && traits.touch && stages.some((s) => s.def.id === MANNEQUIN_STAGE)) await fitModel()
     } finally {
       p.setBusy(false)
@@ -1220,6 +1224,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
         {characterExtras && (traits.touch || traits.exportStage) && p.graph.mannequinAddable ? (
           <AddMannequin root={root} assetId={assetId} needsBody={!!p.graph.mannequinNeedsBody} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
+        {p.graph.tileMotion ? (
+          <TileMotionSetting root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage} onChanged={p.onGraphChanged}
+            onOpen={() => p.onStage(TILESET_MOTION_STAGE)} />
+        ) : null}
         {characterExtras && (traits.touch || traits.mannequin) && p.graph.partRigAddable ? (
           <AddPartRig root={root} assetId={assetId} custom={!!p.graph.mannequinAddable} setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
@@ -1346,7 +1354,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
               busy: checkBusy
             }} />
           </div>
-          {stage.kindPanel?.tileSettings ? (
+          {stage.kindPanel?.tileMotion ? (
+            <TileMotionCard target={target} view={stage.kindPanel.tileMotion} draftHash={stage.draft?.documentHash} why={rigBusyWhy}
+              edit={(job) => void editTile(job)} setMessage={p.setMessage}
+              onPaint={(part) => {
+                const hash = stage.draft?.documentHash
+                if (!hash) return
+                void window.aixelEditor.openLayerPaint(target, hash, TILE_MOTION_PAINT, part)
+                  .then((reply) => reply.ok ? p.onEditor(reply.stageId, graph.method) : p.setMessage(reply.error))
+              }} />
+          ) : stage.kindPanel?.tileSettings ? (
             <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []} selected={activeTile?.id} draftHash={stage.draft?.documentHash}
               why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}
               onSelect={selectTile} onEdge={selectEdge}

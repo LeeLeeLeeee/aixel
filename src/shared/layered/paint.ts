@@ -19,6 +19,9 @@ export const MASK_PALETTE_WHY = '모양은 흰색(보임)과 검은색(가림) �
 /** The editor's picture layer in a layer paint draft. */
 export const LAYER_PAINT_LAYER = 'paint'
 
+/** M41: the layer id 06 움직임 opens its pattern and mask with (`layerpaint-pattern-tile-motion`, `layerpaint-mask-tile-motion`). */
+export const TILE_MOTION_PAINT = 'tile-motion'
+
 export function layerPaintStage(part: LayerPaintPart, layerId: string): string {
   return `layerpaint-${part}-${layerId}`
 }

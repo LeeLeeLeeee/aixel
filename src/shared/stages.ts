@@ -7,7 +7,7 @@ import type { CharacterTodosView } from './characterTodos'
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { TileTransform } from "./tileKinds"
+import type { TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
@@ -82,6 +82,8 @@ export interface StageGraph {
   directionSetsBlocked?: { set: DirectionSetName; why: string }[]
   /** M10a. 「모형 단계 더하기」 may add the 모형 stage (a biped or quadruped part rig without it). */
   mannequinAddable?: boolean
+  /** M41. A tileset: whether 「움직임: 흐르는 물」 is on, and why it cannot be turned on (quarter view, size). */
+  tileMotion?: { on: boolean; why: string | null }
   /** M12c. The character has no body yet, so 「모형 단계 더하기」 asks for one (a character without a part rig). */
   mannequinNeedsBody?: boolean
   /** M12c. 「부위 리그 더하기」 may add 05 and 06 on the 모형's body (a character drawn without a part rig). */
@@ -455,6 +457,16 @@ export interface AixelStagesApi {
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection): Promise<StageResult>
   resizeLayerPicture(target: StageTarget, seenHash: string, layerId: string, resize: LayerPictureResize): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
+  /** M41 06 움직임: one undoable edit of `finish.motion` with its reason (m41-tile-motion.md 1-2). */
+  setTileMotion(target: StageTarget, draftHash: string, motion: TileMotion, reason: string): Promise<StageResult>
+  /** M41: the moving side's material (newest confirmed version) as the pattern. */
+  takeTileMotionMaterial(target: StageTarget, draftHash: string): Promise<StageResult>
+  /** M41: a Codex candidate (PNG data URL) as the pattern. */
+  putTileMotionPattern(target: StageTarget, draftHash: string, png: string): Promise<StageResult>
+  /** M41: Codex pattern candidates (M37 흐르는 그림 무늬 요청). */
+  requestTileMotionPattern(target: StageTarget, draftHash: string, prompt: string): Promise<LayerPictureResult>
+  /** M41: turns 「움직임: 흐르는 물」 on or off in a tileset's request (adds or takes away 06). */
+  setTilesetMotion(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
   /** M37 (m37-layers.md 3-5): 레이어 편집 saves the whole layer document as one undoable edit with its reason. */
@@ -507,6 +519,11 @@ export const STAGE_IPC = {
   confirm: 'stages:confirm',
   chooseUpstream: 'stages:choose-upstream',
   setFinish: 'stages:set-finish',
+  setTileMotion: 'stages:set-tile-motion',
+  takeTileMotionMaterial: 'stages:take-tile-motion-material',
+  putTileMotionPattern: 'stages:put-tile-motion-pattern',
+  requestTileMotionPattern: 'stages:request-tile-motion-pattern',
+  setTilesetMotion: 'stages:set-tileset-motion',
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
   probePixelGrid: 'stages:probe-pixel-grid',

@@ -17,11 +17,12 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
+import type { TileBlobRef, TileMotion, TileMotionDirection } from '../../shared/tileKinds'
 import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
 export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
-  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall'
+  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall', 'tile-motion': 'tileset'
 }
 
 /** What a finish of each kind is called in sentences. */
@@ -90,7 +91,8 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     const harmonized = raw.harmonized === null ? null : asRecord(raw.harmonized, '경계 정리')
     return { kind: 'tileset', tiles, lower, variants,
       weights: weights ? { upper: weight('upper'), lower: weight('lower') } : null,
-      harmonized: harmonized ? { changedPixels: asInt(harmonized.changedPixels, '정리한 칸 수', 0) } : null }
+      harmonized: harmonized ? { changedPixels: asInt(harmonized.changedPixels, '정리한 칸 수', 0) } : null,
+      ...(raw.motion !== undefined && { motion: raw.motion === null ? null : parseTileMotion(raw.motion) }) }
   }
   if (raw.kind === 'wall') {
     if (raw.pieces === null) return { kind: 'wall', pieces: null }
@@ -112,6 +114,30 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     return { frameId, grip: maybePoint(one.grip, `${what}.grip`), tip: maybePoint(one.tip, `${what}.tip`) }
   }
   return { kind: 'poses', poses: { held: cell('held'), raised: cell('raised'), swing_a: cell('swing_a'), swing_b: cell('swing_b') } }
+}
+
+/** M41 `finish.motion` (m41-tile-motion.md 1-2): the shape only; ranges are `tileMotionProblem`'s, with the tileset's view. */
+function parseTileMotion(value: unknown): TileMotion {
+  const raw = asRecord(value, '움직임 값')
+  const blob = (ref: unknown): TileBlobRef | null => {
+    if (ref === null) return null
+    const { hash, ext } = asRecord(ref, '움직임 그림')
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || ext !== 'png') throw new Error('움직임 그림의 기록이 올바르지 않습니다.')
+    return { hash, ext: 'png' }
+  }
+  const material = raw.material === null ? null : asRecord(raw.material, '무늬 재질')
+  const side = asString(raw.side, '움직일 쪽')
+  const patternFrom = asString(raw.patternFrom, '무늬 출처')
+  const cuts = asInt(raw.cuts, '컷 수', 4)
+  if (raw.version !== 1 || (side !== 'upper' && side !== 'lower') || !['material', 'codex', 'drawn'].includes(patternFrom) || ![4, 8, 16].includes(cuts)) {
+    throw new Error('움직임 값을 확인해 주세요.')
+  }
+  return {
+    version: 1, side, pattern: blob(raw.pattern), patternFrom: patternFrom as TileMotion['patternFrom'],
+    material: material ? { assetId: asString(material.assetId, '무늬 재질'), version: asInt(material.version, '무늬 재질 판', 1) } : null,
+    direction: asString(raw.direction, '흐름 방향') as TileMotionDirection, cuts: cuts as TileMotion['cuts'],
+    loopMs: asInt(raw.loopMs, '한 바퀴 시간', 1), mask: blob(raw.mask)
+  }
 }
 
 export function readFinish(doc: PixelDocument): KindFinish | null {

@@ -1,5 +1,5 @@
 import type { RigMotionIssueCell } from '../../shared/motions'
-import { isLayerPaintStage, MASK_PALETTE_WHY, parseLayerPaintStage } from '../../shared/layered/paint'
+import { isLayerPaintStage, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
@@ -860,6 +860,8 @@ export function Editor({
     </button>
   )
 
+  const tilePaint = parseLayerPaintStage(target.stageId)?.layerId === TILE_MOTION_PAINT
+  const putLabel = tilePaint ? '움직임에 넣기' : '레이어에 넣기'
   // M37f 「레이어에 넣기」: waits for strokes still being saved, then puts the picture into the layer document.
   const putLayer = async (): Promise<void> => {
     if (putting) return
@@ -879,8 +881,8 @@ export function Editor({
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
         {onStage && isLayerPaintStage(target.stageId) ? (
           <>
-            <span className="ed-state">고친 것은 [레이어에 넣기]를 눌러야 레이어에 들어갑니다</span>
-            <button type="button" className="ed-commit" disabled={putting} onClick={() => void putLayer()}>레이어에 넣기</button>
+            <span className="ed-state">고친 것은 [{putLabel}]를 눌러야 {tilePaint ? '움직임' : '레이어'}에 들어갑니다</span>
+            <button type="button" className="ed-commit" disabled={putting} onClick={() => void putLayer()}>{putLabel}</button>
             <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={onStage}>넣지 않고 돌아가기</button>
           </>
         ) : onStage ? (

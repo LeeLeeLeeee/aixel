@@ -27,6 +27,7 @@ import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type 
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
+import { runTileMotion } from './tileMotion'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
@@ -641,6 +642,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     await assertStageInputs(prepared)
     const tile = await readTileRequest(ctx.asset)
     if (tile && ctx.def.kindPanel === tile.settings.kind) return runTileFinishing(prepared, dir, options)
+    if (tile && ctx.def.kindPanel === 'tile-motion') return runTileMotion(prepared, dir, options)
     return runKindFinishing(prepared, dir, options)
   }
   if (ctx.id === '04-frames' && prepared.aiDraft?.from === 'document' && prepared.aiDraft.document.frames.length === 1) {
