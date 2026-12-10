@@ -81,6 +81,8 @@
 .sc-field-why { grid-column: 1 / -1; min-height: 1.4em; }
 /* 04/05: a compared version's set beside the shown one, each in a box of the same size. */
 .scene-compare { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.scene-compare-overlay { grid-template-columns: minmax(0, 1fr); }
+.scene-compare-overlay > .scene-player:first-child { display: none; }
 .scene-render-cut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .scene-render-cut-why { min-block-size: 1lh; }
 

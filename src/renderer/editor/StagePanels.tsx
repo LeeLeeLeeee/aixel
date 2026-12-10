@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 import { rowOffKey } from '../../shared/checkSettings'
+import { CompareView, type CompareMode } from '../stage/Picture'
+import { cellsCanvas } from './paint'
 
 const TOUCH = '04-touch'
 
@@ -45,15 +47,28 @@ export function useOtherCharacters(target: EditorTarget): AssetRow[] {
   return rows
 }
 
-export function OthersRow({ rows }: { rows: AssetRow[] }): React.JSX.Element {
+export function OthersRow({ rows, width, height, cells }: {
+  rows: AssetRow[]
+  width: number
+  height: number
+  cells: (string | null)[]
+}): React.JSX.Element {
+  const [mode, setMode] = useState<CompareMode>('split')
+  const [opacity, setOpacity] = useState(50)
+  const current = useMemo(() => mode === 'overlay' && rows.length ? cellsCanvas(width, height, cells).toDataURL() : null,
+    [mode, rows.length, width, height, cells])
   return (
     <div className="ed-others">
-      <span className="dim-text ed-others-label">같은 라이브러리의 다른 캐릭터와 나란히</span>
+      <div className="ed-preview-compare">
+        <span className="dim-text">같은 라이브러리의 다른 캐릭터</span>
+        {rows.length > 0 ? <CompareView pair mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" /> : null}
+      </div>
       {rows.length === 0 ? <span className="dim-text">다른 캐릭터가 없습니다</span> : null}
       {rows.map((row) => (
         <figure key={row.assetId}>
           <span className="ed-preview-box ed-other-box" style={{ background: '#0b0f15' }}>
             {row.preview && row.previewSize ? <img src={row.preview} alt="" width={row.previewSize.width} height={row.previewSize.height} /> : null}
+            {current ? <img className="ed-preview-upper" src={current} alt="" width={width} height={height} style={{ opacity: opacity / 100 }} /> : null}
           </span>
           <figcaption>{row.name}</figcaption>
         </figure>

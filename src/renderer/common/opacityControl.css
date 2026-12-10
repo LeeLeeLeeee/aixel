@@ -1,0 +1,12 @@
+.compare-opacity {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: #d4d4d4;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.compare-opacity input[type='range'] { width: 72px; margin: 0; }
+.compare-opacity span { min-width: 6.5em; }

@@ -20,6 +20,7 @@ import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useManne
 import { ModelNextActions } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
+import { OpacityControl } from '../common/OpacityControl'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
 import { MoreMenu } from './MoreMenu'
 import '../editor/editor.css'
@@ -96,12 +97,15 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const [ring, setRing] = useState<string | null>(null)
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
   const [overPicture, setOverPicture] = useState(true)
+  const [guideOpacity, setGuideOpacity] = useState(50)
   const [showJoints, setShowJoints] = useState(true)
   const [saved, setSaved] = useState<string | null>(null)
   const [planNote, setPlanNote] = useState<string | null>(null)
   const [picture, setPicture] = useState<ImageData | null>(null)
   const small = useRef<HTMLCanvasElement>(null)
   const zoomed = useRef<HTMLCanvasElement>(null)
+  const smallPicture = useRef<HTMLCanvasElement>(null)
+  const zoomedPicture = useRef<HTMLCanvasElement>(null)
   const dragStart = useRef<DragStart | null>(null)
   const latest = useRef<MannequinFit | null>(null)
   /** The wheel's scale not saved yet: saved once the wheel rests, or with the next edit, whichever comes first. */
@@ -357,16 +361,13 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const mask = partMask(fit, model, width, height)
     const guide = guideRgba(mask, showJoints ? projectJoints(fit, model) : null)
     const cells = new ImageData(width, height)
-    for (let i = 0; i < width * height; i++) {
-      const p = picture && i * 4 < picture.data.length ? picture.data.subarray(i * 4, i * 4 + 4) : null
-      const g = guide.subarray(i * 4, i * 4 + 4)
-      const joint = g[3] > 0 && !mask.cells[i]
-      if (g[3] > 0 && (joint || !p || p[3] === 0)) cells.data.set(joint ? g : [g[0], g[1], g[2], 200], i * 4)
-      else if (g[3] > 0 && p) cells.data.set([(g[0] + p[0]) >> 1, (g[1] + p[1]) >> 1, (g[2] + p[2]) >> 1, 255], i * 4)
-      else if (p && p[3] > 0) cells.data.set(p, i * 4)
-    }
+    cells.data.set(guide)
     drawScaled(cells, [[small.current, 1], [zoomed.current, zoom]])
-  }, [view, fit, model, picture, showJoints, zoom])
+  }, [view, fit, model, showJoints, zoom])
+  useEffect(() => {
+    if (picture) drawScaled(picture, [[smallPicture.current, 1], [zoomedPicture.current, zoom]])
+  }, [picture, zoom])
+  const overlayOpacity = picture ? guideOpacity / 100 : 1
 
   // ── M15a: 배율과 바닥 기준점은 큰 그림 위에서 끕니다 ──
 
@@ -659,14 +660,18 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           <div className="mq-overlay">
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: view?.canvas.width ?? 64, height: view?.canvas.height ?? 64 }}>
-                <canvas ref={small} className="mq-pixel" aria-label="손질 그림과 모형 1배" />
+                <div className="mq-image-stack">
+                  <canvas ref={smallPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
+                  <canvas ref={small} className="mq-pixel" style={{ opacity: overlayOpacity }} aria-label="손질 그림과 모형 1배" />
+                </div>
               </div>
               <span className="dim-text">1배</span>
             </div>
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: zoomBox, height: zoomBox }} onWheel={wheelScale}>
                 <div ref={handleBox} className="mq-handles" style={{ width: (view?.canvas.width ?? 64) * zoom, height: (view?.canvas.height ?? 64) * zoom }}>
-                  <canvas ref={zoomed} className="mq-pixel" aria-label={`손질 그림과 모형 ${zoom}배`} />
+                  <canvas ref={zoomedPicture} hidden={!picture} className="mq-pixel" aria-hidden="true" />
+                  <canvas ref={zoomed} className="mq-pixel mq-guide" style={{ opacity: overlayOpacity }} aria-label={`손질 그림과 모형 ${zoom}배`} />
                   {fit && top !== null && view ? <>
                     <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
                       title="끌거나 방향키로 바닥 기준점을 옮깁니다 (반 칸씩, Shift는 5칸씩)"
@@ -682,6 +687,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <span className="dim-text">{zoom}배 · 손질 그림 위에 부위 색, 관절은 검은 점</span>
             </div>
             <div className="mq-overlay-side">
+              <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />
               <p className="mq-handle-help"><strong>크기</strong> · 머리 위 ↕를 위아래로 끌거나 휠을 굴립니다. Tab으로 ↕를 고른 뒤 ↑↓를 눌러도 됩니다.</p>
               <p className="mq-handle-help"><strong>바닥</strong> · 흰 십자를 끕니다. 십자를 고른 뒤 방향키를 누르면 반 칸씩, Shift를 함께 누르면 5칸씩 옮깁니다.</p>
               <p className="dim-text mq-handle-help">끌기는 놓을 때, 휠과 방향키는 멈추고 잠시 뒤 한 번의 편집으로 저장합니다.</p>

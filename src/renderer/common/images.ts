@@ -32,7 +32,7 @@ export function useImageSize(src: string | null): { width: number; height: numbe
   return src && size?.src === src ? { width: size.width, height: size.height } : null
 }
 
-function pixels(img: HTMLImageElement): ImageData {
+export function pixels(img: HTMLImageElement): ImageData {
   const canvas = document.createElement('canvas')
   canvas.width = img.naturalWidth
   canvas.height = img.naturalHeight

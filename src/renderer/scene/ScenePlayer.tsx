@@ -2,49 +2,70 @@ import { useEffect, useState } from 'react'
 import type { SceneCutKey, SceneDirectionId } from '../../shared/scene'
 import type { SceneSetView } from '../../shared/sceneEditor'
 import type { StageTarget } from '../../shared/stages'
-import { Single, type Backdrop, type Mark } from '../stage/Picture'
+import { Single, Slider, type Backdrop, type Mark } from '../stage/Picture'
 import { DIRECTION_WORDS } from './sceneValues'
 import './sceneEditor.css'
 
 type Loaded = { key: string; set: SceneSetView | null; error: string | null }
-
-/**
- * 04/05 on the stage screen: one render set played by direction and cut. The picture keeps its box and the bar keeps
- * its buttons whatever the direction, cut, playback or 1배 보기; a check that names a cut opens that cut with its marks.
- */
-export function ScenePlayer(p: {
-  target: StageTarget
-  /** The version shown, or null for the draft. */
-  version: number | null
-  /** Changes when what `version` names changes (the draft hash), so the set is read again. */
-  readKey: string
+type Make = { why: string | null; secondary?: boolean; onMake: (set: SceneSetView, cut: SceneCutKey) => void }
+type PlayerProps = {
   label: string
   open: { checkId: string; marks: Mark[] } | null
   backdrop: Backdrop
-  /** U2 (15): 「이 그림으로 픽셀 캐릭터 만들기」 under the player; `why` turns it off (not a confirmed version). */
-  make?: { why: string | null; secondary?: boolean; onMake: (set: SceneSetView, cut: SceneCutKey) => void }
-}): React.JSX.Element {
-  const key = `${p.target.assetId}/${p.target.stageId}/${p.version ?? 'draft'}/${p.readKey}`
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const [direction, setDirection] = useState<SceneDirectionId | null>(null)
-  const [frame, setFrame] = useState(0)
-  const [playing, setPlaying] = useState(false)
-  const [oneToOne, setOneToOne] = useState(false)
+  make?: Make
+}
 
+function useSceneSet(target: StageTarget, source: { version: number | null; readKey: string } | undefined): Loaded | null {
+  const key = source ? `${target.assetId}/${target.stageId}/${source.version ?? 'draft'}/${source.readKey}` : null
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
+    if (!source || !key) return
     let live = true
-    void window.aixelScene.renderSet(p.target, p.version).then((r) => {
+    void window.aixelScene.renderSet(target, source.version).then((r) => {
       if (live) setLoaded({ key, set: r.ok ? r.value : null, error: r.ok ? null : r.error })
     })
     return () => { live = false }
     // The key names the target, the version and what it holds.
   }, [key])
+  return loaded?.key === key ? loaded : null
+}
 
-  const set = loaded?.key === key ? loaded.set : null
+/**
+ * 04/05 on the stage screen: one render set played by direction and cut. The picture keeps its box and the bar keeps
+ * its buttons whatever the direction, cut, playback or 1배 보기; a check that names a cut opens that cut with its marks.
+ */
+export function ScenePlayer(p: PlayerProps & {
+  target: StageTarget
+  /** The version shown, or null for the draft. */
+  version: number | null
+  /** Changes when what `version` names changes (the draft hash), so the set is read again. */
+  readKey: string
+  comparison?: { version: number; readKey: string; label: string; make?: Make; opacity?: number }
+}): React.JSX.Element {
+  const loaded = useSceneSet(p.target, p)
+  const compared = useSceneSet(p.target, p.comparison)
+  if (!p.comparison) return <Player {...p} loaded={loaded} />
+  const { label, make, opacity } = p.comparison
+  return (
+    <div className={opacity === undefined ? 'scene-compare' : 'scene-compare scene-compare-overlay'}>
+      <Player loaded={compared} label={label} make={make} open={null} backdrop={p.backdrop} />
+      <Player {...p} loaded={loaded} overlay={opacity === undefined ? undefined : { set: compared?.set ?? null, label, opacity }} />
+    </div>
+  )
+}
+
+function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: SceneSetView | null; label: string; opacity: number } }): React.JSX.Element {
+  const [direction, setDirection] = useState<SceneDirectionId | null>(null)
+  const [frame, setFrame] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [oneToOne, setOneToOne] = useState(false)
+
+  const set = p.loaded?.set ?? null
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
   const count = row?.frames.length ?? 0
   const at = Math.min(frame, Math.max(0, count - 1))
   const cut = row?.frames[at] ?? null
+  const before = row ? p.overlay?.set?.directions.find(({ id }) => id === row.id)?.frames[at]?.png ?? null : null
   const openCut: SceneCutKey | null = (p.open && set?.cutChecks[p.open.checkId]) || null
 
   // A check that names a cut opens it and stops playback.
@@ -69,17 +90,21 @@ export function ScenePlayer(p: {
     setPlaying(false)
     setFrame((at + by + count) % count)
   }
-  const waitWhy = loaded?.key !== key ? '렌더 세트를 읽는 중입니다.'
-    : loaded.error ? `렌더 세트를 읽지 못했습니다. ${loaded.error}`
+  const waitWhy = !p.loaded ? '렌더 세트를 읽는 중입니다.'
+    : p.loaded.error ? `렌더 세트를 읽지 못했습니다. ${p.loaded.error}`
     : !set ? '아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.' : null
   const cutWhy = waitWhy ?? (count < 2 ? '정지 세트는 컷이 하나입니다.' : null)
   const status = cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')
   const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} ${row.id} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
+  const label = `${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`
+  const marks = sameCut ? p.open!.marks : []
   return (
     <div className="scene-player">
-      <Single src={cut?.png ?? null} label={`${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`} marks={sameCut ? p.open!.marks : []}
-        backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
+      {p.overlay && before && cut?.png ? <Slider before={before} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
+        marks={marks} backdrop={p.backdrop} opacity={p.overlay.opacity} oneToOne={oneToOne} />
+        : <Single src={cut?.png ?? null} label={p.overlay && cut?.png ? `${label} · 앞 그림에 이 컷 없음` : label} marks={marks}
+          backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />}
       <div className="scene-player-bar">
         <div className="scene-player-directions">
           <span className="scene-player-label">방향</span>

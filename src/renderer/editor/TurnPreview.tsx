@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { EditorTarget, EditorTurnImage } from '../../shared/editor'
+import { CompareView, type CompareMode } from '../stage/Picture'
 
 /** What 「±15° 돌려 보기」 shows: the pictures, or one line of words while they are drawn or when they cannot be. */
 export type TurnState = { images: EditorTurnImage[] | null; text: string | null }
@@ -33,18 +34,26 @@ export function useTurnPreview(target: EditorTarget, partId: string | null, part
 /** A fixed area: three boxes when there are pictures, otherwise the words; the row does not move either way. */
 export function TurnRow({ state, boxW, label }: { state: TurnState; boxW: number; label: string }): React.JSX.Element {
   const gap = 8
+  const [mode, setMode] = useState<CompareMode>('split')
+  const [opacity, setOpacity] = useState(50)
+  const current = state.images?.find((image) => image.deg === 0)
   return (
     <>
-      <span className="dim-text ed-turn-label">
-        {label}
-        {state.images && state.text ? <span className="ed-turn-busy">다시 그리는 중</span> : null}
-      </span>
+      <div className="ed-preview-compare">
+        <span className="dim-text ed-turn-label">
+          {label}
+          {state.images && state.text ? <span className="ed-turn-busy">다시 그리는 중</span> : null}
+        </span>
+        <CompareView pair={!!current} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" />
+      </div>
       <div className="ed-turn-pics" style={{ width: boxW * 3 + gap * 2, gap }}>
         {state.images ? (
           state.images.map((image) => (
             <figure key={image.deg} className="ed-turn-fig">
               <span className="ed-preview-box" style={{ width: boxW, background: '#0b0f15' }}>
                 <img className="ed-turn-img" src={image.src} alt={image.label} />
+                {mode === 'overlay' && current && image.deg !== 0
+                  ? <img className="ed-turn-img ed-preview-upper" src={current.src} alt="" style={{ opacity: opacity / 100 }} /> : null}
               </span>
               <figcaption>{image.label}</figcaption>
             </figure>
