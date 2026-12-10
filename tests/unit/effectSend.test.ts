@@ -6,7 +6,6 @@ import { bakeEffectSheet } from '../../src/core/effectBakeSheet'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
-import { decodePng } from '../../src/core/png'
 import { inspectEffects, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
@@ -90,11 +89,11 @@ test('고른 확정 판을 보내고, 동시에 눌러도 그 판은 한 번만 
     expect(outcomes).toContainEqual({ state: 'skipped' })
     const dir = libraryPaths.export(lib.root, pin.assetId)
     const meta = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))
-    expect(meta).toMatchObject({ version: 1, kind: 'effect', palette: { file: null, colors: expect.arrayContaining([white, orange]) } })
+    expect(meta).toMatchObject({ version: 1, kind: 'effect' })
     const effect = JSON.parse(await readFile(join(dir, 'effect.json'), 'utf8'))
-    expect(effect).toEqual({ sheet: row.sheet })
-    const image = decodePng(await readFile(join(dir, 'sheet.png')))
-    expect(image).toMatchObject({ width: row.sheet!.frameWidth * row.sheet!.frameCount, height: row.sheet!.frameHeight })
+    expect(effect).toEqual((await stage.readVersion(1)).document)
+    expect(row.sheet).toBeNull()
+    await expect(readFile(join(dir, 'sheet.png'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect((await inspectEffects(lib, [pin], null))[0].alreadySent).toBe(true)
   } finally {
     await rm(temp, { recursive: true, force: true })

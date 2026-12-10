@@ -109,7 +109,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         <SetPreviewPanel root={root} setId={setId} view={view} comparing={comparing} onStopCompare={() => setComparing(null)} onView={setView} onError={setError} />
       </main>
       {sending ? (
-        <EffectSendDialog root={root} title={file.name} entries={entries} onClose={() => setSending(false)}
+        <EffectSendDialog root={root} setId={file.setId} title={file.name} entries={entries} onClose={() => setSending(false)}
           onEdit={(assetId) => { setSending(false); props.onEdit(assetId) }} onSent={reload} />
       ) : null}
     </div>

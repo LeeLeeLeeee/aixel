@@ -125,6 +125,7 @@ export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number): Promise<SendResult>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
+  sendEffectSet(root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome>
   sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
   gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
   /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
@@ -135,6 +136,7 @@ export const EXPORT_IPC = {
   send: 'export:send',
   inspectEffects: 'export:inspect-effects',
   sendEffect: 'export:send-effect',
+  sendEffectSet: 'export:send-effect-set',
   info: 'export:info',
   open: 'export:open'
 } as const

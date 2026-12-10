@@ -6,7 +6,7 @@ import type { ColorPreset, ColorSwap, SetPhase, SetTemplateId } from './effectSe
 import { newEffectLayer, TEMPLATES } from './effects/params'
 import type { EffectBody, EffectFile, EffectLayer, ProceduralStyle } from './effects/types'
 
-type LayerSpec = { [S in ProceduralStyle]: { style: S; params?: Partial<Extract<EffectBody, { style: S }>['params']>; at?: Partial<Pick<EffectLayer, 'delayMs' | 'order' | 'offsetX' | 'offsetY' | 'scale'>> } }[ProceduralStyle]
+type LayerSpec = { [S in ProceduralStyle]: { style: S; params?: Partial<Extract<EffectBody, { style: S }>['params']>; at?: Partial<Pick<EffectLayer, 'delayMs' | 'order' | 'offsetX' | 'offsetY' | 'scale' | 'follow'>> } }[ProceduralStyle]
 
 interface PhaseTemplate {
   name: string
@@ -31,8 +31,8 @@ export const SET_TEMPLATE_DATA: Readonly<Record<SetTemplateId, SetTemplate>> = {
         { style: 'sparks', params: { colors: ['#ffb347', '#ff6a1a'], lifeMs: 300, count: 10, speed: 60, gravity: 0, spreadDeg: 360 }, at: { delayMs: 20 } }
       ] },
       travel: { name: '불덩이 몸통', layers: [
-        { style: 'streak', params: { color: '#ff9a3c', length: 16, thickness: 2, fade: 80 }, at: { order: -1 } },
-        { style: 'orb', params: { color: '#ff7a1a', core: '#fff1c1', radius: 4, pulse: 30, pulseMs: 160 } }
+        { style: 'streak', params: { color: '#ff9a3c', length: 16, thickness: 2, fade: 80 }, at: { order: -1, follow: 'anchor' } },
+        { style: 'orb', params: { color: '#ff7a1a', core: '#fff1c1', radius: 4, pulse: 30, pulseMs: 160 }, at: { follow: 'anchor' } }
       ] },
       hit: { name: '맞은 자리 폭발', layers: [
         { style: 'ring', params: { color: '#ffb347', lifeMs: 260, startRadius: 2, endRadius: 18, thickness: 2 } },
