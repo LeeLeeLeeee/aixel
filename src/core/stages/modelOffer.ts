@@ -4,13 +4,18 @@
  */
 import { motionMatch } from '../../shared/bodyMotion'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
-import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
+import { posedModel } from '../../shared/mannequinModel'
+import { DIRECTIONS_STAGE, partsStageDirection, type RigStageId } from '../../shared/rig'
 import type { ModelMotionOption, ModelSource } from '../../shared/motions'
 import type { AssetHandle } from '../asset'
 import { libraryVersions, listMannequinLibrary, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
+import { separatedSideLegs } from '../methods/pixel/drawnSideLegs'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { StageStore, type InputRef } from '../stage'
+import { skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
+import { findRigLayer } from '../methods/pixel/rigChanges'
+import { decodePng } from '../png'
+import { StageStore, type InputRef, type VersionFile } from '../stage'
 import { JOINTS, PARTS } from './character'
 import { readPinned, versionRef } from './state'
 
@@ -29,6 +34,26 @@ export async function characterModel(asset: AssetHandle, rig: { stageId?: string
   const pictures = rig.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
   const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
   return { ref: versionRef(asset, version), fit: direction && base ? fitFacing(fit, base, direction) : fit }
+}
+
+/** Which stage to redo when an older 06 still overlaps legs that the source drawing can separate. */
+export async function rigRefreshStage(asset: AssetHandle, rig: VersionFile<PixelDocument>, knownFit?: MannequinFit): Promise<RigStageId | undefined> {
+  if (rig.stageId !== PARTS) return
+  const skeleton = findRigLayer(rig.document)?.skeleton
+  if (skeleton?.body !== 'custom') return
+  const base = rig.document.layers.find((layer) => layer.id === 'base-reference')
+  if (base?.kind !== 'reference') return
+  const fit = knownFit ?? (await characterModel(asset, rig)).fit
+  if (separatedSideLegs(fit, posedModel(fit), skeleton).length) return
+  const picture = decodePng(await asset.blobs.get(base.image))
+  if (!usesDrawnSideLegs(fit, picture, skeletonFromModel(fit, 'custom', picture))) return
+
+  const joints = await new StageStore<PixelDocument>(asset, JOINTS).latestVersion()
+  if (!joints || joints.version === rig.inputs.find((input) => input.stageId === JOINTS)?.version) return JOINTS
+  const newSkeleton = findRigLayer(joints.document)?.skeleton
+  if (!newSkeleton) return JOINTS
+  const newFit = (await characterModel(asset, joints).catch(() => null))?.fit
+  return newFit && separatedSideLegs(newFit, posedModel(newFit), newSkeleton).length ? PARTS : JOINTS
 }
 
 /** Confirmed library motions ranked by compatibility with the character's 모형. */

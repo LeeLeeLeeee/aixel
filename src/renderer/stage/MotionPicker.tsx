@@ -20,6 +20,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { runAccountText, runLoginText } from '../common/runLogin'
 import { useStageSettings } from '../common/StageSettings'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
+import { RigRefreshNotice } from './RigRefreshNotice'
 import './motionPick.css'
 
 type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
@@ -27,6 +28,7 @@ type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
 /** U1 (13): the usual way in, named for what it does; 「동작 직접 설계하기」 below is folded under it. */
 const PICK_TITLE = '기본 동작으로 만들기'
 const PICK_LINE = '걷기, 뛰기 같은 기본 동작이나 내가 고친 동작을 골라 값만 바꿔 이 캐릭터에 짓습니다. 보통은 여기서 시작합니다.'
+const RIG_REFRESH_ID = 'pick-rig-refresh'
 
 interface Card {
   choice: Choice
@@ -312,7 +314,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   return (
     <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
       <h1>{PICK_TITLE}</h1>
-      <p className="hint">{PICK_LINE}</p>
+      <div className="pick-intro">
+        {pick.rigRefresh ? <RigRefreshNotice id={RIG_REFRESH_ID} step={pick.rigRefresh} onStage={onStage} /> : <p className="hint">{PICK_LINE}</p>}
+      </div>
       <div className="pick-layout">
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
           {cards.map((c) => {
@@ -377,7 +381,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <p className="hint pick-travel">한 바퀴 {seconds(total)} · 컷마다 앞으로 {travelCells}칸(몸 높이 {doc?.travel ?? 0})</p>
           <p className="hint pick-grab">{grabNote ?? (handles.length ? `그림의 점을 끌어 바꿉니다: ${(card?.template?.values ?? []).filter((v) => handles.some((h) => h.value === v.id)).map((v) => HANDLE_WORDS[v.id]).join(', ')}.` : '')}</p>
           <div className="motion-actions">
-            <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby="pick-try-why" onClick={() => void act('컷 하나를 짓는', async () => {
+            <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('컷 하나를 짓는', async () => {
               const label = `${direction?.label ?? ''} 컷 ${cut + 1}`
               setPlaying(false)
               const answer = await window.aixelMotions.tryCut({ root, assetId }, doc!, cut, direction?.dir ?? null, skipCutCleanup)
@@ -409,7 +413,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
-            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby="pick-build-why" onClick={() => void act('짓기를 시작하는', async () => {
+            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void act('짓기를 시작하는', async () => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
