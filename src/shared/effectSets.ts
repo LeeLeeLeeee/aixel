@@ -54,7 +54,11 @@ export interface EffectSetFile {
 /** 묶음 이어 보기와 칸 그림에 쓰는 이펙트 한 판. 값 이펙트는 값 그대로, 프레임 이펙트는 컷 그림. */
 export type SetEffectData =
   | { kind: 'values'; file: EffectFile; palettes: { game?: string[] } }
-  | { kind: 'frames'; width: number; height: number; anchor: { x: number; y: number }; loop: boolean; frames: { image: string; durationMs: number }[] }
+  | {
+    kind: 'frames'; width: number; height: number; anchor: { x: number; y: number }; loop: boolean; frames: { image: string; durationMs: number }[]
+    /** The picture's palette (`#rrggbb`, lower case): the colours a 색 변형 can swap. */
+    colors: string[]
+  }
 
 export interface SetPhaseView {
   phase: SetPhase

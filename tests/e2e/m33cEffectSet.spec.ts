@@ -1,14 +1,19 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { savePath } from '../../src/core/effectPaths'
 import { createEffectSet, effectSetView } from '../../src/core/effectSets'
 import { createLibrary } from '../../src/core/library'
+import type { EditChange } from '../../src/core/edits'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import type { EffectFile } from '../../src/shared/effects/types'
+
+/** The value editor's change record (`MethodChange` names only its type). */
+const effectValuesChange = (before: EffectFile, after: EffectFile): EditChange => ({ type: 'effect-values', before, after } as EditChange)
 
 const shot = async (page: Page, name: string): Promise<void> => {
   if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `${name}.png`) })
@@ -31,9 +36,11 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     const store = new StageStore<EffectFile>(await openAsset(lib, body), EFFECT_VALUES_STAGE)
     const before = (await store.readDraft()).document
     const after = { ...before, layers: before.layers.map((l) => ({ ...l, scale: 2 })) }
-    const edit = { type: 'effect-values', before, after }
-    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [edit] })
+    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [effectValuesChange(before, after)] })
     await store.commitVersion('human')
+    // A saved projectile path for 「길 고르기」.
+    await savePath(lib.root, null, { kind: 'timed', name: '포물선', view: 'side', meaning: '투사체가 날아가는 길', use: 'projectile', anchor: 'actorFeet',
+      backdrop: { width: 128, height: 64 }, points: [{ x: 0, y: 0, tMs: 0 }, { x: 40, y: -20, tMs: 250 }, { x: 80, y: 0, tMs: 500 }] })
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -58,6 +65,20 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
       // 이어 보기: stepping through the chain, the caption names the phases in order.
       const preview = page.getByRole('region', { name: '이어 보기' })
+      /** Steps cut by cut through one whole 날아감 and gives the stage picture at its middle cut. */
+      const flightMiddle = async (): Promise<Buffer> => {
+        const caption = page.getByTestId('fxs-caption')
+        const next = preview.getByRole('button', { name: '컷 ▶', exact: true })
+        for (let i = 0; i < 200 && (await caption.textContent()) === '지금: 날아감'; i++) await next.click()
+        for (let i = 0; i < 200 && (await caption.textContent()) !== '지금: 날아감'; i++) await next.click()
+        const shots: Buffer[] = []
+        for (let i = 0; i < 200 && (await caption.textContent()) === '지금: 날아감'; i++) {
+          shots.push(await page.getByTestId('effect-stage-canvas').screenshot())
+          await next.click()
+        }
+        expect(shots.length).toBeGreaterThan(2)
+        return shots[Math.floor(shots.length / 2)]
+      }
       await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
       const caption = page.getByTestId('fxs-caption')
       await preview.getByRole('button', { name: '컷 ▶', exact: true }).scrollIntoViewIfNeeded()
@@ -82,6 +103,26 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.getByRole('button', { name: '다시 하기', exact: true }).click()
       await page.getByRole('button', { name: '판으로 저장', exact: true }).click()
       await expect(head).toHaveText('스킬 그림 묶음 · 판 2 · 템플릿 「불덩이」에서 시작')
+
+      // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.
+      await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
+      await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 판 1 · 투사체' })
+      await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
+      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 판 1')
+      // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
+      await expect(preview.getByLabel('비행 거리')).toHaveValue('80')
+      await expect(preview.getByLabel('비행 거리')).toBeDisabled()
+      const curved = await flightMiddle()
+      if (process.env.AIXEL_E2E_TRAVEL_SHOT) await writeFile(process.env.AIXEL_E2E_TRAVEL_SHOT, curved)
+      await travel.getByRole('button', { name: '곧게로 되돌리기', exact: true }).click()
+      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 곧게')
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
+      await expect(preview.getByLabel('비행 거리')).toBeEnabled()
+      // 날아감 한가운데의 무대는 굽은 길과 곧은 길에서 다르다(몸통이 길의 꼭대기에 있음).
+      const straight = await flightMiddle()
+      if (process.env.AIXEL_E2E_TRAVEL_SHOT) await writeFile(process.env.AIXEL_E2E_TRAVEL_SHOT.replace(/\.png$/, '-straight.png'), straight)
+      expect(curved.equals(straight)).toBe(false)
 
       // 사라짐 [새로]: a start shape becomes a new value effect in the phase.
       const end = page.getByRole('region', { name: '사라짐' })

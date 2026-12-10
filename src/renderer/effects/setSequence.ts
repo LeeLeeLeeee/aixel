@@ -1,8 +1,10 @@
 /**
  * M33c 이어 보기: 묶음의 단계 이펙트를 시전 → 날아감 → 맞음 → 사라짐 순서로 무대의 「시각 t에 그리기」 이펙트 하나로 잇습니다.
  * 좌표는 공격자 붙는 곳이 (0, 0), 대상이 (비행 거리, 0)입니다. 비어 있는 단계는 시간 막대에서 빠집니다.
+ * 날아감 칸에 길이 있으면 몸통은 그 길로 날고, 비행 거리와 시간도 길에서 옵니다(이어 보기에만. 게임의 투사체는 곧게 날아갑니다).
  */
 import { effectDuration, type StageEffect } from '../../shared/effectStage'
+import { travelFromPath, travelPointAt, type TimedPoint } from '../../shared/effects/paths'
 import { SET_PHASE_LABELS, type SetEffectData, type SetPhase, type SetPhaseView, type SetPreview } from '../../shared/effectSets'
 import { valueStageEffect } from './valueStageEffect'
 
@@ -19,6 +21,20 @@ export interface SequencePart {
   effect: StageEffect
   from: { x: number; y: number }
   to: { x: number; y: number }
+  /** 날아감이 길로 날 때 그 길(시전 자리가 첫 점). 없으면 from에서 to로 곧게. */
+  path?: readonly TimedPoint[]
+}
+
+/** 단계 시작에서 `local`ms 뒤 붙는 곳. */
+export function partPoint(part: SequencePart, local: number): { x: number; y: number } {
+  if (part.path) return travelPointAt(part.path, local)
+  const k = part.ms > 0 ? local / part.ms : 0
+  return { x: part.from.x + (part.to.x - part.from.x) * k, y: part.from.y + (part.to.y - part.from.y) * k }
+}
+
+/** 이어 보기의 비행 거리와 시간: 길이 있으면 길의 것, 없으면 미리 보기 설정. */
+export function travelOf(preview: Pick<SetPreview, 'distance' | 'travelMs'>, path?: readonly TimedPoint[] | null): { distance: number; travelMs: number } {
+  return path ? travelFromPath(path) : { distance: preview.distance, travelMs: preview.travelMs }
 }
 
 export interface SetSequence {
@@ -28,22 +44,27 @@ export interface SetSequence {
   effect: StageEffect | null
 }
 
-/** 단계마다 언제, 어디서 트는지. 날아감은 비행 시간 동안 시전 자리에서 대상 자리로 갑니다. */
-export function sequenceParts(phases: readonly { phase: SetPhase; effect: StageEffect | null }[], preview: Pick<SetPreview, 'distance' | 'travelMs'>): SequencePart[] {
-  const at = (x: number): { x: number; y: number } => ({ x, y: 0 })
+/**
+ * 단계마다 언제, 어디서 트는지. 날아감은 비행 시간 동안 시전 자리에서 대상 자리로 갑니다. `path`가 있으면 그 길로 날고,
+ * 맞음과 사라짐은 길의 끝 점에서 틉니다.
+ */
+export function sequenceParts(phases: readonly { phase: SetPhase; effect: StageEffect | null }[], preview: Pick<SetPreview, 'distance' | 'travelMs'>, path?: readonly TimedPoint[] | null): SequencePart[] {
+  const { distance, travelMs } = travelOf(preview, path)
+  const start = { x: 0, y: 0 }
+  const end = path ? travelPointAt(path, travelMs) : { x: distance, y: 0 }
   const parts: SequencePart[] = []
   let t = 0
   for (const { phase, effect } of phases) {
     if (!effect) continue
     if (phase === 'travel') {
-      if (preview.travelMs <= 0) continue
-      parts.push({ phase, start: t, ms: preview.travelMs, effect, from: at(0), to: at(preview.distance) })
-      t += preview.travelMs
+      if (travelMs <= 0) continue
+      parts.push({ phase, start: t, ms: travelMs, effect, from: start, to: end, ...(path ? { path } : {}) })
+      t += travelMs
       continue
     }
     const ms = Math.max(1, effectDuration(effect))
-    const x = phase === 'cast' ? 0 : preview.distance
-    parts.push({ phase, start: t, ms, effect, from: at(x), to: at(x) })
+    const place = phase === 'cast' ? start : end
+    parts.push({ phase, start: t, ms, effect, from: place, to: place })
     t += ms
   }
   return parts
@@ -60,17 +81,20 @@ export function sequenceCaption(parts: readonly SequencePart[], effectMs: number
 type Box = { left: number; top: number; right: number; bottom: number }
 
 function partBox(part: SequencePart): Box {
-  const { effect, from, to } = part
-  const left = Math.min(from.x, to.x) - effect.anchor.x
-  const top = Math.min(from.y, to.y) - effect.anchor.y
-  return { left, top, right: Math.max(from.x, to.x) - effect.anchor.x + effect.width, bottom: Math.max(from.y, to.y) - effect.anchor.y + effect.height }
+  const { effect } = part
+  const places = part.path ? part.path.map((p) => travelPointAt(part.path!, p.tMs)) : [part.from, part.to]
+  const xs = places.map((p) => p.x)
+  const ys = places.map((p) => p.y)
+  const left = Math.min(...xs) - effect.anchor.x
+  const top = Math.min(...ys) - effect.anchor.y
+  return { left, top, right: Math.max(...xs) - effect.anchor.x + effect.width, bottom: Math.max(...ys) - effect.anchor.y + effect.height }
 }
 
 /**
  * 이어 붙인 이펙트. 프레임 이펙트의 컷 그림은 `images`(주소 → 읽은 그림)에서 그리고, 아직 못 읽은 컷은 건너뜁니다.
  */
-export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPreview, images: ReadonlyMap<string, HTMLImageElement>): SetSequence {
-  const parts = sequenceParts(phases.map((p) => ({ phase: p.phase, effect: p.effect ? phaseStageEffect(p.effect, p.phase === 'travel') : null })), preview)
+export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPreview, images: ReadonlyMap<string, HTMLImageElement>, path?: readonly TimedPoint[] | null): SetSequence {
+  const parts = sequenceParts(phases.map((p) => ({ phase: p.phase, effect: p.effect ? phaseStageEffect(p.effect, p.phase === 'travel') : null })), preview, path)
   const totalMs = parts.reduce((end, p) => Math.max(end, p.start + p.ms), 0)
   if (!parts.length) return { parts, totalMs, effect: null }
   const box = parts.map(partBox).reduce((a, b) => ({
@@ -87,9 +111,9 @@ export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPr
         for (const part of parts) {
           const local = tMs - part.start
           if (local < 0 || local >= part.ms) continue
-          const k = part.ms > 0 ? local / part.ms : 0
-          const x = origin.x + part.from.x + (part.to.x - part.from.x) * k - part.effect.anchor.x
-          const y = origin.y + part.from.y + (part.to.y - part.from.y) * k - part.effect.anchor.y
+          const place = partPoint(part, local)
+          const x = origin.x + place.x - part.effect.anchor.x
+          const y = origin.y + place.y - part.effect.anchor.y
           const own = part.effect.loop ? local % Math.max(1, effectDuration(part.effect)) : local
           drawStageEffectAt(ctx, part.effect, own, x, y, images)
         }

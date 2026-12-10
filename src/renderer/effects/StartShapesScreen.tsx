@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { STYLE_LABEL } from '../../shared/effects/params'
+import type { EffectStyle } from '../../shared/effects/types'
 import type { StartShape, StartShapeReply } from '../../shared/startShapes'
 import { TopBar } from '../common/TopBar'
 import { EffectThumb } from './EffectThumb'
 import { valueStageEffect } from './valueStageEffect'
 import './effectSet.css'
+
+/** 경로 선 층(M33e)은 시작 모양 이름표에 없어 따로 적습니다. */
+const styleLabel = (style: EffectStyle | 'stroke'): string => style === 'stroke' ? '경로 선' : STYLE_LABEL[style]
 
 const who = (s: StartShape): string => s.builtin ? '기본' : '내가 만듦'
 
@@ -69,7 +73,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
             <button key={s.id} type="button" className="start-shape-row" aria-pressed={picked === s.id} onClick={() => setPicked(s.id)}>
               <EffectThumb effect={effects.get(s.id) ?? null} width={48} height={40} label={s.name} />
               <span className="name"><strong>{i + 1} {s.name}</strong>{picked === s.id ? ' ← 고름' : ''}<br />
-                <span className="hint">층 {s.layers.length}개{s.layers.length > 1 || STYLE_LABEL[s.layers[0]?.style] !== s.name ? ` · ${s.layers.map((l) => STYLE_LABEL[l.style]).join(' · ')}` : ''}</span></span>
+                <span className="hint">층 {s.layers.length}개{s.layers.length > 1 || (s.layers[0] ? styleLabel(s.layers[0].style) : '') !== s.name ? ` · ${s.layers.map((l) => styleLabel(l.style)).join(' · ')}` : ''}</span></span>
               <span className={`chip ${s.builtin ? 'chip-wait' : 'chip-mine'}`}>{who(s)}</span>
             </button>
           ))}
@@ -84,7 +88,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
                   <input className="input" aria-label="시작 모양 이름" disabled={!shape || shape.builtin} value={name} onChange={(e) => setName(e.target.value)} />
                 </label>
                 <span className="hint">{shape ? `${who(shape)} · ${source(shape)}` : '줄을 고르면 이름 바꾸기, 위로, 아래로, 복제, 지우기를 합니다'}</span>
-                <strong>{shape ? `층 ${shape.layers.length}개 · ${shape.layers.map((l) => STYLE_LABEL[l.style]).join(', ')}` : ''}</strong>
+                <strong>{shape ? `층 ${shape.layers.length}개 · ${shape.layers.map((l) => styleLabel(l.style)).join(', ')}` : ''}</strong>
               </div>
             </div>
             <div className="effect-phase-actions">

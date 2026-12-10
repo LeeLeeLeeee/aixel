@@ -5,18 +5,21 @@ import {
   type ColorSwap, type EffectChoice, type EffectSetView, type SetPhase, type SetPhaseView, type SetPreview
 } from '../../shared/effectSets'
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
+import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
 import { josa } from '../../shared/korean'
 import { TopBar } from '../common/TopBar'
 import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { EffectThumb, useLoadedImages } from './EffectThumb'
-import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption } from './setSequence'
+import { openPathEditor } from './pathNav'
+import { buildSetSequence, frameImages, phaseStageEffect, sequenceCaption, travelOf } from './setSequence'
+import type { TimedPoint } from '../../shared/effects/paths'
 import './effectSet.css'
 
 const methodWord = (p: SetPhaseView): string => p.method === 'values' ? '값' : '그림'
 
-/** 묶음 화면이 다른 화면을 여는 길(App이 줌). 경로 그리기는 M33e가 붙입니다. */
+/** 묶음 화면이 다른 화면을 여는 길(App이 줌). 경로 그리기는 `openPathEditor`로 엽니다(M33e). */
 export interface EffectSetScreenProps {
   root: string
   setId: string
@@ -25,9 +28,6 @@ export interface EffectSetScreenProps {
   onEdit: (assetId: string) => void
   /** 색 변형으로 만든 새 묶음 열기. */
   onOpenSet: (setId: string) => void
-  /** [길 그리기], [길 고르기](M33e). 없으면 단추를 끄고 까닭을 적습니다. */
-  onDrawPath?: (setId: string, name: string) => void
-  onPickPath?: (setId: string, name: string) => void
 }
 
 export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element {
@@ -85,9 +85,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
           <div className="effect-set-phases">
             {phases.map((p) => (
               <PhaseCard key={p.phase} root={root} setId={setId} phase={p} busy={busy} comparing={comparing === p.phase}
-                onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? p.phase : null)}
-                onDrawPath={props.onDrawPath && (() => props.onDrawPath?.(setId, file.name))}
-                onPickPath={props.onPickPath && (() => props.onPickPath?.(setId, file.name))} />
+                setName={file.name} onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? p.phase : null)} />
             ))}
           </div>
           <section className="card" aria-label="알림">
@@ -118,17 +116,16 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   )
 }
 
-function PhaseCard({ root, setId, phase: p, busy, comparing, onAct, onEdit, onCompare, onDrawPath, onPickPath }: {
+function PhaseCard({ root, setId, setName, phase: p, busy, comparing, onAct, onEdit, onCompare }: {
   root: string
   setId: string
+  setName: string
   phase: SetPhaseView
   busy: boolean
   comparing: boolean
   onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
   onEdit: (assetId: string) => void
   onCompare: (on: boolean) => void
-  onDrawPath?: () => void
-  onPickPath?: () => void
 }): React.JSX.Element {
   const label = SET_PHASE_LABELS[p.phase]
   const [picking, setPicking] = useState<'swap' | 'new' | null>(null)
@@ -191,16 +188,55 @@ function PhaseCard({ root, setId, phase: p, busy, comparing, onAct, onEdit, onCo
           <span className="hint">{picking === 'swap' ? (choices && !choices.length ? '판으로 저장한 이펙트가 없습니다' : '가장 새 판으로 넣습니다') : '값 이펙트를 판 1로 만들어 넣습니다'}</span>
         </div>
       ) : null}
-      {p.phase === 'travel' ? (
-        <div className="effect-phase-path">
-          <span className="hint">길 · {p.ref?.path ? `경로 판 ${p.ref.path.revision}` : '곧게'}</span>
-          <button type="button" className="btn" disabled={!p.ref || !onPickPath} onClick={onPickPath}>길 고르기</button>
-          <button type="button" className="btn" disabled={!p.ref || !onDrawPath} onClick={onDrawPath}>길 그리기</button>
-          {p.ref?.path ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setTravelPath(root, setId, null))}>곧게로 되돌리기</button> : null}
-          {p.ref?.path ? <span className="hint">게임에서는 곧게 날아감 · 길은 안내로 보냄</span> : null}
+      {p.phase === 'travel' ? <TravelPath root={root} setId={setId} setName={setName} phase={p} busy={busy} onAct={onAct} /> : null}
+    </section>
+  )
+}
+
+/** 날아감 칸의 길(M33e 경로): 그리기는 경로 화면에서, 고르기는 저장된 경로 목록에서. 실제 게임 투사체는 곧게 날아갑니다. */
+function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
+  root: string
+  setId: string
+  setName: string
+  phase: SetPhaseView
+  busy: boolean
+  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
+}): React.JSX.Element {
+  const [paths, setPaths] = useState<PathListItem[] | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [pick, setPick] = useState('')
+  const path = p.ref?.path ?? null
+  useEffect(() => {
+    if (!path && !picking) return
+    void window.aixelEffectPath.list(root).then((r) => setPaths(r.ok ? r.value.paths : []))
+  }, [root, path?.pathId, picking])
+  // Projectile paths first: they are the ones drawn for 날아감.
+  const listed = [...(paths ?? [])].sort((a, b) => Number(b.use === 'projectile') - Number(a.use === 'projectile'))
+  const name = path ? paths?.find((x) => x.pathId === path.pathId)?.name ?? '경로' : null
+  const put = async (): Promise<void> => {
+    const chosen = listed.find((x) => x.pathId === pick)
+    if (!chosen) return
+    await onAct(window.aixelEffectSets.setTravelPath(root, setId, { pathId: chosen.pathId, revision: chosen.revision }))
+    setPicking(false)
+  }
+  return (
+    <div className="effect-phase-path">
+      <span className="hint" data-testid="travel-path">길 · {path ? `${name} 판 ${path.revision}` : '곧게'}</span>
+      <button type="button" className="btn" disabled={!p.ref} aria-pressed={picking} onClick={() => { setPicking(!picking); setPick('') }}>길 고르기</button>
+      <button type="button" className="btn" disabled={!p.ref}
+        onClick={() => openPathEditor({ use: 'projectile', open: path, target: { kind: 'setTravel', setId, name: setName } })}>{path ? '길 고치기' : '길 그리기'}</button>
+      {path ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setTravelPath(root, setId, null))}>곧게로 되돌리기</button> : null}
+      {picking ? (
+        <div className="effect-phase-pick">
+          <select className="input input-sm" aria-label="날아감 길" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{paths === null ? '읽는 중' : listed.length ? '경로 고르기' : '저장한 경로가 없습니다'}</option>
+            {listed.map((x) => <option key={x.pathId} value={x.pathId}>{x.name} · 판 {x.revision}{x.use === 'projectile' ? ' · 투사체' : ''}</option>)}
+          </select>
+          <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>이 길 쓰기</button>
         </div>
       ) : null}
-    </section>
+      <span className="hint">{path ? '게임에서는 곧게 날아감 · 길은 안내로 보냄' : '없으면 곧게 날아갑니다'}</span>
+    </div>
   )
 }
 
@@ -217,7 +253,22 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
   const [preview, setPreview] = useState<SetPreview>(file.preview)
   useEffect(() => setPreview(file.preview), [file.setId])
   const images = useLoadedImages(useMemo(() => frameImages(phases), [phases]))
-  const sequence = useMemo(() => buildSetSequence(phases, preview, images), [phases, preview, images])
+  // 날아감 길: the body flies along it in this preview, and the distance and time come from it.
+  const pathRef = phases.find((p) => p.phase === 'travel')?.ref?.path ?? null
+  const [pathPoints, setPathPoints] = useState<TimedPoint[] | null>(null)
+  useEffect(() => {
+    setPathPoints(null)
+    if (!pathRef) return
+    let live = true
+    void window.aixelEffectPath.get(root, pathRef).then((r) => {
+      if (!live) return
+      if (r.ok && r.value.kind === 'timed') setPathPoints(r.value.points)
+      else if (!r.ok) onError(`날아감 길을 읽지 못했습니다 · ${r.error}`)
+    })
+    return () => { live = false }
+  }, [root, pathRef?.pathId, pathRef?.revision])
+  const sequence = useMemo(() => buildSetSequence(phases, preview, images, pathPoints), [phases, preview, images, pathPoints])
+  const travel = travelOf(preview, pathPoints)
 
   // 판 비교: the phase's pinned version on the stage, against its newest version.
   const target = comparing ? phases.find((p) => p.phase === comparing) ?? null : null
@@ -254,7 +305,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, preview.distance)} preview={stagePreview}
+          targetDistance={Math.max(16, travel.distance)} preview={stagePreview}
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
       ) : <p className="hint effect-set-empty">단계 칸에 이펙트를 넣으면 여기서 이어 봅니다.</p>}
       <div className="effect-set-strip" aria-label="단계 시간">
@@ -264,13 +315,14 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
       </div>
       <div className="effect-set-fields">
         <label className="hint">비행 거리
-          <input className="input input-sm" type="number" min={0} max={1024} value={preview.distance} aria-label="비행 거리"
+          <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
             onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
           칸</label>
         <label className="hint">비행 시간
-          <input className="input input-sm" type="number" min={0} max={10000} step={50} value={preview.travelMs} aria-label="비행 시간"
+          <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
             onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
           ms</label>
+        {pathPoints ? <span className="hint">비행 거리와 시간은 날아감 길에서 정합니다.</span> : null}
       </div>
       <p className="hint">시전 컷, 비행 거리, 비행 시간은 미리 보기 설정입니다. 실제 속도와 판정은 game-workbench의 스킬 값입니다. 게임의 투사체는 곧게 날아갑니다. 비어 있는 단계는 이어 보기에서 빠집니다.</p>
     </section>
@@ -281,8 +333,9 @@ const PRESET_SWAPS: ColorSwap[] = COLOR_PRESETS.map((preset) => ({ kind: 'preset
 
 function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView; onMade: (setId: string) => void }): React.JSX.Element {
   const values = view.phases.flatMap((p) => p.effect?.kind === 'values' ? [{ phase: p, file: p.effect.file }] : [])
-  const frames = view.phases.filter((p) => p.effect?.kind === 'frames').length
-  const colors = useMemo(() => [...new Set(values.flatMap((v) => effectColors(v.file)))], [view])
+  const frames = view.phases.flatMap((p) => p.effect?.kind === 'frames' ? [p.effect.colors] : [])
+  // The same colours the main side swaps: every value colour and every frame effect's palette colour.
+  const colors = useMemo(() => [...new Set([...values.flatMap((v) => effectColors(v.file)), ...frames.flat()])], [view])
   const [swap, setSwap] = useState<ColorSwap>(PRESET_SWAPS[0])
   const [direct, setDirect] = useState<Record<string, string>>({})
   const chosen: ColorSwap = swap.kind === 'map' ? { kind: 'map', map: direct } : swap
@@ -332,10 +385,9 @@ function SetVariant({ root, view, onMade }: { root: string; view: EffectSetView;
           <label className="hint">새 묶음 이름 <input className="input input-sm" aria-label="새 묶음 이름" placeholder={newName} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <div className="effect-variant-foot">
             <span className="hint">
-              값 이펙트 {values.length}개를 복제해 새 묶음 1개를 만들고 「원본: {view.file.name}」을 적습니다. 원본을 고쳐도 따라 바뀌지 않습니다.
-              {frames ? ` 그림 이펙트 ${frames}개는 그대로 같이 씁니다(색은 그 이펙트에서 바꿉니다).` : ''}
+              이펙트 {values.length + frames.length}개를 색을 바꿔 복제해 새 묶음 1개를 만들고 「원본: {view.file.name}」을 적습니다. 원본을 고쳐도 따라 바뀌지 않습니다.
             </span>
-            <button type="button" className="btn" disabled={busy || values.length + frames === 0} onClick={() => void make()}>{newName} 만들기</button>
+            <button type="button" className="btn" disabled={busy || values.length + frames.length === 0} onClick={() => void make()}>{newName} 만들기</button>
           </div>
           <p className="hint" role="status">{error ?? ''}</p>
         </div>

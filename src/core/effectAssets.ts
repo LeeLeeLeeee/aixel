@@ -4,16 +4,20 @@
  * - one version as the set's preview data
  * - a new value effect saved as version 1 (templates, 색 변형, [새로])
  */
+import { cp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 import type { EffectFile } from '../shared/effects/types'
 import type { SetEffectData } from '../shared/effectSets'
-import { openAsset, type AssetHandle, type AssetMeta } from './asset'
+import { assetPaths, createAsset, openAsset, type AssetHandle, type AssetMeta } from './asset'
 import { listAssetIds, readProfile, type Library } from './library'
 import { createEffectValues, effectPalettesFor } from './methods/effectValues'
+import { editPaletteColor } from './methods/pixel/docChanges'
 import type { PixelDocument } from './methods/pixel/document'
+import { readAssetPalette } from './palette'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { encodePng } from './png'
-import { StageStore } from './stage'
+import { documentHash, StageStore } from './stage'
 import { exportStageOf } from './stages/kinds'
 
 export type EffectMethod = 'values' | 'frames'
@@ -65,7 +69,7 @@ export async function readEffectData(asset: AssetHandle, version: number): Promi
   }
   const finish = doc.finish && doc.finish.kind === 'effect' ? doc.finish : null
   return {
-    kind: 'frames', width: doc.width, height: doc.height, frames,
+    kind: 'frames', width: doc.width, height: doc.height, frames, colors: doc.palette.map((c) => c.toLowerCase()),
     anchor: finish?.anchor ?? { x: Math.floor(doc.width / 2), y: Math.floor(doc.height / 2) },
     loop: finish?.loop ?? false
   }
@@ -88,18 +92,94 @@ export async function listEffectAssets(lib: Library): Promise<{ asset: AssetHand
   return out
 }
 
-/** A new value effect from `document`'s layers, confirmed as version 1 so a set can pin it. */
+/** A new value effect from `document`'s layers, confirmed as version 1 so a set can pin it. A failed confirm leaves no asset. */
 export async function createValueEffectV1(lib: Library, input: {
   name: string
   document: EffectFile
   gameId?: string | null
-  variantOf?: { assetId: string; version: number }
+  /** 색 변형: the original's value effect, whose game palette copy goes along (its slots stay as they are). */
+  variantOf?: { asset: AssetHandle; version: number }
 }): Promise<{ assetId: string; version: number }> {
-  const profile = input.gameId ? await readProfile(lib, input.gameId).catch(() => null) : null
+  const gameId = input.gameId ?? input.variantOf?.asset.meta.profile?.gameId ?? null
+  const profile = gameId ? await readProfile(lib, gameId).catch(() => null) : null
+  const palette = input.variantOf ? await readAssetPalette(input.variantOf.asset) : null
   const asset = await createEffectValues(lib, {
-    name: input.name, description: input.document.description, document: input.document, profile,
-    ...(input.variantOf ? { variantOf: input.variantOf } : {})
+    name: input.name, description: input.document.description, document: input.document, profile, palette,
+    ...(input.variantOf ? { variantOf: { assetId: input.variantOf.asset.meta.assetId, version: input.variantOf.version } } : {})
   })
-  const version = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).commitVersion('human')
-  return { assetId: asset.meta.assetId, version: version.version }
+  try {
+    const version = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).commitVersion('human')
+    return { assetId: asset.meta.assetId, version: version.version }
+  } catch (error) {
+    await removeEffectAsset(asset)
+    throw error
+  }
+}
+
+/**
+ * 그림 이펙트의 색 변형: one confirmed version of a frame effect, its palette colours swapped by `map` (each cell of a
+ * colour follows it, as the palette editor does), confirmed as version 1 of a new effect with 「원본」. The new effect
+ * has only that confirmed picture; the original's earlier stages and versions stay with the original.
+ */
+export async function createFrameEffectV1(lib: Library, input: {
+  name: string
+  source: AssetHandle
+  version: number
+  map: Readonly<Record<string, string>>
+}): Promise<{ assetId: string; version: number }> {
+  const { source } = input
+  const stage = await exportStageOf(source)
+  const doc = (await new StageStore<PixelDocument>(source, stage).readVersion(input.version)).document
+  let version = 0
+  const asset = await createAsset(lib, {
+    kind: 'effect', method: source.meta.method, name: input.name, profile: source.meta.profile,
+    variantOf: { assetId: source.meta.assetId, version: input.version }
+  }, async (staged) => {
+    // The request file gives the new asset the same stages; the blobs hold the cut pictures the document points at.
+    await cp(join(source.dir, 'kind-request.json'), join(staged.dir, 'kind-request.json'))
+    await cp(assetPaths.blobs(source.dir), assetPaths.blobs(staged.dir), { recursive: true })
+    const store = new StageStore<PixelDocument>(staged, stage)
+    await store.createDraft(doc, 'human')
+    await recolorFrames(store, input.map)
+    version = (await store.commitVersion('human')).version
+  })
+  return { assetId: asset.meta.assetId, version }
+}
+
+/**
+ * Swaps the draft's palette colours one by one with `editPaletteColor`. Every colour goes through a spare colour first,
+ * so a swap whose new colour is another one's old colour (빨강→파랑, 파랑→빨강) does not mix the two up. A new colour
+ * that another palette colour already has is left out: the two would become one and could not be told apart again.
+ */
+async function recolorFrames(store: StageStore<PixelDocument>, map: Readonly<Record<string, string>>): Promise<void> {
+  const palette = (await store.readDraft()).document.palette
+  const moving = palette.filter((c) => (map[c.toLowerCase()] ?? c.toLowerCase()) !== c.toLowerCase())
+  const taken = new Set(palette.filter((c) => !moving.includes(c)).map((c) => c.toLowerCase()))
+  const moves: [string, string][] = []
+  for (const from of moving) {
+    const to = map[from.toLowerCase()]
+    if (taken.has(to)) continue
+    taken.add(to)
+    moves.push([from, to])
+  }
+  const used = new Set([...palette.map((c) => c.toLowerCase()), ...taken])
+  let next = 1
+  const spare = (): string => {
+    while (used.has(`#${next.toString(16).padStart(6, '0')}`)) next++
+    const color = `#${next.toString(16).padStart(6, '0')}`
+    used.add(color)
+    return color
+  }
+  const steps = moves.map(([from, to]) => ({ from, via: spare(), to }))
+  const ctx = { blobs: store.asset.blobs, stage: { asset: store.asset, id: store.stageId } }
+  for (const [from, to] of [...steps.map((s) => [s.from, s.via]), ...steps.map((s) => [s.via, s.to])]) {
+    const draft = (await store.readDraft()).document
+    const changes = await editPaletteColor(draft, ctx, from, to)
+    if (changes.length) await store.applyEdit({ author: 'human', reason: '색 변형', baseHash: documentHash(draft), changes })
+  }
+}
+
+/** Takes away an effect made by a variant that did not finish. */
+export async function removeEffectAsset(asset: AssetHandle): Promise<void> {
+  await rm(asset.dir, { recursive: true, force: true })
 }
