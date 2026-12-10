@@ -87,6 +87,7 @@ export type { AixelRunsApi } from './runs'
 // 게임에 보내기 (M3): an asset's newest confirmed version goes to `exports/<assetId>/` as the next bundle version.
 
 export interface AssetGameInfo {
+  gameId?: string
   /** The game profile the asset was made with, in words, or null when made without one. */
   profile: { text: string; changed: boolean } | null
   /** M26: the palette warning when the asset's library palette lost a colour or is gone, or null. */
@@ -123,6 +124,8 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number): Promise<SendResult>
+  inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
+  sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
   gameInfo(target: { root: string; assetId: string }): Promise<{ ok: true; info: AssetGameInfo } | { ok: false; error: string }>
   /** Opens the asset's export folder, or the library's `exports/` without an asset, in the system's file window. */
   openFolder(target: { root: string; assetId?: string }): Promise<{ ok: true } | { ok: false; error: string }>
@@ -130,6 +133,32 @@ export interface AixelExportApi {
 
 export const EXPORT_IPC = {
   send: 'export:send',
+  inspectEffects: 'export:inspect-effects',
+  sendEffect: 'export:send-effect',
   info: 'export:info',
   open: 'export:open'
 } as const
+
+export interface EffectSendEntry {
+  assetId: string
+  version: number
+}
+
+export interface EffectSendIssue {
+  level: 'block' | 'warn'
+  text: string
+}
+
+export interface EffectSendRow extends EffectSendEntry {
+  name: string
+  valueEffect: boolean
+  latestVersion: number | null
+  alreadySent: boolean
+  sheet: import('./kinds').EffectJson['sheet'] | null
+  issues: EffectSendIssue[]
+}
+
+export type EffectSendOutcome =
+  | { state: 'sent'; exportVersion: number }
+  | { state: 'skipped' }
+  | { state: 'failed'; error: string }

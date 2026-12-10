@@ -1,0 +1,479 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  DEFAULT_PREVIEW, STAGE_ATTACHES, STAGE_ATTACH_LABELS, STAGE_SCALES, STAGE_SPEEDS, effectDuration,
+  type EffectPreview, type EffectStageHostProps, type EffectStageProps, type StageCompareMode, type StageEffect, type StageMotion,
+  type StageCharacter, type StageTileset
+} from '../../shared/effectStage'
+import { cutAt, effectTimeAt, sceneLength, sceneTimeAt, sceneTiming, sizeText, stepScene, type SceneTiming } from './previewScene'
+import './effectStage.css'
+
+/** 무대 그림의 크기(px). 배율을 바꿔도 무대 칸 크기는 그대로입니다. */
+export const STAGE_W = 640
+export const STAGE_H = 320
+const GROUND = STAGE_H - 56
+const MANNEQUIN = { width: 14, height: 32 }
+const DISTANCE = 64
+
+/** 그림 주소들을 불러 둡니다. 다 불러오기 전에는 있는 것만 그립니다. */
+function useImages(urls: readonly string[]): Map<string, HTMLImageElement> {
+  const [images, setImages] = useState(() => new Map<string, HTMLImageElement>())
+  const key = urls.join('\n')
+  useEffect(() => {
+    let alive = true
+    const next = new Map<string, HTMLImageElement>()
+    let left = urls.length
+    if (!left) setImages(next)
+    for (const url of urls) {
+      const image = new Image()
+      const done = (): void => {
+        if (image.naturalWidth) next.set(url, image)
+        if (--left === 0 && alive) setImages(new Map(next))
+      }
+      image.onload = done
+      image.onerror = done
+      image.src = url
+    }
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return images
+}
+
+interface Placed {
+  attacker: { x: number; height: number }
+  target: { x: number; height: number } | null
+  anchor: { x: number; y: number }
+}
+
+/** 공격자, 대상 발 자리와 붙는 곳(무대 px, 뒤집기 전). */
+export function placeScene(preview: EffectPreview, attackerHeight: number, targetHeight: number | null, distance: number): Placed {
+  const s = preview.scale
+  if (preview.backdrop === 'plain') return { attacker: { x: STAGE_W / 2, height: 0 }, target: null, anchor: { x: STAGE_W / 2, y: STAGE_H / 2 } }
+  const span = distance * s
+  const ax = Math.round(STAGE_W / 2 - span / 2)
+  const tx = ax + span
+  const target = targetHeight !== null ? { x: tx, height: targetHeight } : null
+  const th = targetHeight ?? attackerHeight
+  const front = { x: ax + Math.round(attackerHeight * 0.45 * s), y: GROUND - Math.round(attackerHeight * 0.55 * s) }
+  const anchor = preview.attach === 'attacker' ? { x: ax, y: GROUND - Math.round((attackerHeight / 2) * s) }
+    : preview.attach === 'target' ? { x: tx, y: GROUND - Math.round((th / 2) * s) }
+    : preview.attach === 'ground' ? { x: target ? tx : front.x, y: GROUND }
+    : target ? { x: tx - Math.round(th * 0.25 * s), y: GROUND - Math.round(th * 0.55 * s) } : front
+  return { attacker: { x: ax, height: attackerHeight }, target, anchor }
+}
+
+function drawEffect(ctx: CanvasRenderingContext2D, effect: StageEffect, t: number, at: { x: number; y: number }, s: number, images: Map<string, HTMLImageElement>): void {
+  const left = at.x - effect.anchor.x * s
+  const top = at.y - effect.anchor.y * s
+  if (effect.kind === 'frames') {
+    const cut = cutAt(effect.frames.map((f) => f.durationMs), t, effect.loop ? 'loop' : 'once')
+    const image = cut === null ? undefined : images.get(effect.frames[cut].image)
+    if (image) ctx.drawImage(image, left, top, effect.width * s, effect.height * s)
+    return
+  }
+  ctx.save()
+  ctx.translate(left, top)
+  ctx.scale(s, s)
+  effect.draw(ctx, t)
+  ctx.restore()
+}
+
+function drawCharacter(ctx: CanvasRenderingContext2D, motion: StageMotion | null, cut: number, footX: number, s: number, images: Map<string, HTMLImageElement>): void {
+  const frame = motion?.frames[cut]
+  const image = frame && images.get(frame.image)
+  if (motion && image) {
+    ctx.drawImage(image, footX - motion.foot.x * s, GROUND - motion.foot.y * s, motion.width * s, motion.height * s)
+    return
+  }
+  // 마네킹: 캐릭터가 없을 때 자리만 보입니다.
+  ctx.fillStyle = '#6b6b6b'
+  const w = MANNEQUIN.width * s
+  const h = MANNEQUIN.height * s
+  ctx.fillRect(footX - w / 2, GROUND - h * 0.78, w, h * 0.78)
+  ctx.beginPath()
+  ctx.arc(footX, GROUND - h * 0.88, w * 0.42, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, tileSize: number): void {
+  const s = preview.scale
+  if (preview.floor.kind === 'light') ctx.fillStyle = '#e6e6e6'
+  else ctx.fillStyle = preview.floor.kind === 'tileset' ? '#262626' : '#141414'
+  ctx.fillRect(0, 0, STAGE_W, STAGE_H)
+  if (preview.floor.kind === 'tileset' && tile) {
+    const size = Math.min(tileSize, tile.naturalWidth, tile.naturalHeight)
+    for (let y = GROUND; y < STAGE_H; y += size * s) {
+      for (let x = 0; x < STAGE_W; x += size * s) ctx.drawImage(tile, 0, 0, size, size, x, y, size * s, size * s)
+    }
+  } else if (preview.backdrop === 'character') {
+    ctx.fillStyle = preview.floor.kind === 'light' ? '#cfcfcf' : '#202020'
+    ctx.fillRect(0, GROUND, STAGE_W, STAGE_H - GROUND)
+  }
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, preview: EffectPreview, tileSize: number): void {
+  const step = tileSize * preview.scale
+  ctx.strokeStyle = preview.floor.kind === 'light' ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = (STAGE_W / 2) % step; x < STAGE_W; x += step) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, STAGE_H) }
+  for (let y = GROUND % step; y < STAGE_H; y += step) { ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(STAGE_W, Math.round(y) + 0.5) }
+  ctx.stroke()
+}
+
+function drawCross(ctx: CanvasRenderingContext2D, at: { x: number; y: number }): void {
+  ctx.strokeStyle = '#ff5a5a'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(at.x - 6, at.y + 0.5); ctx.lineTo(at.x + 7, at.y + 0.5)
+  ctx.moveTo(at.x + 0.5, at.y - 6); ctx.lineTo(at.x + 0.5, at.y + 7)
+  ctx.stroke()
+}
+
+function Pills<T extends string | number>({ label, values, value, words, onPick, disabled }: {
+  label: string; values: readonly T[]; value: T; words: (v: T) => string; onPick: (v: T) => void; disabled?: boolean
+}): React.JSX.Element {
+  return (
+    <div className="fxs-pills" role="group" aria-label={label}>
+      <span className="hint">{label}</span>
+      <span className="fxs-pill-row">
+        {values.map((v) => (
+          <button key={String(v)} type="button" className="pill" aria-pressed={v === value} disabled={disabled} onClick={() => onPick(v)}>{words(v)}</button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
+const timesWord = (v: number): string => `${v}×`
+
+/**
+ * M33b 미리 보기 무대. 캐릭터 동작 위에서 시작 컷에 이펙트를 터뜨리고, 배율·바닥·느리게·컷 넘기기·뒤집기·판 비교를 둡니다.
+ * 무대 그림, 재생 줄, 크기 줄은 자리를 잡아 두어 재생하거나 설정을 바꿔도 화면이 밀리지 않습니다.
+ */
+export function EffectStage(props: EffectStageProps): React.JSX.Element {
+  const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption } = props
+  const distance = props.targetDistance ?? DISTANCE
+  const set = useCallback((change: Partial<EffectPreview>) => onPreview({ ...preview, ...change }), [preview, onPreview])
+
+  const [motion, setMotion] = useState<StageMotion | null>(null)
+  const [motionWhy, setMotionWhy] = useState<string | null>(null)
+  const [targetMotion, setTargetMotion] = useState<StageMotion | null>(null)
+  const attackerKey = preview.attacker ? `${preview.attacker.assetId}|${preview.attacker.motion}` : ''
+  useEffect(() => {
+    let alive = true
+    setMotion(null)
+    setMotionWhy(null)
+    if (preview.attacker) {
+      void loadMotion(preview.attacker.assetId, preview.attacker.motion).then((m) => {
+        if (!alive) return
+        setMotion(m)
+        setMotionWhy(m ? null : '동작을 읽지 못해 마네킹으로 보입니다')
+      })
+    }
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attackerKey])
+  useEffect(() => {
+    let alive = true
+    setTargetMotion(null)
+    const target = characters.find((c) => c.assetId === preview.target)
+    if (target?.motions[0]) void loadMotion(target.assetId, target.motions[0].stageId).then((m) => { if (alive) setTargetMotion(m) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview.target, characters])
+
+  const [mode, setMode] = useState<StageCompareMode>('off')
+  const [pos, setPos] = useState(50)
+  const [alpha, setAlpha] = useState(50)
+  const other = compare?.effect ?? null
+  const comparing = mode !== 'off' && other !== null
+  const onCharacters = preview.backdrop === 'character'
+  const motionDurations = useMemo(() => (onCharacters && motion ? motion.frames.map((f) => f.durationMs) : []), [onCharacters, motion])
+  const effectMs = effect ? effectDuration(effect) : 0
+  const timing: SceneTiming = useMemo(() => sceneTiming(motionDurations, preview.startCut, effectMs, effect?.loop ?? false,
+    effect?.kind === 'frames' ? effect.frames.map((f) => f.durationMs) : [], comparing && other ? {
+      effectMs: effectDuration(other), effectLoop: other.loop,
+      effectCuts: other.kind === 'frames' ? other.frames.map((f) => f.durationMs) : []
+    } : undefined), [motionDurations, preview.startCut, effectMs, effect, comparing, other])
+  const length = sceneLength(timing)
+
+  // 재생: 실제 시간을 느리게 재생한 무대 시각으로. 멈추면 그 자리에 남습니다.
+  const [playing, setPlaying] = useState(true)
+  const [repeat, setRepeat] = useState(true)
+  const [sceneMs, setSceneMs] = useState(0)
+  const clock = useRef({ startReal: 0, startScene: 0, on: false })
+  useEffect(() => {
+    if (!playing) return
+    clock.current = { startReal: performance.now(), startScene: sceneMs, on: true }
+    let frame = 0
+    const tick = (now: number): void => {
+      const { startReal, startScene, on } = clock.current
+      if (!on) return
+      setSceneMs(sceneTimeAt(now - startReal + startScene / preview.speed, preview.speed, length, repeat))
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => {
+      clock.current.on = false
+      cancelAnimationFrame(frame)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, preview.speed, length, repeat])
+  const shownMs = Math.min(sceneMs, length - 1)
+  // 멈춘 뒤 한 컷씩. 재생 중 타이머가 같은 틈에 시각을 덮지 않게 먼저 끕니다.
+  const step = (dir: 1 | -1): void => {
+    clock.current.on = false
+    setPlaying(false)
+    setSceneMs((ms) => stepScene(timing, Math.min(ms, length - 1), dir))
+  }
+
+  const floor = preview.floor
+  const tileset = floor.kind === 'tileset' ? tilesets.find((t) => t.assetId === floor.assetId) : undefined
+  const urls = useMemo(() => {
+    const list: string[] = []
+    for (const m of [motion, targetMotion]) if (m) list.push(...m.frames.map((f) => f.image))
+    for (const e of [effect, other]) if (e?.kind === 'frames') list.push(...e.frames.map((f) => f.image))
+    if (tileset) list.push(tileset.tile)
+    return list
+  }, [motion, targetMotion, effect, other, tileset])
+  const images = useImages(urls)
+
+  const attackerHeight = onCharacters && motion ? motion.heightCells : MANNEQUIN.height
+  const placed = placeScene(preview, attackerHeight, onCharacters && preview.target ? targetMotion?.heightCells ?? MANNEQUIN.height : null, distance)
+  const motionCut = motionDurations.length ? cutAt(motionDurations, shownMs, 'hold') : null
+  const effectT = effectTimeAt(timing, shownMs)
+  const effectCut = effect?.kind === 'frames' && effectT !== null ? cutAt(effect.frames.map((f) => f.durationMs), effectT, effect.loop ? 'loop' : 'once') : null
+
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d')
+    if (!ctx) return
+    const s = preview.scale
+    ctx.imageSmoothingEnabled = false
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    drawFloor(ctx, preview, tileset ? images.get(tileset.tile) : undefined, tileSize)
+    if (preview.grid) drawGrid(ctx, preview, tileSize)
+    const mirror = (): void => { if (preview.facing === 'left') ctx.setTransform(-1, 0, 0, 1, STAGE_W, 0) }
+    mirror()
+    if (onCharacters) {
+      if (placed.target) drawCharacter(ctx, targetMotion, 0, placed.target.x, s, images)
+      drawCharacter(ctx, motion, motionCut ?? 0, placed.attacker.x, s, images)
+    }
+    const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number): void => {
+      if (time === null) return
+      ctx.save()
+      if (clip) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.beginPath()
+        ctx.rect(clip[0], 0, clip[1] - clip[0], STAGE_H)
+        ctx.clip()
+        mirror()
+      }
+      ctx.globalAlpha = opacity
+      drawEffect(ctx, e, time, placed.anchor, s, images)
+      ctx.restore()
+    }
+    const line = Math.round((pos / 100) * STAGE_W)
+    if (comparing && other) {
+      const otherT = effectTimeAt(timing, shownMs, 'compare')
+      if (mode === 'slide') {
+        effectAt(other, otherT, [0, line], 1)
+        if (effect) effectAt(effect, effectT, [line, STAGE_W], 1)
+      } else {
+        effectAt(other, otherT, null, 1)
+        if (effect) effectAt(effect, effectT, null, alpha / 100)
+      }
+    } else if (effect) {
+      effectAt(effect, effectT, null, 1)
+    }
+    if (preview.cross) drawCross(ctx, placed.anchor)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+  })
+
+  // 글
+  const attacker = characters.find((c) => c.assetId === preview.attacker?.assetId) ?? null
+  const cutCount = motion?.frames.length ?? 0
+  const size = effect ? sizeText({ width: effect.width, height: effect.height }, onCharacters && motion ? motion.heightCells : null) : null
+  const where = [
+    motionCut !== null ? `동작 컷 ${motionCut + 1}` : null,
+    effect?.kind === 'frames' ? (effectCut !== null ? `이펙트 컷 ${effectCut + 1}` : '이펙트 없음') : null,
+    `${Math.round(shownMs)} / ${Math.round(length)}ms`
+  ].filter(Boolean).join(' · ')
+  const compareLabel = compare?.choices.find((c) => c.key === compare.picked)?.label ?? null
+  const compareText = !compare ? '' : mode === 'off' ? '비교 끔 · 지금만 보입니다'
+    : !compare.picked ? '견줄 것을 골라 주세요' : !other ? `${compareLabel} 불러오는 중`
+    : mode === 'slide' ? `밀어 보기 · 선 왼쪽이 ${compareLabel}, 오른쪽이 지금입니다` : `겹쳐 보기 · ${compareLabel} 위에 지금을 투명도만큼 겹칩니다`
+
+  const pickAttacker = (assetId: string): void => {
+    const c = characters.find((x) => x.assetId === assetId)
+    set({ attacker: c?.motions[0] ? { assetId: c.assetId, motion: c.motions[0].stageId } : null, startCut: 1 })
+  }
+
+  return (
+    <section className="effect-stage" aria-label="미리 보기 무대">
+      <div className="card fxs-scene">
+        <h3>장면</h3>
+        <Pills label="바탕" values={['character', 'plain'] as const} value={preview.backdrop} words={(v) => (v === 'character' ? '캐릭터 위' : '원본 크기')}
+          onPick={(v) => set({ backdrop: v })} />
+        <Pills label="바닥" values={['tileset', 'light', 'dark'] as const} value={floor.kind}
+          words={(v) => (v === 'tileset' ? '타일셋' : v === 'light' ? '밝게' : '어둡게')}
+          onPick={(v) => set({ floor: v === 'tileset' ? (tilesets[0] ? { kind: 'tileset', assetId: tilesets[0].assetId } : floor) : { kind: v } })} />
+        <select className="input input-sm" aria-label="타일셋" disabled={floor.kind !== 'tileset'} value={tileset?.assetId ?? ''}
+          onChange={(e) => set({ floor: { kind: 'tileset', assetId: e.target.value } })}>
+          {tilesets.length ? tilesets.map((t) => <option key={t.assetId} value={t.assetId}>{t.name}</option>) : <option value="">타일셋 에셋 없음</option>}
+        </select>
+        <label className="fxs-field"><span className="hint">공격자</span>
+          <select className="input input-sm" aria-label="공격자" disabled={!onCharacters} value={preview.attacker?.assetId ?? ''} onChange={(e) => pickAttacker(e.target.value)}>
+            <option value="">마네킹</option>
+            {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
+          </select>
+        </label>
+        <div className="fxs-two">
+          <label className="fxs-field"><span className="hint">동작</span>
+            <select className="input input-sm" aria-label="동작" disabled={!onCharacters || !attacker} value={preview.attacker?.motion ?? ''}
+              onChange={(e) => preview.attacker && set({ attacker: { assetId: preview.attacker.assetId, motion: e.target.value }, startCut: 1 })}>
+              {attacker ? attacker.motions.map((m) => <option key={m.stageId} value={m.stageId}>{m.name}</option>) : <option value="">없음</option>}
+            </select>
+          </label>
+          <label className="fxs-field"><span className="hint">시작 컷</span>
+            <select className="input input-sm" aria-label="시작 컷" disabled={!onCharacters || cutCount === 0} value={preview.startCut}
+              onChange={(e) => set({ startCut: Number(e.target.value) })}>
+              {(cutCount ? Array.from({ length: cutCount }, (_, i) => i + 1) : [preview.startCut]).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="fxs-field"><span className="hint">붙는 곳</span>
+          <select className="input input-sm" aria-label="붙는 곳" disabled={!onCharacters} value={preview.attach} onChange={(e) => set({ attach: e.target.value as EffectPreview['attach'] })}>
+            {STAGE_ATTACHES.map((a) => <option key={a} value={a}>{STAGE_ATTACH_LABELS[a]}</option>)}
+          </select>
+        </label>
+        <label className="fxs-field"><span className="hint">대상</span>
+          <select className="input input-sm" aria-label="대상" disabled={!onCharacters} value={preview.target ?? ''} onChange={(e) => set({ target: e.target.value || null })}>
+            <option value="">없음</option>
+            {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
+          </select>
+        </label>
+        <Pills label="보는 쪽" values={['right', 'left'] as const} value={preview.facing} words={(v) => (v === 'right' ? '오른쪽' : '왼쪽')}
+          onPick={(v) => set({ facing: v })} />
+        <p className="hint">왼쪽은 캐릭터와 이펙트를 함께 뒤집습니다. 고른 값은 이 에셋의 미리 보기 설정으로 저장되고 게임에는 보내지 않습니다.</p>
+        <p className="hint why-slot">{motionWhy ?? (characters.length ? '' : '라이브러리에 동작이 있는 캐릭터가 없어 마네킹으로 봅니다.')}</p>
+      </div>
+
+      <div className="fxs-middle">
+        <div className="fxs-head">
+          <span className="strong">무대</span>
+          <span className="fxs-pill-row">
+            <span className="hint">겹쳐 그리기</span>
+            <button type="button" className="pill" aria-pressed={preview.grid} onClick={() => set({ grid: !preview.grid })}>격자 {preview.grid ? '켬' : '끔'}</button>
+            <button type="button" className="pill" aria-pressed={preview.cross} onClick={() => set({ cross: !preview.cross })}>붙는 점 {preview.cross ? '켬' : '끔'}</button>
+          </span>
+        </div>
+        <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 = 붙는 곳 · 무대 칸 크기는 배율을 바꿔도 그대로</p>
+        <div className="fxs-canvas-box">
+          <canvas ref={canvas} width={STAGE_W} height={STAGE_H} className="fxs-canvas" data-testid="effect-stage-canvas"
+            aria-label={effect ? '이펙트 미리 보기' : '이펙트가 아직 없습니다'} />
+          {comparing && mode === 'slide' ? <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
+          <span className="chip chip-wait fxs-tag fxs-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
+          <span className="chip chip-wait fxs-tag fxs-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
+          {!effect ? <span className="fxs-empty hint">이펙트가 아직 없습니다 · 캐릭터만 돕니다</span> : null}
+        </div>
+        <p className="hint fxs-caption" data-testid="fxs-caption">{caption ? caption(shownMs, effectT) : ''}</p>
+        <div className="fxs-play">
+          <button type="button" className="btn btn-sm fxs-play-btn" onClick={() => { if (playing) clock.current.on = false; setPlaying(!playing) }}>{playing ? '멈춤' : '재생'}</button>
+          <button type="button" className="btn btn-sm" onClick={() => step(-1)}>◀ 컷</button>
+          <button type="button" className="btn btn-sm" onClick={() => step(1)}>컷 ▶</button>
+          <input type="range" aria-label="시간" min={0} max={Math.max(0, Math.round(length) - 1)} value={Math.round(shownMs)}
+            onChange={(e) => { clock.current.on = false; setPlaying(false); setSceneMs(e.currentTarget.valueAsNumber) }} />
+        </div>
+        <p className="fxs-where" data-testid="fxs-where">{where}</p>
+        <div className="fxs-strip" aria-label="동작 컷">
+          {onCharacters && motion ? motion.frames.map((f, i) => (
+            <button key={i} type="button" className="fxs-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}로`}>
+              <img src={f.image} alt={`동작 컷 ${i + 1}`} />
+              <span className={i + 1 === preview.startCut || i === motionCut ? 'strong' : 'hint'}>
+                {[String(i + 1), i + 1 === preview.startCut ? '시작' : null, i === motionCut ? '지금' : null].filter(Boolean).join(' · ')}
+              </span>
+            </button>
+          )) : <span className="hint">{onCharacters ? '공격자를 고르면 동작 컷이 여기 보입니다. 컷을 누르면 시작 컷이 됩니다.' : '원본 크기: 캐릭터 없이 이펙트만 봅니다.'}</span>}
+        </div>
+        <div className="fxs-row">
+          <Pills label="속도" values={STAGE_SPEEDS} value={preview.speed} words={timesWord} onPick={(v) => set({ speed: v })} />
+          <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
+          <Pills label="반복" values={['on', 'off'] as const} value={repeat ? 'on' : 'off'} words={(v) => (v === 'on' ? '켬' : '끔')}
+            onPick={(v) => { setRepeat(v === 'on'); if (v === 'on') setPlaying(true) }} />
+        </div>
+      </div>
+
+      <div className="fxs-side">
+        {compare ? (
+          <div className="card">
+            <h3>판 비교</h3>
+            <label className="fxs-field"><span className="hint">견줄 것</span>
+              <select className="input input-sm" aria-label="견줄 판" value={compare.picked ?? ''} onChange={(e) => compare.onPick(e.target.value || null)}>
+                <option value="">고르지 않음</option>
+                {compare.choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+            </label>
+            <Pills label="보기" values={['off', 'slide', 'overlay'] as const} value={mode}
+              words={(v) => (v === 'off' ? '끔' : v === 'slide' ? '밀어 보기' : '겹쳐 보기')} onPick={setMode} />
+            <label className="fxs-field"><span className="hint">가운데 선 · {pos}%</span>
+              <input type="range" min={0} max={100} value={pos} aria-label="가운데 선" onChange={(e) => { setPos(e.currentTarget.valueAsNumber); setMode('slide') }} />
+            </label>
+            <label className="fxs-field"><span className="hint">투명도 · {alpha}%</span>
+              <input type="range" min={0} max={100} value={alpha} aria-label="투명도" onChange={(e) => { setAlpha(e.currentTarget.valueAsNumber); setMode('overlay') }} />
+            </label>
+            <p className="hint why-slot" data-testid="stage-compare-text">{compareText}</p>
+          </div>
+        ) : null}
+        <div className="card">
+          <h3>크기</h3>
+          <p className="fxs-size" data-testid="fxs-size">{size?.line ?? '이펙트가 아직 없습니다'}</p>
+          <p className="hint fxs-notice">
+            {size?.notice ? <><span className="chip chip-changed">알림</span> {size.notice}<br />막지 않음 · 크게 쓰는 기술도 있어 알리기만 합니다</> : ''}
+          </p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** 에셋 하나에 붙은 무대: `preview.json`, 캐릭터, 타일셋을 읽어 `EffectStage`를 그립니다. */
+export function EffectStageHost(props: EffectStageHostProps): React.JSX.Element {
+  const { root, assetId } = props
+  const api = window.aixelEffectStage
+  const [own, setOwn] = useState<EffectPreview | null>(null)
+  const [scene, setScene] = useState<{ characters: StageCharacter[]; tilesets: StageTileset[]; tileSize: number } | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    void api.scene(root, assetId).then((r) => {
+      if (!alive) return
+      if (r.ok) setScene(r.value)
+      else setProblem(r.error)
+    })
+    if (!props.preview) void api.readPreview(root, assetId).then((r) => { if (alive) setOwn(r.ok ? r.value : { ...DEFAULT_PREVIEW }) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, assetId])
+  const preview = props.preview ?? own
+  const onPreview = (next: EffectPreview): void => {
+    if (props.onPreview) return props.onPreview(next)
+    setOwn(next)
+    void api.savePreview(root, assetId, next).then((r) => { if (!r.ok) setProblem(r.error) })
+  }
+  const loadMotion = useCallback(async (character: string, stageId: string) => {
+    const r = await api.motion(root, character, stageId)
+    return r.ok ? r.value : null
+  }, [api, root])
+  if (!preview || !scene) {
+    return <section className="effect-stage effect-stage-loading" aria-label="미리 보기 무대"><p className="hint">{problem ?? '무대를 준비하는 중'}</p></section>
+  }
+  return (
+    <>
+      <EffectStage effect={props.effect} preview={preview} onPreview={onPreview} characters={scene.characters} loadMotion={loadMotion}
+        tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance} />
+      {problem ? <p className="hint">{problem}</p> : null}
+    </>
+  )
+}

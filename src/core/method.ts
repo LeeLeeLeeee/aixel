@@ -173,6 +173,7 @@ export interface DrawingMethod<D = unknown> {
   applyChange(doc: D, change: unknown, ctx: MethodContext, direction: 'forward' | 'backward'): Promise<{ doc: D; recorded: EditChange | EditChange[] }>
   /** Check problems that stop confirming a version, one plain line each. Absent or empty: nothing stops it. */
   commitBlockers?(doc: D, ctx: MethodContext): Promise<string[]>
+  usedPaletteColors?(doc: D, ctx: MethodContext): Promise<string[]>
   renderPreview(doc: D, ctx: MethodContext, opts?: { frame?: string }): Promise<Buffer | null>
   placeMarks(doc: D, marks: CheckMark[], view: { scale: number }): CanvasRect[]
   exportFiles(doc: D, ctx: MethodContext, meta: AssetMeta): Promise<MethodExport>

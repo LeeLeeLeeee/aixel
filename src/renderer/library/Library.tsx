@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
+import { PathCard } from '../effects/PathCard'
+import { EffectSetCard } from '../effects/EffectSetCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -15,6 +17,9 @@ import { wordJosa } from '../../shared/korean'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
+import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
+import type { StartShape } from '../../shared/startShapes'
+import { EffectPicture } from '../effects/EffectPicture'
 import { DesignInput, type DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
@@ -182,6 +187,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             }}>
               <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
               <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} />
+              <PathCard root={library.root} />
+              <EffectSetCard root={library.root} />
               <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} />
               <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
             </NewAsset>
@@ -409,6 +416,14 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; children: ReactNode
 }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
+  const [effectMode, setEffectMode] = useState<'values' | 'frames' | 'set'>('frames')
+  const [effectStart, setEffectStart] = useState<'direct' | 'template'>('direct')
+  const [shapeId, setShapeId] = useState<string | null>(null)
+  const [shapes, setShapes] = useState<StartShape[]>([])
+  const [shapeError, setShapeError] = useState<string | null>(null)
+  const valueEffect = kind === 'effect' && effectMode === 'values'
+  const effectSet = kind === 'effect' && effectMode === 'set'
+  const specialEffect = valueEffect || effectSet
   const [method, setMethod] = useState<(typeof METHODS)[number]>('픽셀')
   const [glb, setGlb] = useState<string | null>(null)
   const [sceneView, setSceneView] = useState<SceneView>('top-down')
@@ -426,7 +441,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : '')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(!!initialBody)
-  const painting = method === '2D 그림'
+  const painting = !specialEffect && method === '2D 그림'
   const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -434,6 +449,20 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [paletteRead, setPaletteRead] = useState<{ focus: number; reply: PaletteListReply } | null>(null)
   // The palette picked for this profile; another profile starts again from its own default.
   const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string } | null>(null)
+
+  useEffect(() => {
+    if (!valueEffect || effectStart !== 'template') return
+    let active = true
+    void window.aixelStartShapes.list(root).then((reply) => {
+      if (!active) return
+      if (reply.ok) {
+        setShapes(reply.value)
+        setShapeId((id) => reply.value.some((shape) => shape.id === id) ? id : reply.value[0]?.id ?? null)
+        setShapeError(null)
+      } else setShapeError(reply.error)
+    })
+    return () => { active = false }
+  }, [root, valueEffect, effectStart])
 
   // Read again after a refused request: the game may have written a newer profile meanwhile.
   const loadProfiles = useCallback(async (active: () => boolean = () => true): Promise<void> => {
@@ -496,13 +525,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const renderDesign = kind === 'character' && method === '픽셀' && design?.choice.version.stageId === SCENE_STAGES.render ? design : null
   const renderCut = renderDesign?.choice.pick?.design
   const renderPng = renderCut && renderDesign?.set.directions.find(({ id }) => id === renderCut.direction)?.frames[renderCut.frame]?.png
-  const defaultName = nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
+  const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
+  const defaultName = valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
+    : nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
   const madeName = name.trim() || defaultName
   const typed = sizeFrom(size)
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   const other = tile ?? (kind === 'character' ? null : kindSettings(kind as M6aKind, kindForm, chosen))
-  const importing = method === '가져온 그림 세트'
-  const modeling = method === '3D'
+  const importing = !specialEffect && method === '가져온 그림 세트'
+  const modeling = !specialEffect && method === '3D'
   const sceneWhy = kind === 'character' ? null : '3D는 지금 캐릭터만 만들 수 있습니다.'
   const glbFileName = glb?.split(/[\/\\]/).at(-1) ?? ''
   const glbName = glbFileName.replace(/\.glb$/i, '')
@@ -534,7 +565,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
-  const why = modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.')
+  const why = valueEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+    [...madeName].length > 40 ? '이름을 40자까지 적어 주세요.'
+      : [...request.trim()].length > 300 ? '요청을 300자까지 적어 주세요.'
+      : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양을 골라 주세요.') : null
+  )) : modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.')
     : (painting ? null : paletteWhy) ?? (
       !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.'
@@ -547,6 +582,32 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     setBusy(true)
     setError(null)
     try {
+      if (valueEffect && other) {
+        const description = request.trim()
+        const made = await window.aixelStageSetup.createAsset({
+          root, name: madeName, request: description, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+          settings: other.settings, method: EFFECT_VALUES_METHOD, palette: palette.ref, startShapeId: chosenShape?.id
+        })
+        if (!made.ok) {
+          setError(made.error)
+          return void loadProfiles()
+        }
+        let note: string | undefined
+        if (description) {
+          try {
+            const opened = await window.aixelEffectEditor.open({ root, assetId: made.assetId, stageId: EFFECT_VALUES_STAGE })
+            if (!opened.ok) throw new Error(opened.error)
+            const started = await window.aixelValueCandidates.start({ root, assetId: made.assetId, request: description, base: opened.value.document })
+            if (!started.ok) throw new Error(started.error)
+          } catch (error) {
+            note = `값 후보 요청을 시작하지 못했습니다. ${error instanceof Error ? error.message : String(error)}`
+          }
+        }
+        setRequest('')
+        setName('')
+        onMade({ assetId: made.assetId, stageId: EFFECT_VALUES_STAGE, note })
+        return
+      }
       if (modeling && glb) {
         const result = await window.aixelScene.importGlb({
           root, file: glb, name: name.trim() || glbName, profileId: chosen?.gameId ?? null,
@@ -615,6 +676,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       <p className="hint">
         {`${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것. `}
       </p>
+      {kind === 'effect' ? <>
+        <div className="field-label">만드는 법</div>
+        <div className="pill-row">
+          {([['values', '값으로 만들기'], ['frames', '그림으로 만들기'], ['set', '스킬 그림 묶음']] as const).map(([id, label]) =>
+            <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
+              onClick={() => { setEffectMode(id); setError(null) }}>{label}</button>)}
+        </div>
+      </> : null}
+      {!specialEffect ? <>
       <div className="field-label">그림 방식</div>
       <div className="pill-row">
         {METHODS.map((m) => {
@@ -633,7 +703,44 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       </div>
       {/* 사용성 14: only the picked method's words; 2D and 3D say what they do once picked. */}
       {painting || modeling ? <p className="hint">{painting ? '2D 그림은 색과 투명도를 자유롭게 씁니다.' : '3D는 GLB 모델을 방향마다 렌더해 픽셀이나 2D 에셋의 시작할 그림으로 넘깁니다.'}</p> : null}
-      {modeling ? <div className="kind-fields scene-import-fields">
+      </> : null}
+      {specialEffect ? <>
+        {valueEffect ? <>
+          <div className="field-label">시작 방법</div>
+          <div className="pill-row">
+            <button type="button" className="pill" aria-pressed={effectStart === 'direct'} onClick={() => setEffectStart('direct')}>직접 그리기</button>
+            <button type="button" className="pill" aria-pressed={effectStart === 'template'} onClick={() => setEffectStart('template')}>템플릿에서 시작</button>
+            <button type="button" className="pill" disabled>선으로 모양 그리기</button>
+          </div>
+          {effectStart === 'template' ? <div className="value-start-shapes" aria-label="시작 모양">
+            {shapes.map((shape) => <button key={shape.id} type="button" className="pill" aria-pressed={shape.id === shapeId}
+              onClick={() => setShapeId(shape.id)}><EffectPicture layers={shape.layers} palettes={{ game: palette.colors ?? undefined }} />
+              <span>{shape.name}{shape.builtin ? '' : ' · 내가 만듦'}</span>
+            </button>)}
+          </div> : null}
+        </> : null}
+        <div className="kind-fields">
+          <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
+          <label>검사 기준 게임 <select className="input" value={gameId} onChange={(event) => setGameId(event.target.value)}>
+            {profiles.map((profile) => <option key={profile.gameId} value={profile.gameId ?? ''}>{profileText(profile)}</option>)}
+            <option value="">고르지 않음</option>
+          </select></label>
+          {valueEffect ? <>
+            <label>팔레트 <select className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null}
+              onChange={(event) => setPaletteChoice({ gameId, value: event.target.value })}>
+              {paletteWhy ? <option value="">팔레트 확인 필요</option> : paletteChoices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select></label>
+            <div className="palette-strip" aria-hidden="true">
+              {paletteWhy ? null : palette.colors?.map((color, i) => <span key={i} style={{ background: color }} />)}
+            </div>
+            <label>말로 요청 (선택) <textarea className="input textarea" maxLength={300} value={request}
+              placeholder="예: 푸른 불꽃이 튀는 맞은 자리" onChange={(event) => setRequest(event.target.value)} /></label>
+            <p className="hint">요청을 쓰면 Codex가 값 후보 3개를 만듭니다.</p>
+          </> : null}
+        </div>
+        {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
+          effectSet={{ root, name, gameId: chosen?.gameId ?? null }} /> : null}
+      </> : modeling ? <div className="kind-fields scene-import-fields">
         <label>이름 (비우면 파일 이름)
           <input className="input" value={name} placeholder={glbName || '예: 여우'} onChange={(event) => setName(event.target.value)} />
         </label>
@@ -796,14 +903,14 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {fields}
         {children}
       </div>
-      <div className="new-asset-actions">
+      {!effectSet ? <div className="new-asset-actions">
         <div className="card">
           <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
-            {modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
+            {valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
           </button>
-          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
+          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
         </div>
-      </div>
+      </div> : null}
     </>
   )
 }

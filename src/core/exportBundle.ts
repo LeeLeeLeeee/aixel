@@ -93,6 +93,7 @@ export interface ExportJson extends KindExportFields {
 }
 
 export interface ExportOptions {
+  exportGameId?: string | null
   resourceRoot?: string
   pythonPath?: string
   /** Test hooks around bundle publication. */
@@ -207,7 +208,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
-  const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId } }
+  const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId }, exportGameId: options?.exportGameId }
   const isRig = stage.stageId === PARTS
   let baseSource = version
   if (isRig) {

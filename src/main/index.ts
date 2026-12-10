@@ -75,6 +75,8 @@ import { registerEditorIpc } from './editor'
 void app.whenReady().then(registerEditorIpc)
 import { registerPaintEditorIpc } from './paintEditor'
 void app.whenReady().then(registerPaintEditorIpc)
+import { registerEffectEditorIpc } from './effectValuesEditor'
+void app.whenReady().then(registerEffectEditorIpc)
 import { registerSceneEditorIpc } from './sceneEditor'
 void app.whenReady().then(registerSceneEditorIpc)
 import { registerMannequinEditorIpc } from './mannequinEditor'
@@ -83,6 +85,8 @@ import { registerMannequinLibraryIpc } from './mannequinLibrary'
 void app.whenReady().then(registerMannequinLibraryIpc)
 import { registerPaletteIpc } from './palettes'
 void app.whenReady().then(registerPaletteIpc)
+import { registerEffectSetIpc } from './effectSets'
+void app.whenReady().then(registerEffectSetIpc)
 
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
@@ -115,3 +119,9 @@ void app.whenReady().then(registerMotionsIpc)
 // 라이브러리 정리 (M7a).
 import { registerCleanupIpc } from './cleanup'
 void app.whenReady().then(registerCleanupIpc)
+
+// M33b 미리 보기 무대.
+import { registerEffectStageIpc } from './effectStage'
+void app.whenReady().then(registerEffectStageIpc)
+import { registerEffectPathIpc } from './effectPaths'
+void app.whenReady().then(registerEffectPathIpc)

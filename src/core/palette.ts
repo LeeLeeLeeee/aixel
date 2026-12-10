@@ -9,6 +9,7 @@ import { openAsset, type AssetHandle } from './asset'
 import { readJson, writeFileAtomic, writeJsonAtomic, type WriteHooks } from './fsx'
 import { asArray, asInt, asRecord, asString } from './json'
 import { libraryPaths, listAssetIds, listProfiles, type Library } from './library'
+import { listMethods } from './method'
 import type { PixelDocument } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { parsePaletteId, parsePaletteRef } from './paletteRef'
@@ -292,7 +293,17 @@ export async function paletteUsage(lib: Library, id: string): Promise<PaletteCol
   const colorAssetCounts: Record<string, number> = {}
   for (const { assetId } of usage.assets) {
     const asset = await openAsset(lib, assetId).catch(() => null)
-    if (asset?.meta.method !== 'pixel') continue
+    if (!asset) continue
+    if (asset.meta.method !== 'pixel') {
+      const method = listMethods().find((entry) => entry.id === asset.meta.method)
+      if (!method?.usedPaletteColors) continue
+      const stage = new StageStore(asset, method.exportStage)
+      const doc = (await stage.latestVersion()) ?? (await stage.hasDraft() ? await stage.readDraft() : null)
+      if (!doc) continue
+      const colors = await method.usedPaletteColors(doc.document, { blobs: asset.blobs, stage: { asset, id: stage.stageId } })
+      for (const color of new Set(colors)) colorAssetCounts[color] = (colorAssetCounts[color] ?? 0) + 1
+      continue
+    }
     const colors = new Set<string>()
     const doc = await readPalettePicture(asset, true)
     if (doc) await addOpaquePictureColors(asset, doc, colors)

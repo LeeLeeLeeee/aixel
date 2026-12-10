@@ -52,15 +52,31 @@ export interface BodySketchRunTarget {
   bodySketch: { sketchId: string }
 }
 
-/** Where a run belongs: an asset's stage, or a library body sketch. `AnyRunView.target` is either. */
-export type AnyRunTarget = RunTarget | BodySketchRunTarget
+/** M33c: a library run with no stage, asking Codex for value candidates of a value effect (`src/shared/valueCandidates.ts`). */
+export interface ValueRequestRunTarget {
+  root: string
+  valueRequest: { requestId: string; assetId: string }
+}
+
+/** Where a run belongs: an asset's stage, a library body sketch or a value request. `AnyRunView.target` is one of them. */
+export type AnyRunTarget = RunTarget | BodySketchRunTarget | ValueRequestRunTarget
 
 export function isBodySketchTarget(target: AnyRunTarget): target is BodySketchRunTarget {
   return 'bodySketch' in target
 }
 
-/** The asset of an asset run; null for a body sketch run. */
+export function isValueRequestTarget(target: AnyRunTarget): target is ValueRequestRunTarget {
+  return 'valueRequest' in target
+}
+
+/** A run that is not on an asset's stage (body sketch, value request): no AI draft, results stay in its folder. */
+export function isLibraryTarget(target: AnyRunTarget): target is BodySketchRunTarget | ValueRequestRunTarget {
+  return isBodySketchTarget(target) || isValueRequestTarget(target)
+}
+
+/** The asset of an asset run; null for a body sketch run. A value request run is about its asset. */
 export function runAssetId(target: AnyRunTarget): string | null {
+  if (isValueRequestTarget(target)) return target.valueRequest.assetId
   return isBodySketchTarget(target) ? null : target.assetId
 }
 
@@ -86,6 +102,8 @@ export type RunTask =
   | { kind: 'body' }
   /** M28 그림으로 새 몸 틀: Codex draws `count` side-view sketches with their structure; `reason` is 다시 요청's. */
   | { kind: 'bodySketch'; count: number; request: string; reason?: string }
+  /** M33c 값 후보: Codex writes `count` effect value files; `from` is the candidate a 다시 요청 starts from. */
+  | { kind: 'valueCandidates'; count: number; request: string; reason?: string; from?: string }
   | MethodRunTask
 
 export interface MethodRunTask {
@@ -189,7 +207,7 @@ export interface RunView<T extends AnyRunTarget = RunTarget> {
 export type AnyRunView = RunView<AnyRunTarget>
 
 export function isAssetRun(run: AnyRunView): run is RunView {
-  return !isBodySketchTarget(run.target)
+  return !isLibraryTarget(run.target)
 }
 
 // ── 결과 ───────────────────────────────────────────────────

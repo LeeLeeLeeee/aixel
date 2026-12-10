@@ -452,6 +452,8 @@ export interface AixelStagesApi {
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
+  /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
+  setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
@@ -504,6 +506,7 @@ export const STAGE_IPC = {
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   undoFinish: 'stages:undo-finish',
+  setCutDurations: 'stages:set-cut-durations',
   checkSettings: 'stages:check-settings',
   setCheckSettings: 'stages:set-check-settings',
   libraryCheckDefaults: 'stages:library-check-defaults',

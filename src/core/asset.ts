@@ -32,6 +32,7 @@ export interface AssetMeta {
   /** Motion name → fixed motionId. Renaming a motion keeps its id. */
   motions: Record<string, string>
   lastExportVersion: number
+  variantOf?: { assetId: string; version: number }
   /**
    * Make fields of a motion that the editor does not edit yet (`keyPoses`, `hand`, `frameIntents`…), carried from
    * a migrated game asset and written back into the bundle's `asset.json` as they are. Motion name → fields.
@@ -119,6 +120,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     profile: profile === null ? null : { gameId: asString(profile.gameId, 'profile.gameId'), version: asInt(profile.version, 'profile.version', 1) },
     motions: Object.fromEntries(Object.entries(motions).map(([name, id]) => [name, asString(id, `motions.${name}`)])),
     lastExportVersion: asInt(raw.lastExportVersion, 'meta.json lastExportVersion', 0),
+    ...(raw.variantOf === undefined ? {} : { variantOf: parseVariantOf(raw.variantOf) }),
     ...(raw.outline === undefined ? {} : { outline: asBool(raw.outline, 'meta.json outline') }),
     ...(raw.finish === undefined ? {} : { finish: parseFinishSettings(raw.finish, 'meta.json finish') }),
     ...(raw.motionFields === undefined ? {} : { motionFields: parseMotionFields(raw.motionFields) }),
@@ -134,6 +136,11 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.omittedLayout === undefined ? {} : { omittedLayout: parseOmittedLayout(raw.omittedLayout) }),
     ...(raw.migration === undefined ? {} : { migration: parseMigrationHold(raw.migration) })
   }
+}
+
+function parseVariantOf(value: unknown): NonNullable<AssetMeta['variantOf']> {
+  const raw = asRecord(value, 'meta.json variantOf')
+  return { assetId: asString(raw.assetId, 'variantOf.assetId'), version: asInt(raw.version, 'variantOf.version', 1) }
 }
 
 function parseBodyPlanRef(value: unknown): NonNullable<AssetMeta['bodyPlan']> {
@@ -197,7 +204,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; bodyPlan?: AssetMeta['bodyPlan'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -213,6 +220,7 @@ export async function createAsset(
     profile: input.profile ?? null,
     motions: {},
     lastExportVersion: 0,
+    ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
     ...(input.mannequin ? { mannequin: true as const } : {}),

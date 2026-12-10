@@ -101,6 +101,7 @@ const stagesApi: AixelStagesApi = {
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   setFinish: (target, finish, hash) => ipcRenderer.invoke(STAGE_IPC.setFinish, target, finish, hash),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
+  setCutDurations: (target, durations, hash) => ipcRenderer.invoke(STAGE_IPC.setCutDurations, target, durations, hash),
   checkSettings: (target) => ipcRenderer.invoke(STAGE_IPC.checkSettings, target),
   setCheckSettings: (target, off) => ipcRenderer.invoke(STAGE_IPC.setCheckSettings, target, off),
   libraryCheckDefaults: (root) => ipcRenderer.invoke(STAGE_IPC.libraryCheckDefaults, root),
@@ -132,6 +133,8 @@ import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
   sendToGame: (target, version) => ipcRenderer.invoke(EXPORT_IPC.send, target, version),
+  inspectEffects: (root, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectEffects, root, entries, gameId),
+  sendEffect: (root, entry, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffect, root, entry, gameId),
   gameInfo: (target) => ipcRenderer.invoke(EXPORT_IPC.info, target),
   openFolder: (target) => ipcRenderer.invoke(EXPORT_IPC.open, target)
 }
@@ -172,6 +175,15 @@ const paintEditorApi: AixelPaintEditorApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPaintEditor', paintEditorApi)
+
+import { EFFECT_EDITOR_IPC, type AixelEffectEditorApi } from '../shared/effects/editor'
+
+const effectEditorApi: AixelEffectEditorApi = {
+  open: (target) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.open, target),
+  act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
+  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n)
+}
+contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)
 
 // 3D 편집기와 가져오기 (M9).
 import { SCENE_IPC, type AixelSceneApi } from '../shared/sceneEditor'
@@ -255,3 +267,81 @@ const palettesApi: AixelPalettesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
+
+// M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
+import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
+import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'
+import { VALUE_CANDIDATES_IPC, type AixelValueCandidatesApi, type ValueRequestRunView } from '../shared/valueCandidates'
+import { isValueRequestTarget } from '../shared/runs'
+
+const effectSetsApi: AixelEffectSetsApi = {
+  list: (root) => ipcRenderer.invoke(EFFECT_SETS_IPC.list, root),
+  read: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.read, root, setId),
+  create: (root, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.create, root, input),
+  setPhase: (root, setId, phase, assetId) => ipcRenderer.invoke(EFFECT_SETS_IPC.setPhase, root, setId, phase, assetId),
+  upgrade: (root, setId, phase) => ipcRenderer.invoke(EFFECT_SETS_IPC.upgrade, root, setId, phase),
+  setTravelPath: (root, setId, path) => ipcRenderer.invoke(EFFECT_SETS_IPC.setTravelPath, root, setId, path),
+  savePreview: (root, setId, preview) => ipcRenderer.invoke(EFFECT_SETS_IPC.savePreview, root, setId, preview),
+  saveVersion: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.saveVersion, root, setId),
+  undo: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.undo, root, setId),
+  redo: (root, setId) => ipcRenderer.invoke(EFFECT_SETS_IPC.redo, root, setId),
+  newPhaseEffect: (root, setId, phase, startShapeId) => ipcRenderer.invoke(EFFECT_SETS_IPC.newPhaseEffect, root, setId, phase, startShapeId),
+  choices: (root) => ipcRenderer.invoke(EFFECT_SETS_IPC.choices, root),
+  phaseEffect: (root, assetId, version) => ipcRenderer.invoke(EFFECT_SETS_IPC.phaseEffect, root, assetId, version),
+  makeVariant: (root, setId, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.makeVariant, root, setId, input),
+  makeEffectVariant: (root, assetId, input) => ipcRenderer.invoke(EFFECT_SETS_IPC.makeEffectVariant, root, assetId, input)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectSets', effectSetsApi)
+
+const startShapesApi: AixelStartShapesApi = {
+  list: (root) => ipcRenderer.invoke(START_SHAPES_IPC.list, root),
+  saveFrom: (root, input) => ipcRenderer.invoke(START_SHAPES_IPC.saveFrom, root, input),
+  rename: (root, id, name) => ipcRenderer.invoke(START_SHAPES_IPC.rename, root, id, name),
+  move: (root, id, by) => ipcRenderer.invoke(START_SHAPES_IPC.move, root, id, by),
+  duplicate: (root, id) => ipcRenderer.invoke(START_SHAPES_IPC.duplicate, root, id),
+  remove: (root, id) => ipcRenderer.invoke(START_SHAPES_IPC.remove, root, id)
+}
+
+contextBridge.exposeInMainWorld('aixelStartShapes', startShapesApi)
+
+const valueCandidatesApi: AixelValueCandidatesApi = {
+  start: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.start, request),
+  rerun: (request) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.rerun, request),
+  cancel: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId),
+  latest: (root, assetId) => ipcRenderer.invoke(VALUE_CANDIDATES_IPC.latest, root, assetId),
+  onRunChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, run: AnyRunView): void => {
+      if (isValueRequestTarget(run.target)) listener(run as ValueRequestRunView)
+    }
+    ipcRenderer.on(RUN_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(RUN_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelValueCandidates', valueCandidatesApi)
+// M33b 미리 보기 무대.
+import { EFFECT_STAGE_IPC, type AixelEffectStageApi } from '../shared/effectStage'
+
+const effectStageApi: AixelEffectStageApi = {
+  readPreview: (root, assetId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.readPreview, root, assetId),
+  savePreview: (root, assetId, preview) => ipcRenderer.invoke(EFFECT_STAGE_IPC.savePreview, root, assetId, preview),
+  scene: (root, assetId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.scene, root, assetId),
+  motion: (root, assetId, stageId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.motion, root, assetId, stageId)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectStage', effectStageApi)
+
+// M33e 경로 그리기.
+import { EFFECT_PATH_IPC, type AixelEffectPathApi } from '../shared/effectPaths'
+
+const effectPathApi: AixelEffectPathApi = {
+  list: (root) => ipcRenderer.invoke(EFFECT_PATH_IPC.list, root),
+  get: (root, ref) => ipcRenderer.invoke(EFFECT_PATH_IPC.get, root, ref),
+  revisions: (root, pathId) => ipcRenderer.invoke(EFFECT_PATH_IPC.revisions, root, pathId),
+  save: (root, base, draft) => ipcRenderer.invoke(EFFECT_PATH_IPC.save, root, base, draft),
+  tipTrack: (root, assetId, motion, facing, startCut) => ipcRenderer.invoke(EFFECT_PATH_IPC.tipTrack, root, assetId, motion, facing, startCut),
+  attach: (root, ref, target) => ipcRenderer.invoke(EFFECT_PATH_IPC.attach, root, ref, target)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectPath', effectPathApi)

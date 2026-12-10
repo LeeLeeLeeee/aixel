@@ -1,0 +1,126 @@
+import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { createEffectSet, effectSetView } from '../../src/core/effectSets'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
+import type { EffectFile } from '../../src/shared/effects/types'
+
+const shot = async (page: Page, name: string): Promise<void> => {
+  if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `${name}.png`) })
+}
+
+const box = async (locator: Locator) => {
+  const b = await locator.boundingBox()
+  if (!b) throw new Error('보이지 않습니다')
+  return b
+}
+
+test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 맞음 순서이고, 새 판 올리기·판 저장·색 변형·시작 모양이 된다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m33c-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const setId = await createEffectSet(lib, { template: 'fireball', name: '불덩이' })
+    // The body gets a newer version after the set was made: the set shows 「새 판 2 있음」 and keeps version 1.
+    const body = (await effectSetView(lib, setId)).phases[1].ref!.assetId
+    const store = new StageStore<EffectFile>(await openAsset(lib, body), EFFECT_VALUES_STAGE)
+    const before = (await store.readDraft()).document
+    const after = { ...before, layers: before.layers.map((l) => ({ ...l, scale: 2 })) }
+    const edit = { type: 'effect-values', before, after }
+    await store.applyEdit({ author: 'human', baseHash: documentHash(before), changes: [edit] })
+    await store.commitVersion('human')
+
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      const card = page.getByRole('region', { name: '스킬 그림 묶음' })
+      await expect(card.getByText('판 1 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
+      await card.getByRole('button', { name: '불덩이', exact: true }).click()
+
+      const head = page.getByTestId('set-head')
+      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 템플릿 「불덩이」에서 시작')
+      const travel = page.getByRole('region', { name: '날아감' })
+      await expect(travel.getByText('새 판 2 있음')).toBeVisible()
+      await expect(travel.getByText('값 · 판 1을 씀')).toBeVisible()
+      await expect(page.getByRole('region', { name: '사라짐' }).getByText('없어도 보낼 수 있음')).toBeVisible()
+      await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 판 2가 있습니다')).toBeVisible()
+      await shot(page, 'm33c-set')
+      await travel.getByRole('button', { name: '편집', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '불덩이 몸통', exact: true })).toBeVisible()
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 템플릿 「불덩이」에서 시작')
+
+      // 이어 보기: stepping through the chain, the caption names the phases in order.
+      const preview = page.getByRole('region', { name: '이어 보기' })
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms'])
+      const caption = page.getByTestId('fxs-caption')
+      await preview.getByRole('button', { name: '컷 ▶', exact: true }).scrollIntoViewIfNeeded()
+      const stagePlace = await box(page.getByTestId('effect-stage-canvas'))
+      const seen: string[] = []
+      for (let i = 0; i < 80 && !seen.includes('지금: 맞음'); i++) {
+        const text = (await caption.textContent()) ?? ''
+        if (text && seen.at(-1) !== text) seen.push(text)
+        await preview.getByRole('button', { name: '컷 ▶', exact: true }).click()
+      }
+      expect(seen.filter((t) => t !== '지금: 동작')).toEqual(['지금: 시전', '지금: 날아감', '지금: 맞음'])
+      expect(await box(page.getByTestId('effect-stage-canvas'))).toEqual(stagePlace)
+
+      // 판 비교, then 올리기: the set's version changes only now, and 되돌리기 takes it back.
+      await travel.getByRole('button', { name: '판 1과 2 비교', exact: true }).click()
+      await expect(preview.getByRole('heading', { name: '날아감 · 판 1과 2 비교' })).toBeVisible()
+      await travel.getByRole('button', { name: '판 2로 올리기', exact: true }).click()
+      await expect(travel.getByText('값 · 판 2')).toBeVisible()
+      await expect(head).toContainText('저장 안 한 고친 것 있음')
+      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+      await expect(travel.getByText('새 판 2 있음')).toBeVisible()
+      await page.getByRole('button', { name: '다시 하기', exact: true }).click()
+      await page.getByRole('button', { name: '판으로 저장', exact: true }).click()
+      await expect(head).toHaveText('스킬 그림 묶음 · 판 2 · 템플릿 「불덩이」에서 시작')
+
+      // 사라짐 [새로]: a start shape becomes a new value effect in the phase.
+      const end = page.getByRole('region', { name: '사라짐' })
+      await end.getByRole('button', { name: '새로', exact: true }).click()
+      await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
+      await end.getByRole('button', { name: '만들어 넣기', exact: true }).click()
+      await expect(end.getByText('불덩이 사라짐')).toBeVisible()
+      await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
+
+      // 묶음 색 변형: a new set 「원본: 불덩이」 opens.
+      await page.getByText('묶음 색 변형 만들기').click()
+      const variant = page.getByRole('region', { name: '묶음 색 변형' })
+      await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
+      await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
+      await variant.getByRole('button', { name: '얼음덩이 만들기', exact: true }).click()
+      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 원본: 불덩이')
+      await expect(page.getByRole('region', { name: '날아감' }).getByText('불덩이 몸통 (얼음덩이)')).toBeVisible()
+      await shot(page, 'm33c-variant')
+
+      // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
+      await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '시작 모양 관리', exact: true }).click()
+      const list = page.getByRole('region', { name: '시작 모양 목록' })
+      const picked = page.getByRole('region', { name: '고른 시작 모양' })
+      await list.getByRole('button', { name: /충격파 고리/ }).click()
+      await expect(picked.getByRole('button', { name: '지우기', exact: true })).toBeDisabled()
+      await expect(picked.getByLabel('시작 모양 이름')).toBeDisabled()
+      await picked.getByRole('button', { name: '복제', exact: true }).click()
+      await expect(list.locator('.start-shape-row').nth(1)).toContainText('2 충격파 고리 복제 ← 고름')
+      await picked.getByLabel('시작 모양 이름').fill('큰 고리')
+      await picked.getByRole('button', { name: '이름 바꾸기', exact: true }).click()
+      await picked.getByRole('button', { name: '위로', exact: true }).click()
+      await expect(list.locator('.start-shape-row').first()).toContainText('1 큰 고리 ← 고름')
+      await expect(list.locator('.start-shape-row').first()).toContainText('내가 만듦')
+      await shot(page, 'm33c-start-shapes')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

@@ -1,3 +1,4 @@
+import type { StartShape } from './effects/params'
 /**
  * M6a 약속: 캐릭터 말고 종류(아이템, 소품, 이펙트). M6b(재질, 타일셋, 벽 세트)도 같은 표로 들어옵니다.
  * Plain data only: the window, the main process, the CLI and the Python run folder use these shapes.
@@ -8,6 +9,7 @@ import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings } from './tileKinds'
 import type { CellPoint } from './stages'
+import type { EffectFramesView } from './effectStage'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -205,6 +207,8 @@ export interface KindPanelView {
   lastFinishEdit?: string | null
   /** 04 프레임 of an effect: the first cut, kept from the 02 picture and never drawn again. */
   firstCut?: string | null
+  /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
+  effectFrames?: EffectFramesView
 }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
@@ -277,6 +281,8 @@ export interface KindExportFields {
 /** `createAsset` (stageSetup.ts) for the M6a kinds. Characters keep `createCharacter`. */
 export interface KindAssetRequest {
   method?: string
+  startShape?: StartShape
+  startShapeId?: string
   assetInputs?: AssetInputChoice[]
   root: string
   name: string

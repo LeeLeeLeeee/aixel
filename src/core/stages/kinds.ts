@@ -7,6 +7,7 @@
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng } from '../kinds/run'
+import type { EffectFramesView } from '../../shared/effectStage'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -17,12 +18,17 @@ import { writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
+import { hashJson } from '../hash'
+import { readStartShape } from '../startShapes'
 import { ro, wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView } from '../../shared/kinds'
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
-import { characterGraph, profilePicture } from './character'
+import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
+import { START_SHAPES } from '../../shared/effects/params'
+import { createEffectValues } from '../methods/effectValues'
+import { characterGraph, defaultsFor, profilePicture } from './character'
 import { pngUrl } from './pictures'
 import { chosenPalette, withPalette } from './paletteChoice'
 
@@ -82,8 +88,9 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const name = input.name.trim()
   const request = input.request.trim()
   const kind = input.settings.kind
-  if (!name || !request) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   const method = getMethod(input.method ?? 'pixel')
+  const effectValues = method.id === EFFECT_VALUES_METHOD
+  if (!name || (!request && !effectValues)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (method.kindSettingsProblem) {
     const problem = method.kindSettingsProblem(kind, input.settings)
     if (problem) throw new Error(problem)
@@ -98,6 +105,17 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+  }
+  if (effectValues) {
+    if (input.startShape !== undefined && !START_SHAPES.includes(input.startShape)) throw new Error('시작 모양을 다시 골라 주세요.')
+    const base = defaultsFor(profile)
+    const palette = await chosenPalette(lib, input.palette, base)
+    const shape = input.startShapeId ? await readStartShape(lib, input.startShapeId) : null
+    const asset = await createEffectValues(lib, {
+      name, description: request, profile, palette, startShape: input.startShape,
+      document: shape ? { layers: shape.layers } : undefined
+    })
+    return { asset, defaults: withPalette(base, palette) }
   }
   const { settings } = input
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
@@ -201,8 +219,23 @@ export async function kindPanelView(
     ...(tile && document?.finish && tile.settings.kind !== 'wall' && {
       tileCuts: await Promise.all(document.frames.map(async ({ id }) => ({ id, preview: pngUrl(await framePng(asset, document, id)) })))
     }),
+    ...(def.kindPanel === 'effect-frames' && document && request?.settings.kind === 'effect' && {
+      effectFrames: await effectFramesView(asset, document, request.settings.effect.loop)
+    }),
     suggestedCollision: saved?.suggestedCollision ?? null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))
   }
+}
+
+/** M33b: the cuts of an effect's 04 프레임 with their times (pictures with the effect layers, as the game shows them). */
+async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
+  const anchor = document.finish?.kind === 'effect' ? document.finish.anchor : { x: Math.floor(document.width / 2), y: document.height }
+  const cuts = (doc: PixelDocument) =>
+    Promise.all(doc.frames.map(async ({ id, durationMs }) => ({ id, durationMs, preview: pngUrl(await framePng(asset, doc, id, true)) })))
+  // 무대의 판 비교: 가장 최근 확정 판(지금 보이는 문서와 같으면 뺌).
+  const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()
+  const compare = latest && latest.document !== document && hashJson(latest.document) !== hashJson(document)
+    ? { version: latest.version, frames: await cuts(latest.document), width: latest.document.width, height: latest.document.height } : null
+  return { frames: await cuts(document), width: document.width, height: document.height, loop, anchor, latest: compare }
 }

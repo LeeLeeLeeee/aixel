@@ -5,7 +5,7 @@
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { match, strictEqual } from 'node:assert'
-import { copyFile, realpath } from 'node:fs/promises'
+import { copyFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -40,6 +40,18 @@ if (codex && plan.sketch) {
     if (volume) await copyFile(volume, join(process.cwd(), 'out', `candidate-${i + 1}-volume.png`))
   }
   out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message ?? `몸 그림 ${plan.sketch.length}장을 남겼습니다.` } })
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
+// FAKE_PLAN.values (M33c 값 후보): [object | string] written to out/candidate-N.json (a string as it is, so a broken file
+// can be tested). Only a standalone Codex run without image generation writes them.
+if (codex && plan.values) {
+  strictEqual(args.includes('--ignore-user-config') && !args.includes('image_generation'), true)
+  for (const [i, value] of plan.values.entries()) {
+    await writeFile(join(process.cwd(), 'out', `candidate-${i + 1}.json`), typeof value === 'string' ? value : JSON.stringify(value))
+  }
+  out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message ?? `값 후보 ${plan.values.length}개를 남겼습니다.` } })
   out({ type: 'turn.completed' })
   process.exit(0)
 }

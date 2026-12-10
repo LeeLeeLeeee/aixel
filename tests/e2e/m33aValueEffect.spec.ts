@@ -1,0 +1,87 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLibrary } from '../../src/core/library'
+
+test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-values-'))
+  const name = '첫 충격파'
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '값 이펙트 시험')
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '이펙트', exact: true }).click()
+      await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
+      await page.getByRole('button', { name: '값 이펙트 만들기', exact: true }).click()
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+      await expect(page.getByText('아직 층이 없습니다.', { exact: false })).toBeVisible()
+      const save = page.getByRole('button', { name: '판으로 저장' })
+      await expect(save).toBeDisabled()
+      await page.getByRole('button', { name: '층 더하기' }).click()
+      const width = page.getByRole('spinbutton', { name: '끝 크기 px' })
+      await expect(width).toHaveValue('14')
+      await width.fill('22')
+      await width.press('Enter')
+      await expect(width).toHaveValue('22')
+      await save.click()
+      await expect(page.getByText('값 이펙트 · 판 1', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+      await expect(width).toHaveValue('14')
+      await expect(page.getByText('값 이펙트 · 판 1 · 고친 것 있음')).toBeVisible()
+      await page.getByRole('button', { name: '다시 하기', exact: true }).click()
+      await expect(width).toHaveValue('22')
+      await expect(save).toBeDisabled()
+
+      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('button', { name: '경로 그리기', exact: true }).click()
+      await page.getByRole('button', { name: '이펙트 모양', exact: true }).click()
+      await page.getByRole('textbox', { name: '경로 이름' }).fill('충격파 경로')
+      const canvas = page.getByTestId('path-canvas')
+      await canvas.scrollIntoViewIfNeeded()
+      const box = (await canvas.boundingBox())!
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4, { steps: 8 })
+      await page.mouse.up()
+      await page.getByRole('button', { name: /^저장하고 .*붙이기$/ }).click()
+      await page.getByRole('button', { name: '2. 경로 선', exact: true }).click()
+      await expect(page.getByRole('spinbutton', { name: '굵기 px' })).toHaveValue('4')
+      await expect(page.getByRole('spinbutton', { name: '펼침 시간 ms' })).toHaveValue('300')
+      await page.getByRole('button', { name: '경로 그리기', exact: true }).click()
+      await expect(page.getByTestId('path-saved')).toContainText('판 1')
+      await page.getByRole('button', { name: '돌아가기', exact: true }).click()
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+
+      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('combobox', { name: '붙일 경로', exact: true }).selectOption({ label: '충격파 경로' })
+      await expect(page.getByRole('combobox', { name: '붙일 경로 판' })).toHaveValue('1')
+      await page.getByRole('button', { name: '경로 붙이기', exact: true }).click()
+      await expect(page.getByRole('button', { name: '3. 경로 선', exact: true })).toBeVisible()
+
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await page.getByRole('button', { name: '이펙트', exact: true }).click()
+      await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
+      await page.getByRole('button', { name: '템플릿에서 시작', exact: true }).click()
+      const shapes = page.locator('[aria-label="시작 모양"]').getByRole('button')
+      await expect(shapes).toHaveCount(7)
+      await shapes.filter({ hasText: '바닥 먼지' }).click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill('먼지 이펙트')
+      await page.getByRole('button', { name: '값 이펙트 만들기', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '먼지 이펙트', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: '1. 바닥 먼지 · 고름', exact: true })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
