@@ -1,0 +1,22 @@
+{
+  "width": 1672,
+  "height": 941,
+  "parts": [
+    {"id": "body", "label": "몸통", "parent": null, "color": "#E6194B", "joint": [801, 404], "tip": [1247, 403]},
+    {"id": "head", "label": "머리", "parent": "body", "color": "#3CB44B", "joint": [1247, 403], "tip": [1522, 403]},
+    {"id": "leg_near_1_up", "label": "가까운 다리 1 위", "parent": "body", "color": "#FFE119", "joint": [505, 490], "tip": [290, 638]},
+    {"id": "leg_near_1_down", "label": "가까운 다리 1 아래", "parent": "leg_near_1_up", "color": "#0082C8", "joint": [290, 638], "tip": [180, 873]},
+    {"id": "leg_near_2_up", "label": "가까운 다리 2 위", "parent": "body", "color": "#F58230", "joint": [785, 490], "tip": [679, 663]},
+    {"id": "leg_near_2_down", "label": "가까운 다리 2 아래", "parent": "leg_near_2_up", "color": "#911EB4", "joint": [679, 663], "tip": [790, 871]},
+    {"id": "leg_near_3_up", "label": "가까운 다리 3 위", "parent": "body", "color": "#46F0F0", "joint": [1076, 490], "tip": [1284, 648]},
+    {"id": "leg_near_3_down", "label": "가까운 다리 3 아래", "parent": "leg_near_3_up", "color": "#F032E6", "joint": [1284, 648], "tip": [1409, 874]},
+    {"id": "leg_far_1_up", "label": "먼 다리 1 위", "parent": "body", "color": "#808080", "joint": [557, 310], "tip": [480, 149]},
+    {"id": "leg_far_1_down", "label": "먼 다리 1 아래", "parent": "leg_far_1_up", "color": "#808080", "joint": [480, 149], "tip": [264, 322]},
+    {"id": "leg_far_1_extra", "label": "먼 다리 1 추가 마디", "parent": "leg_far_1_down", "color": "#808080", "joint": [264, 322], "tip": [157, 616]},
+    {"id": "leg_far_2_up", "label": "먼 다리 2 위", "parent": "body", "color": "#808080", "joint": [762, 293], "tip": [887, 136]},
+    {"id": "leg_far_2_down", "label": "먼 다리 2 아래", "parent": "leg_far_2_up", "color": "#808080", "joint": [887, 136], "tip": [1015, 720]},
+    {"id": "leg_far_3_up", "label": "먼 다리 3 위", "parent": "body", "color": "#808080", "joint": [1037, 306], "tip": [1280, 159]},
+    {"id": "leg_far_3_down", "label": "먼 다리 3 아래", "parent": "leg_far_3_up", "color": "#808080", "joint": [1280, 159], "tip": [1453, 620]},
+    {"id": "leg_far_4_down", "label": "먼 다리 4 아래 노출 구간", "parent": "body", "color": "#808080", "joint": [609, 514], "tip": [528, 719]}
+  ]
+}

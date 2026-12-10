@@ -153,6 +153,8 @@ export interface BodyPlanView {
   users: { assetId: string; name: string; version: number }[]
   /** M12d: the character whose 06 this plan was started from (「부위로 몸 틀 초안 만들기」), or null. */
   forAsset: { assetId: string } | null
+  /** A draft made from a drawing, including its fit for the editor overlay. */
+  fromSketch?: import('./bodySketch').BodySketchOrigin | null
 }
 
 export type BodyPlanEdit =

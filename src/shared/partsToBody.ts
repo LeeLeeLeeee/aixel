@@ -23,6 +23,8 @@ export interface Cell {
 export interface PartsSkeleton {
   groundY: number
   height: number
+  /** How far above the lowest row a drawn part may be and still touch the floor. */
+  groundTolerance?: number
   bones: { id: string; parent: string | null; pivot: Cell; side?: 'near' | 'far' | 'centre' }[]
   ik: Record<string, { bones: [string, string]; end: Cell; bend: 1 | -1 }>
   tips: Record<string, Cell>
@@ -221,7 +223,7 @@ export function measureParts(input: PartsInput): Measured {
     const word = SIDE_WORD.exec(part.id)?.[2] as 'near' | 'far' | undefined
     const side = bone.side === 'near' || bone.side === 'far' ? bone.side : word ?? null
     const thick = (part.thickness ?? widthAcross(part.cells, joint, tip)) / unit
-    const lowest = part.cells.some((c) => c.y >= skeleton.groundY - 1)
+    const lowest = part.cells.some((c) => c.y >= skeleton.groundY - (skeleton.groundTolerance ?? 1))
     const box = part.cells.length ? {
       left: Math.min(...part.cells.map((c) => c.x)), top: Math.min(...part.cells.map((c) => c.y)),
       right: Math.max(...part.cells.map((c) => c.x)), bottom: Math.max(...part.cells.map((c) => c.y))
