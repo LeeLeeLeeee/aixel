@@ -108,9 +108,9 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     const [made] = await effectValuesAssets(root)
     const draft = JSON.parse(await readFile(join(root, 'assets', made, 'stages', 'values', 'draft.json'), 'utf8')) as { document: { layers: { style: string; path: { revision: number } }[] } }
     expect(draft.document.layers.map((l) => [l.style, l.path.revision])).toEqual([['stroke', 1]])
-    // 발밑 기준 길이라 무대 붙는 곳은 「공격자 발밑」(M34a).
+    // 발밑 기준 길은 층을 보정해 공격자 중심에 붙입니다.
     await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', made, 'preview.json'), 'utf8').catch(() => '{}')))
-      .toMatchObject({ attacker: { motion }, startCut: 1, attach: 'feet' })
+      .toMatchObject({ attacker: { motion }, startCut: 1, attach: 'attacker' })
 
     // 다른 화면에서 열기: 프레임 이펙트 밑그림을 붙일 곳으로 넘기면 머리에 「저장하고 … 붙이기」.
     const listed = JSON.parse(await readFile(join(root, 'paths', (await readdir(join(root, 'paths')))[0], '1.json'), 'utf8')) as { id: string }

@@ -10,7 +10,7 @@ import { createEffectValues } from './methods/effectValues'
 import { addReferenceLayer, replaceReferenceImage } from './methods/pixel/docChanges'
 import { isUserReference, type PixelDocument } from './methods/pixel/document'
 import { blankImage, encodePng, setPixel, type Rgba } from './png'
-import { readPreview, savePreview } from './effectPreview'
+import { readPreview, savePreview, stageMotion } from './effectPreview'
 import { readPath } from './effectPaths'
 import { defaultsFor } from './stages/character'
 import { chosenPalette } from './stages/paletteChoice'
@@ -187,9 +187,15 @@ export function withStrokeLayer(doc: EffectFile, ref: PathRef, path: PathRevisio
 }
 
 /**
- * 경로 점은 기준점(발밑 길이면 공격자 발밑)에서 센 칸이라, 층을 옮기지 않고 무대의 붙는 곳을 그 기준점에 둡니다.
- * 발밑 길이면 미리 보기를 「공격자 발밑」으로, 그린 캐릭터와 동작이 있고 미리 보기에 공격자가 없으면 그것도 넣습니다.
+ * 발밑 길은 공격자 중심에 붙는 게임과 묶음에서도 같은 자리에 보이도록 층을 키의 반만큼 내립니다.
  */
+async function feetOffset(root: string, path: PathRevision): Promise<number> {
+  if (path.anchor !== 'actorFeet') return 0
+  const { characterAssetId, motion } = path.backdrop
+  const scene = characterAssetId && motion ? await stageMotion(root, characterAssetId, motion).catch(() => null) : null
+  return Math.round((scene?.heightCells ?? path.backdrop.heightPx ?? 0) / 2)
+}
+
 async function placePreview(root: string, assetId: string, path: PathRevision, fresh: boolean): Promise<void> {
   if (path.anchor !== 'actorFeet') return
   const preview = await readPreview(root, assetId)
@@ -197,13 +203,14 @@ async function placePreview(root: string, assetId: string, path: PathRevision, f
   const drawnOn = characterAssetId && motion ? { assetId: characterAssetId, motion } : null
   const takeDrawn = drawnOn && (fresh || !preview.attacker)
   await savePreview(root, assetId, {
-    ...preview, backdrop: 'character', attach: 'feet',
+    ...preview, backdrop: 'character', attach: 'attacker',
     ...(takeDrawn ? { attacker: drawnOn, startCut: path.backdrop.startCut ?? 1, facing: path.backdrop.facing ?? 'right' } : {})
   })
 }
 
 async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<PathTarget, { kind: 'valueLayer' }>): Promise<string> {
   const path = await readPath(lib.root, ref)
+  const offsetY = await feetOffset(lib.root, path)
   if (target.assetId === null) {
     const setup = target.newEffect
     if (setup?.gameId && (setup.gameId.startsWith('.') || /[/\\]/.test(setup.gameId))) throw new Error('게임 프로필 ID가 올바르지 않습니다')
@@ -216,7 +223,8 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
     }
     const palette = setup ? await chosenPalette(lib, setup.palette, defaultsFor(profile)) : null
     const empty: EffectFile = { version: 2, id: 'effect-new', name: path.name, description: '', layers: [] }
-    const { doc } = withStrokeLayer(empty, ref, path)
+    const { doc: stroke } = withStrokeLayer(empty, ref, path)
+    const doc = { ...stroke, layers: stroke.layers.map((layer) => ({ ...layer, offsetY })) }
     const name = setup ? target.name : [...`${path.name} 궤적`].slice(0, 40).join('')
     const asset = await createEffectValues(lib, { name, description: setup?.request || path.meaning, profile, palette, document: doc })
     await placePreview(lib.root, asset.meta.assetId, path, true)
@@ -228,7 +236,11 @@ async function attachValueLayer(lib: Library, ref: PathRef, target: Extract<Path
   const draft = await stage.readDraft()
   await stage.saveEdit({
     author: 'human', reason: `경로 선 · ${path.name} 붙이기`, baseHash: documentHash(draft.document),
-    prepare: async (current) => [{ type: 'effect-values', before: current.document, after: withStrokeLayer(current.document, ref, path, target.layerId).doc }]
+    prepare: async (current) => {
+      const { doc, layerId } = withStrokeLayer(current.document, ref, path, target.layerId)
+      const after = target.layerId ? doc : { ...doc, layers: doc.layers.map((layer) => layer.id === layerId ? { ...layer, offsetY } : layer) }
+      return [{ type: 'effect-values', before: current.document, after }]
+    }
   })
   await placePreview(lib.root, asset.meta.assetId, path, false)
   return asset.meta.assetId

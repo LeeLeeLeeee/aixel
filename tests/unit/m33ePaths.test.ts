@@ -20,6 +20,7 @@ import { strokeCells } from '../../src/shared/effects/stroke'
 import { parseEffect } from '../../src/shared/effects/validate'
 import type { EffectFile } from '../../src/shared/effects/types'
 import { stampPoint, timingLine, workToDraft, newWork } from '../../src/renderer/effects/pathDraft'
+import { phaseStageEffect, sequenceParts } from '../../src/renderer/effects/setSequence'
 import { gwPixels, gwPlan } from '../fixtures/gwPathEffectPixels'
 import { tempLibrary } from './helpers'
 
@@ -171,6 +172,23 @@ describe('M33e 경로 선 층', () => {
 })
 
 describe('M33e 붙이기', () => {
+  it('발밑 경로의 선 끝은 개별 무대와 묶음 이어 보기에서 같은 높이', async () => {
+    const lib = await tempLibrary()
+    const saved = await savePath(lib.root, null, { ...draftOf(crescent), backdrop: { width: 96, height: 80, heightPx: 64 } })
+    const made = await attachPath(lib, { pathId: saved.id, revision: 1 }, { kind: 'valueLayer', assetId: null, name: '베기' })
+    const { openAsset } = await import('../../src/core/asset')
+    const doc = (await new StageStore<EffectFile>(await openAsset(lib, made.ownerId), EFFECT_VALUES_STAGE).readDraft()).document
+    const preview = await readPreview(lib.root, made.ownerId)
+    const phase = phaseStageEffect({ kind: 'values', file: doc, palettes: {} })
+    const [cast] = sequenceParts([{ phase: 'cast', effect: phase }], { distance: 64, travelMs: 400 })
+    const pointY = crescent.points.at(-1)!.y + doc.layers[0].offsetY
+    const individualAnchor = preview.attach === 'feet' ? 32 : 0
+    const individualY = (individualAnchor + pointY) * preview.scale
+    const setY = (pointY + cast.from.y) * preview.scale
+    expect(individualY).toBe(setY)
+    expect(individualY).toBe((32 + crescent.points.at(-1)!.y) * preview.scale)
+  })
+
   it('베기 궤적: 경로 선 층 하나로 새 값 이펙트, 기존 값 이펙트에는 층 더하기', async () => {
     const lib = await tempLibrary()
     const saved = await savePath(lib.root, null, { ...draftOf(crescent), backdrop: { width: 96, height: 80, heightPx: 64 } })
@@ -179,9 +197,9 @@ describe('M33e 붙이기', () => {
     const { openAsset } = await import('../../src/core/asset')
     const doc = (await new StageStore<EffectFile>(await openAsset(lib, made.ownerId), EFFECT_VALUES_STAGE).readDraft()).document
     expect(doc.layers.map((l) => l.style)).toEqual(['stroke'])
-    // 발밑 기준 길은 층을 옮기지 않고, 무대의 붙는 곳을 「공격자 발밑」으로 둡니다.
-    expect(doc.layers[0].offsetY).toBe(0)
-    expect((await readPreview(lib.root, made.ownerId)).attach).toBe('feet')
+    // 공격자 중심 기준에 발밑 길을 맞춥니다.
+    expect(doc.layers[0].offsetY).toBe(32)
+    expect((await readPreview(lib.root, made.ownerId)).attach).toBe('attacker')
     const other = await createEffectValues(lib, { name: '불꽃', startShape: 'ring' })
     await attachPath(lib, ref, { kind: 'valueLayer', assetId: other.meta.assetId, name: '불꽃' })
     const after = (await new StageStore<EffectFile>(other, EFFECT_VALUES_STAGE).readDraft()).document
