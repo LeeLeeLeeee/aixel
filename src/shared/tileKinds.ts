@@ -205,6 +205,42 @@ export interface TilesetJson {
   harmonized?: { changedPixels: number }
 }
 
+// ── M41 움직이는 타일 (docs/contracts/m41-tile-motion.md) ─────────────
+// Types only: T1 and T2 wire them into the settings, the finish value, the 06 stage and the export.
+
+/** Diagonals are quarter view only (contract 2-2). */
+export type TileMotionDirection = 'down' | 'up' | 'left' | 'right' | 'down-right' | 'down-left' | 'up-right' | 'up-left'
+
+/** `finish.motion` of a 06-tile-motion version (contract 1-2). */
+export interface TileMotion {
+  version: 1
+  side: 'upper' | 'lower'
+  /** w×w (side, top-down) or S×S with S = w/2 (quarter); alpha 0 or 255. null = no pattern yet. */
+  pattern: TileBlobRef | null
+  patternFrom: 'material' | 'codex' | 'drawn'
+  material: { assetId: string; version: number } | null
+  direction: TileMotionDirection
+  cuts: 4 | 8 | 16
+  /** Whole ms, 20 × cuts to 10000 × cuts. */
+  loopMs: number
+  /** Mask sheet (contract 3): alpha 255 moves, 0 stays. null = the 06 run makes the first one. */
+  mask: TileBlobRef | null
+}
+
+export const TILE_MOTION_LIMITS = { cuts: [4, 8, 16], cutMs: { min: 20, max: 10000 }, loopMs: 1600 } as const
+
+/** Bundle files a moving tileset adds; cut k is the k-th band from the top in all three (contract 5-1). */
+export const TILE_MOTION_FILES = { tiles: 'motion/tiles.png', lower: 'motion/lower.png', variants: 'motion/variants.png' } as const
+
+/** `tileset.json` `motion` (contract 5-2). `files.variants` only when `variants` is present. */
+export interface TilesetMotionJson {
+  version: 1
+  side: 'upper' | 'lower'
+  cuts: 4 | 8 | 16
+  durations: number[]
+  files: { tiles: typeof TILE_MOTION_FILES.tiles; lower: typeof TILE_MOTION_FILES.lower; variants?: typeof TILE_MOTION_FILES.variants }
+}
+
 /** game-workbench `wall.json` v1 (`wallOutputSizes` reads it). All fields are aixel's. */
 export interface WallJson {
   version: 1
