@@ -1,4 +1,5 @@
 import { app, dialog, type BrowserWindow } from 'electron'
+import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { createLibrary, libraryPaths, openLibrary } from '../core/library'
@@ -68,6 +69,20 @@ export async function currentLibrary(): Promise<LibraryResult> {
   } catch (error) {
     return failure(error)
   }
+}
+
+/**
+ * M36a: makes `root` the library the window shows (an open request from the game names its library). Null when done,
+ * else why not, in words.
+ */
+export async function switchLibrary(root: string): Promise<string | null> {
+  const same = async (a: string, b: string): Promise<boolean> => (await realpath(a).catch(() => a)) === (await realpath(b).catch(() => b))
+  if (!(await exists(libraryPaths.info(root)))) return `aixel 라이브러리가 아닙니다(library.json 없음): ${root}`
+  const current = await lastLibrary()
+  if (current && (await same(current, root))) return null
+  if (process.env.AIXEL_LIBRARY) return `이 aixel 창은 AIXEL_LIBRARY로 다른 라이브러리(${process.env.AIXEL_LIBRARY})에 묶여 있어 ${root}를 열지 않았습니다.`
+  await writeJsonAtomic(settingsPath(), { lastLibrary: root })
+  return null
 }
 
 export async function pickLibrary(win: BrowserWindow): Promise<LibraryResult> {

@@ -30,6 +30,7 @@ import { onOpenPathEditor, type PathOpenRequest } from './effects/pathNav'
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
+import type { OpenDelivery } from '../shared/openRequest'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -80,13 +81,62 @@ function Screens(): React.JSX.Element {
     openSet: (setId) => setScreen({ kind: 'effectSet', setId }),
     openStartShapes: () => setScreen({ kind: 'startShapes' })
   }
+  // M36a 「aixel에서 열기」: game-workbench asks for a screen; the window takes the request on start and when told.
+  const [openNote, setOpenNote] = useState<string | null>(null)
+  useEffect(() => {
+    // Taking clears the request in main, so a taken one is always shown (even after StrictMode's first cleanup in dev).
+    const take = (): void => {
+      void window.aixelOpen.takeOpenRequest().then(async (delivery) => {
+        if (!delivery) return
+        const next = await window.aixel.currentLibrary()
+        const opened = await openedScreen(delivery, next)
+        setResult(next)
+        setScreen(opened.screen)
+        setOpenNote(opened.note)
+      })
+    }
+    const off = window.aixelOpen.onOpenRequest(take)
+    take()
+    return off
+  }, [])
   return (
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} />
+        {openNote && <p className="open-note" role="status">{openNote}
+          <button type="button" className="btn" onClick={() => setOpenNote(null)}>닫기</button></p>}
       </EffectSetNavContext.Provider>
     </RunNavContext.Provider>
   )
+}
+
+/** The screen an open request asks for (shared/openRequest.ts), and what to say when it cannot be shown as asked. */
+async function openedScreen({ request, error }: OpenDelivery, result: LibraryResult): Promise<{ screen: Screen; note: string | null }> {
+  const library: Screen = { kind: 'library' }
+  if (error) return { screen: library, note: error }
+  if (!result.ok) return { screen: library, note: `라이브러리를 열지 못했습니다${result.error ? ` · ${result.error}` : ''}` }
+  const root = result.library.root
+  if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library }, note: null }
+  const assetId = request.assetId ?? ''
+  const row = result.library.assets.find((asset) => asset.assetId === assetId)
+  if (!row) return { screen: library, note: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).` }
+  if (request.screen === 'motions') {
+    try {
+      const list = await window.aixelMotions.list({ root, assetId })
+      const named = list.motions.filter((motion) => motion.name === request.motion)
+      const found = named.find((motion) => !motion.direction) ?? named[0]
+      const note = request.motion && !found ? `${row.name}에 「${request.motion}」 동작이 아직 없습니다. 여기서 새 동작을 요청하세요.` : null
+      return { screen: { kind: 'motion', assetId, stageId: found?.stageId ?? null }, note }
+    } catch (e) {
+      return { screen: library, note: `${row.name}의 동작을 열지 못했습니다 · ${e instanceof Error ? e.message : String(e)}` }
+    }
+  }
+  // Like a library row: the stage to work on now; an effect with values opens its value editor.
+  const stages = await window.aixelStages.listStages({ root, assetId })
+  const stageId = (stages.ok ? assetStatus(stages.stages, []) : null)?.openStageId ?? null
+  if (stageId === EFFECT_VALUES_STAGE) return { screen: { kind: 'editor', assetId, stageId }, note: null }
+  if (stageId) return { screen: { kind: 'stage', assetId, stageId, note: null }, note: null }
+  return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
 function ScreenOf({ result, setResult, screen, setScreen }: {

@@ -6,11 +6,16 @@ import { IPC } from '../shared/api'
 import { currentLibrary, pickLibrary } from './library'
 import { startAiServer, stopAiServer } from './aiServer'
 import { registerSceneRendering } from './sceneRender/ipc'
+import { claimOpenRequests, registerOpenRequests } from './openRequest'
 
 // App icon for the dev run (no packaging yet): window icon and macOS Dock.
 const appIcon = join(app.getAppPath(), 'resources', 'icon.png')
 
 app.setName('aixel')
+// A check run (M36a) keeps its settings and single-instance lock apart from the user's aixel.
+if (process.env.AIXEL_USER_DATA) app.setPath('userData', process.env.AIXEL_USER_DATA)
+// M36a: the first aixel hears open requests from game-workbench; a handoff start exits here.
+claimOpenRequests()
 
 // Electron's default answer to an uncaught main-process error is a modal error box. The box blocks the main
 // thread's event loop where the error happened, so a later quit (and SIGTERM) never finishes. Write it down instead.
@@ -57,6 +62,7 @@ void app.whenReady().then(() => {
   })
   void startAiServer().catch((error: unknown) => console.error('AI 도구 서버를 열지 못했습니다:', error))
   createWindow()
+  registerOpenRequests(createWindow)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

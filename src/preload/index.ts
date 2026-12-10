@@ -346,3 +346,17 @@ const effectPathApi: AixelEffectPathApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelEffectPath', effectPathApi)
+
+// M36a 「aixel에서 열기」.
+import { OPEN_IPC, type AixelOpenApi } from '../shared/openRequest'
+
+const openApi: AixelOpenApi = {
+  takeOpenRequest: () => ipcRenderer.invoke(OPEN_IPC.take),
+  onOpenRequest: (listener) => {
+    const handler = (): void => listener()
+    ipcRenderer.on(OPEN_IPC.waiting, handler)
+    return () => ipcRenderer.removeListener(OPEN_IPC.waiting, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelOpen', openApi)
