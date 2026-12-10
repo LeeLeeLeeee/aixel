@@ -74,8 +74,13 @@ export type AssetPaletteState =
 
 export type PaletteReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
+export type PaletteListReply = PaletteReply<PaletteListItem[]> & {
+  /** IDs of palettes omitted because their current files could not be read. */
+  unreadable?: string[]
+}
+
 export interface AixelPalettesApi {
-  list(root: string): Promise<PaletteReply<PaletteListItem[]>>
+  list(root: string): Promise<PaletteListReply>
   /** Reads the current version when version is omitted. */
   read(root: string, paletteId: string, version?: number): Promise<PaletteReply<LibraryPalette>>
   usage(root: string, paletteId: string): Promise<PaletteReply<PaletteColorUsage>>
