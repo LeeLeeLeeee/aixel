@@ -156,6 +156,8 @@ export function EffectSendDialog({ root, title, entries, defaultGameId, onClose,
           <span>새 판 {row.latestVersion} 있음{skipped || outcome ? '' : ` · 고른 판 ${row.version}을 보냅니다.`}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button>
         </p> : null}
+        {!skipped && outcome?.state !== 'sent' && row.newerPublishedVersion !== null
+          ? <p className="hint">알림 · 지금 게임에 간 판 {row.newerPublishedVersion}보다 옛 판입니다.</p> : null}
         {outcome?.state === 'failed' ? <p className="hint hint-warn">{outcome.error}</p> : null}
       </li>
     })}</ul> : null}

@@ -100,3 +100,41 @@ test('고른 확정 판을 보내고, 동시에 눌러도 그 판은 한 번만 
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+test('2판 뒤에 1판을 게시하면 2판을 다시 보낼 수 있다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-effect-send-order-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const asset = await createEffectValues(lib, { name: '불씨', startShape: 'orb' })
+    const stage = new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE)
+    await stage.commitVersion('human')
+    const { document: before } = await stage.readDraft()
+    const after = { ...before, layers: before.layers.map((layer) => ({ ...layer, offsetX: 32 })) }
+    const change = { type: 'effect-values', before, after }
+    await stage.applyEdit({ author: 'human', reason: '몸통 위치', baseHash: documentHash(before), changes: [change] })
+    await stage.commitVersion('human')
+    const first = { assetId: asset.meta.assetId, version: 1 }
+    const second = { ...first, version: 2 }
+    const sheetPath = join(libraryPaths.export(lib.root, first.assetId), 'effect.json')
+    expect(await sendEffect(lib, second, null)).toEqual({ state: 'sent', exportVersion: 1 })
+    const secondSheet = await readFile(sheetPath, 'utf8')
+    expect((await inspectEffects(lib, [first], null))[0]).toMatchObject({
+      alreadySent: false, newerPublishedVersion: 2, issues: []
+    })
+    expect(await sendEffect(lib, first, null)).toEqual({ state: 'sent', exportVersion: 2 })
+    expect(await readFile(sheetPath, 'utf8')).not.toBe(secondSheet)
+    expect((await inspectEffects(lib, [first], null))[0].alreadySent).toBe(true)
+    expect((await inspectEffects(lib, [second], null))[0].alreadySent).toBe(false)
+    expect(await sendEffect(lib, second, null)).toEqual({ state: 'sent', exportVersion: 3 })
+    expect(await readFile(sheetPath, 'utf8')).toBe(secondSheet)
+    expect((await inspectEffects(lib, [second], null))[0].alreadySent).toBe(true)
+    expect((await inspectEffects(lib, [first], null))[0]).toMatchObject({ alreadySent: false, newerPublishedVersion: 2 })
+    const stop = { afterPublish: () => { throw new Error('앱이 꺼짐') } }
+    expect(await sendEffect(lib, first, null, stop)).toEqual({ state: 'failed', error: '앱이 꺼짐' })
+    expect((await inspectEffects(lib, [first], null))[0].alreadySent).toBe(true)
+    expect((await inspectEffects(lib, [second], null))[0].alreadySent).toBe(false)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

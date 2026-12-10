@@ -153,6 +153,7 @@ export interface EffectSendRow extends EffectSendEntry {
   name: string
   valueEffect: boolean
   latestVersion: number | null
+  newerPublishedVersion: number | null
   alreadySent: boolean
   sheet: import('./kinds').EffectJson['sheet'] | null
   issues: EffectSendIssue[]

@@ -11,7 +11,7 @@ import type { Library } from './library'
 import { effectCheckProfile, inspectEffectValues } from './methods/effectValues/export'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng } from './png'
-import { bundleExportedAs } from './sendToGame'
+import { bundleExportedAs, publishedEffectVersion } from './sendToGame'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 import { exportStageOf } from './stages/kinds'
@@ -57,7 +57,8 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
 
 async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendRow> {
   const row: EffectSendRow = {
-    ...entry, name: entry.assetId, valueEffect: false, latestVersion: null, alreadySent: false, sheet: null, issues: []
+    ...entry, name: entry.assetId, valueEffect: false, latestVersion: null, newerPublishedVersion: null,
+    alreadySent: false, sheet: null, issues: []
   }
   try {
     const { asset, stage } = await effectStage(lib, entry)
@@ -68,6 +69,10 @@ async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: strin
     if (entry.version > row.latestVersion) throw new Error('확정한 판을 찾을 수 없습니다. 편집에서 판을 다시 골라 주세요.')
     row.alreadySent = await bundleExportedAs(stage, entry.version, entry.version === row.latestVersion) !== null
     if (row.alreadySent) return row
+    if (entry.version < row.latestVersion) {
+      const published = await publishedEffectVersion(stage)
+      if (published !== null && published > entry.version) row.newerPublishedVersion = published
+    }
     if (row.valueEffect) {
       const { document } = await new StageStore<EffectFile>(asset, stage.stageId).readVersion(entry.version)
       const { spec, issues } = await inspectEffectValues(document, asset, gameId)
