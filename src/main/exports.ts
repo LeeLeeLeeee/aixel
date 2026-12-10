@@ -1,7 +1,8 @@
 import { ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, sendToGame } from '../core/sendToGame'
-import { EXPORT_IPC, sentText, type SendResult } from '../shared/api'
+import { inspectEffects, sendEffect } from '../core/sendEffects'
+import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import { getStageRunOptions } from './stages'
 
 type AssetTarget = { root: string; assetId: string }
@@ -16,6 +17,15 @@ export function registerExportIpc(): void {
       return { ok: true, ...sent, message: sentText(sent) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(EXPORT_IPC.inspectEffects, async (_event, root: string, entries: EffectSendEntry[], gameId: string | null) =>
+    inspectEffects(await openLibrary(root), entries, gameId))
+  ipcMain.handle(EXPORT_IPC.sendEffect, async (_event, root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome> => {
+    try {
+      return await sendEffect(await openLibrary(root), entry, gameId, await getStageRunOptions())
+    } catch (error) {
+      return { state: 'failed', error: messageOf(error) }
     }
   })
   // 사용성 16: 「폴더 열기」 after a send. The asset's folder exists once it was sent; `exports/` always does.

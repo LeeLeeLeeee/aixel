@@ -3,6 +3,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { sendCount, type AssetGameInfo } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
+import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, type RunLog, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { AssetFinishView, CellPoint, InputVersionRef, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
@@ -567,6 +568,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     })
   }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
+  const [effectSend, setEffectSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
@@ -575,6 +577,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
     if (!sendable) return
+    if (graph.kind === 'effect') {
+      setEffectSend(sendable.version)
+      return
+    }
     await once(async () => {
       const r = await window.aixelExport.sendToGame({ root, assetId }, sendable.version)
       setSendError(r.ok ? null : { version: sendable.version, text: `게임에 보내지 못했습니다. ${r.error}` })
@@ -1010,7 +1016,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             </div>
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
-            {sent ? <SentNext root={root} assetId={assetId} /> : null}
+            {sent ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} /> : null}
+            {!sent && graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
           </NextAction>
         )
       }
@@ -1157,6 +1164,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
+      {effectSend !== null ? <EffectSendDialog root={root} title={p.assetName} entries={[{ assetId, version: effectSend }]}
+        defaultGameId={game?.gameId}
+        onClose={() => setEffectSend(null)} onEdit={() => p.onEditor(stage.def.id, graph.method)} onSent={p.onGraphChanged} /> : null}
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -1367,7 +1377,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
-              after={sendable.exportVersion ? <SentNext root={root} assetId={assetId} /> : null}
+              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} />
+                : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
               why={sendable.exportVersion
                 ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sendable.exportVersion)}). 내보내기 폴더에 썼습니다.`
                 : stage.sendWhy ? stage.sendWhy
