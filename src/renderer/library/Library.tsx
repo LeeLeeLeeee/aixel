@@ -17,6 +17,8 @@ import { wordJosa } from '../../shared/korean'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
+import { layeredRequestFor, ONE_PICTURE, PropLayeredFields, type PropLayeredChoice } from './PropLayeredFields'
+import type { PropTemplate } from '../../shared/propTemplates'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../shared/effects/editor'
 import type { StartShape } from '../../shared/startShapes'
 import { EffectPicture } from '../effects/EffectPicture'
@@ -436,6 +438,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
   const [design, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
+  // M37b: 소품의 「한 장 그림 / 레이어로 만들기」와 고른 템플릿.
+  const [propChoice, setPropChoice] = useState<PropLayeredChoice>(ONE_PICTURE)
+  const [propTemplate, setPropTemplate] = useState<PropTemplate | null>(null)
   const [request, setRequest] = useState(initialBody?.request ?? '')
   const [name, setName] = useState(initialBody?.name ?? '')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
@@ -540,6 +545,19 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const glbFileName = glb?.split(/[\/\\]/).at(-1) ?? ''
   const glbName = glbFileName.replace(/\.glb$/i, '')
   const paintWhy = paintSettingsProblem(kind, other?.settings)
+  const layeredProp = kind === 'prop' && method === '픽셀'
+  const layeredPick = layeredProp ? layeredRequestFor(propChoice, propTemplate, kindForm.exitFrame) : { why: null }
+  const pickPropTemplate = useCallback((template: PropTemplate | null): void => {
+    setPropTemplate(template)
+    if (!template) return
+    const { cols, rows, heightAllowance, light } = template.settings
+    setKindForm((form) => ({ ...form, cols: String(cols), rows: String(rows), heightAllowance: String(heightAllowance), light: light?.color ?? 'none', lightRange: light?.range ?? form.lightRange, exitFrame: false }))
+    setRequest(template.baseRequest)
+  }, [])
+  const choosePropLayered = useCallback((choice: PropLayeredChoice): void => {
+    setPropChoice(choice)
+    if (choice.layered) setKindForm((form) => form.exitFrame ? { ...form, exitFrame: false } : form)
+  }, [])
   // A kind or setting that rules 2D out puts the choice back on 픽셀, so a disabled pill never stays pressed.
   useEffect(() => {
     if ((painting && paintWhy) || (modeling && sceneWhy)) setMethod('픽셀')
@@ -576,7 +594,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     : (painting ? null : paletteWhy) ?? (
       !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.'
         : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-        : (painting ? paintWhy : null) ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
+        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
     )
 
   const make = async (): Promise<void> => {
@@ -621,7 +639,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
         ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
       const made = other
-        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}) })
+        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}), ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
         : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, ...(body.bodyPlan ? { bodyPlan: body.bodyPlan } : {}), directionSet: directions, mannequin: withModel })
       if (!made.ok) {
         setError(made.error)
@@ -814,9 +832,10 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         </>
       ) : null}
       {tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} outputs={outputs} />
-        : kind !== 'character' ? (
-        <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} />
-      ) : null}
+        : kind !== 'character' ? (<>
+        {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
+        <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
+      </>) : null}
       <details className="new-more">
         <summary>더 정하기 <span className="hint">{moreWords}</span></summary>
       <label className="field-label" htmlFor="new-name">

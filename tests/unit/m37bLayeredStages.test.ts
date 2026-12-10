@@ -21,6 +21,11 @@ const prop = (exitFrame = false): KindSettings => ({
   prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame }
 })
 
+const door: KindSettings = {
+  kind: 'prop',
+  prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: true }
+}
+
 async function make(template: 'waterfall' | 'empty' = 'waterfall') {
   const lib = await tempLibrary()
   const { asset } = await createKindAsset({ root: lib.root, name: '폭포', request: '바위 틈 폭포', gameId: null, settings: prop(), layered: { template } })
@@ -73,7 +78,7 @@ describe('M37b 레이어 소품 단계', () => {
 
   it('문틀 소품과 소품 아닌 종류는 레이어로 만들지 않습니다', async () => {
     const lib = await tempLibrary()
-    await expect(createKindAsset({ root: lib.root, name: '문', request: '문', gameId: null, settings: { ...prop(), prop: { ...(prop() as Extract<KindSettings, { kind: 'prop' }>).prop, footprint: { cols: 1, rows: 1 }, exitFrame: true } }, layered: { template: 'empty' } }))
+    await expect(createKindAsset({ root: lib.root, name: '문', request: '문', gameId: null, settings: door, layered: { template: 'empty' } }))
       .rejects.toThrow('문틀 소품은 레이어로 만들 수 없습니다.')
     await expect(createKindAsset({ root: lib.root, name: '칼', request: '칼', gameId: null, settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, layered: { template: 'torch' } }))
       .rejects.toThrow('레이어로 만들기는 소품에서 쓸 수 있습니다.')

@@ -84,13 +84,15 @@ function NumberField({ label, value, onChange, placeholder }: { label: string; v
  * 새 에셋의 종류별 칸. Shown in the place of the character's size fields; the box keeps one height for every kind
  * (`.kind-fields`), so picking a kind moves nothing below it.
  */
-export function KindFields({ kind, form, onChange, profile, characters, effectSet }: {
+export function KindFields({ kind, form, onChange, profile, characters, effectSet, layered = false }: {
   kind: M6aKind
   form: KindForm
   onChange: (form: KindForm) => void
   profile: StageDefaults | null
   characters: { assetId: string; name: string }[]
   effectSet?: { root: string; name: string; gameId: string | null }
+  /** M37b: a layered prop cannot be a door frame. */
+  layered?: boolean
 }): React.JSX.Element {
   if (effectSet) return <EffectSetTemplateFields {...effectSet} />
   const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
@@ -155,7 +157,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         </div>
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <label className="check-line">
-          <input type="checkbox" checked={form.exitFrame} disabled={form.cols !== '1' || form.rows !== '1'} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀
+          <input type="checkbox" checked={form.exitFrame} disabled={layered || form.cols !== '1' || form.rows !== '1'} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{layered ? ' (레이어 소품은 안 됨)' : ''}
         </label>
         <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}칸입니다. 문틀은 1×1칸 소품만 됩니다.` : '')}</p>
       </div>
