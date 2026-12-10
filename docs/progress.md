@@ -72,6 +72,7 @@
 | M22 | 끝 (2026-12-10) | aixel 합침 ef33016(m22-batch: r0 e8d828d, r3 23d1d7d, r1 a438d89, r2 2434cf8, r7 fe02b3b, r6 b1948e1, r5 c83b9d9 + 합친 뒤 import 정리 b718943) | 리팩토링(pstack poteto-mode, 동작 그대로): 안 쓰는 import 지우기와 noUnusedLocals, 단계 화면 판단을 stageModel.ts로·결과 검토 useRunReview·보내기 useSendOnce·RigActions(StageScreen.tsx 2403→1798줄, StageBody 1747→1146), 동작 화면이 같은 useRunReview, 편집기 단축키·포인터 표와 리그·영역 훅(Editor.tsx 1538→1303), 단계별 검사를 stageCheckTable 표로(allStageChecks 134→18줄), runner 도구별 분기를 TOOL_SPECS로, 이전 코드 공통 도우미를 migrateShared.ts로 |
 | M23 | 끝 (2026-12-10) | aixel 합침 3a3e36d(m23-batch: b 740dd0c, c 9ae1662, d ff16c60, e 74a937a, fix-rooty 542627e(A 7bd8c9b 포함)) | 리팩토링 둘째 바퀴(동작 그대로): 실행 결과 읽기·받기를 runResults.ts로(runner.ts 1432→1197, 받기·버리기 잠금과 decide 순서 유지)·부위 범위 검사를 rigScope.ts로, prepareStageRun을 일곱 함수+stageRunRules 표로(본문 215→39줄)와 stageState·confirmWhy 순수 함수, 편집기 칠할 곳을 paintTarget.ts로, SceneEditor·PaintEditor 작업본 흐름을 useDraftEditor로, 모형·자세 동작 편집기 3D 보기·끌기를 mannequinHandles·MannequinViewport로. 버그 고침: 자세 동작 편집기 끌기 저장이 rootYCells 몸 높이를 배율 제곱으로 나누던 것·안 끈 축 반올림·자동 물결 각도가 키에 들어가 두 배 되던 것(keptPose: 끈 값만 움직인 만큼) |
 | M24 | 끝 (2026-12-10) | aixel 합침 bc157d3(m24/select) | 진짜 AI로 남은 흐름 확인(걷기 자동 완성, 관절 AI 전후 비교와 받기, 실행 취소와 다시 실행 모두 끝까지, Codex 실행 3회, 코드 수정 없음), select 상자를 어두운 입력 모양으로(styles.css select·select:disabled·option, 자리와 크기 그대로) |
+| M26 | 끝 (2026-12-10) | aixel 합침 39c2bfc(m26/batch) | 팔레트 라이브러리(저장과 판, 카드와 편집 화면, 새 에셋 팔레트 칸과 요청 사본, 판이 바뀐 에셋 경고, aixel 쪽만), 비교 화면 겹쳐 보기와 투명도(단계, 판, 실행 전후, 편집기) |
 
 ## M1 기록
 
@@ -374,6 +375,15 @@
 - 크기: src +1356 −1012줄. runner.ts 1432→1197, rigChanges.ts 983→872, MannequinEditor 848→770, PoseMotionEditor 987→921, SceneEditor 867→794, PaintEditor 731→656, runs.ts 849→934(규칙 표와 일곱 함수로 늘었지만 prepareStageRun 본문 215→39줄).
 - 판 시험(m23-batch 3a3e36d): typecheck, vitest 85파일 711개, build, pytest 31개(8 건너뜀), e2e 74/74 통과.
 
+## M26 팔레트 라이브러리와 겹쳐 보기 (2026-12-10)
+
+- 설계: docs/contracts/palettes.md(커밋하지 않은 설계 문서, 사용자 확인). agy 설계 검토 12건 가운데 aixel 쪽을 반영했습니다(모든 종류에 팔레트 칸, 프로필 경고와 겹치지 않게, 색이 빠졌을 때만 경고, 단계 화면에도 경고, id 정규화와 가져오기 검증).
+- P1 저장과 IPC(codex-b): palettes/<id>.json과 palettes/<id>/v<N>.json, 색 순서가 바뀌어도 판이 오름, 쓰는 에셋 수는 실제 불투명 칸 기준, 읽지 못한 팔레트는 따로 알림.
+- P2 화면(claude-b-2): 라이브러리 팔레트 카드, 색 칸 편집 화면, 저장 전 「v1 → v2, 바뀐 색, 알림이 뜰 에셋」 미리 보기, 2색이면 빼기 끔.
+- P3 새 에셋 칸과 경고(claude-b-3, 고침 codex-b): 프로필 연결 팔레트 → 프로필 색 → 고르지 않음 순서의 기본값, 요청 파일 palette 사본, 에셋 줄과 단계 화면 경고, 목록을 못 읽으면 만들기를 막음.
+- C 겹쳐 보기(codex-b, 고침 claude-b-3): 비교하는 곳마다 겹쳐 보기와 0–100% 투명도, 01 디자인은 작업본이 시작한 스크립트 결과 자리에 고정.
+- 묶음 시험: typecheck, vitest 729, build, pytest, e2e. 처음 e2e 5개가 겹쳐 보기의 캔버스 구조 때문에 실패했고, 앱 동작은 그대로라 시험 선택자와 모형 그림 해시 16개만 맞췄습니다(39c2bfc).
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -434,3 +444,4 @@
 - M22(뒤로): 편집기 영역 선택 훅은 인자가 많아 흐름을 보려면 여러 파일을 오감, 동작 화면을 계획 칸과 결과 칸으로 나누지 않음(계획 상태를 지우는 때가 달라질 수 있음), 받아들이기·버리기 뒤처리는 화면마다 따로, 부위 리그 이전은 전용 시험 없음, 기존 흠 둘(받아들인 뒤 「작업본에 넣었습니다」는 관절 단계만, confirmable의 옆 실행 조건은 확정을 못 엶).
 - M23(뒤로): 모형 편집기 손잡이를 쥔 사이 바깥(AI·다른 창) 저장이 끌기 저장에 덮임(드묾), 몸 높이 손잡이 간격 0.048칸(키 단위 반올림), 3D 보기 효과 넷은 편집기마다 남김, StageBody 그림 칸·실행 상태 이름 붙이기 등 하지 않음 11건(리드 작업 폴더 m23-refactor-plan.md).
 - M24(뒤로): 기본 Python에 Pillow가 없으면 관절 단계 준비가 실패(설정에서 Python을 바꾸면 됨, 처음 쓰는 사람 안내 없음), macOS가 그리는 select 펼친 목록 색은 캡처로 확인 못 함, select 높이는 버튼보다 낮음.
+- M26(뒤로): game-workbench 쪽 팔레트 연결(게임 설정 고르기, .gpl 사본 경로, 판 알림, 갱신 뒤 검사 배지, libraryId, export.json 팔레트 id, 사용자 「game-workbench는 우선 아직 대기」), 그림에서 팔레트 뽑기, 편집 중 바뀐 색으로 에셋 미리 보기, 「새 팔레트로 맞추기」, 지운 팔레트가 끊긴 옛 프로필 때문에 막히는 경우.
