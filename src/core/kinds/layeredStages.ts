@@ -85,6 +85,6 @@ export async function layeredStageView(asset: AssetHandle, stageId: string, docu
   }
   return {
     doc: document.layered, images: await images(asset, document.layered), base: pngUrl(await framePng(asset, document)),
-    tileSize, view, footprint, versions
+    palette: [...document.palette], tileSize, view, footprint, versions
   }
 }

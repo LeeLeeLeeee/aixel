@@ -1220,7 +1220,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
           </div>
           <LayersStage target={target} stage={stage} view={stage.kindPanel.layered} seenHash={stage.draft?.documentHash ?? null} busy={p.busy}
-            onApply={(result) => p.applyStage(result, stage.def.id)} />
+            onApply={(result) => p.applyStage(result, stage.def.id)} onEditBase={() => p.onEditor(stage.def.id, graph.method)} />
           </> : <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
@@ -1302,7 +1302,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           />
           </>}
         </main>
-        <aside className="stage-side">
+        {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
+        <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
             next={nextNode} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return

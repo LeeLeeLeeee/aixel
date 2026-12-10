@@ -148,6 +148,8 @@ export interface LayeredStageView {
   images: Record<string, string>
   /** data: URL of the stage's own pixel picture (the base layer). */
   base: string
+  /** The document palette (`#rrggbb`): value colours are picked from it. */
+  palette: string[]
   /** Prop settings the floor grid needs. */
   tileSize: number
   view: 'side' | 'top-down' | 'quarter'
