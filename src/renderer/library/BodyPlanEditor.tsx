@@ -10,7 +10,7 @@ import {
   type ContactWay, type MannequinFit, type MannequinPose, type MannequinTemplate, type PartBuild, type Vec3Expr
 } from '../../shared/mannequin'
 import type { BodyPlanEdit, BodyPlanSketchSource, BodyPlanView } from '../../shared/mannequinLibrary'
-import { cameraFor, exprValue, fitWithin, guideRgba, partMask, posedModel, projectJoints, toScreen } from '../../shared/mannequinModel'
+import { cameraFor, exprValue, fitWithin, guideRgba, partMask, posedModel, projectJoints, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { chainLabel, distinguishChainLabels, partLabel } from '../../shared/partNames'
 import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
@@ -36,7 +36,11 @@ function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinF
   // Registered again before each use: reading the library's plans again replaces the window's list.
   registerBodyPlans([plan])
   const fit: MannequinFit = { template: plan.id, templateVersion: 1, body: {}, joints: {}, extras: [], rest: pose, view, scale: 40, ground: { x: 48, y: 90 } }
-  return { ...fit, ...fitWithin(fit, { left: 6, top: 6, right: SIZE - 7, bottom: SIZE - 7 }) }
+  const placed = { ...fit, ...fitWithin(fit, { left: 6, top: 6, right: SIZE - 7, bottom: SIZE - 7 }) }
+  if (view.elevation !== 90) return placed
+  const bounds = screenBounds(placed, posedModel(placed))
+  const centerY = (bounds.top + bounds.bottom) / 2
+  return { ...placed, ground: { ...placed.ground, y: placed.ground.y + SIZE / 2 - centerY } }
 }
 
 /** M15c: where a part starts (붙는 자리 0) and where its tip is (1) on the guide, in guide cells. */
@@ -81,10 +85,12 @@ function partPlacement(view: BodyPlanView, id: string): { depth: boolean; across
   const joint = vector(part.joint)
   const parent = parts.find((p) => p.id === part.parent)
   const tip = parent ? vector(parent.tip) : null
+  const tipLengthSq = tip?.lengthSq() ?? 0
+  const attach = tip && tipLengthSq >= 0.1 ** 2 ? Number((joint.dot(tip) / tipLengthSq).toFixed(3)) : null
   return {
     depth: part.shapes.some(({ kind }) => kind === 'box' || kind === 'flat'),
     across: Math.abs(joint.x) >= 1e-9,
-    attach: tip && tip.lengthSq() > 1e-18 ? joint.dot(tip) / tip.lengthSq() : null
+    attach: attach !== null && attach >= 0 && attach <= 1 ? attach : null
   }
 }
 
@@ -434,7 +440,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
                 (depth) => edit({ type: 'place', part: chosenSize.id, depth }), { min: 0.3, max: 3 }, '지금 폭 기준') : null}
               {placement?.across ? chips(`${chosenSize.label} 벌림`, 1, [{ value: 0.75, text: '모으기 ×0.75' }, { value: 1.25, text: '벌리기 ×1.25' }],
                 (across) => edit({ type: 'place', part: chosenSize.id, across }), { min: 0, max: 2 }, '지금 벌림 기준') : null}
-              {placement?.attach != null ? chips(`${chosenSize.label} 붙는 자리`, Number(placement.attach.toFixed(3)),
+              {placement?.attach != null ? chips(`${chosenSize.label} 붙는 자리`, placement.attach,
                 [{ value: 0, text: '부모 뿌리' }, { value: 0.5, text: '가운데' }, { value: 1, text: '끝' }],
                 (attach) => edit({ type: 'place', part: chosenSize.id, attach }), { min: 0, max: 1 }) : null}
               <label className="bp-line">닿는 곳

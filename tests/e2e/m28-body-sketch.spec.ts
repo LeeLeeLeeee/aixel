@@ -128,10 +128,36 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       const before = await openBodyPlan(lib, planId)
       expect(before.draft.parts.some((part) => part.id === 'head')).toBe(true)
       await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 1')
+      const parts = page.getByRole('navigation', { name: '부위 나무' })
+      await parts.getByRole('button', { name: /다리 1 위/ }).click()
+      await expect(page.getByRole('group', { name: '다리 1 위 벌림', exact: true })).toBeVisible()
+      await expect.soft(page.getByRole('group', { name: '다리 1 위 붙는 자리', exact: true })).toHaveCount(0)
+      await parts.getByRole('button', { name: /다리 1 아래/ }).click()
+      const attach = page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true })
+      await attach.getByRole('button', { name: '가운데', exact: true }).click()
+      await expect(attach.getByRole('button', { name: '가운데', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await button('되돌리기').click()
+      await expect(attach.getByRole('button', { name: '끝', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
       await button('그림 보기').click()
       await expect(page.getByRole('img', { name: '원본 그림', exact: true })).toBeVisible()
       await page.getByLabel('보는 쪽').selectOption('top')
       await expect(page.getByLabel('보는 쪽')).toHaveValue('top')
+      await expect.configure({ soft: true }).poll(async () => {
+        return page.getByLabel('가이드 1배').evaluate((canvas: HTMLCanvasElement) => {
+          const { width, height } = canvas
+          const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
+          let top = height
+          let bottom = -1
+          for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+            if (pixels[alpha] === 0) continue
+            const y = Math.floor(alpha / (width * 4))
+            top = Math.min(top, y)
+            bottom = y
+          }
+          return bottom < top ? Infinity : Math.abs((top + bottom + 1) / 2 - height / 2)
+        })
+      }, { message: '위에서 본 모형의 세로 중심이 캔버스 중심에 맞아야 합니다' }).toBeLessThanOrEqual(2)
       await button('그림과 겹쳐 보기').click()
       await expect(page.getByLabel('시험 자세')).toHaveValue('sketch')
       await expect(page.getByLabel('보는 쪽')).toHaveValue('side')
