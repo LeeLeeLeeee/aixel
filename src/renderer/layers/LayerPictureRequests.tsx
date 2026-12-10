@@ -74,7 +74,7 @@ function LayerPicturePreview({ view, layer, part, urls, x, y, overlay, opacity, 
             surface.clearRect(0, 0, buffer.width, buffer.height)
             surface.globalCompositeOperation = 'source-over'
             if (paint && pattern) {
-              const distance = Math.floor(elapsed * scroll.pxPerSec * layer.speed / 1000 + layer.phaseMs * scroll.pxPerSec * layer.speed / 1000)
+              const distance = Math.floor((elapsed * layer.speed + layer.phaseMs) * scroll.pxPerSec / 1000 + 1e-6)
               const dx = scroll.direction === 'left' ? -distance : scroll.direction === 'right' ? distance : 0
               const dy = scroll.direction === 'up' ? -distance : scroll.direction === 'down' ? distance : 0
               paint.setTransform(new DOMMatrix().translate(dx % pattern.width, dy % pattern.height))

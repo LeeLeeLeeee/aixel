@@ -16,7 +16,7 @@ import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
-const prop = (exitFrame = false): KindSettings => ({
+const prop = (exitFrame = false): Extract<KindSettings, { kind: 'prop' }> => ({
   kind: 'prop',
   prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame }
 })

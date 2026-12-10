@@ -1,3 +1,4 @@
+import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
@@ -570,6 +571,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   }
   // ── 게임에 보내기 (04, the stage the bundle is made from): the confirmed version the draft is, or the latest ──
   const [effectSend, setEffectSend] = useState<number | null>(null)
+  const [layeredSend, setLayeredSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
   const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
@@ -580,6 +582,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (!sendable) return
     if (graph.kind === 'effect') {
       setEffectSend(sendable.version)
+      return
+    }
+    if (stage.def.id === '05-prop' && stage.def.inputs.includes('04-layers')) {
+      setLayeredSend(sendable.version)
       return
     }
     await once(async () => {
@@ -1167,6 +1173,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
+      {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
+        defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
+          p.setMessage(message)
+          p.onGraphChanged()
+        }} /> : null}
       {effectSend !== null ? <EffectSendDialog root={root} title={p.assetName} entries={[{ assetId, version: effectSend }]}
         defaultGameId={game?.gameId}
         onClose={() => setEffectSend(null)} onEdit={() => p.onEditor(stage.def.id, graph.method)} onSent={p.onGraphChanged} /> : null}

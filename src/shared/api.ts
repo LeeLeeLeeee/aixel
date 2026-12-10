@@ -1,5 +1,6 @@
 /** What the window can ask the main process for. Plain data only. */
 
+import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
 
 export interface AssetRow {
@@ -123,7 +124,8 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
-  sendToGame(target: { root: string; assetId: string }, version: number): Promise<SendResult>
+  sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null): Promise<SendResult>
+  inspectLayeredProp(target: { root: string; assetId: string }, version: number, gameId: string | null): Promise<LayeredSendPreview>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
   sendEffectSet(root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome>
   sendEffect(root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome>
@@ -134,6 +136,7 @@ export interface AixelExportApi {
 
 export const EXPORT_IPC = {
   send: 'export:send',
+  inspectLayeredProp: 'export:inspect-layered-prop',
   inspectEffects: 'export:inspect-effects',
   sendEffect: 'export:send-effect',
   sendEffectSet: 'export:send-effect-set',

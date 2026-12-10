@@ -1,0 +1,15 @@
+.layered-send-summary { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.layered-send-summary > div { flex: 1; min-width: 200px; }
+.layered-send-summary p { margin: 6px 0; }
+.layered-send-first {
+  width: 124px;
+  max-height: 164px;
+  object-fit: contain;
+  padding: 6px;
+  background: #101010;
+  border-radius: 6px;
+}
+.layered-send-first, .layered-send-checks img { image-rendering: pixelated; }
+.layered-send-checks { margin-top: 16px; }
+.layered-send-checks figure { margin: 8px 0; }
+.layered-send-checks img { display: block; max-width: 100%; background: #101010; }
