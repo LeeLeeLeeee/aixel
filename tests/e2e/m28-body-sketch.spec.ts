@@ -9,7 +9,7 @@ import { createLibrary, listAssetIds, openLibrary } from '../../src/core/library
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
-import { blankImage, encodePng } from '../../src/core/png'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { readBodySketchStructure } from '../../src/shared/bodySketch'
@@ -37,8 +37,13 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
     const structure = readBodySketchStructure(JSON.parse(await readFile(sketchJson, 'utf8')))
     await writeJsonAtomic(variantJson, { ...structure, parts: structure.parts.filter((p) => p.id !== 'head') })
     await writeJsonAtomic(unreadableJson, { ...structure, parts: structure.parts.filter((p) => p.id.includes('_far_')).map((p) => ({ ...p, parent: null })) })
+    // M31 등고선 그림: only the first candidate has one (a darkened copy is enough to tell the two apart).
+    const volumePng = join(temp, 'volume.png')
+    const volumeImage = decodePng(await readFile(sketchPng))
+    for (let i = 0; i < volumeImage.data.length; i += 4) for (let k = 0; k < 3; k++) volumeImage.data[i + k] = Math.round(volumeImage.data[i + k] * 0.6)
+    await writeFile(volumePng, encodePng(volumeImage))
     const planFile = join(temp, 'fake-plan.json')
-    await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: sketchJson }, { png: sketchPng, json: variantJson }] })
+    await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: sketchJson, volume: volumePng }, { png: sketchPng, json: variantJson }] })
     await writeFile(gate, '')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
@@ -96,6 +101,15 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await first.getByRole('button', { name: '읽은 부위 보기 · 끔' }).click()
       await expect(first.getByRole('img', { name: '읽은 부위 색' })).toBeVisible()
       await expect(first.locator('.body-sketch-bones line')).toHaveCount(8)
+      const second = choices.getByRole('group', { name: '실행 1 후보 2' })
+      await expect(second.getByRole('group', { name: '후보 2 보일 그림' })).toBeHidden()
+      const firstBox = await first.boundingBox()
+      await first.getByRole('button', { name: '등고선', exact: true }).click()
+      await expect(first.getByRole('img', { name: '후보 1 등고선 그림' })).toBeVisible()
+      await expect(first.getByRole('img', { name: '후보 1 그림' })).toHaveCount(0)
+      expect(await first.boundingBox()).toEqual(firstBox)
+      await first.getByRole('button', { name: '단색', exact: true }).click()
+      await expect(first.getByRole('img', { name: '후보 1 그림' })).toBeVisible()
       await pick(1, 1).check()
       await choices.evaluate((section) => section.scrollIntoView({ block: 'start' }))
       await shot('4-3-candidates')
@@ -141,6 +155,11 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
 
       await button('그림 보기').click()
       await expect(page.getByRole('img', { name: '원본 그림', exact: true })).toBeVisible()
+      const sheet = page.getByRole('group', { name: '보일 그림', exact: true })
+      await expect(sheet).toBeVisible()
+      await sheet.getByRole('button', { name: '등고선', exact: true }).click()
+      await expect(page.getByRole('img', { name: '원본 등고선 그림', exact: true })).toBeVisible()
+      await shot('4-4-volume')
       await page.getByLabel('보는 쪽').selectOption('top')
       await expect(page.getByLabel('보는 쪽')).toHaveValue('top')
       await expect.configure({ soft: true }).poll(async () => {
@@ -161,6 +180,8 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await button('그림과 겹쳐 보기').click()
       await expect(page.getByLabel('시험 자세')).toHaveValue('sketch')
       await expect(page.getByLabel('보는 쪽')).toHaveValue('side')
+      await expect(page.getByRole('img', { name: '겹쳐 본 등고선 그림' })).toBeVisible()
+      await sheet.getByRole('button', { name: '단색', exact: true }).click()
       await expect(page.getByRole('img', { name: '겹쳐 본 원본 그림' })).toBeVisible()
       const slider = page.getByRole('slider', { name: '투명도' })
       await slider.press('ArrowLeft')

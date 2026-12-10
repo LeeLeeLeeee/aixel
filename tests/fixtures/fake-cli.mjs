@@ -29,13 +29,15 @@ if (codex && args.includes('-i') && !args.slice(args.indexOf('-i')).includes('--
   process.exit(1)
 }
 
-// FAKE_PLAN.sketch (M28 몸 그림): [{ png, json? }] files copied to out/candidate-N.png and .json (json left out:
-// no structure). Only a standalone Codex run with image generation on draws them.
+// FAKE_PLAN.sketch (M28 몸 그림): [{ png, json?, volume? }] files copied to out/candidate-N.png, .json and
+// candidate-N-volume.png (M31 등고선 그림; json left out: no structure). Only a standalone Codex run with image
+// generation on draws them.
 if (codex && plan.sketch) {
   strictEqual(args.includes('--ignore-user-config') && args.includes('image_generation'), true)
-  for (const [i, { png, json }] of plan.sketch.entries()) {
+  for (const [i, { png, json, volume }] of plan.sketch.entries()) {
     await copyFile(png, join(process.cwd(), 'out', `candidate-${i + 1}.png`))
     if (json) await copyFile(json, join(process.cwd(), 'out', `candidate-${i + 1}.json`))
+    if (volume) await copyFile(volume, join(process.cwd(), 'out', `candidate-${i + 1}-volume.png`))
   }
   out({ type: 'item.completed', item: { type: 'agent_message', text: plan.message ?? `몸 그림 ${plan.sketch.length}장을 남겼습니다.` } })
   out({ type: 'turn.completed' })

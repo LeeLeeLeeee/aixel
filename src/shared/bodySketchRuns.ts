@@ -3,7 +3,8 @@
  *
  *   mannequin/sketches/<sketchId>/sketch.json           이름과 몸 설명
  *   mannequin/sketches/<sketchId>/runs/<runId>/          one Codex run (run.json, activity.log, output.log)
- *   mannequin/sketches/<sketchId>/runs/<runId>/work/out/candidate-N.png and candidate-N.json (구조 글)
+ *   mannequin/sketches/<sketchId>/runs/<runId>/work/out/candidate-N.png, candidate-N-volume.png (등고선 그림, M31)
+ *     and candidate-N.json (구조 글)
  *
  * The runs go through the app's one run queue (`RunView.target` is a `BodySketchRunTarget`), so the queue menu,
  * cancel and the run log work as they do for asset runs. Pictures are drawn by Codex only (사용자 2026-12-10).
@@ -56,6 +57,8 @@ export interface BodySketchRead {
   bones: { a: Cell; b: Cell }[]
   legPairs: number
   fallback: string[]
+  /** What reading the structure corrected (an odd 단면 or 두께). */
+  notes: string[]
 }
 
 /** One picture a run left, with the parts read by the same rules used to build its draft. */
@@ -70,6 +73,8 @@ export interface BodySketchCandidate {
   index: number
   /** The PNG as a data URL. */
   png: string
+  /** The 등고선 그림 (M31) as a data URL; null when the run left none (older runs). */
+  volume: string | null
   width: number
   height: number
   /** Null when the structure file is missing or not in the agreed shape; `problem` says why. */

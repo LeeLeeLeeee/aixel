@@ -130,6 +130,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   const [side, setSide] = useState<keyof typeof VIEWS>('quarter')
   const [picture, setPicture] = useState<'guide' | 'picture' | 'overlay'>('guide')
   const [opacity, setOpacity] = useState(50)
+  /** M31: which of the candidate's pictures 「그림 보기」 and 「그림과 겹쳐 보기」 show. */
+  const [sheet, setSheet] = useState<'flat' | 'volume'>('flat')
   const [source, setSource] = useState<BodyPlanSketchSource | null>()
   const [newPart, setNewPart] = useState(EMPTY_PART)
   const [chain, setChain] = useState<NewChain>(EMPTY_CHAIN)
@@ -371,6 +373,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   const placement = chosenSize && plan ? partPlacement(view, chosenSize.id) : null
   // M31: the shape the chosen part is drawn as, changed in place.
   const shapeNow = chosen ? partShape(document, String(chosen.id)) : null
+  const volumeShown = sheet === 'volume' && !!source?.volume
+  const shown = volumeShown ? source!.volume : source?.png ?? null
   const ratio = sketchFit && placed ? placed.scale / sketchFit.scale : 0
   const overlayStyle = sketchFit && placed ? {
     left: `${100 * (placed.ground.x - sketchFit.ground.x * ratio) / SIZE}%`,
@@ -399,6 +403,10 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
           <button type="button" className="ed-btn-sm" aria-pressed={picture === 'picture'} disabled={!source?.png}
             onClick={() => setPicture(picture === 'picture' ? 'guide' : 'picture')}>그림 보기</button>
           <button type="button" className="ed-btn-sm" aria-pressed={picture === 'overlay'} disabled={!source?.png} onClick={toggleOverlay}>그림과 겹쳐 보기</button>
+          <span className="bp-sheet" role="group" aria-label="보일 그림" style={{ visibility: source?.png && source.volume ? 'visible' : 'hidden' }}>
+            <button type="button" className="ed-btn-sm" aria-pressed={sheet === 'flat'} onClick={() => setSheet('flat')}>단색</button>
+            <button type="button" className="ed-btn-sm" aria-pressed={sheet === 'volume'} onClick={() => setSheet('volume')}>등고선</button>
+          </span>
           <button type="button" className="ed-btn-sm" onClick={() => onSketch(sketchId)}>후보 다시 고르기</button>
           <label className="bp-opacity" style={{ visibility: picture === 'overlay' ? 'visible' : 'hidden' }}>
             투명도 <input type="range" aria-label="투명도" min={0} max={100} value={opacity} onChange={(e) => setOpacity(e.target.valueAsNumber)} />
@@ -594,9 +602,9 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
                   e.preventDefault()
                   turnBy((e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 15 : 1))
                 }} />
-              {picture === 'picture' && source?.png ? <img className="bp-sketch-picture" src={source.png} alt="원본 그림" /> : null}
-              {picture === 'overlay' && source?.png && overlayStyle ? <div className="bp-sketch-overlay">
-                <img src={source.png} alt="겹쳐 본 원본 그림" style={overlayStyle} />
+              {picture === 'picture' && shown ? <img className="bp-sketch-picture" src={shown} alt={volumeShown ? '원본 등고선 그림' : '원본 그림'} /> : null}
+              {picture === 'overlay' && shown && overlayStyle ? <div className="bp-sketch-overlay">
+                <img src={shown} alt={volumeShown ? '겹쳐 본 등고선 그림' : '겹쳐 본 원본 그림'} style={overlayStyle} />
               </div> : null}
               {attachLine ? (
                 <svg className="bp-attach" viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="false">

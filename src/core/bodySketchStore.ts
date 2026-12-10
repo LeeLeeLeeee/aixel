@@ -2,7 +2,7 @@
  * M28 S2 그림으로 새 몸 틀: the library's body sketches and the pictures their Codex runs left.
  *
  *   mannequin/sketches/<sketchId>/sketch.json
- *   mannequin/sketches/<sketchId>/runs/<runId>/work/out/candidate-N.png, candidate-N.json
+ *   mannequin/sketches/<sketchId>/runs/<runId>/work/out/candidate-N.png, candidate-N-volume.png, candidate-N.json
  *
  * The run records in `runs/<runId>/run.json` belong to the runner (`src/main/runner/runner.ts`).
  */
@@ -86,22 +86,24 @@ export async function bodySketchPrompt(
   const out = join(resolve(workDir), 'out')
   await mkdir(out, { recursive: true })
   const { count } = task
-  const files = Array.from({ length: count }, (_, i) => `   - 그림 ${i + 1}: "${join(out, `candidate-${i + 1}.png`)}", 구조 글 "${join(out, `candidate-${i + 1}.json`)}"`)
+  const files = Array.from({ length: count }, (_, i) => `   - 후보 ${i + 1}: 단색 그림 "${join(out, `candidate-${i + 1}.png`)}", 등고선 그림 "${join(out, volumeName(i + 1))}", 구조 글 "${join(out, `candidate-${i + 1}.json`)}"`)
   return [
     '## 이번 요청',
     `- 이름: ${meta.label}`,
     `- 몸: ${meta.request}`,
     ...(task.reason ? [`- 다시 요청한 이유: ${task.reason}`] : []),
-    `- 서로 다른 안 ${count}장`,
+    `- 서로 다른 안 ${count}장(안마다 단색 부위 그림과 같은 자리의 등고선 그림 한 벌)`,
     `- 부위 색(앞에서부터 차례로 씁니다): ${sketchColours(LISTED_COLOURS).join(' ')}`,
     '',
     '## 순서',
-    `1. 내장 이미지 생성 도구 image_gen으로 아래 「그림 규칙」에 맞는 그림 ${count}장을 그립니다.`,
+    `1. 내장 이미지 생성 도구 image_gen으로 아래 「그림 규칙」에 맞는 단색 부위 그림 ${count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 있습니다.',
-    '3. 파일 보기 도구로 그림을 열어 옆모습, 흰 배경, 부위 색을 확인하고, 원본 크기 그대로 셸에서 아래 PNG 경로로 복사합니다.',
-    '4. 그림마다 그 그림을 보고 「구조 글」을 같은 번호의 JSON으로 씁니다. 좌표는 그 PNG의 픽셀입니다.',
+    '3. 파일 보기 도구로 그림을 열어 옆모습, 흰 배경, 부위 색을 확인하고, 원본 크기 그대로 셸에서 아래 단색 그림 경로로 복사합니다.',
+    '4. 단색 그림마다 그 그림을 image_gen의 입력 그림으로 넣어 편집하는 방식으로 등고선 그림을 그립니다. 아래 「등고선 그림」 규칙을 따릅니다. 코드로 선을 긋거나 칠해서 만들지 않습니다. 편집이 안 되면 새로 그리되 단색 그림과 같은 자세, 같은 자리, 같은 크기로 그립니다.',
+    '5. 등고선 그림도 원본 크기 그대로 아래 등고선 그림 경로로 복사합니다. 단색 그림과 크기가 달라도 크기를 바꾸지 않습니다.',
+    '6. 단색 그림마다 그 그림을 보고 「구조 글」을 같은 번호의 JSON으로 씁니다. 좌표는 단색 그림의 픽셀입니다.',
     ...files,
-    '5. 끝나면 남긴 파일을 알려 줍니다. 그리기나 저장이 막히면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.',
+    '7. 끝나면 남긴 파일과 등고선 그림을 어떻게 그렸는지 알려 줍니다. 그리기나 저장이 막히면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.',
     '',
     guide.trim()
   ].join('\n')
@@ -123,6 +125,23 @@ export async function sketchOutputCount(outDir: string, max: number): Promise<nu
 }
 
 export const candidateId = (runId: string, index: number): string => `${runId}-${index}`
+/** The 등고선 그림 of candidate N (M31); optional, the app reads only the 단색 그림. */
+export const volumeName = (index: number): string => `candidate-${index}-volume.png`
+
+/** The 등고선 그림 bytes when the file is there and is a PNG; null otherwise (older runs have none). */
+async function readVolume(file: string): Promise<Buffer | null> {
+  if (!(await isFile(file))) return null
+  const bytes = await readFile(file).catch(() => null)
+  if (!bytes) return null
+  try {
+    pngSize(bytes)
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+const dataUrl = (bytes: Buffer): string => `data:image/png;base64,${bytes.toString('base64')}`
 
 function parseCandidateId(id: string): { runId: string; index: number } | null {
   const m = /^([0-9]{14}-[0-9a-f]{8})-([1-9][0-9]*)$/.exec(id)
@@ -145,10 +164,10 @@ async function readStructure(file: string): Promise<{ structure: BodySketchStruc
   }
 }
 
-function readParts(bytes: Uint8Array, raw: unknown): BodySketchRead {
-  const { input, fallback } = sketchToBody(bytes, raw)
+function readParts(bytes: Uint8Array, raw: unknown, notes: string[]): BodySketchRead {
+  const { input, fallback, choices } = sketchToBody(bytes, raw)
   const { width, height, parts, skeleton } = input
-  const document = buildBodyPlan(input, { label: '그림 후보' }, null, 'body')
+  const document = buildBodyPlan(input, { label: '그림 후보', parts: choices }, null, 'body')
   const plan = readBodyPlan(document, '그림 후보')
   // Each paired limb is mirrored by the plan. Count the written near side just once.
   const legPairs = Object.values(plan.chains).filter(([id]) => plan.parts.some((p) => p.id === id && p.side === 'l')).length
@@ -158,7 +177,7 @@ function readParts(bytes: Uint8Array, raw: unknown): BodySketchRead {
     for (const { x, y } of part.cells) mask.data.set(colours[i], (y * width + x) * 4)
   })
   return {
-    width, height, mask: `data:image/png;base64,${encodePng(mask).toString('base64')}`, legPairs,
+    width, height, mask: dataUrl(encodePng(mask)), legPairs, notes,
     bones: skeleton.bones.map(({ id, pivot }) => ({ a: pivot, b: skeleton.tips[id] })),
     fallback: parts.filter((part) => fallback.includes(part.id)).map((part) => part.label)
   }
@@ -183,18 +202,19 @@ export async function readSketchCandidates(root: string, sketchId: string, runs:
         pngProblem = bytes ? 'PNG가 아닙니다' : '후보 그림을 읽지 못했습니다'
       }
       const { structure, raw, problem } = await readStructure(join(out, `candidate-${index}.json`))
+      const volume = pngProblem ? null : await readVolume(join(out, volumeName(index)))
       let read: BodySketchRead | null = null
       let readProblem = pngProblem ?? problem
       if (bytes && !readProblem && structure) {
         try {
-          read = readParts(bytes, raw)
+          read = readParts(bytes, raw, structure.notes ?? [])
         } catch (error) {
           readProblem = error instanceof Error ? error.message : String(error)
         }
       }
       list.push({
         id: candidateId(run.runId, index), sketchId, runId: run.runId, runNumber: run.number, index,
-        png: bytes && !pngProblem ? `data:image/png;base64,${bytes.toString('base64')}` : '', ...size,
+        png: bytes && !pngProblem ? dataUrl(bytes) : '', volume: volume ? dataUrl(volume) : null, ...size,
         structure: pngProblem ? null : structure, read, problem: readProblem, reason: run.task.reason ?? null
       })
     }
@@ -202,8 +222,8 @@ export async function readSketchCandidates(root: string, sketchId: string, runs:
   return list
 }
 
-/** One candidate's files for S1's `startBodyPlanFromSketch`: the PNG bytes and the structure as written. */
-export async function readBodySketchCandidate(root: string, sketchId: string, id: string): Promise<{ png: Uint8Array; structure: unknown }> {
+/** One candidate's files for S1's `startBodyPlanFromSketch`: the PNG bytes, the structure as written, the 등고선 그림. */
+export async function readBodySketchCandidate(root: string, sketchId: string, id: string): Promise<{ png: Uint8Array; structure: unknown; volume: Uint8Array | null }> {
   assertSketchId(sketchId)
   const parsed = parseCandidateId(id)
   if (!parsed) throw new Error('후보 id가 올바르지 않습니다')
@@ -212,5 +232,6 @@ export async function readBodySketchCandidate(root: string, sketchId: string, id
   if (!(await isFile(png))) throw new Error('후보 그림이 없습니다')
   const { raw, problem } = await readStructure(join(out, `candidate-${parsed.index}.json`))
   if (raw === null) throw new Error(`읽지 못함: ${problem}`)
-  return { png: new Uint8Array(await readFile(png)), structure: raw }
+  const volume = await readVolume(join(out, volumeName(parsed.index)))
+  return { png: new Uint8Array(await readFile(png)), structure: raw, volume: volume ? new Uint8Array(volume) : null }
 }

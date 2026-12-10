@@ -20,6 +20,25 @@ describe('그림 구조 글', () => {
     expect(() => readBodySketchStructure({ parts: [{ ...part, tip: [0, Infinity] }] })).toThrow('좌표가 올바르지 않습니다')
   })
 
+  it('단면과 두께는 없어도 읽고, 이상한 값은 보정하고 알림만 남긴다', () => {
+    expect(readBodySketchStructure({ parts: [{ ...part, section: 'wide', depth: 1.8 }] })).toEqual({ parts: [{ ...part, section: 'wide', depth: 1.8 }] })
+    const read = readBodySketchStructure({
+      parts: [
+        { ...part, section: ' FLAT ', depth: '0.5' },
+        { ...part, id: 'fin', label: '지느러미', section: 'thin', depth: 0.1 },
+        { ...part, id: 'tail', label: '꼬리', section: null, depth: 'thick' },
+        { ...part, id: 'head', label: '머리', depth: 9 }
+      ]
+    })
+    expect(read.parts.map(({ id, section, depth }) => [id, section, depth])).toEqual([
+      ['body', 'flat', 0.5], ['fin', undefined, 0.3], ['tail', undefined, undefined], ['head', undefined, 3]
+    ])
+    expect(read.notes).toEqual([
+      '지느러미: 모르는 단면이어서 둥근 단면으로 봅니다(「thin」)', '지느러미: 두께를 0.1에서 0.3으로 맞췄습니다',
+      '꼬리: 두께가 숫자가 아니어서 뺐습니다(「thick」)', '머리: 두께를 9에서 3으로 맞췄습니다'
+    ])
+  })
+
   it('먼 쪽의 회색을 쓰지 않고 15개 뒤에도 색을 겹치지 않는다', () => {
     const colours = sketchColours(64)
     expect(colours.slice(0, 15)).toEqual([...SKETCH_COLOURS])

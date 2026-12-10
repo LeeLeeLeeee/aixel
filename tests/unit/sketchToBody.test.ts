@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
+import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlanFromSketch } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { sketchToBody } from '../../src/core/sketchToBody'
@@ -46,7 +46,7 @@ function spider(): BodySketchPart[] {
 
 function draft(parts: BodySketchPart[], hidden: string[] = []) {
   const result = sketchToBody(picture(parts, hidden), { parts })
-  const document = buildBodyPlan(result.input, { label: '시험 몸' }, null, 'test-sketch')
+  const document = buildBodyPlan(result.input, { label: '시험 몸', parts: result.choices }, null, 'test-sketch')
   return { ...result, document, plan: readBodyPlan(document, '시험 몸') }
 }
 
@@ -211,5 +211,46 @@ describe('그림으로 몸 틀 초안', () => {
     view = await actBodyPlan(lib, id, { type: 'undo', hash: view.hash })
     expect(view.document.label).toBe('고친 거미')
     expect(view.fromSketch).toEqual(origin)
+  }, 30_000)
+
+  it('납작·넓적 부위는 두께만큼의 상자로, 맨 위 부위는 두께를 폭으로 짓고 단면이 없으면 예전 그대로 짓는다', () => {
+    const plain = [
+      part('body', null, [30, 50], [110, 50], 0), part('fin_near', 'body', [60, 55], [64, 80], 1),
+      part('tail', 'body', [30, 50], [10, 45], 2), part('head', 'body', [110, 50], [125, 50], 3)
+    ]
+    const shaped = plain.map((p) => ({
+      ...p, ...({ body: { section: 'round', depth: 1.8 }, fin_near: { section: 'flat', depth: 0.3 }, tail: { section: 'wide' }, head: { section: 'round', depth: 2 } } as const)[p.id]
+    }))
+    const shapeOf = (doc: Record<string, unknown>, id: string) =>
+      ((doc.parts as { id: string; shapes: Record<string, unknown>[] }[]).find((p) => p.id === id)!.shapes[0]) as { kind: string; r?: number; size?: { x: number; y: number; z: number } }
+    const before = draft(plain)
+    expect(before.choices).toEqual({})
+    const result = sketchToBody(picture(shaped), { parts: shaped })
+    expect(result.choices).toEqual({ body: { depth: 1.8 }, fin_l: { shape: 'box', depth: 0.3 }, tail: { shape: 'box' } })
+    const after = buildBodyPlan(result.input, { label: '고래', parts: result.choices }, null, 'whale-sketch')
+    readBodyPlan(after, '고래')
+    expect(shapeOf(before.document, 'fin_l').kind).toBe('capsule')
+    const fin = shapeOf(after, 'fin_l')
+    expect(fin.kind).toBe('box')
+    expect(fin.size!.x).toBeCloseTo(shapeOf(before.document, 'fin_l').r! * 2 * 0.3, 2)
+    expect(shapeOf(after, 'tail').kind).toBe('box')
+    expect(shapeOf(after, 'head')).toEqual(shapeOf(before.document, 'head'))
+    const torso = (doc: Record<string, unknown>) => shapeOf(doc, 'body').size!
+    expect(torso(after).x / torso(before.document).x).toBeCloseTo(1.8, 1)
+    expect(torso(after).y).toBeCloseTo(torso(before.document).y, 3)
+  })
+
+  it('등고선 그림을 초안과 함께 두고 다시 열어 읽으며, 없는 옛 초안은 null로 연다', async () => {
+    const parts = spider(), png = picture(parts), volume = picture(parts.slice(0, 1))
+    const root = await mkdtemp(join(tmpdir(), 'aixel-sketch-volume-'))
+    roots.push(root)
+    const lib = await createLibrary(root)
+    const withVolume = await startBodyPlanFromSketch(lib, '거미', { sketchId: 's', candidateId: 'c1' }, png, { parts }, volume)
+    const without = await startBodyPlanFromSketch(lib, '거미', { sketchId: 's', candidateId: 'c2' }, png, { parts })
+    expect(await readFile(join(root, 'mannequin', 'bodies', withVolume, 'sketch-volume.png'))).toEqual(volume)
+    const source = await readBodyPlanSketchSource(lib, withVolume)
+    expect(source.volume).toBe(`data:image/png;base64,${volume.toString('base64')}`)
+    expect(source.png).toBe(`data:image/png;base64,${png.toString('base64')}`)
+    expect((await readBodyPlanSketchSource(lib, without)).volume).toBeNull()
   }, 30_000)
 })

@@ -235,12 +235,20 @@ function Candidate({ candidate, chosen, onChoose }: {
   candidate: BodySketchCandidate; chosen: boolean; onChoose: () => void
 }): React.JSX.Element {
   const [showRead, setShowRead] = useState(false)
-  const { index, runNumber, png, width, height, read, problem } = candidate
+  const [sheet, setSheet] = useState<'flat' | 'volume'>('flat')
+  const { index, runNumber, png, volume, width, height, read, problem } = candidate
+  const volumeShown = sheet === 'volume' && !!volume
   return (
     <div className="body-sketch-candidate" role="group" aria-label={`실행 ${runNumber} 후보 ${index}`}>
-      <span className="field-label">후보 {index}</span>
+      <div className="body-sketch-head">
+        <span className="field-label">후보 {index}</span>
+        <span className="body-sketch-sheet" role="group" aria-label={`후보 ${index} 보일 그림`} style={{ visibility: volume && width > 0 ? 'visible' : 'hidden' }}>
+          <button type="button" className="btn" aria-pressed={sheet === 'flat'} onClick={() => setSheet('flat')}>단색</button>
+          <button type="button" className="btn" aria-pressed={sheet === 'volume'} onClick={() => setSheet('volume')}>등고선</button>
+        </span>
+      </div>
       <div className="body-sketch-picture" style={{ aspectRatio: width > 0 && height > 0 ? width / height : 1 }}>
-        {width > 0 && <img src={png} alt={`후보 ${index} 그림`} />}
+        {width > 0 && <img src={volumeShown ? volume! : png} alt={volumeShown ? `후보 ${index} 등고선 그림` : `후보 ${index} 그림`} />}
         {showRead && read ? <>
           <img className="body-sketch-mask" src={read.mask} alt="읽은 부위 색" />
           <svg className="body-sketch-bones" viewBox={`0 0 ${read.width} ${read.height}`} preserveAspectRatio="none" aria-hidden="true">
@@ -252,6 +260,7 @@ function Candidate({ candidate, chosen, onChoose }: {
       {read ? <>
         <p className="hint">부위 {read.bones.length}개{read.legPairs > 0 ? ` · 다리 ${read.legPairs}쌍` : ''}</p>
         <p className="hint" title={read.fallback.join(', ')}>선으로 대신 {read.fallback.length}개</p>
+        {read.notes.length ? <p className="hint" title={read.notes.join('\n')}>단면과 두께 고침 {read.notes.length}개</p> : null}
         <button type="button" className="btn" aria-pressed={showRead} onClick={() => setShowRead(!showRead)}>읽은 부위 보기 · {showRead ? '켬' : '끔'}</button>
       </> : <p className="hint hint-warn">읽지 못함 · {problem}</p>}
       <label className="check-line"><input type="radio" name="body-sketch-candidate" aria-label={`실행 ${runNumber} 후보 ${index} 고르기`} checked={chosen} disabled={!read} onChange={onChoose} /> 고르기</label>

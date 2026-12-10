@@ -12,7 +12,8 @@ import type { Runner } from './runner'
 
 /** S1 `startBodyPlanFromSketch`: builds (or rebuilds) the plan draft from one candidate and returns the plan id. */
 export type StartPlanFromSketch = (
-  lib: Library, label: string, sketch: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown
+  lib: Library, label: string, sketch: { sketchId: string; candidateId: string }, png: Uint8Array, structure: unknown,
+  volume?: Uint8Array | null
 ) => Promise<string>
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -70,8 +71,8 @@ export function bodySketchService(runner: Runner, startPlan: StartPlanFromSketch
       try {
         const meta = await readBodySketch(root, sketchId)
         if (!meta) return { ok: false, error: '몸 그림 요청을 찾지 못했습니다' }
-        const { png, structure } = await readBodySketchCandidate(root, sketchId, candidateId)
-        return { ok: true, planId: await startPlan(await openLibrary(root), meta.label, { sketchId, candidateId }, png, structure) }
+        const { png, structure, volume } = await readBodySketchCandidate(root, sketchId, candidateId)
+        return { ok: true, planId: await startPlan(await openLibrary(root), meta.label, { sketchId, candidateId }, png, structure, volume) }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }

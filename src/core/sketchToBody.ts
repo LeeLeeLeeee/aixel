@@ -1,5 +1,5 @@
 import { readBodySketchStructure, type BodySketchPart } from '../shared/bodySketch'
-import type { Cell, PartsInput, PartsPart, PartsSkeleton } from '../shared/partsToBody'
+import { planPartId, type Cell, type PartChoice, type PartsInput, type PartsPart, type PartsSkeleton } from '../shared/partsToBody'
 import { decodePng, parseHex } from './png'
 
 interface SketchPart {
@@ -26,8 +26,11 @@ function distanceToLine(p: Cell, a: Cell, b: Cell): number {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
 }
 
-/** Turn a generated PNG and its structure into the same input used for a 06 rig. */
-export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput; fallback: string[] } {
+/**
+ * Turn a generated PNG and its structure into the same input used for a 06 rig, and the plan choices its 단면 and
+ * 두께 ask for (M31): a 납작 or 넓적 part becomes a box as wide as its depth; the top part (already a box) takes its depth.
+ */
+export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput; fallback: string[]; choices: Record<string, PartChoice> } {
   const structure = readBodySketchStructure(raw)
   const image = decodePng(png)
   const scale = Math.min(1, 256 / Math.max(image.width, image.height))
@@ -163,5 +166,12 @@ export function sketchToBody(png: Uint8Array, raw: unknown): { input: PartsInput
   const bodyParts: PartsPart[] = parts.map((p) => ({
     id: p.id, label: p.source.label.replace(/^(가까운|먼)\s+/, ''), parent: p.parent, joint: p.id, bones: [p.id], cells: p.cells
   }))
-  return { input: { width, height, skeleton, parts: bodyParts, view: { azimuth: 270, elevation: 0 } }, fallback }
+  const choices: Record<string, PartChoice> = {}
+  for (const p of parts) {
+    const { section, depth } = p.source
+    const boxed = p.parent !== null && (section === 'flat' || section === 'wide')
+    if (!boxed && (p.parent !== null || depth === undefined)) continue
+    choices[planPartId(p.id)] = { ...(boxed ? { shape: 'box' as const } : {}), ...(depth !== undefined ? { depth } : {}) }
+  }
+  return { input: { width, height, skeleton, parts: bodyParts, view: { azimuth: 270, elevation: 0 } }, fallback, choices }
 }
