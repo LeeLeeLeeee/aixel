@@ -1356,7 +1356,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
-          {action}
+          {/* M37 레이어 편집: 픽셀 AI 다시 요청은 쓰지 않습니다(실행 중인 그림 요청 카드만 남김). */}
+          {stage.kindPanel?.layered && !run ? null : action}
           {pictureSet ? (
             <section className="card">
               <button type="button" className="btn" disabled>게임에 보내기</button>

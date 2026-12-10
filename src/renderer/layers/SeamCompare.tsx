@@ -152,7 +152,7 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
           <button type="button" className={compareMode === 'slide' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={compareMode === 'slide'} onClick={() => { setCompareMode('slide'); setCompareValue(50) }}>밀어 보기</button>
           <button type="button" className={compareMode === 'overlay' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={compareMode === 'overlay'} onClick={() => { setCompareMode('overlay'); setCompareValue(50) }}>겹쳐 보기</button>
         </div>
-        <LayerStage side={{ doc, sources }} view={view} t={t} floor={floor} maxHeight={280} label="판 비교 무대"
+        <LayerStage side={{ doc, sources }} view={view} t={t} floor={floor} maxHeight={240} label="판 비교 무대"
           compare={version ? { other: { doc: version.doc, sources: versionSources }, mode: compareMode, value: compareValue } : null} />
         <div className="seam-under">
           {compareMode === 'slide'

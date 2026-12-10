@@ -24,6 +24,8 @@ export interface LayerEditorProps {
   renderRequest?: (layerId: string, close: () => void) => React.ReactNode
   /** Opens the pixel editor on the base picture. Absent: [바탕 직접 그리기] is off. */
   onEditBase?: () => void
+  /** Buttons for the top row (템플릿으로 저장). */
+  actions?: React.ReactNode
 }
 
 /**
@@ -31,7 +33,7 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
   const sources = useLayerPictures(view.images, view.base, view.palette)
   const [picked, setPicked] = useState(doc.layers[0]?.id ?? '')
@@ -82,6 +84,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
       <div className="layer-top">
         <span className="hint">{why ?? `레이어 ${doc.layers.length}개 · 보이는 레이어 ${shown}개 · 고친 것은 작업본에 바로 들어갑니다`}</span>
         <span className="side-push" />
+        {actions}
         <span>보기</span>
         <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습</button>
         <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>

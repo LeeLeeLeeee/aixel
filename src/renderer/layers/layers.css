@@ -64,6 +64,7 @@
 .repeat-ticks { position: relative; height: 16px; font-size: 11px; color: #a3a3a3; }
 .repeat-ticks span { position: absolute; transform: translateX(-50%); }
 .repeat-ticks span:first-child { transform: none; }
+.repeat-ticks span:last-child { transform: translateX(-100%); }
 .repeat-name { background: none; border: 0; color: #d4d4d4; text-align: left; cursor: pointer; padding: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repeat-name-picked { color: #fff; font-weight: 700; }
 .repeat-track { position: relative; height: 14px; background: #0a0a0a; cursor: pointer; }
@@ -87,3 +88,6 @@
 
 /* 레이어 편집 단계의 오른쪽 칸(검사와 확정만). */
 .stage-side.stage-side-narrow { width: 280px; }
+.layer-template { display: inline-flex; align-items: center; gap: 6px; }
+.layer-template form { display: inline-flex; gap: 4px; }
+.layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

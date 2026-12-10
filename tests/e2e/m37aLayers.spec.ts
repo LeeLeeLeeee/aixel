@@ -98,6 +98,14 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       expect(await box(stage)).toEqual(before)
       await page.getByRole('button', { name: '물보라 혼자 보기' }).click()
 
+      // 오른쪽 칸에는 픽셀 AI 다시 요청이 없고, 템플릿으로 저장은 위쪽 줄에 있습니다.
+      await expect(page.getByRole('heading', { name: '다시 요청' })).toHaveCount(0)
+      await page.getByRole('button', { name: '템플릿으로 저장' }).click()
+      await page.getByRole('textbox', { name: '템플릿 이름' }).fill('내 폭포')
+      await page.getByRole('button', { name: '저장', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: '「내 폭포」 템플릿으로 저장했습니다' })).toBeVisible()
+      expect(await box(stage)).toEqual(before)
+
       // 이음새: 값 레이어는 계산으로 통과, 프레임은 사람이 봄.
       await page.getByRole('button', { name: '이음새·판 비교' }).click()
       const seam = page.getByRole('region', { name: '끝 → 처음 이음새' })

@@ -17,6 +17,36 @@ export interface LayersStageProps {
   onEditBase?: () => void
 }
 
+/** 「템플릿으로 저장」: this prop's layers, pictures left out, as my own template (`aixelPropTemplates.saveFrom`). */
+function SaveTemplate({ target }: { target: StageTarget }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const ok = name.trim().length > 0 && [...name.trim()].length <= 40
+  const save = (): void => {
+    if (!ok || saving) return
+    setSaving(true)
+    void window.aixelPropTemplates.saveFrom(target.root, { assetId: target.assetId, name: name.trim() })
+      .then((reply) => {
+        setNote(reply.ok ? `「${reply.value.name}」 템플릿으로 저장했습니다. 그림은 빼고 레이어만 담았습니다.` : reply.error)
+        if (reply.ok) { setOpen(false); setName('') }
+      })
+      .finally(() => setSaving(false))
+  }
+  return (
+    <span className="layer-template">
+      {open ? <form onSubmit={(event) => { event.preventDefault(); save() }}>
+        <input className="input input-sm" value={name} maxLength={40} placeholder="템플릿 이름" aria-label="템플릿 이름" autoFocus
+          onChange={(event) => setName(event.target.value)} />
+        <button className="btn btn-sm" type="submit" disabled={!ok || saving}>저장</button>
+        <button className="btn btn-sm" type="button" onClick={() => setOpen(false)}>그만두기</button>
+      </form> : <button className="btn btn-sm" type="button" onClick={() => { setNote(null); setOpen(true) }}>템플릿으로 저장</button>}
+      <span className="hint layer-template-note" role="status">{note ?? ''}</span>
+    </span>
+  )
+}
+
 /** M37 레이어 편집 단계: the layer editor (A3) saving each edit with `setLayered`. */
 export function LayersStage({ target, view, seenHash, busy, onApply, onEditBase }: LayersStageProps): React.JSX.Element {
   const [saving, setSaving] = useState(false)
@@ -26,5 +56,5 @@ export function LayersStage({ target, view, seenHash, busy, onApply, onEditBase 
     setSaving(true)
     void window.aixelStages.setLayered(target, seenHash, next, reason).then(onApply).finally(() => setSaving(false))
   }
-  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} />
+  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<SaveTemplate target={target} />} />
 }
