@@ -19,7 +19,7 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('button', { name: '이펙트', exact: true }).click()
       await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
-      await page.getByRole('button', { name: '값 이펙트 만들기', exact: true }).click()
+      await page.getByRole('button', { name: '빈 편집기', exact: true }).click()
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
       await expect(page.getByText('아직 층이 없습니다.', { exact: false })).toBeVisible()
       const save = page.getByRole('button', { name: '판으로 저장' })
@@ -78,6 +78,55 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('button', { name: '값 이펙트 만들기', exact: true }).click()
       await expect(page.getByRole('heading', { name: '먼지 이펙트', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: '1. 바닥 먼지 · 고름', exact: true })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('선을 그려 새 값 이펙트의 첫 경로 선 층을 만든다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-shape-'))
+  const name = '별 테두리'
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '이펙트 모양 시험')
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '이펙트', exact: true }).click()
+      await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
+      await page.getByRole('button', { name: '템플릿에서 시작', exact: true }).click()
+      const drawShape = page.getByRole('button', { name: '선으로 모양 그리기', exact: true })
+      await expect(drawShape).toBeHidden()
+      await page.getByRole('button', { name: '직접 그리기', exact: true }).click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
+      await drawShape.click()
+
+      await expect(page.getByRole('button', { name: '이펙트 모양', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('textbox', { name: '경로 이름' })).toHaveValue(name)
+      await expect(page.getByRole('button', { name: '열린 선', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('button', { name: '닫힌 선', exact: true }).click()
+      await page.getByRole('combobox', { name: '캔버스', exact: true }).selectOption('64')
+      await page.getByRole('button', { name: /^점 찍기/ }).click()
+      const canvas = page.getByTestId('path-canvas')
+      const box = (await canvas.boundingBox())!
+      for (const [x, y] of [[0.4, 0.55], [0.5, 0.4], [0.6, 0.55]]) {
+        await canvas.click({ position: { x: box.width * x, y: box.height * y } })
+      }
+      await expect(page.getByTestId('path-timing')).toHaveText('점 3개 · 닫힌 선')
+      await page.getByRole('button', { name: '저장하고 붙이기', exact: true }).click()
+
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: '1. 경로 선 · 고름', exact: true })).toBeVisible()
+      await expect(page.getByRole('spinbutton', { name: '펼침 시간 ms' })).toHaveValue('300')
+      await page.getByRole('button', { name: '경로 그리기', exact: true }).click()
+      await expect(page.getByRole('combobox', { name: '캔버스', exact: true })).toHaveValue('64')
+      await expect(page.getByRole('button', { name: '닫힌 선', exact: true })).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await app.close()
     }

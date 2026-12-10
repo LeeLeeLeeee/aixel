@@ -56,7 +56,11 @@ const targetWords = (target: PathTarget): string =>
   target.kind === 'valueLayer' ? `${target.name}의 경로 선` : target.kind === 'frameGuide' ? `${target.name} 밑그림` : `${target.name} 날아감 길`
 
 export function PathEditor({ root, open, use, target, backdrop, onAttached, onClose }: PathEditorProps): React.JSX.Element {
-  const [work, setWorkState] = useState<PathWork>(() => newWork(use ?? 'weaponTip', backdrop))
+  const newEffectTarget = target?.kind === 'valueLayer' && target.assetId === null && target.newEffect ? target : null
+  const [work, setWorkState] = useState<PathWork>(() => ({
+    ...newWork(use ?? 'weaponTip', backdrop),
+    name: newEffectTarget?.name ?? ''
+  }))
   const [history, setHistory] = useState<{ past: PathWork[]; future: PathWork[] }>({ past: [], future: [] })
   const [base, setBase] = useState<Base | null>(null)
   const [loading, setLoading] = useState(!!open)
@@ -382,7 +386,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
         result = r.value
       }
       setMessage(`${targetWords(to)}에 붙였습니다`)
-      onAttached?.(result)
+      await onAttached?.(result)
     })().catch((error: unknown) => setMessage(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
   }
 
@@ -405,8 +409,10 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
           <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetWords(target)}에서 열림` : ''}`}</span>
           <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={save}>판으로 저장</button>
-          <button type="button" className="btn btn-sm" onClick={onClose}>돌아가기</button>
-          {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>{`저장하고 ${targetWords(target)}${uro(targetWords(target))} 붙이기`}</button> : null}
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}>돌아가기</button>
+          {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
+            {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetWords(target)}${uro(targetWords(target))} 붙이기`}
+          </button> : null}
         </div>
         <div className="path-rows">
           <Pills label="쓰임" values={PATH_USES} value={work.use} words={(v) => PATH_USE_LABELS[v]} onPick={pickUse} />

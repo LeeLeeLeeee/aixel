@@ -3,6 +3,7 @@
  * 형식은 `src/shared/effects/paths.ts`.
  */
 import type { PathDraft, PathRef, PathRevision, PathUse, TimedPoint } from './effects/paths'
+import type { KindAssetRequest } from './kinds'
 
 export type PathReply<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -18,12 +19,13 @@ export interface PathListItem {
 
 /**
  * 경로를 붙일 곳. 다른 화면에서 경로 그리기를 열면 이것을 넘기고, 화면 머리에 「저장하고 ○○에 붙이기」가 나옵니다.
- * - `valueLayer`: 값 이펙트에 「경로 선」 층으로(`layerId`가 있으면 그 층의 경로를 바꿈). `assetId`가 null이면 새 값 이펙트(베기 궤적 만들기).
+ * - `valueLayer`: 값 이펙트에 「경로 선」 층으로(`layerId`가 있으면 그 층의 경로를 바꿈). `assetId`가 null이면 새 값 이펙트.
  * - `frameGuide`: 프레임 이펙트 요청의 밑그림(선 그림)과 편집기 밑바탕.
  * - `setTravel`: 스킬 그림 묶음의 날아감 길.
  */
 export type PathTarget =
-  | { kind: 'valueLayer'; assetId: string | null; layerId?: string; name: string }
+  | { kind: 'valueLayer'; assetId: string; layerId?: string; name: string }
+  | { kind: 'valueLayer'; assetId: null; name: string; newEffect?: Pick<KindAssetRequest, 'gameId' | 'profileVersion' | 'palette' | 'request'> }
   | { kind: 'frameGuide'; assetId: string; name: string }
   | { kind: 'setTravel'; setId: string; name: string }
 
@@ -75,6 +77,6 @@ export interface PathEditorProps {
   target?: PathTarget | null
   /** 새 경로의 배경 처음 값(값 편집기의 미리 보기 공격자 등). */
   backdrop?: { characterAssetId?: string; motion?: string; startCut?: number }
-  onAttached?: (attached: PathAttached) => void
+  onAttached?: (attached: PathAttached) => void | Promise<void>
   onClose: () => void
 }

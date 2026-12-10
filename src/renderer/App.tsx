@@ -19,6 +19,7 @@ import { StageScreen } from './stage/StageScreen'
 import { assetStatus } from './stage/words'
 import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 import { ValueEditor } from './effects/ValueEditor'
+import { startRequestedValueCandidates } from './effects/startRequestedValueCandidates'
 import { useFocusCount } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
@@ -139,11 +140,12 @@ function ScreenOf({ result, setResult, screen, setScreen }: {
   if (library && screen.kind === 'path') {
     const { request, back } = screen
     return <PathEditor key={JSON.stringify(request)} root={library.root} {...request} onClose={() => setScreen(back)}
-      onAttached={(attached) => {
-        // 베기 궤적: 새 값 이펙트의 값 맞추기 단계로. 그 밖에는 연 화면으로 돌아갑니다(직접 열었으면 경로 화면에 남음).
+      onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
           void window.aixel.currentLibrary().then(setResult)
-          setScreen({ kind: 'stage', assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note: '경로 선 층으로 만든 베기 궤적입니다.' })
+          const request = attached.target.newEffect?.request
+          const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
+          open({ assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note })
         } else if (request.target) setScreen(back)
       }} />
   }
