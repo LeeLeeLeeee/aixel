@@ -164,6 +164,15 @@ class RigToolsTest(unittest.TestCase):
             self.assertTrue(grey.any())
         self.assertIn("The third image", self.read(f"drawn/draw/{name}.in.json")["prompt"])
 
+    def test_rig_draw_hidden_hands_over_the_model_outline_with_its_prompt(self):
+        # M29 (M27 A ⑤): the prompt named a third image that rig.py never handed over, so the app wrote "null".
+        outline = [[x, y] for y in range(2, 6) for x in range(2, 9)]
+        self.write("model.json", {"parts": ["torso"], "mask": [[-1] * 11 for _ in range(9)], "silhouettes": {"torso": outline}})
+        files = run_rig(self, self.root, "draw-hidden", parts=["torso"])
+        name = next(f[len("draw/"):-len(".in.png")] for f in files if f.endswith(".in.png"))
+        self.assertIn("The third image", (self.root / f"out/draw/{name}.prompt.txt").read_text(encoding="utf-8"))
+        self.assertIn(f"draw/{name}.shape.png", files)
+
     def test_fill_hidden_gives_an_empty_part_the_model_outline_under_the_parts_in_front(self):
         """M10c review 4: a part the cut left empty (a far upper arm behind the torso) gets the model's outline of it
         where the parts in front hide it, so it is not an empty part; the picture stays the same."""

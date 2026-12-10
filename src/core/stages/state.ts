@@ -32,7 +32,7 @@ import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direct
 import { rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
-import { defaultView, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
@@ -313,7 +313,7 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   const template = assetBodyPlan(ctx.asset.meta)
   if (!template) throw new Error('몸 틀이 있는 부위 캐릭터만 모형을 씁니다')
   const { camera } = await directionDefaults(ctx.asset)
-  const view = defaultView(camera, undefined)
+  const view = modelView(camera, ctx.asset.meta.partRig)
   // M10f: the height angle last picked for this game's characters, when there is one (design 6-3).
   const gameId = ctx.asset.meta.profile?.gameId
   const picked = gameId ? await readCharacterElevation(ctx.asset.lib, gameId) : null

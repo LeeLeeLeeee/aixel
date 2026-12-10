@@ -373,6 +373,14 @@ export function defaultView(camera: 'side' | 'top-down' | 'quarter' | undefined,
   return { azimuth, elevation: camera === 'top-down' ? 50 : camera === 'quarter' ? 30 : 0 }
 }
 
+/**
+ * M29 (M25 A08): the direction a character's new model faces. A top-down biped is drawn from the front, so it faces s,
+ * the base 07 takes for it without a model; a top-down quadruped is drawn from the side and keeps e (M10f).
+ */
+export function modelView(camera: 'side' | 'top-down' | 'quarter' | undefined, partRig: string | undefined): MannequinFit['view'] {
+  return defaultView(camera, camera === 'top-down' && partRig === 'biped' ? 's' : undefined)
+}
+
 /** M9 `SCENE_DIRECTION_AZIMUTH`: the camera azimuth that shows the model facing each direction. */
 export const DIRECTION_AZIMUTH: Readonly<Record<string, number>> = { s: 0, sw: 45, w: 90, nw: 135, n: 180, ne: 225, e: 270, se: 315 }
 

@@ -3,7 +3,7 @@
  * template's ranges, so a drag stops at the end), and a changed fit becomes the value edits the core checks again.
  */
 import { bodyPlanFor } from './bodyPlan'
-import { fitToBox } from './mannequinModel'
+import { fitToBox, posedModel, screenBounds } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
   type MannequinEdit, type MannequinFit, type MannequinPose, type PartDef, type Vec3
@@ -60,7 +60,24 @@ export function fitToPicture(fit: MannequinFit, picture: { width: number; height
   if (!box) return null
   const placed = fitToBox(fit, box)
   const across = footCenter(picture, box) - (box.left + box.right + 1) / 2
-  return { ...placed, ground: { ...placed.ground, x: Math.round((placed.ground.x + across) * 1000) / 1000 } }
+  return insideCanvas({ ...fit, ...placed, ground: { ...placed.ground, x: placed.ground.x + across } }, picture.width, picture.height)
+}
+
+/**
+ * M29: the placed model kept on the canvas, so a new model never starts blocked by 「캔버스 밖」. A model wider or taller
+ * than the canvas (a fish fitted by height) is made smaller about its ground point; then it is moved in from the edge it
+ * passes (feet drawn near one side).
+ */
+export function insideCanvas(fit: MannequinFit, width: number, height: number): Pick<MannequinFit, 'scale' | 'ground'> {
+  const b = screenBounds(fit, posedModel(fit))
+  const k = Math.min(1, width / (b.right - b.left), height / (b.bottom - b.top))
+  const scale = Math.floor(fit.scale * k * 1000) / 1000
+  const s = scale / fit.scale
+  const g = fit.ground
+  const [left, right, top, bottom] = [g.x + (b.left - g.x) * s, g.x + (b.right - g.x) * s, g.y + (b.top - g.y) * s, g.y + (b.bottom - g.y) * s]
+  const dx = left < 0 ? -left : right > width ? width - right : 0
+  const dy = top < 0 ? -top : bottom > height ? height - bottom : 0
+  return { scale, ground: { x: round3(g.x + dx), y: round3(g.y + dy) } }
 }
 
 /**

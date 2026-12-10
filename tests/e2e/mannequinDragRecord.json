@@ -9,8 +9,8 @@
     "ring": [
       "돌기 0°"
     ],
-    "one": "64x64:3cdad2d0",
-    "zoomed": "256x256:f740afc5"
+    "one": "80x80:8d08ab50",
+    "zoomed": "240x240:dcb01a94"
   },
   "model-ring-end": {
     "rest": {
@@ -23,8 +23,8 @@
     "ring": [
       "굽히기 0°"
     ],
-    "one": "64x64:3cdad2d0",
-    "zoomed": "256x256:f740afc5"
+    "one": "80x80:8d08ab50",
+    "zoomed": "240x240:dcb01a94"
   },
   "model-ring-short": {
     "rest": {
@@ -37,8 +37,8 @@
     "ring": [
       "굽히기 0°"
     ],
-    "one": "64x64:3cdad2d0",
-    "zoomed": "256x256:f740afc5"
+    "one": "80x80:8d08ab50",
+    "zoomed": "240x240:dcb01a94"
   },
   "model-ring-outside-edit": {
     "rest": {
@@ -51,8 +51,8 @@
     "ring": [
       "옆으로 벌리기 77°"
     ],
-    "one": "64x64:ac61ad66",
-    "zoomed": "256x256:c8f30ec5"
+    "one": "80x80:1c92b2e6",
+    "zoomed": "240x240:fbd9b196"
   },
   "model-joint-end": {
     "rest": {
@@ -69,8 +69,8 @@
     "problem": "왼 정강이 관절 위치 보정은 몸 높이의 ±0.15배 안입니다 · 끝에서 멈췄습니다",
     "label": "왼 정강이 · 관절 옮기기",
     "ring": [],
-    "one": "64x64:a8cb7f86",
-    "zoomed": "256x256:6fa7f565"
+    "one": "80x80:38267d06",
+    "zoomed": "240x240:425857e6"
   },
   "model-nudge-end": {
     "rest": {
@@ -90,8 +90,8 @@
     "problem": "왼 위팔 위치는 몸 높이의 ±0.03배 안입니다 · 끝에서 멈췄습니다",
     "label": "왼 위팔 · 자세 옮기기",
     "ring": [],
-    "one": "64x64:53e31f46",
-    "zoomed": "256x256:f4aa4105"
+    "one": "80x80:2e67fc6",
+    "zoomed": "240x240:8e1666d2"
   },
   "model-root-end": {
     "rest": {
@@ -114,8 +114,8 @@
     "problem": "",
     "label": "몸 전체 · 몸 옮기기",
     "ring": [],
-    "one": "64x64:d8c11fa5",
-    "zoomed": "256x256:ce48e7c5"
+    "one": "80x80:6a59cda5",
+    "zoomed": "240x240:156fa665"
   },
   "model-root-short": {
     "rest": {
@@ -138,8 +138,8 @@
     "problem": "",
     "label": "몸 전체 · 몸 옮기기",
     "ring": [],
-    "one": "64x64:d8c11fa5",
-    "zoomed": "256x256:ce48e7c5"
+    "one": "80x80:6a59cda5",
+    "zoomed": "240x240:156fa665"
   },
   "motion-open": {
     "keys": {
