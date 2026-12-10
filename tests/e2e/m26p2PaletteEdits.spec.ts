@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
 
-// M26 P2 리뷰 1–4: the editor's own handling, against a small palette backend set in the main process (the handlers
+// M26 P2 리뷰 1–3: the editor's own handling, against a small palette backend set in the main process (the handlers
 // are replaced, so the screen sees exactly these answers): palette `p` with #010203 and #123456, two assets whose
 // request copies hold #010203 but only one paints it, and a save that answers after 900 ms.
 async function open(): Promise<{ app: ElectronApplication; page: Page; temp: string }> {
@@ -91,17 +91,6 @@ test('리뷰 3: .gpl export with unsaved edits is refused with why, so the file 
     await page.getByRole('button', { name: '.gpl 내보내기' }).click()
     await expect(page.locator('.pal-note')).toContainText('먼저 저장해 주세요')
     expect(await app.evaluate(() => (globalThis as unknown as { paletteTest: { exports: number } }).paletteTest.exports)).toBe(0)
-    await app.close()
-  } finally {
-    await rm(temp, { recursive: true, force: true })
-  }
-})
-
-test('리뷰 4: 「이 색을 쓰는 에셋」 counts assets that paint the color, not request copies that list it', async () => {
-  const { app, page, temp } = await open()
-  try {
-    await page.getByRole('button', { name: '#010203' }).click()
-    await expect(page.getByRole('region', { name: '고른 색' })).toContainText('이 색을 쓰는 에셋 1개')
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })

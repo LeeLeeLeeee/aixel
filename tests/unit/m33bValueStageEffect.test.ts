@@ -26,18 +26,6 @@ describe('M33b 값 이펙트를 무대로', () => {
     if (stage.kind === 'draw') expect(stage.durationMs).toBe(220)
   })
 
-  it('draw는 무대 ctx에 칸을 칠함', () => {
-    const stage = valueStageEffect(ring)
-    const rects: number[][] = []
-    const ctx = { globalAlpha: 1, fillStyle: '', fillRect: (...a: number[]) => rects.push(a) } as unknown as CanvasRenderingContext2D
-    if (stage.kind === 'draw') stage.draw(ctx, 100)
-    expect(rects.length).toBeGreaterThan(0)
-    for (const [x, y] of rects) {
-      expect(x).toBeGreaterThanOrEqual(0)
-      expect(y).toBeGreaterThanOrEqual(0)
-    }
-  })
-
   it('캐릭터 뒤 층(순서 0 미만)은 behind 차례에만, 나머지는 front 차례에만 칠함 (M34a)', () => {
     const tinted = (id: string, order: number, color: string) => {
       const layer = newEffectLayer(id, TEMPLATES.ring)

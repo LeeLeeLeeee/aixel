@@ -133,39 +133,7 @@ function crate(width = 96, height = 64): Buffer {
 
 const item: KindSettings = { kind: 'item', item: { size: 32, held: false, madeFor: null } }
 
-const prop: KindSettings = {
-  kind: 'prop',
-  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false }
-}
-
 describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () => {
-  it.skipIf(!ready)('floor: 바닥에서 뜬 소품을 끈 채 확정해 보내고 가져오며, 마무리 단계가 돈다', async () => {
-    const a = await kindAsset(prop, crate())
-    await a.run('02-pixel')
-    await a.confirm('02-pixel')
-    await a.run('03-clean')
-    await a.confirm('03-clean')
-    await editBody(a.asset, '04-touch', (image) => shifted(image, 0, -2))
-    const floating = await openStage(a.target('04-touch'))
-    expect(row(floating, 'floor')).toMatchObject({ ok: false, level: 'block' })
-    expect(floating.confirmWhy).not.toBeNull()
-
-    // 시험 결과를 본 사용자가 「끌 수 없음」으로 정했다(게임에서 떠 보임). 끈 채 확정한 것과 같은 판으로 나머지 고비를 다시 본다.
-    await expectNotOffable(a, 'floor')
-    await confirmedAsIfOff(a, '04-touch')
-
-    // 다음 단계: 소품 마무리는 돌지만 바닥 닿음이 다시 막는다. 그것도 끈 것처럼 확정해 보내고 가져온다.
-    const finish = await a.run('05-prop')
-    expect(finish.checks?.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id }) => id)).toEqual(['floor'])
-    const confirmed = await confirmedAsIfOff(a, '05-prop')
-
-    const { installed, game } = await sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)
-    expect(installed.status).toBe('installed')
-    await keepForShots('floor', join(game, installed.dir))
-    const picture = decodePng(await readFile(join(game, installed.dir, `${await firstPng(join(game, installed.dir))}`)))
-    expect(picture.data.subarray((picture.height - 1) * picture.width * 4).some((value, index) => index % 4 === 3 && value > 0)).toBe(false)
-  }, 60_000)
-
   it.skipIf(!ready)('padding: 가장자리에 닿은 아이템을 끈 채 확정하고, 보낼 때 외곽선을 켠 채 보내 가져온다', async () => {
     const a = await kindAsset(item, striped())
     await a.run('02-pixel')

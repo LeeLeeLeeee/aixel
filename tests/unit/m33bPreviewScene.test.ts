@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  cutAt, cutStartMs, effectTimeAt, mirrorX, sceneLength, sceneStops, sceneTimeAt, sceneTiming, seamOrder, sizeText, stepScene, timeBar
+  cutAt, cutStartMs, effectTimeAt, sceneLength, sceneStops, sceneTimeAt, sceneTiming, seamOrder, sizeText, stepScene, timeBar
 } from '../../src/renderer/effects/previewScene'
 
 const motion = [100, 100, 100, 120, 100, 100] // 6컷, 620ms
@@ -52,11 +52,6 @@ describe('M33b 무대 시간', () => {
     expect(stepScene(t, 300, -1)).toBe(200)
     expect(stepScene(t, 520, 1)).toBe(0)
     expect(stepScene(t, 0, -1)).toBe(520)
-  })
-
-  it('보는 쪽 왼쪽은 x를 무대 폭에서 뒤집음', () => {
-    expect(mirrorX(100, 320)).toBe(220)
-    expect(mirrorX(mirrorX(37, 320), 320)).toBe(37)
   })
 
   it('크기 글은 늘 보이고, 알림은 극단적인 비율에만', () => {

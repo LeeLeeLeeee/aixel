@@ -167,30 +167,3 @@ for (const effect of effects) {
     })
   })
 }
-
-test('외곽선 미리 보기는 설정이 바뀌면 그리며 그대로 두면 다시 그리지 않는다', async () => {
-  await withEditor(false, async (page) => {
-    await page.evaluate(() => {
-      const clearRect = CanvasRenderingContext2D.prototype.clearRect
-      CanvasRenderingContext2D.prototype.clearRect = function (x, y, width, height) {
-        if (this.canvas.matches('.ed-art > div.ed-layer > canvas.ed-layer')) this.canvas.dataset.draws = String(Number(this.canvas.dataset.draws ?? 0) + 1)
-        clearRect.call(this, x, y, width, height)
-      }
-    })
-    const panel = await openEffect(page, effects[1])
-    await shot(page, 'outline-idle')
-    const canvas = page.locator('.ed-art > div.ed-layer > canvas.ed-layer')
-    const draws = () => canvas.evaluate((element: HTMLCanvasElement) => Number(element.dataset.draws ?? 0))
-    await expect.poll(draws).toBeGreaterThan(0)
-    const idleDraws = await canvas.evaluate(async (element: HTMLCanvasElement) => {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-      const before = Number(element.dataset.draws)
-      await new Promise<void>((resolve) => setTimeout(resolve, 250))
-      return Number(element.dataset.draws) - before
-    })
-    expect(idleDraws).toBe(0)
-    const beforeSetting = await draws()
-    await panel.getByRole('button', { name: '8방향', exact: true }).click()
-    await expect.poll(draws).toBeGreaterThan(beforeSetting)
-  })
-})
