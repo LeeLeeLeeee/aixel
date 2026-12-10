@@ -5,7 +5,9 @@ import { listPaths, pathRevisions, PATH_STALE, PATH_UNCHANGED, readPath, savePat
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { attachPath, frameGuideSheet, guideCutPictures, withStrokeLayer } from '../../src/core/pathAttach'
-import { decodePng } from '../../src/core/png'
+import { readPreview } from '../../src/core/effectPreview'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import { rigTipTrack, TIP_NO_RIG, TIP_NO_TIPS } from '../../src/core/rigTipTrack'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -18,6 +20,7 @@ import { strokeCells } from '../../src/shared/effects/stroke'
 import { parseEffect } from '../../src/shared/effects/validate'
 import type { EffectFile } from '../../src/shared/effects/types'
 import { stampPoint, timingLine, workToDraft, newWork } from '../../src/renderer/effects/pathDraft'
+import { phaseStageEffect, sequenceParts } from '../../src/renderer/effects/setSequence'
 import { gwPixels, gwPlan } from '../fixtures/gwPathEffectPixels'
 import { tempLibrary } from './helpers'
 
@@ -169,6 +172,23 @@ describe('M33e 경로 선 층', () => {
 })
 
 describe('M33e 붙이기', () => {
+  it('발밑 경로의 선 끝은 개별 무대와 묶음 이어 보기에서 같은 높이', async () => {
+    const lib = await tempLibrary()
+    const saved = await savePath(lib.root, null, { ...draftOf(crescent), backdrop: { width: 96, height: 80, heightPx: 64 } })
+    const made = await attachPath(lib, { pathId: saved.id, revision: 1 }, { kind: 'valueLayer', assetId: null, name: '베기' })
+    const { openAsset } = await import('../../src/core/asset')
+    const doc = (await new StageStore<EffectFile>(await openAsset(lib, made.ownerId), EFFECT_VALUES_STAGE).readDraft()).document
+    const preview = await readPreview(lib.root, made.ownerId)
+    const phase = phaseStageEffect({ kind: 'values', file: doc, palettes: {} })
+    const [cast] = sequenceParts([{ phase: 'cast', effect: phase }], { distance: 64, travelMs: 400 })
+    const pointY = crescent.points.at(-1)!.y + doc.layers[0].offsetY
+    const individualAnchor = preview.attach === 'feet' ? 32 : 0
+    const individualY = (individualAnchor + pointY) * preview.scale
+    const setY = (pointY + cast.from.y) * preview.scale
+    expect(individualY).toBe(setY)
+    expect(individualY).toBe((32 + crescent.points.at(-1)!.y) * preview.scale)
+  })
+
   it('베기 궤적: 경로 선 층 하나로 새 값 이펙트, 기존 값 이펙트에는 층 더하기', async () => {
     const lib = await tempLibrary()
     const saved = await savePath(lib.root, null, { ...draftOf(crescent), backdrop: { width: 96, height: 80, heightPx: 64 } })
@@ -177,7 +197,9 @@ describe('M33e 붙이기', () => {
     const { openAsset } = await import('../../src/core/asset')
     const doc = (await new StageStore<EffectFile>(await openAsset(lib, made.ownerId), EFFECT_VALUES_STAGE).readDraft()).document
     expect(doc.layers.map((l) => l.style)).toEqual(['stroke'])
+    // 공격자 중심 기준에 발밑 길을 맞춥니다.
     expect(doc.layers[0].offsetY).toBe(32)
+    expect((await readPreview(lib.root, made.ownerId)).attach).toBe('attacker')
     const other = await createEffectValues(lib, { name: '불꽃', startShape: 'ring' })
     await attachPath(lib, ref, { kind: 'valueLayer', assetId: other.meta.assetId, name: '불꽃' })
     const after = (await new StageStore<EffectFile>(other, EFFECT_VALUES_STAGE).readDraft()).document
@@ -199,6 +221,24 @@ describe('M33e 붙이기', () => {
     const sheet = await frameGuideSheet(asset, [80, 80, 80, 80], [1, 2, 3], 2, 32, 32)
     const png = decodePng(sheet!)
     expect([png.width, png.height]).toEqual([64, 64])
+  })
+
+  it('밑그림 다시 붙이기: 작업본의 밑그림 층 하나를 같은 자리에서 바꿈', async () => {
+    const lib = await tempLibrary()
+    const first = await savePath(lib.root, null, draftOf(crescent))
+    const second = await savePath(lib.root, null, { ...draftOf(crescent), name: '찌르기' })
+    const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 4, durationMs: 80, loop: false } } })
+    const frames = new StageStore<PixelDocument>(asset, '04-frames')
+    await frames.createDraft(pixelDocument(32, 32, ['#ffffff'], await asset.blobs.put(encodePng(blankImage(32, 32)), 'png')), 'human', { inputs: [], startedFrom: null })
+    const guides = async () => (await frames.readDraft()).document.layers.filter((l) => l.kind === 'reference' && l.name.startsWith('밑그림 · '))
+    await attachPath(lib, { pathId: first.id, revision: 1 }, { kind: 'frameGuide', assetId: asset.meta.assetId, name: '불꽃' })
+    const [before] = await guides()
+    await attachPath(lib, { pathId: second.id, revision: 1 }, { kind: 'frameGuide', assetId: asset.meta.assetId, name: '불꽃' })
+    const after = await guides()
+    expect(after.map((l) => l.name)).toEqual(['밑그림 · 찌르기'])
+    expect(after[0].id).toBe(before.id)
+    expect((await frames.readDraft()).document.layers.findIndex((l) => l.id === before.id)).toBe(0)
   })
 })
 

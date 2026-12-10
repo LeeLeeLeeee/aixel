@@ -35,3 +35,9 @@
 .fxs-side { display: grid; gap: 12px; }
 .fxs-size { margin: 0; }
 .fxs-notice { min-height: 4lh; }
+/* 좁은 칸(묶음 화면 오른쪽): 무대와 재생이 맨 위, 장면 설정은 두 줄 격자, 크기는 맨 아래. */
+.effect-stage.fxs-narrow { grid-template-columns: minmax(0, 1fr); }
+.fxs-narrow .fxs-middle { order: -1; }
+.fxs-narrow .fxs-scene { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: start; }
+.fxs-narrow .fxs-scene > h3, .fxs-narrow .fxs-scene > p { grid-column: 1 / -1; }
+.fxs-narrow .fxs-side { grid-template-columns: 1fr; }

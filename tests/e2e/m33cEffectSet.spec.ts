@@ -45,7 +45,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 1000 })
+      await page.setViewportSize({ width: 1440, height: 900 })
       const card = page.getByRole('region', { name: '스킬 그림 묶음' })
       await expect(card.getByText('판 1 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
       await card.getByRole('button', { name: '불덩이', exact: true }).click()
@@ -57,6 +57,13 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await expect(travel.getByText('값 · 판 1을 씀')).toBeVisible()
       await expect(page.getByRole('region', { name: '사라짐' }).getByText('없어도 보낼 수 있음')).toBeVisible()
       await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 판 2가 있습니다')).toBeVisible()
+      // M34a: 1440×900 첫 화면에 네 칸과 이어 보기 무대, 재생 줄이 스크롤 없이 함께 보입니다. 무대는 네 칸 오른쪽입니다.
+      await expect(page.getByTestId('effect-stage-canvas')).toBeVisible()
+      const firstScreen = await Promise.all([page.getByRole('region', { name: '사라짐' }), page.getByTestId('effect-stage-canvas'),
+        page.getByRole('region', { name: '이어 보기' }).locator('.fxs-play')].map(async (l) => l.boundingBox()))
+      expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0)
+      for (const b of firstScreen) expect(b!.y + b!.height).toBeLessThanOrEqual(900)
+      expect(firstScreen[1]!.x).toBeGreaterThan(firstScreen[0]!.x + firstScreen[0]!.width)
       await shot(page, 'm33c-set')
       await travel.getByRole('button', { name: '편집', exact: true }).click()
       await expect(page.getByRole('heading', { name: '불덩이 몸통', exact: true })).toBeVisible()

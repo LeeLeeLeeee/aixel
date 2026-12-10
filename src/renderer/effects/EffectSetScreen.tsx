@@ -305,7 +305,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, travel.distance)} preview={stagePreview}
+          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} narrow
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
       ) : <p className="hint effect-set-empty">단계 칸에 이펙트를 넣으면 여기서 이어 봅니다.</p>}
       <div className="effect-set-strip" aria-label="단계 시간">

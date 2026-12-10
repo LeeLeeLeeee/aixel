@@ -3,7 +3,7 @@
  * 좌표는 공격자 붙는 곳이 (0, 0), 대상이 (비행 거리, 0)입니다. 비어 있는 단계는 시간 막대에서 빠집니다.
  * 날아감 칸에 길이 있으면 몸통은 그 길로 날고, 비행 거리와 시간도 길에서 옵니다(이어 보기에만. 게임의 투사체는 곧게 날아갑니다).
  */
-import { effectDuration, type StageEffect } from '../../shared/effectStage'
+import { effectDuration, type StageEffect, type StagePass } from '../../shared/effectStage'
 import { travelFromPath, travelPointAt, type TimedPoint } from '../../shared/effects/paths'
 import { SET_PHASE_LABELS, type SetEffectData, type SetPhase, type SetPhaseView, type SetPreview } from '../../shared/effectSets'
 import { valueStageEffect } from './valueStageEffect'
@@ -107,7 +107,7 @@ export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPr
     parts, totalMs,
     effect: {
       kind: 'draw', width: Math.ceil(box.right) - left, height: Math.ceil(box.bottom) - top, anchor: origin, loop: false, durationMs: Math.max(1, totalMs),
-      draw: (ctx, tMs) => {
+      draw: (ctx, tMs, pass) => {
         for (const part of parts) {
           const local = tMs - part.start
           if (local < 0 || local >= part.ms) continue
@@ -115,7 +115,7 @@ export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPr
           const x = origin.x + place.x - part.effect.anchor.x
           const y = origin.y + place.y - part.effect.anchor.y
           const own = part.effect.loop ? local % Math.max(1, effectDuration(part.effect)) : local
-          drawStageEffectAt(ctx, part.effect, own, x, y, images)
+          drawStageEffectAt(ctx, part.effect, own, x, y, images, pass)
         }
       }
     }
@@ -123,8 +123,10 @@ export function buildSetSequence(phases: readonly SetPhaseView[], preview: SetPr
 }
 
 /** 무대 이펙트 하나를 (x, y) 왼쪽 위에 1칸 = 1px로 그립니다(칸 미리 보기와 이어 보기가 같이 씀). */
-export function drawStageEffectAt(ctx: CanvasRenderingContext2D, effect: StageEffect, tMs: number, x: number, y: number, images: ReadonlyMap<string, HTMLImageElement>): void {
+export function drawStageEffectAt(ctx: CanvasRenderingContext2D, effect: StageEffect, tMs: number, x: number, y: number,
+  images: ReadonlyMap<string, HTMLImageElement>, pass?: StagePass): void {
   if (effect.kind === 'frames') {
+    if (pass === 'behind') return
     let at = tMs
     const total = effect.frames.reduce((sum, f) => sum + f.durationMs, 0)
     if (total <= 0) return
@@ -142,7 +144,7 @@ export function drawStageEffectAt(ctx: CanvasRenderingContext2D, effect: StageEf
   if (!effect.loop && tMs >= effect.durationMs) return
   ctx.save()
   ctx.translate(x, y)
-  effect.draw(ctx, tMs)
+  effect.draw(ctx, tMs, pass)
   ctx.restore()
 }
 
