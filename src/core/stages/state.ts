@@ -774,7 +774,7 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
   const tile = (await readTileRequest(asset))?.settings
-  const tileset = tile?.kind === 'tileset' ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
+  const tileset = tile?.kind === 'tileset' && tile.tileset ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
     aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }) }, stages }

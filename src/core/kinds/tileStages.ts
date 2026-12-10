@@ -42,7 +42,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
       }
       // M41 (m41-tile-motion.md 1-3): a moving tileset gets 06 움직임 after 05. Which of the two is sent is
       // `stageGraph`'s to say (06 only once it has a confirmed version).
-      const moving = request.settings.kind === 'tileset' && request.settings.tileset.motion === 'scroll'
+      const moving = request.settings.kind === 'tileset' && request.settings.tileset?.motion === 'scroll'
       const motion: StageDef = {
         id: TILESET_MOTION_STAGE, label: '06 움직임', branch: 'base', runner: 'script', inputs: [TILESET_FINISH_STAGE],
         candidates: false, editable: false, autoNext: null, kindPanel: 'tile-motion'
