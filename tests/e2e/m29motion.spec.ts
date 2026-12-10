@@ -12,7 +12,9 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 
-test('직접 설계한 네 컷의 높이와 팔 자세를 JSON 없이 고치고 저장한다', async () => {
+test('네 컷의 높이와 각도를 다시 읽고, 반복 이음새에서 막힌 까닭을 확인한다', async () => {
+  const pythonPath = process.env.AIXEL_TEST_PYTHON
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m29-motion-'))
   try {
@@ -49,6 +51,7 @@ test('직접 설계한 네 컷의 높이와 팔 자세를 JSON 없이 고치고 
     await base.commitVersion('human')
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -82,6 +85,24 @@ test('직접 설계한 네 컷의 높이와 팔 자세를 JSON 없이 고치고 
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '제자리 점프' }).click()
       await expect(page.getByLabel('컷 2 몸 높이')).toHaveValue('1')
+      await expect.soft(page.getByText('바꾼 부위: 목 15°, 가까운 위팔 30°', { exact: true })).toBeVisible({ timeout: 1200 })
+      await expect.soft(page.getByLabel('컷 4 움직일 부위')).toHaveValue('arm_near_up', { timeout: 1200 })
+      await expect.soft(page.getByLabel('컷 4 부위 각도')).toHaveValue('60', { timeout: 1200 })
+
+      const approve = page.getByRole('button', { name: '계획 승인하고 컷 만들기' })
+      const todos = page.getByRole('region', { name: '할 일' })
+      const runStatus = page.getByRole('region', { name: '동작 상태' }).getByRole('status')
+      const cause = '동작 계획 검사에서 막혔습니다. 4번이 1번과 같음. 반복하면 같은 그림이 두 번 나와 멈칫함'
+      const hint = '바꾼 각도가 작아 그림이 같습니다. 더 크게 돌려 주세요'
+      await page.getByLabel('컷 4 움직일 부위').selectOption('arm_near_up')
+      await page.getByLabel('컷 4 부위 각도').fill('0')
+      await approve.click()
+      await expect(todos.getByText(cause, { exact: true })).toBeVisible()
+      await expect.soft(runStatus.getByText(cause, { exact: true })).toBeVisible({ timeout: 1200 })
+      await page.getByLabel('컷 4 부위 각도').fill('10')
+      await approve.click()
+      await expect.soft(todos.getByText(`${cause}. ${hint}`, { exact: true })).toBeVisible()
+      await expect.soft(runStatus.getByText(`${cause}. ${hint}`, { exact: true })).toBeVisible({ timeout: 1200 })
     } finally {
       await app.close()
     }

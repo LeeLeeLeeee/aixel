@@ -76,6 +76,9 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   const partKeys = used.filter((key) => !key.startsWith('@') && !key.startsWith('root.'))
   const usedParts = new Set(partKeys.map((key) => key.split('.')[0]))
   const matchedParts = new Set(partKeys.filter(compatible).map((key) => key.split('.')[0]))
+  if (!problem && usedParts.size > 0 && matchedParts.size === 0) {
+    problem = '이 캐릭터에는 이 동작과 맞는 부위가 없습니다.'
+  }
   const omitted = [...new Set(used.filter((key) => !compatible(key)).map((key) => key.startsWith('@') ? source.get(key)?.label ?? key : source.get(key)?.partLabel ?? key))]
   return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
 }

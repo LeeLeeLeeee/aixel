@@ -17,6 +17,14 @@ export function failureWords(reason: string | null | undefined, detail: string |
   return { reason: reason || plain, detail: detail || null }
 }
 
+export function rigPlanFailureWords(run: RunView): string | null {
+  const { task, target, failure } = run
+  if (!failure?.detail || !isMotionStage(target.stageId) || (task.kind !== 'stage' && task.kind !== 'redo')) return null
+  const { detail } = failure
+  if (detail.startsWith(RIG_PLAN_FAILURE)) return detail
+  return /^\d+번이 1번과 같음\./.test(detail) ? `${RIG_PLAN_FAILURE} ${detail}` : null
+}
+
 function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[] {
   const seen = new Set<string>()
   return runs.flatMap((run): CharacterTodo[] => {
@@ -34,12 +42,10 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     // Confirmed, edited or started again since it stopped (e.g. the shape drawn by hand): dealt with another way.
     const changed = view.changedAt[stageId]
     if (changed && changed > (run.endedAt ?? run.queuedAt)) return []
-    const detail = run.failure?.detail ?? ''
-    const planFailure = isMotionStage(stageId) && (task.kind === 'stage' || task.kind === 'redo') &&
-      (detail.startsWith(RIG_PLAN_FAILURE) || /^\d+번이 1번과 같음\./.test(detail))
+    const planFailure = rigPlanFailureWords(run)
     if (planFailure) return [{
       id: run.runId, stageId, stage, status: 'block', focus: { kind: task.kind === 'redo' ? 'status' : 'plan' },
-      problem: detail.startsWith(RIG_PLAN_FAILURE) ? detail : `${RIG_PLAN_FAILURE} ${detail}`,
+      problem: planFailure,
       remedy: task.kind === 'redo' ? '검사 결과 보기' : '컷 계획 보기'
     }]
     const login = runLoginText(run)

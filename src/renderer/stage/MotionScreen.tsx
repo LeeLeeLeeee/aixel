@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
-import { failureWords } from './todoRows'
+import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
@@ -428,10 +428,11 @@ function MotionDetail({
   }
   const loginRun = run && runNeedsLogin(run) ? run : null
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
-  const rejection = needsFrames && !pending && !loginRun ? poseRejected : null
+  const planFailure = run && rigPlanFailureWords(run)
+  const rejection = needsFrames && !pending && !loginRun && !planFailure ? poseRejected : null
   const failure = run?.failure ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
   const runStatus = failure ? <FailureWords reason={failure.reason} detail={failure.detail} /> : run?.cancelReason
-  const statusText = status ? <ErrorWords text={status} /> : runStatus
+  const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
   const confirmHelp = (
     <div className="motion-confirm-help">
       {failedReview ? <RunLoginHelp key={loginRun.runId} run={loginRun} compact /> : !view.review ? (
@@ -451,7 +452,7 @@ function MotionDetail({
           {view.rigRefresh ? <RigRefreshNotice id="motion-rig-refresh" step={view.rigRefresh} onStage={onStage} /> : null}
           {!view.rigRefresh || statusText || rejection || loginRun ? (
             <div className="motion-run-status">
-              <div className="motion-status motion-status-copy" role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
+              <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
                 {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
               </div>
               {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
@@ -779,10 +780,12 @@ function RigPlanEditor({ rig, bones, onChange }: {
     <h3>컷마다 자세 정하기</h3>
     <p className="hint">위 자세 글은 뼈대를 직접 움직이지 않습니다. 컷마다 몸 높이와 움직일 부위의 각도를 정해 주세요. 높이를 올리면 공중 컷으로 표시합니다.</p>
     {rig.poses.map((pose, i) => {
-      const bone = selected[i] ?? bones.find((item) => item.id !== root.id)?.id ?? root.id
-      const worldAngle = Object.hasOwn(pose.world, bone)
+      const angleOf = (id: string): number => pose.world[id] ?? pose.rot[id] ?? 0
+      const changed = bones.filter(({ id }) => Object.hasOwn(pose.world, id) || angleOf(id) !== 0)
+      const bone = selected[i] ?? changed[0]?.id ?? bones.find((item) => item.id !== root.id)?.id ?? root.id
       return <div className="motion-rig-cut" key={i}>
         <strong>컷 {i + 1}</strong>
+        <p className="hint">바꾼 부위: {changed.map(({ id }) => `${partLabel(id)} ${angleOf(id)}°`).join(', ') || '없음'}</p>
         <label>몸 높이 · 칸<RigNumber label={`컷 ${i + 1} 몸 높이`} value={-(pose.move[root.id]?.y ?? 0)} onChange={(height) => onChange((plan) => ({
           ...plan,
           poses: plan.poses.map((item, index) => index === i ? { ...item, move: { ...item.move, [root.id]: { x: item.move[root.id]?.x ?? 0, y: -height } } } : item),
@@ -791,7 +794,7 @@ function RigPlanEditor({ rig, bones, onChange }: {
         <label>움직일 부위<select className="input" aria-label={`컷 ${i + 1} 움직일 부위`} value={bone} onChange={(e) => setSelected({ ...selected, [i]: e.target.value })}>
           {bones.map((item) => <option key={item.id} value={item.id}>{partLabel(item.id)} ({item.id})</option>)}
         </select></label>
-        <label>부위 각도 · 도<RigNumber key={bone} label={`컷 ${i + 1} 부위 각도`} value={(worldAngle ? pose.world[bone] : pose.rot[bone]) ?? 0} onChange={(angle) =>
+        <label>부위 각도 · 도<RigNumber key={bone} label={`컷 ${i + 1} 부위 각도`} value={angleOf(bone)} onChange={(angle) =>
           updatePose(i, (item) => Object.hasOwn(item.world, bone) ? { ...item, world: { ...item.world, [bone]: angle } } : { ...item, rot: { ...item.rot, [bone]: angle } })} /></label>
         <label className="check-line"><input type="checkbox" aria-label={`컷 ${i + 1} 공중`} checked={rig.cuts[i]?.air ?? false} onChange={(e) => {
           const air = e.target.checked

@@ -576,7 +576,12 @@ def check_plan(plan, loop, hit, *, skips=None, notices=()):
         step = [float(np.linalg.norm(F[(k + 1) % n]['centre'] - F[k]['centre'])) for k in range(n)]
         mean = float(np.mean(step[:-1]))
         if same_planned_drawing(F[-1], F[0]):
-            fail(n, 'loop', f"{n}번이 1번과 같음. 반복하면 같은 그림이 두 번 나와 멈칫함", [n, 1])
+            text = f"{n}번이 1번과 같음. 반복하면 같은 그림이 두 번 나와 멈칫함"
+            first, last = F[0]['xform'], F[-1]['xform']
+            if any(not math.isclose(math.remainder(last[name][0] - first[name][0], 360), 0, abs_tol=1e-6)
+                   for name in first.keys() & last.keys()):
+                text += ". 바꾼 각도가 작아 그림이 같습니다. 더 크게 돌려 주세요"
+            fail(n, 'loop', text, [n, 1])
         elif mean > 1 and not 0.5 * mean <= step[-1] <= 2 * mean:
             warn(n, 'loop', f"{n}→1번 이음매에서 몸이 {step[-1]:.1f}칸 움직임(다른 프레임 평균 {mean:.1f}칸). 반복이 튀거나 멈칫함")
     return fails, warns

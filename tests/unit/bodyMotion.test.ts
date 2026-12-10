@@ -63,6 +63,21 @@ describe('몸에 맞는 기본 동작', () => {
     expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 body')
   })
 
+  it('맞는 부위가 하나도 없는 동작은 막고, 일부가 맞거나 몸만 움직이면 옮긴다', () => {
+    const fit = modelFit('quadruped', 270)
+    const wave: MotionDoc = {
+      kind: 'motion', name: '손 흔들어 인사', template: 'humanoid', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '인사', ms: 100 }], loop: false, travel: 0, hit: null,
+      keys: { c1: { ease: 'step', pose: { 'arm_l_up.raise': 45, 'arm_l_lo.bend': 90, 'hand_l.tilt': 15 } } }
+    }
+    expect(motionMatch(wave, fit)).toMatchObject({ matched: 0, total: 3, problem: '이 캐릭터에는 이 동작과 맞는 부위가 없습니다.' })
+    expect(() => motionForBody(wave, fit)).toThrow('이 캐릭터에는 이 동작과 맞는 부위가 없습니다.')
+    const partial = { ...wave, keys: { c1: { ...wave.keys.c1, pose: { 'neck.nod': 10, 'head.nod': 15, 'arm_l_up.raise': 45 } } } }
+    expect(motionMatch(partial, fit)).toMatchObject({ matched: 2, total: 3, problem: null })
+    const rootOnly = { ...wave, keys: { c1: { ...wave.keys.c1, pose: { 'root.y': 0.1 } } } }
+    expect(motionMatch(rootOnly, fit)).toMatchObject({ matched: 0, total: 0, problem: null })
+  })
+
   it('물결은 컷 시각과 마디에 따라 달라지고, 바닥 없는 계획은 물고기를 받치거나 잠그지 않는다', () => {
     const fit = modelFit('fish', 270)
     const swim = builtInMotion('fish')
