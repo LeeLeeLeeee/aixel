@@ -1356,7 +1356,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           </div>
           {stage.kindPanel?.tileMotion ? (
             <TileMotionCard target={target} view={stage.kindPanel.tileMotion} draftHash={stage.draft?.documentHash} why={rigBusyWhy}
-              edit={(job) => void editTile(job)} setMessage={p.setMessage}
+              lastEdit={stage.kindPanel.lastFinishEdit ?? null} edit={(job) => void editTile(job)} setMessage={p.setMessage}
               onPaint={(part) => {
                 const hash = stage.draft?.documentHash
                 if (!hash) return

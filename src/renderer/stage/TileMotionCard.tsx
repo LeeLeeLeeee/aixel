@@ -51,13 +51,15 @@ export interface TileMotionCardProps {
   view: TileMotionView
   draftHash: string | undefined
   why: string | null
+  /** The reason of the edit 되돌리기 takes back (`kindPanel.lastFinishEdit`), or null when there is none. */
+  lastEdit: string | null
   edit: (job: (hash: string) => Promise<StageResult>) => void
   onPaint: (part: 'pattern' | 'mask') => void
   setMessage: (message: string | null) => void
 }
 
 /** 06 움직임 beside the picture (m41-tile-motion.md 1): the values on the left, the baked preview, the checks in words. */
-export function TileMotionCard({ target, view, draftHash, why, edit, onPaint, setMessage }: TileMotionCardProps) {
+export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, onPaint, setMessage }: TileMotionCardProps) {
   const { motion, result } = view
   const [tab, setTab] = useState<Tab>('island')
   const [playing, setPlaying] = useState(true)
@@ -126,6 +128,11 @@ export function TileMotionCard({ target, view, draftHash, why, edit, onPaint, se
   return <section className="card kind-card tile-motion-card" aria-label="움직임">
     <div className="motion-head"><h3>움직임</h3><span className="chip">{state}</span></div>
     <p className="hint why-slot">{view.exportNote ?? ''}</p>
+    <div className="run-actions">
+      <button type="button" className="btn btn-sm" disabled={!!busyWhy || !lastEdit}
+        onClick={() => edit((hash) => window.aixelStages.undoFinish(target, hash))}>되돌리기</button>
+      <span className="hint">{lastEdit ? `「${lastEdit}」 전으로 돌아갑니다` : '되돌릴 편집이 없습니다'}</span>
+    </div>
 
     <fieldset>
       <legend>움직일 쪽</legend>

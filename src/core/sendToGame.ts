@@ -58,6 +58,8 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
     if (await publishedVersion(dir) !== sent) return null
     if (meta.method === EFFECT_VALUES_METHOD && await exists(join(dir, 'sheet.png'))) return null
   }
+  // M41: turning motion off or on moves the send between 05 and 06; a version whose bundle another stage replaced goes again.
+  if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null

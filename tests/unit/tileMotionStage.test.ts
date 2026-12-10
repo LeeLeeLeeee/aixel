@@ -9,7 +9,7 @@ import { libraryPaths, openLibrary } from '../../src/core/library'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
-  acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage
+  acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage, undoFinish
 } from '../../src/core/stages'
 import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
 import { pngUrl } from '../../src/core/stages/pictures'
@@ -141,5 +141,65 @@ describe.skipIf(!pythonPath)('06 움직임 단계', () => {
 
     await setTilesetMotion(t.assetTarget, false)
     expect(await ids()).toEqual(before)
+  }, 180_000)
+
+  // codex-b 리뷰 막힘 1: 05 v1 보냄 → 06 v1 보냄 → 움직임 끔 → 05 v1을 다시 보낼 수 있어야 합니다(켜면 06 v1도).
+  it('움직임을 끄면 이미 보낸 05 판을 다시 보내고, 다시 켜면 06 판도 다시 보냄', async () => {
+    const t = await tilesetThrough05(settings)
+    const lib = await openLibrary(t.lib.root)
+    const sendNow = (version: number) => sendToGame(lib, t.asset.meta.assetId, version, { resourceRoot: process.cwd(), pythonPath })
+    const v05 = (await openStage(t.target('05-tileset'))).versions[0].version
+    await sendNow(v05)
+    await setTilesetMotion(t.assetTarget, true)
+    const first = await t.run(TILESET_MOTION_STAGE)
+    await putTileMotionPattern(t.target(TILESET_MOTION_STAGE), hash(first), fullPattern(tileMotionPatternSize(settings)), 'drawn')
+    const baked = await t.recheck(TILESET_MOTION_STAGE)
+    const note = baked.confirmReason ? { reason: '경계 검사 확인함', checks: baked.confirmReason.checks } : undefined
+    const v06 = (await t.confirm(TILESET_MOTION_STAGE, note)).versions[0].version
+    await sendNow(v06)
+    expect(Object.keys(await bundleFiles(t.lib.root, t.asset.meta.assetId))).toContain('motion/tiles.png')
+
+    await setTilesetMotion(t.assetTarget, false)
+    expect((await openStage(t.target('05-tileset'))).versions[0].exportVersion ?? null).toBeNull()
+    await sendNow(v05)
+    const still = await bundleFiles(t.lib.root, t.asset.meta.assetId)
+    expect(Object.keys(still).filter((file) => file.startsWith('motion/'))).toEqual([])
+    expect(JSON.parse(still['tileset.json'].toString()).motion).toBeUndefined()
+
+    await setTilesetMotion(t.assetTarget, true)
+    await sendNow(v06)
+    expect(Object.keys(await bundleFiles(t.lib.root, t.asset.meta.assetId))).toContain('motion/tiles.png')
+  }, 180_000)
+
+  // codex-b 리뷰 막힘 2: 06에 넣은 무늬와 모양은 되돌리기 한 번으로 바로 전 그림으로 돌아갑니다.
+  it('06 되돌리기: 넣은 무늬, 자동으로 다시 잡은 모양', async () => {
+    const t = await tilesetThrough05(settings)
+    await setTilesetMotion(t.assetTarget, true)
+    const first = await t.run(TILESET_MOTION_STAGE)
+    const size = tileMotionPatternSize(settings)
+    await putTileMotionPattern(t.target(TILESET_MOTION_STAGE), hash(first), fullPattern(size), 'drawn')
+    const one = await t.recheck(TILESET_MOTION_STAGE)
+    const pattern = one.kindPanel!.tileMotion!.motion.pattern
+    expect(pattern).not.toBeNull()
+
+    // 다른 무늬를 넣고 되돌리면 앞 무늬로 돌아갑니다.
+    const other = blankImage(size, size)
+    for (let i = 0; i < size * size; i++) other.data.set([200, 60, 40, 255], i * 4)
+    await putTileMotionPattern(t.target(TILESET_MOTION_STAGE), hash(one), pngUrl(encodePng(other)), 'drawn')
+    const two = await t.recheck(TILESET_MOTION_STAGE)
+    expect(two.kindPanel!.tileMotion!.motion.pattern).not.toEqual(pattern)
+    expect(two.kindPanel?.lastFinishEdit).toBe('무늬 직접 그리기')
+    const back = await undoFinish(t.target(TILESET_MOTION_STAGE), hash(two))
+    expect(back.kindPanel!.tileMotion!.motion.pattern).toEqual(pattern)
+
+    // 「자동으로 다시 잡기」 뒤 다시 검사가 모양을 새로 잡아도, 되돌리기 한 번이면 앞 모양으로 돌아갑니다.
+    const mask = back.kindPanel!.tileMotion!.motion.mask
+    const motion = back.kindPanel!.tileMotion!.motion
+    await setTileMotion(t.target(TILESET_MOTION_STAGE), hash(back), { ...motion, mask: null }, '움직이는 곳 자동으로 다시 잡기')
+    const auto = await t.recheck(TILESET_MOTION_STAGE)
+    expect(auto.kindPanel!.tileMotion!.motion.mask).not.toBeNull()
+    expect(auto.kindPanel?.lastFinishEdit).toBe('움직이는 곳 자동으로 다시 잡기')
+    const again = await undoFinish(t.target(TILESET_MOTION_STAGE), hash(auto))
+    expect(again.kindPanel!.tileMotion!.motion.mask).toEqual(mask)
   }, 180_000)
 })

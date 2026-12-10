@@ -136,6 +136,11 @@ test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 →
     await button('움직임에 넣기').click()
     await expect(card).toBeVisible()
     await expect(card.locator('.chip')).toHaveText('굽기 맞음', { timeout: 60_000 })
+    // codex-b 리뷰 막힘 2: 넣은 모양은 06에서 되돌리기 한 번으로 바로 전으로 돌아갑니다.
+    await expect(card).toContainText('「움직이는 곳 고침」 전으로 돌아갑니다')
+    await card.getByRole('button', { name: '되돌리기', exact: true }).click()
+    await expect(card).toContainText('「Codex 무늬 후보를 무늬로 씀」 전으로 돌아갑니다', { timeout: 60_000 })
+    await expect(card.locator('.chip')).toHaveText('굽기 맞음', { timeout: 60_000 })
 
     const confirmCard = page.locator('.confirm-card')
     const reason = confirmCard.getByRole('textbox')

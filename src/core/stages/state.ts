@@ -708,12 +708,24 @@ async function ownMethodStage(target: StageTarget) {
  * the layer editing stage (M37, [되돌리기] in the layer editor).
  */
 async function lastFinishEdit(ctx: StageContext, draft: PixelDraft) {
-  const id = draft.history.done.at(-1)
-  if (!id) return null
-  const bundle = await store(ctx).readEdit(id)
+  return (await finishUndoSteps(ctx, draft))?.at(-1) ?? null
+}
+
+/**
+ * The finish edits one 되돌리기 takes back, newest first, or null. M41 06: 다시 검사 saves the mask it found itself
+ * (`tool:stage`) after the person's edit that cleared it, so one press takes back both; alone it would only be found again.
+ */
+async function finishUndoSteps(ctx: StageContext, draft: PixelDraft) {
   const key = ctx.def.kindPanel === 'layers' ? 'layered' : 'finish'
-  const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === key)
-  return finishOnly ? bundle : null
+  const steps = []
+  for (const id of draft.history.done.slice(-2).reverse()) {
+    const bundle = await store(ctx).readEdit(id)
+    const finishOnly = bundle.changes.length > 0 && bundle.changes.every((change) => isValueChange(change) && change.path.length === 1 && change.path[0] === key)
+    if (!finishOnly) return null
+    steps.push(bundle)
+    if (ctx.id !== TILESET_MOTION_STAGE || bundle.author !== 'tool:stage') return steps
+  }
+  return null
 }
 
 export async function openStage(target: StageTarget): Promise<StageView> {
@@ -962,9 +974,14 @@ export async function undoFinish(target: StageTarget, draftHash: string): Promis
   const draft = await readDraft(ctx)
   if (!draft) throw new Error('되돌릴 작업본이 없습니다')
   if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요')
-  const bundle = await lastFinishEdit(ctx, draft)
-  if (!bundle) throw new Error('가장 최근 편집이 마무리 값 편집이 아니라 여기서 되돌리지 않았습니다')
-  await store(ctx).undoEdit({ id: bundle.id, author: bundle.author, baseHash: draftHash })
+  const steps = await finishUndoSteps(ctx, draft)
+  if (!steps) throw new Error('가장 최근 편집이 마무리 값 편집이 아니라 여기서 되돌리지 않았습니다')
+  let baseHash = draftHash
+  for (const bundle of steps) {
+    const undone = await store(ctx).undoEdit({ id: bundle.id, author: bundle.author, baseHash })
+    if (!undone) throw new Error('되돌릴 편집을 찾지 못했습니다. 다시 열어 주세요')
+    baseHash = documentHash(undone.document)
+  }
   return viewStage(ctx)
 }
 
