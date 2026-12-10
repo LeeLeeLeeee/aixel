@@ -81,6 +81,7 @@
 | M33 | 끝 (2026-12-10) | aixel 합침 e835348(m33/batch) | 이펙트와 스킬 그림을 aixel에서: 값 이펙트(직접 그리기·템플릿·시작 모양 관리), 미리 보기 무대, 스킬 그림 묶음·색 변형·Codex 값 후보, 게임에 보내기(한 장 굽기), 경로 그리기 |
 | M34 | 끝 (2026-12-10) | aixel 합침 4d61cdb(m34/batch) | M33 화면 다듬기(묶음 무대 오른쪽, 이음새 칸 첫 화면, 값 층 앞뒤, 발밑 경로 기준점, 밑그림 다시 붙이기, 타일셋 바닥), 묶음에 컷별 손 위치(hand)와 부위 자리(partRig) |
 | M35 | 끝 (2026-12-10) | aixel 합침 3311e7c, game-workbench 합침 d987115d(m35/batch) | game-workbench 대기 풀기: 가져올 때 저절로 굽기, 값 이펙트를 값 그대로 보내고 받기, 스킬 「묶음 붙이기」, aixel 팔레트 고르기, 받은 부위 자리로 상자 제안·받은 손 위치, game-workbench 정리(옛 제작기 남은 코드·빛 미리 보기 지움, 이펙트·경로 편집기 읽기 전용) |
+| M36 | 끝 (2026-12-10) | aixel 합침 b79382f, game-workbench 합침 f4dc9cf2(m36/batch) | 「aixel에서 열기」(game-workbench 에셋·이펙트·경로·동작 요청 → aixel 그 화면), game-workbench의 원래 실패하던 e2e 둘 고침 |
 
 ## M1 기록
 
@@ -458,6 +459,13 @@
 - M35d(codex-b, 리뷰 막힘 0): 받은 partRig 보존과 스킬 상자 제안, 장비 탭 「aixel에서 받음」 손 위치, 손수정은 다시 가져와도 보존.
 - 묶음: game-workbench m35/c 충돌 5파일(claude-a-3), M35a import 순환 5개(codex-b-3, 2c37e41b), 사용 안내 시험이 예시 목록 순번으로 고르던 것(d987115d). aixel: 묶음 시험 통과(vitest 840, pytest, e2e 100). game-workbench: typecheck, vitest 2254/2255, build, e2e 255/258 + 고친 사용 안내 시험 통과.
 
+## M36 aixel에서 열기 (2026-12-10)
+
+- 사용자: 다음 판 후보 1(「aixel에서 열기」)과 4(원래 실패하던 game-workbench 시험 둘)에 「ㄱㄱ」.
+- M36a(claude-a, 리뷰 codex-b 막힘 6 → aixel e2fb258, game-workbench aaa0e137): aixel이 단일 인스턴스 잠금과 AIXEL_OPEN(라이브러리·화면·aixel ID·동작 이름)으로 열기 요청을 받음. game-workbench는 넘기기 실행(AIXEL_OPEN_HANDOFF)을 먼저 하고, 떠 있는 aixel이 없거나 옛 빌드면 aixel 폴더에서 npm run dev로 띄움(aixel:// 주소는 포장 앱이 있어야 해서 안 씀). 단추: 에셋 화면, 읽기 전용 이펙트 화면(값 편집기), 스킬 경로 안내(경로 그리기), 스킬 「동작 만드는 곳 보기」(그 캐릭터 동작 화면). 설정 › aixel 「aixel 앱 폴더」. 고침: 요청마다 새 경로 편집기, 저장 안 한 경로는 묻고 열기, 옛 out/main은 새로 띄우기로, npm run dev 실패를 글로, 에셋을 찾은 뒤에만 lastLibrary 바꿈, aixel ID 없는 캐릭터는 전처럼 캐릭터 화면.
+- M36b(codex-b, 리뷰 claude-a 막힘 0, 4467befc): 두 시험 모두 앱이 아니라 시험 준비가 옛 상태였음. smoke 동작 검사 배지는 예제가 12월 8일 5프레임으로 바뀌어 사본 기준을 6으로, todo 지난 실험 시도는 지운 아이템 제작 대신 실험 기록을 준비.
+- 묶음: aixel typecheck·vitest·build·pytest·e2e 101 중 editor.spec 1개가 창 뜨기 30초 초과(따로 3초 통과, e2e 다시 돌려 101 통과). game-workbench vitest 2263, e2e 258 모두 통과.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -527,3 +535,4 @@
 - M33(뒤로): 프레임 단계 이음새 칸은 첫 화면 아래, 무대에 실제 타일셋 바닥 안 그려 봄, 무대에서 값 층 앞뒤 안 나눔, 경로 선 층을 키 반만큼 내려 맞춤(발밑 붙는 곳 없음), 밑그림 다시 붙이면 옛 참조 층 남음, 묶음 화면 무대가 네 칸 아래라 스크롤. game-workbench 쪽(대기): 가져올 때 저절로 굽기·가져온 투사체 몸통 기본 「따라감」, 값 이펙트·묶음 받기, 경로 받기, 이동 잔상 그리기 — 조사 gw-features-audit(리드 작업 폴더).
 - M34(뒤로): motion-region e2e와 stageRunRecord 단위 시험이 부하 중 한 번씩 흔들림(혼자 통과).
 - M35(뒤로): game-workbench 시험 셋은 main 697731cf에서도 실패(smoke 「asset tab: motion checks and 확인 badge」, todo 「previous experiment attempt」)하거나 부하 중 시간 초과(codex-assets-create 100 valid lines). 팔레트 고른 뒤 새 판이 나와도 지난 성공 글이 남음. 게임 사본은 원본 경로가 든 이전 기록 때문에 에셋 목록이 안 열림(사본 문제). 다음 후보: 「aixel에서 열기」, 새 판 알림을 스킬·할 일에도, 이동 잔상 그리기, aixel 경로를 스킬 안내선으로.
+- M36(뒤로): 손으로 aixel을 두 번 띄운 뒤 첫 창만 닫으면 남은 창을 쓰지 않고 새로 띄움. aixel → game-workbench 반대 방향 열기는 두 앱을 다 바꾸는 일이라 뺌. 합친 뒤 aixel을 한 번 npm run dev로 띄워야 out/main이 새것(옛 빌드면 단추가 새로 띄우기로 감). todo.spec에 쓰지 않는 도우미 남음.
