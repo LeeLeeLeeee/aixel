@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
+import { PaletteCard } from './PaletteCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -75,10 +76,12 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
   return { views, exportStages, read: readFor === library }
 }
 
-export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, initialDesign }: {
+export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
+  /** M26: opens 「라이브러리 › 팔레트 › 이름」. */
+  onOpenPalette: (paletteId: string) => void
   initialDesign?: DesignSelection
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
@@ -167,6 +170,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               void window.aixel.currentLibrary().then(onResult)
             }}>
               <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
+              <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} />
               <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} />
               <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
             </NewAsset>

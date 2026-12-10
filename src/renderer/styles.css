@@ -680,3 +680,28 @@ input.step-chips-type {
 .new-more { margin-top: 14px; }
 .new-more > summary { cursor: pointer; }
 .new-more > summary .hint { display: block; margin-top: 2px; }
+
+/* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
+.pal-card { margin-top: 16px; }
+.pal-row { gap: 2px; padding: 4px 0; }
+.pal-strip { display: flex; width: 220px; height: 10px; border-radius: 2px; overflow: hidden; }
+.pal-strip span { flex: 1; min-width: 1px; }
+.pal-page { display: flex; flex-direction: column; gap: 16px; max-width: 980px; }
+.pal-page .page-head { margin-bottom: 0; }
+.pal-name { display: flex; align-items: center; gap: 8px; }
+.pal-name .input { width: 280px; }
+.pal-edit { display: flex; gap: 16px; align-items: stretch; }
+.pal-colors { flex: 1; }
+.pal-picked { width: 280px; flex: none; }
+.pal-swatches { grid-template-columns: repeat(16, 20px); min-height: 64px; }
+.pal-add { background: #262626; color: #d4d4d4; font-size: 14px; line-height: 20px; text-align: center; }
+.pal-add:disabled { color: #525252; cursor: default; }
+.pal-picked-row { display: flex; gap: 8px; align-items: center; }
+.pal-picked-row input[type='color'] { width: 40px; height: 30px; padding: 0; border: 0; background: none; }
+.pal-picked-row .input { width: 120px; }
+.pal-assets { display: flex; flex-wrap: wrap; gap: 12px; min-height: 72px; }
+.pal-asset { display: flex; flex-direction: column; gap: 2px; width: 112px; font-size: 13px; }
+.pal-actions { display: flex; gap: 8px; align-items: center; }
+.pal-spacer { flex: 1; }
+.pal-save { width: 200px; height: 34px; }
+.pal-note { min-height: 2.8em; margin: 0; }
