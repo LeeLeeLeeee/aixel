@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { AssetHandle } from './asset'
-import { ro } from '../shared/korean'
+import { ro, wordJosa } from '../shared/korean'
+import type { AssetPaletteState } from '../shared/palettes'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
@@ -124,34 +125,43 @@ export type ProfileState =
   | { state: 'missing'; gameId: string; version: number }
   | { state: 'unreadable'; gameId: string; version: number; problem: string }
 
-/** Older assets may have a profile ID and version without a saved copy of its rules. */
+/**
+ * Older assets may have a profile ID and version without a saved copy of its rules. M26 D2: a request with a library
+ * palette ID leaves the profile's colours out of this comparison because it gets a separate palette warning.
+ */
 export async function assetProfileState(asset: AssetHandle): Promise<ProfileState> {
   const used = asset.meta.profile
   if (!used) return { state: 'none' }
   let snapshot: GameProfile | null = null
-  const request = join(asset.dir, 'character-request.json')
-  if (await exists(request)) {
+  let ownPalette = false
+  for (const name of ['character-request.json', 'kind-request.json']) {
+    const request = join(asset.dir, name)
+    if (!(await exists(request))) continue
     try {
-      const saved = parseGameProfile(asRecord(await readJson(request), 'character-request.json').profile)
+      const raw = asRecord(await readJson(request), name)
+      // A copy of the profile's own colours (no paletteId) still follows the profile.
+      const copy = raw.palette
+      ownPalette = typeof copy === 'object' && copy !== null && typeof (copy as { paletteId?: unknown }).paletteId === 'string'
+      const saved = parseGameProfile(raw.profile)
       if (saved.gameId === used.gameId && saved.version === used.version) snapshot = saved
     } catch { /* Fall back to the version when the original rules cannot be read. */ }
+    break
   }
-  return profileState(asset.lib, used, snapshot)
+  return profileState(asset.lib, used, snapshot, ownPalette)
 }
 
-function profileRules({ view, tileSize, palette, style, referenceHeight }: GameProfile): string {
-  return JSON.stringify({ view, tileSize, palette, style, referenceHeight })
+function profileRules({ view, camera, tileSize, palette, style, referenceHeight }: GameProfile, withPalette = true): string {
+  const effectiveCamera = camera ?? (view === 'top' ? 'top-down' : 'side')
+  return JSON.stringify({ view, camera: effectiveCamera, tileSize, ...(withPalette ? { palette } : {}), style, referenceHeight })
 }
 
-export async function profileState(lib: Library, used: { gameId: string; version: number } | null, snapshot: GameProfile | null = null): Promise<ProfileState> {
+export async function profileState(lib: Library, used: { gameId: string; version: number } | null, snapshot: GameProfile | null = null, ownPalette = false): Promise<ProfileState> {
   if (!used) return { state: 'none' }
   const path = join(libraryPaths.profiles(lib.root), `${used.gameId}.json`)
   if (!(await exists(path))) return { state: 'missing', ...used }
   try {
     const current = await readProfile(lib, used.gameId)
-    // Older request snapshots only recorded the broader side/top view.
-    const cameraChanged = snapshot?.camera !== undefined && current.camera !== undefined && snapshot.camera !== current.camera
-    if (snapshot ? !cameraChanged && profileRules(current) === profileRules(snapshot) : current.version === used.version) return { state: 'same', ...used }
+    if (snapshot ? profileRules(current, !ownPalette) === profileRules(snapshot, !ownPalette) : current.version === used.version) return { state: 'same', ...used }
     return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version }
   } catch (error) {
     return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }
@@ -166,5 +176,20 @@ export function profileText(state: ProfileState): string | null {
     case 'changed': return `게임 프로필 ${state.gameId}이 v${state.from}에서 v${state.to}${ro(state.to)} 바뀜 · 이 에셋은 v${state.from} 기준`
     case 'missing': return `게임 프로필 ${state.gameId}이 라이브러리에 없음 · 에셋에 복사한 v${state.version} 기준`
     case 'unreadable': return `게임 프로필 ${state.gameId}을 읽지 못함 · 에셋에 복사한 v${state.version} 기준 (${state.problem})`
+  }
+}
+
+/**
+ * M26 D7, D11: only a palette that lost a colour the asset's copy has, or that can no longer be found, gets a line. The
+ * confirmed pictures keep the colours they were made with.
+ */
+export function paletteWarning(state: AssetPaletteState | null): string | null {
+  if (!state) return null
+  switch (state.state) {
+    case 'profile':
+    case 'same': return null
+    case 'changed': return state.changed ? `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '이', '가')} v${state.palette.version}에서 v${state.currentVersion}${ro(state.currentVersion)} 바뀜 · 이 에셋은 v${state.palette.version} 기준` : null
+    case 'missing':
+    case 'unreadable': return `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '을', '를')} 찾을 수 없음 · 이 에셋은 v${state.palette.version} 사본 기준`
   }
 }

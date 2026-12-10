@@ -1149,6 +1149,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {game && !game.profile ? ' · 프로필 없음' : ''}
         </span>
         {game?.profile?.changed ? <span className="hint hint-warn">{game.profile.text}</span> : null}
+        {game?.palette ? <span className="hint hint-warn">{game.palette}</span> : null}
         {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
           byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}

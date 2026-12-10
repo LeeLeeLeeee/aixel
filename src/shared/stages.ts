@@ -1,4 +1,5 @@
 import type { FinishSettings } from './finish'
+import type { PaletteRef } from './palettes'
 import type { CharacterTodosView } from './characterTodos'
 /**
  * M2 약속: 단계 그래프, 판, 다시 요청, 시안, 검사 (plan 4-5, 6-3). Plain data only: the window, the main process
@@ -317,6 +318,8 @@ export interface StageDefaults {
   profileVersion?: number
   /** M6a. The profile's tile (listProfiles), for a prop's default tile size. */
   tileSize?: { width: number; height: number } | null
+  /** M26. The library palette the profile links (listProfiles), the new-asset form's default palette. */
+  paletteRef?: PaletteRef | null
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */

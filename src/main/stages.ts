@@ -380,7 +380,7 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {
     try {
-      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version, tileSize: profile.tileSize })) }
+      return { ok: true, profiles: (await listProfiles(await openLibrary(root))).map((profile) => ({ ...defaultsFor(profile), profileVersion: profile.version, tileSize: profile.tileSize, paletteRef: profile.paletteRef ?? null })) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

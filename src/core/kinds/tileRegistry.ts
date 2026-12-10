@@ -9,6 +9,7 @@ import type { BlobRef } from '../blobs'
 import type { MethodContext, MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
+import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { InputRef, VersionFile } from '../stage'
 import type { KindId } from '../../shared/kinds'
 import type { AssetInputSlot, AssetOutput, ConfirmNote, PictureSetPick } from '../../shared/assetInputs'
@@ -34,6 +35,8 @@ export interface TileKindRequestFile {
   fit: TilePictureFit
   profile: GameProfile | null
   references: { name: string; blob: BlobRef }[]
+  /** M26: the library palette the asset was made with (`KindRequestFile.palette`). */
+  palette?: AssetPaletteSnapshot
 }
 
 /** One tile kind in the registry. Same members as M6a's `KindEntry` plus `assetInputs`. */

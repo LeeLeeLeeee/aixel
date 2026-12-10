@@ -551,6 +551,10 @@ input.step-chips-type {
 /* M6a: 새 에셋의 종류별 칸. 사용성 14: no kept height, so 「에셋 만들기」 sits right under the fields (picking another
    kind is a new form, and the button moves with it). */
 .profile-hint { min-height: 72px; }
+/* M26: the picked palette's colours under the 팔레트 box; the row keeps its height when there are none. */
+.palette-strip { display: flex; height: 14px; margin-top: 6px; border-radius: 3px; overflow: hidden; }
+.palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
+.palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
 .kind-fields .check-line { margin-top: 0; }
 /* M11b 리뷰 6: the 몸 틀 hint keeps two lines (every body's hint fits) and the 모형 box's hint its own line, so picking a

@@ -24,6 +24,7 @@ import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, WEAPON_POSES, type EdgeBox, ty
 import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
 import { characterGraph, profilePicture } from './character'
 import { pngUrl } from './pictures'
+import { chosenPalette, withPalette } from './paletteChoice'
 
 /** What the finishing script left beside its checks (`saveStageArtifacts`, under the judged document's hash). */
 export interface KindArtifacts {
@@ -99,9 +100,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const { settings } = input
-  const { fit, ...defaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
+  const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
+  const palette = await chosenPalette(lib, input.palette, kindDefaults)
+  const defaults = withPalette(kindDefaults, palette)
   const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
   if (madeFor) {
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
@@ -111,7 +114,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references }
+    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references, ...(palette ? { palette } : {}) }
     await writeJsonAtomic(requestPath(staged), file)
     await writeAssetInputs(staged, input.assetInputs ?? [])
   })

@@ -18,6 +18,8 @@ import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
 import { assetBodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { SCENE_STAGES } from '../../shared/scene'
+import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
+import { chosenPalette, withPalette } from './paletteChoice'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -228,6 +230,8 @@ export interface CharacterRequest {
   bodyPlan?: { id: string; version: number }
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
+  /** M26: a library palette version, null for none (the design suggests one), or left out for the profile's own colours. */
+  palette?: PaletteRef | null
 }
 
 export interface CharacterSpec {
@@ -239,6 +243,8 @@ export interface CharacterSpec {
   keepColors?: string[]
   /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
   items?: { name: string; blob: BlobRef; grip: { x: number; y: number } }[]
+  /** M26: the palette the asset was made with, as it was then (a library version, or the profile's own colours); absent for none. */
+  palette?: AssetPaletteSnapshot
 }
 
 export function keepColorsFromRequest(items: unknown): string[] {
@@ -293,7 +299,9 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
-  const defaults = withSize(defaultsFor(profile), input.size ?? null)
+  const base = defaultsFor(profile)
+  const palette = await chosenPalette(lib, input.palette, base)
+  const defaults = withSize(withPalette(base, palette), input.size ?? null)
   const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
   const plan = input.bodyPlan
   if (plan) {
@@ -311,7 +319,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
-    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items } satisfies CharacterSpec)
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items, ...(palette ? { palette } : {}) } satisfies CharacterSpec)
     await writeAssetInputs(staged, input.assetInputs ?? [])
   })
   return { asset, defaults }

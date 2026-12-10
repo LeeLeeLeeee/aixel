@@ -26,11 +26,12 @@ export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', varian
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
 
-export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults | null) {
+/** `paletteColors`: the new-asset form's picked palette (M26 D3), which the run adds the materials' colours to. */
+export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults | null, paletteColors: string[] | null) {
   const tileSize = form.size ? Number(form.size) : defaultSize(profile)
   const view = form.view || (profile?.camera === 'quarter' ? 'quarter' : profile?.view === 'top' ? 'top-down' : 'side')
   const inputs: AssetInputChoice[] = []
-  const palette = new Set(profile?.palette ?? [])
+  const palette = new Set(paletteColors ?? [])
   let inputWhy: string | null = null
   const choice = (side: 'upper' | 'lower') => {
     const found = form[`${side}Asset`]
@@ -49,7 +50,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     : kind === 'tileset'
       ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: choice('lower') } }
       : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
-  const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 색을 더하면 ${palette.size}색입니다. 재질이나 게임 팔레트의 색을 줄여 주세요.` : null)
+  const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 색을 더하면 ${palette.size}색입니다. 재질이나 고른 팔레트의 색을 줄여 주세요.` : null)
   return { settings, why, inputs }
 }
 

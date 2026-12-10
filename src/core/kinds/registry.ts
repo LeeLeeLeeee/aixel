@@ -12,6 +12,7 @@ import type { BlobRef } from '../blobs'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { GameProfile } from '../profile'
+import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { InputRef, VersionFile } from '../stage'
 import { defaultsFor } from '../stages/character'
 import {
@@ -38,6 +39,8 @@ export interface KindRequestFile {
   profile: GameProfile | null
   /** The profile's pictures of the same kind (its `items` for an item), copied into the asset's blobs. */
   references: { name: string; blob: BlobRef }[]
+  /** M26: the palette the asset was made with, as it was then (a library version, or the profile's own colours); absent for none. */
+  palette?: AssetPaletteSnapshot
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */

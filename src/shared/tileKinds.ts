@@ -8,6 +8,7 @@
  */
 
 import type { AssetInputChoice } from './assetInputs'
+import type { PaletteRef } from './palettes'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -240,6 +241,8 @@ export interface TileKindAssetRequest {
   request: string
   gameId: string | null
   profileVersion?: number
+  /** M26: as `CharacterRequest.palette` (character.ts). */
+  palette?: PaletteRef | null
   settings: TileKindSettings
   /** Other assets this one starts from (a tileset's materials, a design source); validated by the main process. */
   assetInputs: AssetInputChoice[]
