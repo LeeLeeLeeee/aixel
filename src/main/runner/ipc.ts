@@ -6,6 +6,8 @@ import { configureRunBridge, runService, stagesBridge } from './service'
 import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
 import { bodySketchService } from './bodySketch'
 import { startBodyPlanFromSketch } from '../../core/bodyPlanLibrary'
+import { VALUE_CANDIDATES_IPC, type ValueRequestRerunRequest, type ValueRequestStartRequest } from '../../shared/valueCandidates'
+import { valueCandidatesService } from './valueCandidates'
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -41,6 +43,10 @@ export function registerRunIpc(): void {
   ipcMain.handle(BODY_SKETCH_IPC.candidates, (_e, root: string, sketchId: string) => sketches.candidates(root, sketchId))
   ipcMain.handle(BODY_SKETCH_IPC.list, (_e, root: string) => sketches.list(root))
   ipcMain.handle(BODY_SKETCH_IPC.draft, (_e, root: string, sketchId: string, candidateId: string) => sketches.draft(root, sketchId, candidateId))
+  const values = valueCandidatesService(runs)
+  ipcMain.handle(VALUE_CANDIDATES_IPC.start, (_e, request: ValueRequestStartRequest) => values.start(request))
+  ipcMain.handle(VALUE_CANDIDATES_IPC.rerun, (_e, request: ValueRequestRerunRequest) => values.rerun(request))
+  ipcMain.handle(VALUE_CANDIDATES_IPC.latest, (_e, root: string, assetId: string) => values.latest(root, assetId))
   runs.onChanged((run) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.webContents.isDestroyed()) win.webContents.send(RUN_IPC.changed, run)
