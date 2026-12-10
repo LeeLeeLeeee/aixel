@@ -1,0 +1,82 @@
+.layer-picture-requests {
+  width: min(960px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  color: inherit;
+  background: var(--panel, #20232a);
+  border: 1px solid var(--border, #404552);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.layer-picture-requests::backdrop { background: #0009; }
+.layer-picture-requests > header,
+.layer-picture-controls,
+.layer-picture-requests > nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.layer-picture-requests > header { justify-content: space-between; }
+.layer-picture-requests h2 { margin: 0 0 8px; }
+.layer-picture-requests [aria-pressed="true"] { border-color: var(--accent, #88baff); }
+.layer-picture-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(250px, 1.25fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+.layer-picture-body footer { grid-column: 1 / -1; text-align: right; }
+.layer-picture-prompt label { display: block; margin-bottom: 8px; }
+.layer-picture-prompt textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  color: inherit;
+  background: var(--bg, #17191e);
+}
+.layer-picture-prompt input { width: 65px; }
+.layer-picture-candidates,
+.layer-picture-timeline > div { display: flex; gap: 6px; overflow-x: auto; }
+.layer-picture-candidates button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.layer-picture-candidates img,
+.layer-picture-timeline img { width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; }
+.layer-picture-timeline img { width: 25px; height: 25px; }
+.layer-picture-stage {
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--bg, #17191e);
+}
+.layer-picture-canvas {
+  position: relative;
+  margin: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.layer-picture-canvas canvas {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: clamp(120px, 30vh, 300px);
+  image-rendering: pixelated;
+  background: repeating-conic-gradient(#3a3e47 0 25%, #2c3039 0 50%) 0 / 16px 16px;
+}
+.layer-picture-canvas canvas.layer-picture-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: transparent;
+}
+.layer-picture-canvas canvas.is-marking { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.layer-picture-controls label { display: inline-flex; align-items: center; gap: 4px; }
+.layer-picture-controls input[type="range"] { width: 75px; }
+@media (max-width: 660px) {
+  .layer-picture-body { grid-template-columns: 1fr; }
+}

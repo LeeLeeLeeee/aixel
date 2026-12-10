@@ -12,6 +12,7 @@ import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, P
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { DirectionPicture, DirectionSetName } from './rig'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
+import type { LayerPictureRequest, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -449,6 +450,8 @@ export interface AixelStagesApi {
   probePixelGrid(target: StageTarget, inputVersion: number, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
+  requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
+  putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
@@ -505,6 +508,8 @@ export const STAGE_IPC = {
   probePixelGrid: 'stages:probe-pixel-grid',
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
+  requestLayerPictures: 'stages:request-layer-pictures',
+  putLayerImage: 'stages:put-layer-image',
   undoFinish: 'stages:undo-finish',
   setCutDurations: 'stages:set-cut-durations',
   checkSettings: 'stages:check-settings',
