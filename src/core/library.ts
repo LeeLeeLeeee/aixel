@@ -39,6 +39,7 @@ export const libraryPaths = {
   assets: (root: string) => join(root, 'assets'),
   asset: (root: string, assetId: string) => join(root, 'assets', assetId),
   profiles: (root: string) => join(root, 'profiles'),
+  palettes: (root: string) => join(root, 'palettes'),
   /** M10f: aixel's own per-game choices; `profiles/` is the game app's and is rewritten from the game. */
   gameChoices: (root: string, gameId: string) => join(root, 'game-choices', `${gameId}.json`),
   exports: (root: string) => join(root, 'exports'),
@@ -48,7 +49,7 @@ export const libraryPaths = {
 export async function createLibrary(rootPath: string, name?: string): Promise<Library> {
   const root = resolve(rootPath)
   if (await exists(libraryPaths.info(root))) throw new Error(`이미 라이브러리가 있습니다: ${root}`)
-  for (const dir of [libraryPaths.assets(root), libraryPaths.profiles(root), libraryPaths.exports(root)]) {
+  for (const dir of [libraryPaths.assets(root), libraryPaths.profiles(root), libraryPaths.palettes(root), libraryPaths.exports(root)]) {
     await mkdir(dir, { recursive: true })
   }
   const info: LibraryInfo = {
