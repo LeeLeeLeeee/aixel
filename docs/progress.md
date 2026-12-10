@@ -83,6 +83,10 @@
 | M35 | 끝 (2026-12-10) | aixel 합침 3311e7c, game-workbench 합침 d987115d(m35/batch) | game-workbench 대기 풀기: 가져올 때 저절로 굽기, 값 이펙트를 값 그대로 보내고 받기, 스킬 「묶음 붙이기」, aixel 팔레트 고르기, 받은 부위 자리로 상자 제안·받은 손 위치, game-workbench 정리(옛 제작기 남은 코드·빛 미리 보기 지움, 이펙트·경로 편집기 읽기 전용) |
 | M36 | 끝 (2026-12-10) | aixel 합침 b79382f, game-workbench 합침 f4dc9cf2(m36/batch) | 「aixel에서 열기」(game-workbench 에셋·이펙트·경로·동작 요청 → aixel 그 화면), game-workbench의 원래 실패하던 e2e 둘 고침 |
 | M37 | 끝 (2026-12-10) | aixel 합침 a15083b, game-workbench 합침 fbbb1188(m37/batch) | 레이어를 겹쳐 만드는 움직이는 소품: 레이어 문서(정지·프레임·흐르는 그림·값), 템플릿(폭포·횃불·모닥불)과 관리, 레이어 편집 화면, Codex 레이어 그림 요청, 레이어 그림 직접 그리기, 레이어별 시트 굽기와 보내기, game-workbench 받기·Godot 재생 |
+| M39 | 끝 (2026-12-11) | game-workbench 15db62a5 | game-workbench 방 화면에서 레이어 소품 재생(레이어별 반복, 더하기, 「움직임 보기」) |
+| M40 | 끝 (2026-12-11) | aixel c44eb08 | 레이어 위치·판 크기·늘이기 손질, 분수·깃발 템플릿, 「앞 단계가 바뀜」 칸 수, 내 템플릿 자리 맞춤 |
+| M38 | 끝 (2026-12-11) | aixel f08cc05, game-workbench b88faf30(wave/m38-41) | 레이어 이펙트: 레이어로 만들기·마법진·폭발 템플릿, 캐릭터 무대 위 레이어 편집(얼마나 트나·지연·따라가기·앞뒤·더하기·기준점), 굽기·보내기, game-workbench 받기·미리 보기·Godot 재생 |
+| M41 | 끝 (2026-12-11) | aixel f08cc05, game-workbench b88faf30(wave/m38-41) | 움직이는 타일: 타일셋 움직임 단계(무늬·방향·컷·마스크·이음새 검사), motion/ 묶음, game-workbench 받기·바닥 굽기(TS·파이썬 같음)·방 화면 물결·Godot GroundMotion |
 
 ## M1 기록
 
@@ -478,6 +482,15 @@
 - 고침: 바탕 새 판 뒤 레이어 편집에서 앞 판 카드 숨김, 레이어 편집 되돌리기, 값 레이어 기본 색, 템플릿 눌림 표시, 게임 팔레트 색 번호, 캔버스 크기 마스크 압축, 빈 레이어 안내, 새 레이어 픽셀 유실, 모양에 다른 색, 컷 20ms, 시작 어긋남 — 모두 옛 코드 실패 시험.
 - 묶음: aixel vitest 906·pytest·e2e 통과. e2e 창 안 뜸(firstWindow 30초)은 M36a 단일 인스턴스 잠금 + 사용자 폴더를 같이 쓰던 e2e 8개 파일이 원인 → 임시 --user-data-dir(a15083b). game-workbench vitest 2269, e2e 260 통과. 끝까지 확인(codex-b-2): 실제 Codex 폭포의 마스크·물보라를 직접 그리기로 손질 → 보내기 → game-workbench 설치·첫 방 배치·애드온 갱신 → Godot에서 1,333ms 반복 확인, 횃불 템플릿도 불꽃 직접 그려 보냄.
 
+## M38–M41 레이어 이펙트, 방 화면 재생, 레이어 손질, 움직이는 타일 (2026-12-11)
+
+- 사용자: M37 끝 보고의 다음 판 후보 넷에 「1,2,3,4ㄱㄱ」. 설계 노트 M38(claude-a-2), M41(claude-a) → agy 검토(M38 11건 높음 5, M41 11건) 반영 → 화면 시안 v1 → agy·Codex 리뷰 각 22건 → v2(M38 2HyW7mBzwH83mBfnSzFyMP, M41 Ts3goWBcJ1Bf4imksFxum2). 결정: 「시전 동안」·「정한 시간」 모두 돌던 바퀴를 마치고 사라짐 = 올림(시간÷바퀴)×바퀴, 바퀴 = 보낸 정수 컷 길이의 합, 옛 층은 그대로. M41: Godot 바닥이 한 장 그림이라 TileSet 애니메이션 대신 바꾼 네모만 굽는 map-ground-motion.png + map.json ground.motion, 쿼터뷰는 칸 크기 4의 배수일 때만.
+- M39(codex-b, 리뷰 codex-b-2 막힘 0): 방 편집에서 레이어 소품 시트 재생, 레이어별 주기, 더하기는 lighter, 「움직임 보기」 기본 켬, 끄면 첫 컷, 방당 루프 하나.
+- M40(codex-b-2, 리뷰 codex-b 막힘 0): 레이어 위치 x/y(맞춰 붙이기와 같은 좌표), 판 크기 바꾸기, 가장 가까운 픽셀 늘이기(모든 컷·마스크, 되돌리기), 분수·깃발 템플릿, 「앞 단계가 바뀜」 실제 칸 수, 내 템플릿 바탕 비율 맞춤.
+- M38: 약속 docs/contracts/m38-effect-layers.md(E0 claude-a-2), 검사·수명·템플릿(E1), 단계·레이어 편집 화면(E2 claude-a-2), 굽기·보내기(E3 claude-a-3), game-workbench 받기·굽기·미리 보기(E4·E5 codex-b), Godot baked_effects.gd(E6 claude-a-2). 리뷰 막힘 3(직접 고치기 그림 빠짐, 팔레트 없는 에셋 색 거절, 1.5배 수명 100 대 198ms) 고침. 설명서 찍다 찾은 막힘: 기본값 마법진이 0색 프로필로 잡혀 보내기 막힘 → 보낼 게임 팔레트로 가장 가까운 색(f08cc05).
+- M41: 약속 docs/contracts/m41-tile-motion.md(T0 claude-a), 움직임 계산·파이썬 tileset-motion(T1 codex-b), 06 단계·화면·보내기(T2 claude-a), game-workbench 받기·등록·방 출력(G1+G2b claude-a-3), 바닥 굽기 TS·파이썬(G2a codex-b-2), 방 화면 물결·Godot GroundMotion(G3+G4 codex-b-2). 리뷰 막힘: T2 2(움직임 끈 뒤 05 다시 보내기, 06 되돌리기), game-workbench 4(연결 해제 뒤 저장, 물결 PNG 하나로 게임에 넣기 전체 중단, 손수정 정지 + 움직임 해시, 배경 그림 방 물결 멈춤) 고침. 끝까지 확인(codex-b): 실제 Codex 무늬 → 설치 → 방 물결 → Godot 두 컷·물가 → 정지판 교체. 거기서 나온 06 막힘 2(움직임 끄면 멈춤, 무늬 고른 직후 검사 실패) 고침(3a151ce). game-workbench 묶음 회귀(maker.spec:67, /var와 /private/var 섞인 등록 경로) 고침(b88faf30).
+- 묶음: aixel vitest 966·pytest 통과, e2e 105 통과·4 부하 실패(혼자 다시 통과). game-workbench vitest 2305 중 35 부하 시간 초과(30초로 다시 402 통과), e2e 264 통과 + 회귀 1 고침, Godot 31 통과. 그 뒤 고침들은 각자 재현 시험과 관련 시험.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
@@ -549,3 +562,4 @@
 - M35(뒤로): game-workbench 시험 셋은 main 697731cf에서도 실패(smoke 「asset tab: motion checks and 확인 badge」, todo 「previous experiment attempt」)하거나 부하 중 시간 초과(codex-assets-create 100 valid lines). 팔레트 고른 뒤 새 판이 나와도 지난 성공 글이 남음. 게임 사본은 원본 경로가 든 이전 기록 때문에 에셋 목록이 안 열림(사본 문제). 다음 후보: 「aixel에서 열기」, 새 판 알림을 스킬·할 일에도, 이동 잔상 그리기, aixel 경로를 스킬 안내선으로.
 - M36(뒤로): 손으로 aixel을 두 번 띄운 뒤 첫 창만 닫으면 남은 창을 쓰지 않고 새로 띄움. aixel → game-workbench 반대 방향 열기는 두 앱을 다 바꾸는 일이라 뺌. 합친 뒤 aixel을 한 번 npm run dev로 띄워야 out/main이 새것(옛 빌드면 단추가 새로 띄우기로 감). todo.spec에 쓰지 않는 도우미 남음.
 - M37(뒤로): 레이어 그림을 고친 뒤 마무리의 앞 단계 변경 안내가 다시 시작 전에는 「0칸」으로 나옴. 그림 크기 키우기 도구 없음. 내가 만든 템플릿을 칸 크기가 다른 소품에 쓰면 자리 어긋남. 옆으로 캔버스 밖에 나간 레이어가 Godot 카메라 범위를 넓힘. 레이어 속도 극단값은 보내기 창 안내만. game-workbench 맵 화면 레이어 재생(지금은 멈춘 첫 컷). paint-editor e2e 하나가 부하 중 5초 poll 초과(따로 통과). 다음: M38 이펙트 레이어(effect.json 레이어 시트, 시전 뒤 지속, 마법진·폭발 템플릿), 그 뒤 움직이는 타일.
+- M38–M41(뒤로): 재생 중 레이어가 소품 밖으로 나온 부분을 눌러 고르기 안 됨. 「앞 단계가 바뀜」 비교 그림이 양쪽 같은 바탕. 쿼터뷰 물결 방에서 소품 끌 때 물결을 매번 다시 만듦. 이펙트 무대가 좁아 안에서 스크롤, 이펙트 템플릿 이름·순서 바꾸기 없음. 실제 묶음 빛 가루가 미리 보기에서 흐림. 새 물 타일셋 01에서 Codex 시안이 검사에 걸려 저장 안 됨(M41 전과 같음), Codex 그림 모서리 배열이 틀리면 05 마스크가 막음. 게임 폴더를 복사하면 이전 계획 절대 경로로 에셋 목록이 안 열림. 다음: 시험 점검(지움 후보 220은 사용자 확인 뒤), 사용 설명서.
