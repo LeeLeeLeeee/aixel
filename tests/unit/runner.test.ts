@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RunStartRequest, RunView } from '../../src/shared/runs'
+import type { AnyRunView, RunStartRequest, RunView } from '../../src/shared/runs'
 import { compareRun, createAiDraft, openAiDraft, outsidePainted, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { KeyRing } from '../../src/core/ai/keys'
 import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
@@ -141,10 +141,10 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: RunView[] }> {
+async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
   await chmod(FAKE, 0o755)
   const keys = new KeyRing()
-  const changes: RunView[] = []
+  const changes: AnyRunView[] = []
   const box: { runner: Runner | null } = { runner: null }
   const server = await startAiHttpServer(keys, { onToolError: (key, tool, message) => box.runner?.noteRefused(key.runId, tool, message) })
   servers.push(server)

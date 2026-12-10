@@ -23,6 +23,8 @@ export interface LaunchSpec {
   /** Shell commands (argv) a Claude run may run, each exactly as given (01: the picture script). */
   commands: string[][]
   standalone?: boolean
+  /** M28 몸 그림: Codex draws side-view sketches and writes their structure (no aixel tools). */
+  sketch?: boolean
   imagesOnly?: boolean
   images?: string[]
   choice: RunChoice
@@ -54,6 +56,7 @@ const HEADLESS_HEAD = 'aixel 앱이 비대화형으로 띄운 실행입니다. �
 const HEADLESS_TAIL = ' 판 확정은 사람이 앱에서 합니다.'
 /** Told to runs that work through the aixel MCP. */
 export const HEADLESS_PROMPT = `${HEADLESS_HEAD}그림은 aixel MCP 도구로만 읽고 고칩니다. 셸 명령은 없습니다.${HEADLESS_TAIL}`
+const CODEX_SKETCH_PROMPT = `${HEADLESS_HEAD}몸 틀 그림 실행입니다. 내장 이미지 생성 도구 image_gen으로 옆모습 마네킹 그림을 그리고, 그림마다 구조 글(JSON)을 씁니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다. 실행 폴더 밖에는 쓰지 않습니다. 몸 틀 확정은 사람이 앱에서 합니다.`
 const CODEX_DESIGN_PROMPT = `${HEADLESS_HEAD}01 디자인 실행입니다. 내장 이미지 생성 도구 image_gen으로 시안을 그립니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다.${HEADLESS_TAIL}`
 /** A picture-only review that could not see its pictures starts its answer with this; the runner fails the run. */
 export const UNSEEN_MARK = '그림을 볼 수 없음'
@@ -160,7 +163,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.imagesOnly ? IMAGE_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
 

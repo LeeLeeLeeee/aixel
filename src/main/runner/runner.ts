@@ -9,6 +9,9 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import type {
+  AnyRunTarget,
+  AnyRunView,
+  BodySketchRunTarget,
   RunAcceptRequest,
   RunActResult,
   RunLog,
@@ -18,13 +21,17 @@ import type {
   RunStartRequest,
   RunState,
   RunTarget,
+  RunChoice,
+  RunTask,
   RunTool,
   RunView
 } from '../../shared/runs'
+import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketchRuns'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, modelProblem, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
 import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
@@ -57,24 +64,30 @@ export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
   termDelayMs?: number
   /** Program paths chosen in settings (or a fake program in tests); empty: found on PATH. */
   toolPaths?: Partial<Record<(typeof RUN_TOOLS)[number], string>>
-  onChanged?(run: RunView): void
+  onChanged?(run: AnyRunView): void
 }
+
+export type BodySketchTask = Extract<RunTask, { kind: 'bodySketch' }>
 
 export interface Runner {
   start(request: RunStartRequest): Promise<RunActResult>
-  retry(runId: string): Promise<RunActResult>
-  cancel(runId: string, reason?: string): Promise<RunActResult>
+  /** M28: a library body sketch run (Codex draws; no asset, no AI draft, no key). The sketch folder must exist. */
+  startBodySketch(target: BodySketchRunTarget, task: BodySketchTask, choice?: BodySketchChoice): Promise<RunActResult<RunView<BodySketchRunTarget>>>
+  /** The sketch's runs, newest first. */
+  sketchRuns(root: string, sketchId: string): Promise<RunView<BodySketchRunTarget>[]>
+  retry(runId: string): Promise<RunActResult<AnyRunView>>
+  cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
   result(runId: string): Promise<RunResult | null>
   accept(request: RunAcceptRequest): Promise<RunActResult>
   discard(runId: string): Promise<RunActResult>
   queue(root: string): Promise<RunQueueView>
   assetRuns(root: string, assetId: string): Promise<RunView[]>
   log(runId: string): Promise<RunLog | null>
-  get(runId: string): RunView | null
+  get(runId: string): AnyRunView | null
   /** The stage's queued or running run, else its newest result waiting for the person (not `check` runs). */
   active(target: RunTarget): RunView | null
   /** Resolves when the run has ended (or at once when it already has). */
-  settled(runId: string): Promise<RunView | null>
+  settled(runId: string): Promise<AnyRunView | null>
   /** A tool call of the run's live key was refused (from the AI tool server). */
   noteRefused(runId: string, tool: string, message: string): void
   /** A cut key of the run was used again (from the key ring). */
@@ -93,14 +106,23 @@ const REDO_CANCEL = '다시 요청으로 끊음'
 const USER_CANCEL = '사람이 취소함'
 
 /** run.json: the view the screens read, plus what the runner needs to go on after a restart. */
-interface RunRecord extends RunResultRecord {
+interface RunRecord extends RunResultRecord<AnyRunView> {
   version: 1
   /** The process and runner running it (null in records made before owners were kept). */
   owner: RunOwner | null
 }
 
-interface Live<P, S> extends RunResultSource<S> {
+/** An asset run's record: its view and request have the asset and stage. */
+type AssetRecord = RunRecord & RunResultRecord<RunView>
+
+/** The record when it is an asset run's; null for a body sketch run. */
+const assetRecord = (record: RunRecord): AssetRecord | null => isAssetRun(record.view) ? record as AssetRecord : null
+
+interface Live<P, S> {
   record: RunRecord
+  folder: string
+  workDir: string
+  scriptResult: S | null
   /** Queued or running in another process or runner: shown, never launched or stopped from here. */
   foreign: boolean
   prepared: P | null
@@ -138,14 +160,19 @@ function withReadErrors(detail: string | null, looking: Looking | null): string 
   return detail ? `${detail} · ${read}` : read
 }
 
+type AssetLive<P, S> = Live<P, S> & RunResultSource<S> & { record: AssetRecord }
+
+const isAssetLive = <P, S>(l: Live<P, S>): l is AssetLive<P, S> => isAssetRun(l.record.view)
+
 const now = (): string => new Date().toISOString()
 const newRunId = (): string => `${now().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}`
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const ended = (state: RunState): boolean => state === 'done' || state === 'failed' || state === 'canceled'
 
-function runFolder(root: string, assetId: string, runId: string): string {
-  return join(libraryPaths.asset(root, assetId), 'runs', runId)
+function runFolder(target: AnyRunTarget, runId: string): string {
+  if (isBodySketchTarget(target)) return sketchRunFolder(target.root, target.bodySketch.sketchId, runId)
+  return join(libraryPaths.asset(target.root, target.assetId), 'runs', runId)
 }
 
 /** Kills a process group: SIGTERM, SIGKILL after the grace. */
@@ -208,7 +235,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const emit = (l: Live<P, S>): void => {
     opts.onChanged?.({ ...l.record.view, progress: { ...l.record.view.progress }, refused: [...l.record.view.refused] })
-    opts.bridge.notifyStageChanged?.(l.record.view.target)
+    const { target } = l.record.view
+    if (!isBodySketchTarget(target)) opts.bridge.notifyStageChanged?.(target)
   }
   const save = (l: Live<P, S>): Promise<void> => {
     const file = join(l.folder, 'run.json')
@@ -244,12 +272,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
-  const makeLive = (record: RunRecord, folder: string): Live<P, S> => {
+  const makeLive = <R extends RunRecord>(record: R, folder: string): Live<P, S> & { record: R } => {
     let resolveEnded = (): void => undefined
     const endedPromise = new Promise<void>((r) => {
       resolveEnded = r
     })
-    const l: Live<P, S> = {
+    const l: Live<P, S> & { record: R } = {
       record,
       foreign: false,
       folder,
@@ -278,9 +306,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const key = resolve(root)
     const reading = (loading.get(key) ?? Promise.resolve()).then(async () => {
       const assets = libraryPaths.assets(key)
-      if (!(await exists(assets))) return
-      for (const assetId of await readdir(assets)) {
-        const dir = join(assets, assetId, 'runs')
+      const sketches = sketchesDir(key)
+      const runDirs = [
+        ...(await exists(assets) ? (await readdir(assets)).map((assetId) => join(assets, assetId, 'runs')) : []),
+        // M28: the library's body sketch runs.
+        ...(await exists(sketches) ? (await readdir(sketches)).map((sketchId) => sketchRunsDir(key, sketchId)) : [])
+      ]
+      for (const dir of runDirs) {
         if (!(await exists(dir))) continue
         for (const runId of await readdir(dir)) {
           const known = runs.get(runId)
@@ -320,8 +352,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   /** Whether the stage already holds this run's result: its draft came from the run, or an edit is the run's. */
-  const takenIntoStage = async (l: Live<P, S>): Promise<boolean> => {
-    const { target, runId } = l.record.view
+  const takenIntoStage = async ({ target, runId }: RunView): Promise<boolean> => {
     const asset = await openAsset(await openLibrary(target.root), target.assetId)
     const stage = new StageStore(asset, target.stageId)
     if (!(await stage.hasDraft())) return false
@@ -336,7 +367,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const recover = async () => {
       const { view } = l.record
       if (view.state !== 'done') return
-      if (view.decision === 'waiting' && (await takenIntoStage(l))) {
+      if (view.decision === 'waiting' && isAssetRun(view) && (await takenIntoStage(view))) {
         l.record.view = { ...view, decision: 'accepted' }
         note(l, '앱이 꺼지기 전에 작업본에 넣은 결과라 받아들인 것으로 기록합니다.')
       } else if (view.decision === 'waiting' || !l.record.aiDraft) return
@@ -346,7 +377,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       if (!l.record.method) return await recover()
       const { target, state } = l.record.view
-      if (state !== 'done') return
+      if (state !== 'done' || isBodySketchTarget(target)) return
       const asset = await openTarget(target)
       await withMethodRunLock(asset, target.stageId, async () => {
         const current = parseRecord(await readJson(join(l.folder, 'run.json')))
@@ -361,8 +392,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const dropAiDraft = async (l: Live<P, S>): Promise<void> => {
     const draftId = l.record.aiDraft
-    if (!draftId) return
     const { target, runId } = l.record.view
+    if (!draftId || isBodySketchTarget(target)) return
     try {
       const asset = await openAsset(await openLibrary(target.root), target.assetId)
       await removeAiDraft(asset, target.stageId, runId)
@@ -424,11 +455,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return l.prepared
   }
 
-  const preparedOf = async (l: Live<P, S>): Promise<P> => (await savedPreparation(l)) ?? (l.prepared = await opts.bridge.prepare(l.record.request))
+  const preparedOf = async (l: AssetLive<P, S>): Promise<P> => (await savedPreparation(l)) ?? (l.prepared = await opts.bridge.prepare(l.record.request))
 
   // ---------- starting ----------
 
-  const refuse = (error: string, run: RunView | null = null): RunActResult => ({ ok: false, error, run })
+  const refuse = <V extends AnyRunView = RunView>(error: string, run: V | null = null): RunActResult<V> => ({ ok: false, error, run })
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
@@ -446,7 +477,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
   }
 
-  const queuedView = (request: RunStartRequest, runId: string, number: number, baseHash: string | null, inputs: NonNullable<RunView['inputs']>, warning?: string): RunView => {
+  const queuedView = <T extends AnyRunTarget>(request: RunStartRequest<T>, runId: string, number: number, baseHash: string | null, inputs: NonNullable<RunView['inputs']>, warning?: string): RunView<T> => {
     return {
       runId,
       number,
@@ -475,9 +506,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startMethod = async (request: RunStartRequest): Promise<RunActResult> => {
     const { target } = request
-    const { root, assetId, stageId } = target
+    const { root, stageId } = target
     const runId = newRunId()
-    const folder = runFolder(root, assetId, runId)
+    const folder = runFolder(target, runId)
     let asset: AssetHandle | undefined
     try {
       const opened = asset = await openTarget(target)
@@ -531,7 +562,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return refuse(`그림을 작업한 ${RUN_TOOL_LABELS[request.worker.choice.tool]} 대신 다른 모델을 골라 주세요`)
     }
     const runId = newRunId()
-    const folder = runFolder(root, target.assetId, runId)
+    const folder = runFolder(target, runId)
     // Copy the draft the person was looking at now, so waiting in the queue loses nothing: later edits show up
     // as the person's cells (or overlaps) when the result comes back.
     let baseHash: string | null = null
@@ -592,15 +623,62 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message }
   }
 
-  const retry = async (runId: string): Promise<RunActResult> => {
+  const startBodySketch = async (
+    target: BodySketchRunTarget, task: BodySketchTask, choice?: BodySketchChoice
+  ): Promise<RunActResult<RunView<BodySketchRunTarget>>> => {
+    const worker = { type: 'cli', choice: { tool: 'codex', account: choice?.account ?? null, model: choice?.model ?? null, effort: choice?.effort ?? null } } as const
+    const problem = modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
+    if (problem) return refuse(problem)
+    if (!Number.isInteger(task.count) || task.count < BODY_SKETCH_COUNT.min || task.count > BODY_SKETCH_COUNT.max) {
+      return refuse(`후보 수는 ${BODY_SKETCH_COUNT.min}–${BODY_SKETCH_COUNT.max}장입니다`)
+    }
+    const root = resolve(target.root)
+    const { sketchId } = target.bodySketch
+    if (!(await readBodySketch(root, sketchId))) return refuse('몸 그림 요청을 찾지 못했습니다')
+    await load(root)
+    const reason = task.reason?.trim()
+    const request: RunStartRequest<BodySketchRunTarget> = {
+      target: { root, bodySketch: { sketchId } },
+      task: { kind: 'bodySketch', count: task.count, request: task.request, ...(reason ? { reason } : {}) },
+      worker,
+      seenDraftHash: null
+    }
+    const runId = newRunId()
+    const folder = runFolder(request.target, runId)
+    const number = await nextNumber(root)
+    mkdirSync(join(folder, 'work'), { recursive: true })
+    const l = makeLive({ version: 1, view: queuedView(request, runId, number, null, []), request, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
+    runs.set(runId, l)
+    await save(l)
+    note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
+    emit(l)
+    pump()
+    return { ok: true, run: l.record.view, message: null }
+  }
+
+  const retry = async (runId: string): Promise<RunActResult<AnyRunView>> => {
     const previous = runs.get(runId)?.record
     // Any stopped AI run is sent again as it was: after a login, or after its cause was fixed.
     if (!previous || previous.view.state !== 'failed' || previous.view.worker.type !== 'cli') return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
+    const { target: sketch, task: sketchTask } = previous.view
+    if (isBodySketchTarget(sketch)) {
+      // A sketch keeps every run's pictures: retrying adds a run, it cuts nothing.
+      if (sketchTask.kind !== 'bodySketch') return refuse('다시 보낼 몸 그림 요청을 찾지 못했습니다.')
+      retrying.add(runId)
+      try {
+        const { account, model, effort } = previous.view.worker.choice
+        return await startBodySketch(sketch, sketchTask, { account, model, effort })
+      } finally {
+        retrying.delete(runId)
+      }
+    }
+    const asset = assetRecord(previous)
+    if (!asset) return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     // A 둘 다 request is one batch (rooted at its first run): the other AI's runs in it do not count as more recent,
     // so each AI can be logged in to and retried in turn.
-    const batchOf = (run: RunView): string => run.companionOf ?? run.runId
-    const toolOf = (run: RunView): string => run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
+    const batchOf = (run: AnyRunView): string => run.companionOf ?? run.runId
+    const toolOf = (run: AnyRunView): string => run.worker.type === 'cli' ? run.worker.choice.tool : run.worker.type
     const inBatch = libraryRuns(previous.view.target.root).some(({ record }) => record.view.companionOf === previous.view.runId) || !!previous.view.companionOf
     if (libraryRuns(previous.view.target.root).some(({ record }) =>
       !(inBatch && batchOf(record.view) === batchOf(previous.view) && toolOf(record.view) !== toolOf(previous.view)) &&
@@ -610,18 +688,27 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     retrying.add(runId)
     try {
       // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
-      const { withAgy: _both, ...again } = previous.request
+      const { withAgy: _both, ...again } = asset.request
       return await start(again, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)
     }
   }
 
-  const sameTarget = (a: RunTarget, b: RunTarget): boolean => resolve(a.root) === resolve(b.root) && a.assetId === b.assetId && a.stageId === b.stageId
+  const sameTarget = (a: AnyRunTarget, b: AnyRunTarget): boolean => {
+    if (resolve(a.root) !== resolve(b.root)) return false
+    if (isBodySketchTarget(a) || isBodySketchTarget(b)) {
+      return isBodySketchTarget(a) && isBodySketchTarget(b) && a.bodySketch.sketchId === b.bodySketch.sketchId
+    }
+    return a.assetId === b.assetId && a.stageId === b.stageId
+  }
 
   const launch = async (l: Live<P, S>): Promise<void> => {
     await save(l)
     emit(l)
+    const { target } = l.record.view
+    if (isBodySketchTarget(target)) return launchSketch(l, target)
+    if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
     const { view, request, method } = l.record
     const prepared = method ? null : await preparedOf(l)
     if (l.cancelRequested) return finishCanceled(l)
@@ -630,8 +717,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return runScript(l, prepared)
     }
     const choice = request.worker.choice
-    const tool = TOOL_SPECS[choice.tool]
-    const { process, output, tool: toolState } = l
+    const { process } = l
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
@@ -661,17 +747,6 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }).token
     }
     if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
-    const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
-    if ('problem' in located) return finishFailed(l, located.problem, null)
-    let env = await toolEnv(located.path)
-    try {
-      env = withAccount(choice.tool, choice.account, env)
-    } catch (error) {
-      return finishFailed(l, errorText(error), null)
-    }
-    const accountVariable = ACCOUNT_ENV[choice.tool]
-    const accountOverride = accountVariable && env[accountVariable]
-    if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
     const prompt = [method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '']
     // Design redraws already get their exact area in painted-mask.png.
     if (task.kind === 'redo' && task.redo.kind === 'painted' && !designRun) {
@@ -694,6 +769,43 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       methodRun: !!method,
       choice
     }
+    return runCli(l, choice, spec, stageCli ?? null)
+  }
+
+  /** M28: a body sketch run: Codex alone, no aixel tools, writing only in its own folder (설계 3절 「실행 자리」). */
+  const launchSketch = async (l: Live<P, S>, target: BodySketchRunTarget): Promise<void> => {
+    const { task, worker } = l.record.request
+    if (task.kind !== 'bodySketch' || worker.type !== 'cli' || worker.choice.tool !== 'codex') throw new Error('몸 그림은 Codex로만 그립니다.')
+    const meta = await readBodySketch(target.root, target.bodySketch.sketchId)
+    if (!meta) throw new Error('몸 그림 요청을 찾지 못했습니다.')
+    const resourceRoot = await opts.bridge.methodResourceRoot?.() ?? process.cwd()
+    const prompt = await bodySketchPrompt(resourceRoot, meta, task, l.workDir)
+    await writeFileAtomic(join(l.workDir, 'prompt.txt'), `${prompt}\n`)
+    if (l.cancelRequested) return finishCanceled(l)
+    l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: task.count } }
+    return runCli(l, worker.choice, {
+      prompt, cwd: l.workDir, mcpUrl: '', token: '', write: [l.workDir], commands: [], design: true,
+      draws: task.count, standalone: true, sketch: true, choice: worker.choice
+    }, null)
+  }
+
+  type StageCli = Awaited<ReturnType<NonNullable<StageBridge<P, S>['prepareStageCli']>>>
+
+  /** Starts the CLI with its account and keeps its process (two in a row for a repeated or grouped review). */
+  const runCli = async (l: Live<P, S>, choice: RunChoice, spec: LaunchSpec, stageCli: StageCli): Promise<void> => {
+    const tool = TOOL_SPECS[choice.tool]
+    const { process, output, tool: toolState } = l
+    const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
+    if ('problem' in located) return finishFailed(l, located.problem, null)
+    let env = await toolEnv(located.path)
+    try {
+      env = withAccount(choice.tool, choice.account, env)
+    } catch (error) {
+      return finishFailed(l, errorText(error), null)
+    }
+    const accountVariable = ACCOUNT_ENV[choice.tool]
+    const accountOverride = accountVariable && env[accountVariable]
+    if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
     const problem = tool.prepare(spec, env, toolState)
     if (problem) return finishFailed(l, problem, null)
     const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
@@ -868,7 +980,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await close(l, { state: 'done', message, decision }, `종료: 끝남${message ? ` · ${oneLine(message, 200)}` : ''}`)
   }
 
-  const issueMethodKey = (l: Live<P, S>, method: MethodRecord) => {
+  /** M28: the sketch's pictures stay in the run folder; the screen reads them as candidates (no AI draft to take). */
+  const finishSketch = async (l: Live<P, S>, answer: string | null): Promise<void> => {
+    const { task } = l.record.request
+    const made = task.kind === 'bodySketch' ? await sketchOutputCount(join(l.workDir, 'out'), task.count) : 0
+    if (made === 0) return finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 그림이 없습니다.', 350))
+    if (l.cancelRequested) return finishCanceled(l)
+    l.record.candidateIds = Array.from({ length: made }, (_, i) => candidateId(l.record.view.runId, i + 1))
+    l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
+    await finishDone(l, answer, 'accepted')
+  }
+
+  const issueMethodKey = (l: AssetLive<P, S>, method: MethodRecord) => {
     const { runId, target } = l.record.view
     return opts.keys.issue({
       runId, libraryRoot: target.root, assets: [target.assetId], stageId: target.stageId,
@@ -877,7 +1000,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     })
   }
 
-  const finishMethod = async (l: Live<P, S>, method: MethodRecord, answer: string | null) => {
+  const finishMethod = async (l: AssetLive<P, S>, method: MethodRecord, answer: string | null) => {
     const { view } = l.record
     const { runId, target } = view
     const asset = await openTarget(target)
@@ -949,6 +1072,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         repeat(answer)
         return
       }
+      const { target } = l.record.view
+      if (isBodySketchTarget(target)) return await finishSketch(l, answer)
+      if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
       if (l.record.method) return await finishMethod(l, l.record.method, answer)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
@@ -1012,7 +1138,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   // ---------- cancel ----------
 
-  const cancel = async (runId: string, reason = USER_CANCEL): Promise<RunActResult> => {
+  const cancel = async (runId: string, reason = USER_CANCEL): Promise<RunActResult<AnyRunView>> => {
     const l = runs.get(runId)
     if (!l) return refuse('없는 실행입니다')
     const { state } = l.record.view
@@ -1042,7 +1168,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   // ---------- result, accept, discard ----------
 
   /** The decision is saved before the AI draft goes, so a stop in between leaves a decided run, never a lost copy. */
-  const decide = async (l: Live<P, S>, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult> => {
+  const decide = async (l: AssetLive<P, S>, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult> => {
     l.record.view = { ...l.record.view, decision, message: l.record.view.message }
     note(l, message)
     await save(l)
@@ -1054,19 +1180,20 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message }
   }
 
-  const results = createRunResults<P, S, Live<P, S>>(opts.bridge, {
+  const results = createRunResults<P, S, AssetLive<P, S>>(opts.bridge, {
     openTarget, savedPreparation, preparedOf, decide, refuse
   })
 
   const result = async (runId: string): Promise<RunResult | null> => {
     const l = runs.get(runId)
-    if (!l || l.record.view.state !== 'done') return null
+    // A body sketch run has no result to take: its pictures are the sketch's candidates.
+    if (!l || l.record.view.state !== 'done' || !isAssetLive(l)) return null
     return results.read(l, runId)
   }
 
   const accept = async (request: RunAcceptRequest): Promise<RunActResult> => {
     const l = runs.get(request.runId)
-    if (!l) return refuse('없는 실행입니다')
+    if (!l || !isAssetLive(l)) return refuse('없는 실행입니다')
     const { view } = l.record
     if (view.state !== 'done' || view.decision !== 'waiting') return refuse('받아들일 결과가 없는 실행입니다', view)
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
@@ -1087,7 +1214,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const discard = async (runId: string): Promise<RunActResult> => {
     const l = runs.get(runId)
-    if (!l) return refuse('없는 실행입니다')
+    if (!l || !isAssetLive(l)) return refuse('없는 실행입니다')
     const { view } = l.record
     if (view.state !== 'done' || view.decision !== 'waiting') return refuse('버릴 결과가 없는 실행입니다', view)
     if (l.busy) return refuse('이 실행의 결과를 처리하는 중입니다', view)
@@ -1125,9 +1252,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const assetRuns = async (root: string, assetId: string): Promise<RunView[]> => {
     await load(root)
     return libraryRuns(root)
-      .filter((l) => l.record.view.target.assetId === assetId)
-      .sort((a, b) => b.record.view.number - a.record.view.number)
       .map((l) => l.record.view)
+      .filter((view): view is RunView => isAssetRun(view) && view.target.assetId === assetId)
+      .sort((a, b) => b.number - a.number)
+  }
+
+  const sketchRuns = async (root: string, sketchId: string): Promise<RunView<BodySketchRunTarget>[]> => {
+    await load(root)
+    return libraryRuns(root)
+      .map((l) => l.record.view)
+      .filter((view): view is RunView<BodySketchRunTarget> => isBodySketchTarget(view.target) && view.target.bodySketch.sketchId === sketchId)
+      .sort((a, b) => b.number - a.number)
   }
 
   const log = async (runId: string): Promise<RunLog | null> => {
@@ -1158,15 +1293,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     discard,
     queue,
     assetRuns,
+    sketchRuns,
+    startBodySketch,
     log,
     get: (runId) => runs.get(runId)?.record.view ?? null,
     active: (target) => {
       const mine = [...runs.values()]
-        .filter((l) => l.record.view.task.kind !== 'check' && sameTarget(l.record.view.target, target))
-        .sort((a, b) => b.record.view.number - a.record.view.number)
-      const going = mine.find((l) => !ended(l.record.view.state))
-      const waiting = mine.find((l) => l.record.view.state === 'done' && l.record.view.decision === 'waiting')
-      return (going ?? waiting)?.record.view ?? null
+        .map((l) => l.record.view)
+        .filter((view): view is RunView => isAssetRun(view) && view.task.kind !== 'check' && sameTarget(view.target, target))
+        .sort((a, b) => b.number - a.number)
+      const going = mine.find((view) => !ended(view.state))
+      const waiting = mine.find((view) => view.state === 'done' && view.decision === 'waiting')
+      return going ?? waiting ?? null
     },
     settled: async (runId) => {
       const l = runs.get(runId)
