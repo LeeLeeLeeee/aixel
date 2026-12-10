@@ -107,7 +107,44 @@ def sample_foreground(source):
     return foreground, bool(flat)
 
 
+MARGIN_SPECK = .02  # rows or columns of a flat margin with fewer off-colour pixels than this are specks, not the sample
+MARGIN_HOLES = .02  # a cut that leaves more of the sample's faces empty than this took a material for the margin
+
+
+def margin_cut(source):
+    """M44: an opaque picture on a flat margin colour (image_gen fills the margin) with the margin made transparent,
+    or None. Specks in the margin are dropped so they do not widen the sample area."""
+    cut, flat = sample_foreground(source)
+    if not flat or cut.all() or not cut.any():
+        return None
+    h, w = cut.shape
+    cut &= (cut.sum(axis=1) >= w * MARGIN_SPECK)[:, None] & (cut.sum(axis=0) >= h * MARGIN_SPECK)[None, :]
+    if not cut.any():
+        return None
+    result = source.copy()
+    result[~cut] = 0
+    return result
+
+
 def tileset_grid(source, settings):
+    """The logical sample of a tileset picture. A same-ratio opaque picture with a flat margin is cut like a
+    transparent one, unless the cut empties the sample's faces: then the outer colour was a material (a lake
+    reaching the canvas edge), and the picture is read whole as before (M44)."""
+    from tileset_geometry import permits_transparent_sky, sample_canvas, sample_mask
+    w, h = sample_canvas(settings)
+    source_h, source_w = source.shape[:2]
+    if abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL and (source[..., 3] > 127).all():
+        cut = margin_cut(source)
+        if cut is not None:
+            logical, grid = framed_grid(cut, settings)
+            faces = sample_mask(settings)
+            if grid["ok"] and (permits_transparent_sky(settings)
+                               or (faces & (logical[..., 3] == 0)).sum() < faces.sum() * MARGIN_HOLES):
+                return logical, grid
+    return framed_grid(source, settings)
+
+
+def framed_grid(source, settings):
     from tileset_geometry import sample_canvas, sample_has_transparent_sky, sample_mask
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
@@ -381,6 +418,23 @@ def material_tile(fig, settings):
         return round(seam, 6), abs(contrast(tile) - target)
 
     return min(detailed or candidates, key=score).copy(), None
+
+
+def palette_picture(kind, image, settings):
+    """M44: the part of the design 02 keeps, for the suggested palette: a tileset's sample faces after the margin is
+    cut, so a margin or gap colour takes no palette place. Other kinds, or a sample 02 cannot read, give the image."""
+    if kind != "tileset":
+        return image
+    from tileset_geometry import sample_mask
+    source = image.copy()
+    source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
+    logical, _ = tileset_grid(source, settings)
+    faces = sample_mask(settings)
+    if logical.shape[:2] != faces.shape:
+        return image
+    kept = logical.copy()
+    kept[~faces] = 0
+    return kept if (kept[..., 3] >= ALPHA).any() else image
 
 
 def fit(kind, source, settings, colors):

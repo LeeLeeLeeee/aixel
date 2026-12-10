@@ -348,7 +348,7 @@ def tile_pixelize(image, spec, run_dir):
     settings = spec["kindSpec"][kind]
     if not (image[..., 3] >= pixel.ALPHA).any():
         raise empty_design("원본에 불투명한 칸이 없습니다.")
-    colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
+    colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
         colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
     result = tile_fit.fit(kind, image, settings, colors)

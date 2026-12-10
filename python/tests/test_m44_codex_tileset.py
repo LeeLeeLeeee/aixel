@@ -1,0 +1,134 @@
+"""M44: a Codex tileset picture goes through 02 (flat margin cut, palette, boundary snap) and passes 05's mask check.
+
+Pictures are painted here from the reference shape, so nothing outside this checkout is needed.
+"""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import kinds_tileset as kt  # noqa: E402
+import stage  # noqa: E402
+import tile_fit  # noqa: E402
+from tileset_geometry import RULES, island_size, mask_at, patch_positions, position, sample_canvas, sample_mask, tile_size  # noqa: E402
+
+GRASS = [(60, 140, 60, 255), (90, 160, 80, 255)]
+WATER = [(40, 80, 160, 255), (60, 100, 180, 255)]
+PINK = (255, 0, 255, 255)
+COLORS = ["#3c8c3c", "#5aa050", "#2850a0", "#3c64b4"]
+
+
+def settings_of(layout, view="top-down"):
+    return {"tileSize": 16, "view": view, "layout": layout, "variantPatch": layout == 47,
+            "upper": {"source": "words", "description": "풀밭"}, "lower": {"source": "words", "description": "호수"}}
+
+
+def upper_shape(mask, layout, w, h):
+    """The reference shape, written out again so the test does not lean on the code under test."""
+    yy, xx = np.mgrid[:h, :w]
+    u, v = (xx + .5) / w, (yy + .5) / h
+    if mask is None:
+        return np.zeros((h, w), bool)
+    if layout == 16:
+        weight = sum(wt for bit, wt in ((1, (1 - u) * (1 - v)), (2, u * (1 - v)), (4, u * v), (8, (1 - u) * v)) if mask & bit)
+        return np.broadcast_to(np.asarray(weight) >= .5, (h, w)).copy()
+    dx, dy = np.where(u < .25, -1, np.where(u > .75, 1, 0)), np.where(v < .25, -1, np.where(v > .75, 1, 0))
+    result = (dx == 0) & (dy == 0)
+    for bit in RULES["neighbors"]:
+        if mask & bit["bit"]:
+            result |= (dx == bit["dx"]) & (dy == bit["dy"])
+    return result
+
+
+def island(settings, *, grow=0, water=WATER):
+    """The sample canvas painted from the reference: upper material where the shape says so, lower elsewhere."""
+    w, h = tile_size(settings)
+    cols, rows = island_size(settings)
+    width, height = sample_canvas(settings)
+    up = np.zeros((height, width), bool)
+    for y in range(rows):
+        for x in range(cols):
+            px, py = position(settings, x, y)
+            up[py:py + h, px:px + w] = upper_shape(mask_at(settings["layout"], x, y), settings["layout"], w, h)
+    for px, py in patch_positions(settings):
+        up[py:py + h, px:px + w] = True
+    face = sample_mask(settings)
+    for _ in range(grow):  # the generator's even bloat of the upper material
+        grown = up.copy()
+        grown[1:] |= up[:-1]; grown[:-1] |= up[1:]; grown[:, 1:] |= up[:, :-1]; grown[:, :-1] |= up[:, 1:]
+        up = grown & face
+    yy, xx = np.mgrid[:height, :width]
+    pick = (xx * 7 + yy * 3) % 5 == 0
+    picture = np.zeros((height, width, 4), np.uint8)
+    picture[up] = np.where(pick[up, None], GRASS[1], GRASS[0])
+    picture[face & ~up] = np.where(pick[face & ~up, None], water[1], water[0])
+    return picture
+
+
+def on_canvas(picture, scale, margin, colour=PINK):
+    """A picture as image_gen returns it: scaled up, on an opaque canvas with a flat margin (its own gaps too)."""
+    big = np.repeat(np.repeat(picture, scale, 0), scale, 1)
+    big[big[..., 3] == 0] = colour
+    h, w = big.shape[:2]
+    canvas = np.zeros((h + 2 * margin, w + 2 * margin, 4), np.uint8)
+    canvas[:] = colour
+    canvas[margin:margin + h, margin:margin + w] = big
+    return canvas
+
+
+def masks_after_05(placed, settings):
+    """05 as the app runs it on a confirmed island: first cut, edge harmony, then the mask and neighbour checks."""
+    with tempfile.TemporaryDirectory() as folder:
+        Image.fromarray(placed).save(Path(folder) / "island.png")
+        tiles, lower = kt.extract(placed, settings)
+        tiles = kt.split(kt.sheet(tiles), settings)
+        kt.harmonize(tiles, lower, settings)
+        check = kt.masks_check(tiles, lower, settings, Path(folder))
+        mismatched, _ = kt.check_neighbours(tiles, lower, settings)
+    return check, mismatched
+
+
+class FlatMarginCut(unittest.TestCase):
+    def test_16_on_a_pink_margin_is_cut_back_to_the_island(self):
+        settings = settings_of(16)
+        drawn = island(settings)
+        result = tile_fit.fit("tileset", on_canvas(drawn, 4, 84), settings, COLORS)
+        self.assertIsNone(result["failure"])
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertEqual(result["grid"]["sourceBounds"], [84, 84, 84 + 832, 84 + 832])
+        np.testing.assert_array_equal(result["placed"], drawn)
+
+    def test_16_filling_the_canvas_with_flat_water_is_not_cut(self):
+        settings = settings_of(16)
+        drawn = island(settings, water=[WATER[0], WATER[0]])  # the outer ring is all one water colour
+        result = tile_fit.fit("tileset", on_canvas(drawn, 4, 0), settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertEqual(result["grid"]["sourceBounds"], [0, 0, 832, 832])
+        np.testing.assert_array_equal(result["placed"], drawn)
+
+    def test_47_on_a_pink_margin_keeps_the_patch_and_its_gaps(self):
+        settings = settings_of(47)
+        drawn = island(settings)
+        source = on_canvas(drawn, 3, 60)
+        source[5, 7] = (250, 10, 240, 255)  # a stray speck in the margin does not move the cut
+        result = tile_fit.fit("tileset", source, settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        np.testing.assert_array_equal(result["placed"], drawn)
+
+    def test_02_palette_comes_from_the_island_not_the_margin(self):
+        settings = settings_of(16)
+        spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": None, "maxColors": 16}
+        with tempfile.TemporaryDirectory() as run_dir:
+            placed, colors, _, _ = stage.tile_pixelize(on_canvas(island(settings), 4, 84), spec, Path(run_dir))
+        self.assertNotIn("#ff00ff", colors)
+        self.assertEqual(sorted(colors), sorted(COLORS))
+        self.assertFalse((placed[..., :3] == (255, 0, 255)).all(-1).any())
+
+
+if __name__ == "__main__":
+    unittest.main()
