@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import type { PaletteListItem } from '../../shared/palettes'
+import type { PaletteListItem, PaletteListReply } from '../../shared/palettes'
 import { useFocusCount } from '../useFocus'
 
 /** A row of the palette's colors, in order, at a fixed width. */
@@ -23,7 +23,7 @@ export function paletteWords(item: PaletteListItem): string {
 export function PaletteCard({ root, assets, onOpen }: {
   root: string; assets: AssetRow[]; onOpen: (paletteId: string) => void
 }): React.JSX.Element {
-  const [items, setItems] = useState<PaletteListItem[] | null>(null)
+  const [list, setList] = useState<PaletteListReply | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
@@ -32,12 +32,12 @@ export function PaletteCard({ root, assets, onOpen }: {
   useEffect(() => {
     let live = true
     void window.aixelPalettes.list(root).then((r) => {
-      if (!live) return
-      if (r.ok) setItems(r.value)
-      else setError(r.error)
+      if (live) setList(r)
     })
     return () => { live = false }
   }, [root, focus])
+  const items = list?.ok ? list.value : []
+  const unreadable = list?.ok ? list.unreadable ?? [] : []
   const make = (): void => {
     setBusy(true)
     setError('')
@@ -61,9 +61,11 @@ export function PaletteCard({ root, assets, onOpen }: {
       <h2>팔레트</h2>
       <p className="hint">에셋이 쓰는 색 목록입니다. 색을 고쳐 저장하면 판이 오르고, 이미 만든 에셋에는 알림만 뜹니다.</p>
       <div className="mannequin-group">
-        {items === null && !error ? <p className="hint">읽는 중입니다…</p> : null}
-        {items && items.length === 0 ? <p className="hint">아직 팔레트가 없습니다. 아래에서 만들거나 .gpl 파일을 가져옵니다.</p> : null}
-        {(items ?? []).map((item) => (
+        {list === null ? <p className="hint">읽는 중입니다…</p> : null}
+        {list?.ok === false ? <p className="hint hint-warn">{list.error}</p> : null}
+        {unreadable.length > 0 ? <p className="hint hint-warn" role="status">읽지 못한 팔레트 {unreadable.length}개 · {unreadable.join(', ')}</p> : null}
+        {list?.ok && items.length === 0 && unreadable.length === 0 ? <p className="hint">아직 팔레트가 없습니다. 아래에서 만들거나 .gpl 파일을 가져옵니다.</p> : null}
+        {items.map((item) => (
           <div key={item.paletteId} className="mannequin-row pal-row">
             <button type="button" className="name name-link" onClick={() => onOpen(item.paletteId)}>{item.name}</button>
             <ColorStrip colors={item.colors} />

@@ -2,8 +2,9 @@ import { _electron as electron, expect, test, type Page } from '@playwright/test
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createLibrary } from '../../src/core/library'
+import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { createPalette } from '../../src/core/palette'
 import { createCharacter } from '../../src/core/stages'
 
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -20,7 +21,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
-    const app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 
@@ -89,6 +90,34 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     if (shots) await page.screenshot({ path: join(shots, '3-editor-delete-refused.png') })
     await app.close()
   } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('the palette card lists unreadable IDs beside healthy palettes and clears the warning after repair', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-palette-card-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await createPalette(lib, '숲')
+    const broken = await createPalette(lib, '깨진 색')
+    const path = join(libraryPaths.palettes(lib.root), `${broken.paletteId}.json`)
+    const saved = await readFile(path)
+    await writeFile(path, '{')
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    const card = page.getByRole('region', { name: '팔레트', exact: true })
+    const warning = card.getByText(`읽지 못한 팔레트 1개 · ${broken.paletteId}`, { exact: true })
+    await expect(card.getByRole('button', { name: '숲', exact: true })).toBeVisible()
+    await expect(warning).toBeVisible()
+    if (shots) await card.screenshot({ path: join(shots, '4-card-unreadable.png') })
+
+    await writeFile(path, saved)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(card.getByRole('button', { name: '깨진 색', exact: true })).toBeVisible()
+    await expect(warning).toHaveCount(0)
+  } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })
