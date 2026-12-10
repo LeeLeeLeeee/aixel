@@ -255,3 +255,15 @@ const palettesApi: AixelPalettesApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
+
+// M33b 미리 보기 무대.
+import { EFFECT_STAGE_IPC, type AixelEffectStageApi } from '../shared/effectStage'
+
+const effectStageApi: AixelEffectStageApi = {
+  readPreview: (root, assetId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.readPreview, root, assetId),
+  savePreview: (root, assetId, preview) => ipcRenderer.invoke(EFFECT_STAGE_IPC.savePreview, root, assetId, preview),
+  scene: (root, assetId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.scene, root, assetId),
+  motion: (root, assetId, stageId) => ipcRenderer.invoke(EFFECT_STAGE_IPC.motion, root, assetId, stageId)
+}
+
+contextBridge.exposeInMainWorld('aixelEffectStage', effectStageApi)
