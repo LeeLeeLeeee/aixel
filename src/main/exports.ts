@@ -1,6 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
-import { assetGameState, sendToGame } from '../core/sendToGame'
+import { assetGameState, inspectLayeredProp, sendToGame } from '../core/sendToGame'
 import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import { getStageRunOptions } from './stages'
@@ -11,14 +11,16 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
-  ipcMain.handle(EXPORT_IPC.send, async (_event, target: AssetTarget, version: number): Promise<SendResult> => {
+  ipcMain.handle(EXPORT_IPC.send, async (_event, target: AssetTarget, version: number, gameId?: string | null): Promise<SendResult> => {
     try {
-      const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, await getStageRunOptions())
+      const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, { ...await getStageRunOptions(), exportGameId: gameId })
       return { ok: true, ...sent, message: sentText(sent) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(EXPORT_IPC.inspectLayeredProp, async (_event, target: AssetTarget, version: number, gameId: string | null) =>
+    inspectLayeredProp(await openLibrary(target.root), target.assetId, version, gameId))
   ipcMain.handle(EXPORT_IPC.inspectEffects, async (_event, root: string, entries: EffectSendEntry[], gameId: string | null) =>
     inspectEffects(await openLibrary(root), entries, gameId))
   ipcMain.handle(EXPORT_IPC.sendEffectSet, async (_event, root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome> => {

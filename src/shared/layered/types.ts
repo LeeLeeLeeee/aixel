@@ -184,3 +184,23 @@ export interface LayersJson {
   canvas: { width: number; height: number }
   layers: LayerSheetJson[]
 }
+
+/** Checks and actual baked first cut for the selected game, before publishing the bundle. */
+export interface LayeredSendPreview {
+  picture: string
+  canvas: LayersJson['canvas']
+  rows: {
+    id: string
+    name: string
+    kind: LoopLayerKind
+    frameCount: number
+    blend: LayerBlend
+    hidden: boolean
+    /** Furthest distance a sheet cell extends beyond the prop canvas. */
+    outside: number
+    /** Scroll tile edges perpendicular to the direction of travel. */
+    edgeDifferences?: number
+  }[]
+  adjusted: { name: string; count: number; picture?: string }[]
+  issues: string[]
+}

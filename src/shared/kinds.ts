@@ -259,6 +259,7 @@ export interface PropJson {
   collision: EdgeBox
   light?: { color: string; radius: number; at: [number, number] }
   exitFrame?: true
+  layers?: 1
 }
 
 /** `effect.json` in the bundle: the sheet only. The game keeps `id`, `name`, `description`, `style` and skill links. */

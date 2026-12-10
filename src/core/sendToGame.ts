@@ -8,9 +8,13 @@ import { bundleDirections, pendingExport, publishedVersion, writeExportBundle, t
 import { sentFinish } from './exportFinish'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
+import { bakeLayeredProp } from './layeredBake'
+import type { PixelDocument } from './methods/pixel/document'
+import { pngUrl } from './stages/pictures'
+import type { LayeredSendPreview } from '../shared/layered/types'
 import { libraryPaths, assetProfileState, paletteWarning, profileText, type Library } from './library'
 import { assetPaletteState } from './palette'
-import { exportStageOf } from './stages/kinds'
+import { exportStageOf, readKindRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
@@ -75,7 +79,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
@@ -90,6 +94,20 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
     return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
+}
+
+/** Before confirmation, use the same baked data and palette as the export. */
+export async function inspectLayeredProp(lib: Library, assetId: string, version: number, gameId: string | null): Promise<LayeredSendPreview> {
+  const asset = await openAsset(lib, assetId)
+  const request = await readKindRequest(asset)
+  if (!request?.layered || request.settings.kind !== 'prop' || request.settings.prop.exitFrame) {
+    throw new Error('레이어 소품의 제작 설정을 읽을 수 없습니다.')
+  }
+  const stage = new StageStore<PixelDocument>(asset, await exportStageOf(asset))
+  const latest = await stage.latestVersion()
+  if (latest?.version !== version) throw new Error('05 마무리의 최신 확정 판을 열어 주세요.')
+  const baked = await bakeLayeredProp(asset, latest.document, gameId, true)
+  return { picture: pngUrl(baked.picture), canvas: baked.manifest.canvas, rows: baked.rows, adjusted: baked.adjusted, issues: baked.issues }
 }
 
 /** What an asset screen says about the game: the profile it was made with and the last bundle sent. */
