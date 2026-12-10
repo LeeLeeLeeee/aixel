@@ -30,7 +30,8 @@
 .motion-number { max-width: 78px; }
 .motion-plan .motion-number { min-width: 48px; }
 .motion-rig-cut { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
-.motion-rig-cut strong { grid-column: 1 / -1; }
+.motion-rig-cut > strong, .motion-rig-cut > .hint { grid-column: 1 / -1; }
+.motion-rig-cut > .hint { margin: 0; }
 .motion-rig-cut .input { width: 100%; min-width: 0; }
 .motion-pictures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .motion-pictures .pic { height: 238px; min-height: 0; }
@@ -88,6 +89,7 @@
 .rig-refresh-notice .btn { flex: none; white-space: nowrap; }
 .motion-status-slot .rig-refresh-notice { flex-direction: column; gap: 4px; overflow: auto; }
 .motion-status-copy, .motion-form-status { margin: 0; overflow: auto; overflow-wrap: anywhere; }
+.motion-status-copy.motion-plan-failure { grid-row: 1 / -1; white-space: pre-line; }
 .motion-form-status { block-size: 2lh; }
 .motion-rejection { display: flex; align-items: start; gap: 8px; }
 .motion-rejection button { flex: none; }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, openLibrary } from '../../src/core/library'
-import { libraryVersions, listMannequinLibrary, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { addLibraryMotion, libraryVersions, listMannequinLibrary, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
@@ -23,6 +23,48 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 // builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+
+test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고, 일부가 맞는 동작은 지을 수 있다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-motion-match-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '동작 적용 시험')
+    await quarterBiped(lib, pythonPath!)
+    const motion: MotionDoc = {
+      kind: 'motion', name: '앞발 들기', template: 'quadruped', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '들기', ms: 100 }], loop: false, travel: 0, hit: null,
+      keys: { c1: { ease: 'step', pose: { 'fl_l_up.raise': 45, 'fl_l_lo.bend': 90, 'fl_r_up.raise': 15 } } }
+    }
+    await addLibraryMotion(lib, 'front-paw', motion, true)
+    await addLibraryMotion(lib, 'nod-with-paw', {
+      ...motion, name: '앞발 들고 끄덕이기',
+      keys: { c1: { ease: 'step', pose: { 'fl_l_up.raise': 45, 'neck.nod': 10, 'head.nod': 15 } } }
+    }, true)
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const partial = picker.getByRole('option', { name: /앞발 들고 끄덕이기/ })
+      await partial.click()
+      await expect(partial).toContainText('맞음 2/3 부위')
+      await expect(build).toBeEnabled()
+      const unmatched = picker.getByRole('option', { name: /앞발 들기/ })
+      await unmatched.click()
+      await expect.soft(unmatched).toContainText('적용할 수 없음 · 이 캐릭터에는 이 동작과 맞는 부위가 없습니다.', { timeout: 1200 })
+      await expect.soft(build).toBeDisabled({ timeout: 1200 })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
 
 test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
   test.setTimeout(1_200_000)
