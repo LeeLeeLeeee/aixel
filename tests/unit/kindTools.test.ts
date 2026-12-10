@@ -201,6 +201,18 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(result.checks.filter(({ level, ok }) => level === 'block' && !ok)).toEqual([])
     expect(result.result.prop).toMatchObject({ anchor: [16, 32], collision: { x: 0, y: 16, width: 32, height: 16 }, light: { radius: 96 } })
     expect(result.result.suggestedCollision).toEqual({ x: 13, y: 29, width: 6, height: 3 })
+
+    // The same prop lifted 2px off the floor: 05 finishing blocks it on floor contact.
+    const floating = blankImage(floor.width, floor.height)
+    for (let y = 2; y < floor.height; y++) for (let x = 0; x < floor.width; x++) {
+      const color = pixelAt(floor, x, y)
+      if (color) setPixel(floating, x, y - 2, color)
+    }
+    const lifted = await runKindPython(await tempDir(), {
+      mode: 'prop', sourceHash: 'prop-floating', args: {},
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side' }, criteria }
+    }, { 'picture.png': encodePng(floating) }, { pythonPath, resourceRoot })
+    expect(lifted.checks.filter(({ level, ok }) => level === 'block' && !ok).map(({ id }) => id)).toEqual(['floor'])
   })
 
   it('마무리 도구의 잘못된 입력은 Python 오류 전문 없이 실패로 돌아옵니다', async () => {
