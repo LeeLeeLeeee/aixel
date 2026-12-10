@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
+import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import { josa } from '../shared/korean'
 import { openAsset } from './asset'
 import { bundleDirections, pendingExport, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
@@ -48,7 +49,11 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   const { lib, meta } = stage.asset
   const sent = await exportedAs(stage, version)
   if (sent === null) return null
-  if (meta.kind === 'effect' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
+  if (meta.kind === 'effect') {
+    const dir = libraryPaths.export(lib.root, meta.assetId)
+    if (await publishedVersion(dir) !== sent) return null
+    if (meta.method === EFFECT_VALUES_METHOD && await exists(join(dir, 'sheet.png'))) return null
+  }
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null

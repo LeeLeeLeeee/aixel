@@ -75,8 +75,8 @@ async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: strin
     }
     if (row.valueEffect) {
       const { document } = await new StageStore<EffectFile>(asset, stage.stageId).readVersion(entry.version)
-      const { spec, issues } = await inspectEffectValues(document, asset, gameId)
-      return { ...row, sheet: spec, issues }
+      const { issues } = await inspectEffectValues(document, asset, gameId)
+      return { ...row, issues }
     }
     return { ...row, ...await inspectFrameEffect(new StageStore<PixelDocument>(asset, stage.stageId), entry.version, gameId) }
   } catch (error) {

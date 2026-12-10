@@ -51,7 +51,6 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
 export function EffectSendNext(): React.JSX.Element {
   return <ol className="effect-send-next">
     <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li>
-    <li>설치한 이펙트에서 「Godot용 시트 굽기」를 누릅니다. 투사체 몸통은 굽기 전에 「층」의 「움직임」을 「따라감」으로 정합니다.</li>
     <li>스킬 화면에서 이펙트를 붙입니다.</li>
   </ol>
 }
@@ -150,8 +149,8 @@ export function EffectSendDialog({ root, title, entries, defaultGameId, onClose,
           <span>{skipped ? '이미 보냄 · 건너뜀' : outcome?.state === 'sent' ? '보냄' : outcome?.state === 'failed' ? '못 보냄' : '보낼 예정'}</span>
         </div>
         {sheet ? <p className="hint">
-          {row.valueEffect ? '값 → 그림 시트로 구움' : '그림 시트'} · {sheet.frameWidth}×{sheet.frameHeight} · {sheet.frameCount}장 · {sheet.durations[0]}ms{sheet.durations.some((ms) => ms !== sheet.durations[0]) ? '부터' : ''}{sheet.loop ? ' · 반복' : ''}
-        </p> : null}
+          그림 시트 · {sheet.frameWidth}×{sheet.frameHeight} · {sheet.frameCount}장 · {sheet.durations[0]}ms{sheet.durations.some((ms) => ms !== sheet.durations[0]) ? '부터' : ''}{sheet.loop ? ' · 반복' : ''}
+        </p> : row.valueEffect ? <p className="hint">이펙트 층의 값</p> : null}
         {newer ? <p className="effect-send-newer">
           <span>새 판 {row.latestVersion} 있음{skipped || outcome ? '' : ` · 고른 판 ${row.version}을 보냅니다.`}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button>
@@ -169,7 +168,7 @@ export function EffectSendDialog({ root, title, entries, defaultGameId, onClose,
           {issue.level === 'block' && row.latestVersion !== null
             ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button> : null}
         </li>))}
-      </ul> : <p className="hint">{rows.every((row) => row.alreadySent) ? '보낼 새 판이 없습니다.' : '시트를 보낼 수 있습니다.'}</p>}
+      </ul> : <p className="hint">{rows.every((row) => row.alreadySent) ? '보낼 새 판이 없습니다.' : '이펙트를 보낼 수 있습니다.'}</p>}
     </> : null}
     <h3>보낸 뒤 할 일</h3>
     <EffectSendNext />
