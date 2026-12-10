@@ -99,7 +99,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
 
       // A hand-moved ground stays where it is when another angle is picked. M15a: the ground is the white cross on the
       // large overlay, dragged 2 cells left (it stops on half cells); the drag is one edit.
-      const zoom = Number((await page.locator('.mq-handles canvas').getAttribute('aria-label'))!.match(/(\d+)배/)![1])
+      const zoom = Number((await page.locator('.mq-handles canvas.mq-guide').getAttribute('aria-label'))!.match(/(\d+)배/)![1])
       const pullBy = async (name: string, dx: number, dy: number): Promise<void> => {
         const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!
         const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
