@@ -159,11 +159,12 @@ const editTool = defineTool({
     '틀 부위 놓기: {"type":"place","part":"tail_1","way":{"x":0,"y":-0.7,"z":-0.7}}는 그 부위와 아래 부위를 함께 돌려 끝이 그쪽(x 옆, y 위, z 앞)으로 뻗게 합니다. ' +
     'way는 down, forward, back, out, up으로도 적습니다. "attach":0.8은 부모 관절(0)에서 끝(1) 사이 붙는 자리, "across":0.7은 좌우 짝 관절이 몸 가운데에서 떨어진 거리를 지금의 0.7배로(0–2, 어깨를 몸통 쪽으로), ' +
     '"depth":0.7은 상자 모양의 몸을 가로지르는 깊이를 지금의 0.7배로(0.3–3) 합니다. across와 depth는 지금의 배수라 1은 그대로입니다. ' +
+    '모양 바꾸기: {"type":"shape","part":"body_1","shape":"box"}(capsule, box, sphere, cylinder, flat)는 길이, 굵기, 붙는 자리를 두고 모양만 바꿉니다(depth는 box와 flat에만). ' +
     '좌우 짝은 한쪽을 고치면 다른 쪽도 거울로 따라갑니다. 편집기와 같은 검사로 거절합니다.',
   readOnly: false,
   input: {
     baseHash: baseHashArg,
-    edit: z.object({ type: z.enum(['label', 'body', 'size', 'addPart', 'removePart', 'chain', 'removeChain', 'contact', 'control', 'removeControl', 'place']) })
+    edit: z.object({ type: z.enum(['label', 'body', 'size', 'addPart', 'removePart', 'chain', 'removeChain', 'contact', 'control', 'removeControl', 'place', 'shape']) })
       .passthrough().describe('BodyPlanEdit 하나')
   },
   async run(ctx, args) {
