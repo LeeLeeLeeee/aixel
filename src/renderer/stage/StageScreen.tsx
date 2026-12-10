@@ -1233,7 +1233,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
           </div>
           <LayersStage target={target} stage={stage} view={stage.kindPanel.layered} seenHash={stage.draft?.documentHash ?? null} busy={p.busy}
-            onApply={(result) => p.applyStage(result, stage.def.id)} onEditBase={() => p.onEditor(stage.def.id, graph.method)} />
+            onApply={(result) => p.applyStage(result, stage.def.id)} onEditBase={() => p.onEditor(stage.def.id, graph.method)}
+            onEditPaint={(paintStageId) => p.onEditor(paintStageId, graph.method)} />
           </> : <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>

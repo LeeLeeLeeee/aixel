@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bakeCuts, drawLayerAt } from '../../shared/layered/sample'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayerPaintPart } from '../../shared/layered/paint'
 import { LayerList } from './LayerList'
 import { LayerSide } from './LayerSide'
 import { LayerStage, type LayerFloor } from './LayerStage'
@@ -11,6 +12,8 @@ import { useLayerPictures } from './useLayerPictures'
 import './layers.css'
 
 const SPEEDS = [0.25, 0.5, 1] as const
+/** The layer picked last, by `pickKey`: back from 직접 그리기 the same layer is still picked. */
+const lastPicked = new Map<string, string>()
 
 export interface LayerEditorProps {
   view: LayeredStageView
@@ -24,6 +27,10 @@ export interface LayerEditorProps {
   renderRequest?: (layerId: string, close: () => void) => React.ReactNode
   /** Opens the pixel editor on the base picture. Absent: [바탕 직접 그리기] is off. */
   onEditBase?: () => void
+  /** 직접 그리기: opens the pixel editor on a layer's picture. Absent: the buttons are off. */
+  onPaint?: (layerId: string, part: LayerPaintPart) => void
+  /** Remembers the picked layer under this key while the app runs (the asset id). */
+  pickKey?: string
   /** Buttons for the top row (템플릿으로 저장). */
   actions?: React.ReactNode
 }
@@ -33,10 +40,17 @@ export interface LayerEditorProps {
  * picked layer's values on the right, the repeat bar under them. 「이음새·판 비교」 swaps the middle and right for the
  * seam view and version compare. Sizes never depend on playing, picking or solo.
  */
-export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, actions }: LayerEditorProps): React.JSX.Element {
+export function LayerEditor({ view, busy, why = null, onChange, renderRequest, onEditBase, onPaint, pickKey, actions }: LayerEditorProps): React.JSX.Element {
   const { doc } = view
   const sources = useLayerPictures(view.images, view.base, view.palette)
-  const [picked, setPicked] = useState(doc.layers[0]?.id ?? '')
+  const [picked, pick] = useState(() => {
+    const kept = pickKey ? lastPicked.get(pickKey) : undefined
+    return kept && doc.layers.some((layer) => layer.id === kept) ? kept : doc.layers[0]?.id ?? ''
+  })
+  const setPicked = (id: string): void => {
+    if (pickKey) lastPicked.set(pickKey, id)
+    pick(id)
+  }
   const [solo, setSolo] = useState<string | null>(null)
   const [mode, setMode] = useState<'compose' | 'seam'>('compose')
   const [floor, setFloor] = useState<LayerFloor>('tile')
@@ -116,7 +130,7 @@ export function LayerEditor({ view, busy, why = null, onChange, renderRequest, o
           </section>
           <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
-            onSeam={() => setMode('seam')} />
+            onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={() => setMode('seam')} />
         </> : <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
       </div>

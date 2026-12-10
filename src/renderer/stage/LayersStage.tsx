@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LayeredDoc, LayeredStageView } from '../../shared/layered/types'
+import type { LayerPaintPart } from '../../shared/layered/paint'
 import type { StageResult, StageTarget, StageView } from '../../shared/stages'
 import { LayerEditor } from '../layers/LayerEditor'
 import { LayerPictureRequests } from '../layers/LayerPictureRequests'
@@ -16,6 +17,8 @@ export interface LayersStageProps {
   onApply: (result: StageResult) => void
   /** Opens the 2D editor on this stage's draft (the base picture). */
   onEditBase?: () => void
+  /** Opens the 2D editor on a scratch stage holding one layer picture (M37f 직접 그리기). */
+  onEditPaint?: (stageId: string) => void
 }
 
 /** 「템플릿으로 저장」: this prop's layers, pictures left out, as my own template (`aixelPropTemplates.saveFrom`). */
@@ -49,7 +52,7 @@ function SaveTemplate({ target }: { target: StageTarget }): React.JSX.Element {
 }
 
 /** M37 레이어 편집 단계: the layer editor (A3) saving each edit with `setLayered`. */
-export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase }: LayersStageProps): React.JSX.Element {
+export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase, onEditPaint }: LayersStageProps): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   const why = !seenHash ? '작업본이 없어 고칠 수 없습니다.' : saving || busy ? '저장하는 중입니다.' : null
   const save = (next: LayeredDoc, reason: string): void => {
@@ -64,9 +67,20 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
     setSaving(true)
     void window.aixelStages.undoFinish(target, seenHash).then(onApply).finally(() => setSaving(false))
   }
+  // 직접 그리기: the layer's picture copied into a scratch draft, then the 2D editor on it. A refusal shows on the top row.
+  const [paintError, setPaintError] = useState<string | null>(null)
+  const paint = (layerId: string, part: LayerPaintPart): void => {
+    if (!seenHash || saving || !onEditPaint) return
+    setSaving(true)
+    setPaintError(null)
+    void window.aixelEditor.openLayerPaint(target, seenHash, layerId, part)
+      .then((reply) => reply.ok ? onEditPaint(reply.stageId) : setPaintError(reply.error))
+      .finally(() => setSaving(false))
+  }
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
     title={last ? `「${last}」 전으로 돌아갑니다.` : '가장 최근 편집이 레이어 고치기가 아니라 되돌릴 것이 없습니다.'}>되돌리기</button>
-  return <LayerEditor view={view} busy={why !== null} why={why} onChange={save} onEditBase={onEditBase} actions={<>{undoButton}<SaveTemplate target={target} /></>}
+  return <LayerEditor view={view} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
+    onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}
       onApplied={(stage) => { onApply({ ok: true, stage, message: null }); close() }} /> : undefined} />
 }

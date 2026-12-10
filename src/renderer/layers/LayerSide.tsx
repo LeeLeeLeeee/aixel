@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { LayerPaintPart } from '../../shared/layered/paint'
 import { ValueFields, ValueNumber } from '../effects/ValueFields'
 import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
@@ -81,7 +82,7 @@ function NumberBox({ label, value, min, max, onValue, disabled, unit }: {
  * screen. Frames: time per cut. Scroll: direction, speed, pattern size and the edge check. Values: firing interval,
  * variants and the M33 fields of one value layer.
  */
-export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onSeam }: {
+export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onRequest, onEditBase, onPaint, onSeam }: {
   doc: LayeredDoc
   layer: LoopLayer
   sources: SampleSources
@@ -93,6 +94,8 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   onRequest: (() => void) | null
   /** Opens the pixel editor on the base picture; null when it is not wired. */
   onEditBase: (() => void) | null
+  /** 직접 그리기: opens the pixel editor on this layer's picture (frames: its cuts, scroll: the tile or the shape). */
+  onPaint: ((part: LayerPaintPart) => void) | null
   onSeam: () => void
 }): React.JSX.Element {
   const { body } = layer
@@ -138,7 +141,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           {body.cuts.length ? <div className="side-cut-grid">
             {body.cuts.map((cut, i) => <NumberBox key={i} label={`${i + 1}컷`} value={cut.durationMs} min={20} max={60000} disabled={busy}
               onValue={(durationMs) => onEdit(setLayerBody(doc, layer.id, { ...body, cuts: body.cuts.map((other, n) => n === i ? { ...other, durationMs } : other) }, `${i + 1}컷 시간 ${durationMs}ms`))} />)}
-          </div> : <p className="hint">비어 있습니다. [그림 요청]으로 컷을 받습니다.</p>}
+          </div> : <p className="hint">비어 있습니다. [그림 요청]으로 컷을 받거나 [직접 그리기]로 그립니다.</p>}
         </div> : null}
 
         {body.kind === 'scroll' ? <div className="side-scrollbody">
@@ -168,7 +171,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
               })()}
             </p>
             <PatternTiles pattern={pattern} />
-          </> : <p className="hint">무늬가 비어 있습니다. [그림 요청]으로 무늬와 모양을 받습니다.</p>}
+          </> : <p className="hint">무늬가 비어 있습니다. [그림 요청]으로 받거나 [무늬 직접 그리기]로 그립니다.</p>}
           <p className="hint">{body.mask ? '모양(마스크) 안에서만 보입니다.' : '모양(마스크)이 없어 상자 전체에 보입니다.'}</p>
         </div> : null}
 
@@ -194,6 +197,11 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
       <div className="side-buttons">
         {layer.base ? <button className="btn btn-sm" type="button" disabled={busy || !onEditBase} onClick={() => onEditBase?.()}>바탕 직접 그리기</button>
           : body.kind !== 'values' ? <button className="btn btn-sm" type="button" disabled={busy || !onRequest} onClick={() => onRequest?.()}>그림 요청</button> : null}
+        {!layer.base && body.kind === 'scroll' ? <>
+          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('pattern')}>무늬 직접 그리기</button>
+          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('mask')}>모양 직접 그리기</button>
+        </> : !layer.base && (body.kind === 'frames' || body.kind === 'still')
+          ? <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.(body.kind === 'frames' ? 'cuts' : 'still')}>직접 그리기</button> : null}
         <button className="btn btn-sm" type="button" onClick={onSeam}>이음새 보기</button>
       </div>
     </section>

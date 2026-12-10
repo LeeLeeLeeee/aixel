@@ -28,6 +28,7 @@ import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../sha
 import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
+import { LAYER_PAINT_LAYER, parseLayerPaintStage } from '../shared/layered/paint'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '04 손질', ...RIG_STAGE_LABELS }
@@ -217,7 +218,7 @@ export class EditorSession {
     const latest = await this.stage.latestVersion()
     const same = latest !== null && latest.documentHash === hash
     this.lastHash = hash
-    const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId)
+    const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
     const frames: EditorFrame[] = []
     const planOrders = rig ? await this.planOrders() : []
     for (const [cut, frame] of doc.frames.entries()) {
@@ -239,7 +240,8 @@ export class EditorSession {
       root: this.root,
       assetId: this.asset.meta.assetId,
       assetName: this.asset.meta.name,
-      stageLabel: stageLabel(this.stage.stageId),
+      stageLabel: parseLayerPaintStage(this.stage.stageId)
+        ? `레이어 편집 · ${doc.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? ''}` : stageLabel(this.stage.stageId),
       width: doc.width,
       height: doc.height,
       palette: doc.palette,

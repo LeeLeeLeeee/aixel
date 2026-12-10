@@ -21,6 +21,8 @@ const editorApi: AixelEditorApi = {
   editorCommit: (target, docHash) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,
   editorTurnPreview: (target, partId) => ipcRenderer.invoke(EDITOR_IPC.turnPreview, target, partId) as Promise<EditorTurnResult>,
+  openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
+  applyLayerPaint: (target) => ipcRenderer.invoke(EDITOR_IPC.applyLayerPaint, target),
   onEditorChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
     ipcRenderer.on(EDITOR_IPC.changed, handler)

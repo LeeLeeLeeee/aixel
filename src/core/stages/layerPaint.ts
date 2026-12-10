@@ -1,0 +1,172 @@
+import { rm } from 'node:fs/promises'
+import { openAsset, type AssetHandle } from '../asset'
+import { applyLayerPicture, pictureLayer } from '../ai/layerPictures'
+import { openLibrary } from '../library'
+import type { Cel, Layer, PixelDocument, PixelLayer, ReferenceLayer } from '../methods/pixel/document'
+import { renderFrame } from '../methods/pixel/render'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../png'
+import { documentHash, StageStore } from '../stage'
+import { framePng } from '../kinds/run'
+import { pngUrl } from './pictures'
+import { setLayered } from './state'
+import { PROP_LAYERS_STAGE } from '../../shared/kinds'
+import { LAYER_PAINT_LABELS, LAYER_PAINT_LAYER, layerPaintStage, parseLayerPaintStage, type LayerPaintPart } from '../../shared/layered/paint'
+import type { LayerBlob, LayeredDoc } from '../../shared/layered/types'
+import type { StageTarget, StageView } from '../../shared/stages'
+
+/**
+ * M37f 레이어 그림 손질: a layer's picture opened in the 2D pixel editor. The picture is copied into a scratch stage
+ * draft (`layerpaint-<part>-<layerId>`) the editor opens like any other; 「레이어에 넣기」 puts it back into the
+ * 04-layers layer document as one `setLayered` edit, so 레이어 편집's 되돌리기 takes it back.
+ */
+
+const WHITE = '#ffffff'
+const BLACK = '#000000'
+/** Mask pictures are painted with these two only: white shows, black hides. */
+const MASK_PALETTE = [WHITE, BLACK]
+const BASE_LAYER = 'base'
+const NEW_CUT_MS = 100
+
+type LayersDoc = PixelDocument & { layered?: LayeredDoc | null }
+
+async function layersDraft(asset: AssetHandle): Promise<{ store: StageStore<LayersDoc>; document: LayersDoc; layered: LayeredDoc }> {
+  const store = new StageStore<LayersDoc>(asset, PROP_LAYERS_STAGE)
+  if (!(await store.hasDraft())) throw new Error('레이어 편집 작업본이 없습니다. 단계를 다시 열어 주세요.')
+  const { document } = await store.readDraft()
+  if (!document.layered) throw new Error('레이어 문서를 먼저 열어 주세요.')
+  return { store, document, layered: document.layered }
+}
+
+/** The layer picture `part` is, as LayerPictureRequests names it, and the box it fills. */
+function paintBox(layered: LayeredDoc, layerId: string, part: LayerPaintPart) {
+  const found = pictureLayer(layered, layerId, part === 'pattern' || part === 'mask' ? part : 'picture')
+  const kind = found.layer.body.kind
+  const fits = part === 'cuts' ? kind === 'frames' : part === 'still' ? kind === 'still' : kind === 'scroll'
+  if (!fits) throw new Error('이 레이어에서 그릴 수 있는 그림이 아닙니다.')
+  return found
+}
+
+async function blobImage(asset: AssetHandle, blob: LayerBlob): Promise<Rgba> {
+  return decodePng(await asset.blobs.get(blob))
+}
+
+/** A mask as the editor shows it: shown cells white, hidden cells black. No mask = the whole box shows. */
+function maskCells(mask: Rgba | null, width: number, height: number): Rgba {
+  const out = blankImage(width, height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const shown = !mask || (x < mask.width && y < mask.height && mask.data[(y * mask.width + x) * 4 + 3] !== 0)
+      setPixel(out, x, y, shown ? WHITE : BLACK)
+    }
+  }
+  return out
+}
+
+/** The editor's mask back as the layer stores it: white cells opaque, every other cell transparent. */
+function maskPicture(painted: Rgba): Rgba {
+  const out = blankImage(painted.width, painted.height)
+  for (let y = 0; y < painted.height; y++) {
+    for (let x = 0; x < painted.width; x++) if (pixelAt(painted, x, y)?.slice(0, 7) === WHITE) setPixel(out, x, y, WHITE)
+  }
+  return out
+}
+
+/**
+ * 「직접 그리기」: makes a fresh scratch draft holding the layer's picture and returns its stage id for the editor.
+ * Frames: one cut per layer cut (its time kept). Still, pattern, mask: one cut. An empty layer starts blank.
+ * Pictures placed on the canvas (cuts, still, mask) get the base laid underneath at the layer's place, to line up with.
+ */
+export async function openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<string> {
+  if (target.stageId !== PROP_LAYERS_STAGE) throw new Error('레이어 편집 단계에서 그림을 그려 주세요.')
+  const asset = await openAsset(await openLibrary(target.root), target.assetId)
+  const { document, layered } = await layersDraft(asset)
+  if (documentHash(document) !== seenHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요.')
+  const { layer, width, height } = paintBox(layered, layerId, part)
+  const { body } = layer
+  let pictures: Rgba[]
+  let durations: number[]
+  if (body.kind === 'frames') {
+    pictures = body.cuts.length ? await Promise.all(body.cuts.map((cut) => blobImage(asset, cut.image))) : [blankImage(width, height)]
+    durations = body.cuts.length ? body.cuts.map((cut) => cut.durationMs) : [NEW_CUT_MS]
+  } else if (body.kind === 'still') {
+    pictures = [body.image ? await blobImage(asset, body.image) : blankImage(width, height)]
+    durations = [1000]
+  } else if (body.kind === 'scroll' && part === 'pattern') {
+    pictures = [body.pattern ? await blobImage(asset, body.pattern) : blankImage(width, height)]
+    durations = [1000]
+  } else if (body.kind === 'scroll') {
+    pictures = [maskCells(body.mask ? await blobImage(asset, body.mask) : null, width, height)]
+    durations = [1000]
+  } else throw new Error('값 레이어는 그림이 없습니다.')
+
+  const frames = durations.map((durationMs, i) => ({ id: `cut-${i + 1}`, durationMs }))
+  const cels: Record<string, Cel> = {}
+  for (const [i, frame] of frames.entries()) {
+    const { hash, ext } = await asset.blobs.put(encodePng(pictures[i]), 'png')
+    cels[frame.id] = { image: { hash, ext }, x: 0, y: 0, z: 0 }
+  }
+  const layers: Layer[] = []
+  if (part !== 'pattern') {
+    const { hash, ext } = await asset.blobs.put(await framePng(asset, document), 'png')
+    const under: ReferenceLayer = { id: BASE_LAYER, name: '바탕', kind: 'reference', visible: true, image: { hash, ext }, x: -layer.x, y: -layer.y }
+    layers.push(under)
+  }
+  const paint: PixelLayer = { id: LAYER_PAINT_LAYER, name: `${layer.name} ${LAYER_PAINT_LABELS[part]}`, kind: 'pixel', visible: true, cels }
+  layers.push(paint)
+  const scratch: PixelDocument = {
+    schemaVersion: document.schemaVersion,
+    width,
+    height,
+    palette: part === 'mask' ? MASK_PALETTE : document.palette,
+    frames,
+    tags: [],
+    layers
+  }
+  const store = new StageStore<PixelDocument>(asset, layerPaintStage(part, layerId))
+  await rm(store.dir, { recursive: true, force: true })
+  await store.createDraft(scratch, 'human')
+  return store.stageId
+}
+
+/**
+ * 「레이어에 넣기」: the scratch draft's picture goes into the layer (pictures checked as A4's PNG put checks them, cut
+ * times from the editor's cuts) as one `setLayered` edit, then the scratch stage is removed.
+ */
+export async function applyLayerPaint(target: StageTarget): Promise<{ stage: StageView; message: string }> {
+  const parsed = parseLayerPaintStage(target.stageId)
+  if (!parsed) throw new Error('레이어 그림을 그리던 화면이 아닙니다.')
+  const { part, layerId } = parsed
+  const asset = await openAsset(await openLibrary(target.root), target.assetId)
+  const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
+  if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 레이어 편집에서 다시 열어 주세요.')
+  const scratch = (await scratchStore.readDraft()).document
+  const paint = scratch.layers.find((item) => item.id === LAYER_PAINT_LAYER)
+  if (!paint) throw new Error('그린 그림 레이어를 찾지 못했습니다.')
+  const alone: PixelDocument = { ...scratch, layers: [{ ...paint, visible: true }] }
+  const cuts: string[] = []
+  for (const frame of scratch.frames) {
+    const picture = await renderFrame(alone, { blobs: asset.blobs }, frame.id, [paint.kind], true)
+    cuts.push(pngUrl(encodePng(part === 'mask' ? maskPicture(picture) : picture)))
+  }
+  const { document, layered } = await layersDraft(asset)
+  const { layer } = paintBox(layered, layerId, part)
+  let next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId,
+    { part: part === 'pattern' || part === 'mask' ? part : 'picture', cuts, x: layer.x, y: layer.y, prompt: layer.prompt })
+  if (part === 'cuts') {
+    next = {
+      ...next,
+      layers: next.layers.map((item) => {
+        if (item.id !== layerId || item.body.kind !== 'frames') return item
+        const timed = item.body.cuts.map((cut, i) => ({ ...cut, durationMs: scratch.frames[i]?.durationMs ?? cut.durationMs }))
+        const length = timed.reduce((ms, cut) => ms + cut.durationMs, 0)
+        return { ...item, phaseMs: item.phaseMs % length, body: { ...item.body, cuts: timed } }
+      })
+    }
+  }
+  const what = part === 'pattern' ? '무늬' : part === 'mask' ? '모양' : '그림'
+  const reason = `${layer.name} ${what} 직접 그리기`
+  const object = part === 'pattern' ? '무늬를' : `${what}을`
+  const stage = await setLayered({ ...target, stageId: PROP_LAYERS_STAGE }, documentHash(document), next, reason)
+  await rm(scratchStore.dir, { recursive: true, force: true })
+  return { stage, message: `「${layer.name}」 ${object} 레이어에 넣었습니다. 레이어 편집의 [되돌리기]로 돌아갈 수 있습니다.` }
+}

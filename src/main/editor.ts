@@ -6,6 +6,9 @@ import { EDITOR_IPC } from '../shared/api'
 import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { ConflictError, EditorSession } from './editorService'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
+import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
+import type { LayerPaintPart } from '../shared/layered/paint'
+import type { StageTarget } from '../shared/stages'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
@@ -94,6 +97,27 @@ export function registerEditorIpc(): void {
   ipcMain.handle(EDITOR_IPC.turnPreview, async (e, target: EditorTarget, partId: string): Promise<EditorTurnResult> => {
     try {
       return { ok: true, images: await (await session(e.sender, target)).turnPreview(partId) }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.openLayerPaint, async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
+    try {
+      // A fresh scratch draft replaces any left from before; the window's session on it is dropped first.
+      sessions.get(e.sender.id)?.close()
+      sessions.delete(e.sender.id)
+      return { ok: true, stageId: await openLayerPaint(target, seenHash, layerId, part) }
+    } catch (error) {
+      return { ok: false, error: message(error) }
+    }
+  })
+  ipcMain.handle(EDITOR_IPC.applyLayerPaint, async (e, target: EditorTarget) => {
+    try {
+      // Closed first: the scratch folder is removed once the picture is in. A refused put reopens it on the next edit.
+      sessions.get(e.sender.id)?.close()
+      sessions.delete(e.sender.id)
+      const result = await applyLayerPaint({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? '' })
+      return { ok: true, message: result.message }
     } catch (error) {
       return { ok: false, error: message(error) }
     }

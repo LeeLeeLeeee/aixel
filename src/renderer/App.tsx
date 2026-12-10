@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { isLayerPaintStage } from '../shared/layered/paint'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
 import type { LibraryResult } from '../shared/api'
 import { isMotionStage, type RigMotionIssueCell } from '../shared/motions'
-import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE } from '../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { PaintEditor } from './editor/PaintEditor'
@@ -272,12 +273,16 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({ kind: 'motion', assetId, stageId: motionStageId, frameIds })
+    // M37f: a layer picture opened from 레이어 편집 goes back there (its scratch stage has no stage screen).
+    const paintStage = isLayerPaintStage(stageId)
     // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={toLibrary}
-        onStage={motionStageId ? () => motion() : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
+        onStage={motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: PROP_LAYERS_STAGE, note: null })
+          : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : null}
+        onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: PROP_LAYERS_STAGE, note: message })}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
         issueCell={screen.issueCell}
         frameId={screen.frameId}
