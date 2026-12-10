@@ -46,6 +46,24 @@ export interface RunTarget {
   stageId: StageId
 }
 
+/** M28: a library run with no asset, drawing a body sketch (`src/shared/bodySketchRuns.ts`). */
+export interface BodySketchRunTarget {
+  root: string
+  bodySketch: { sketchId: string }
+}
+
+/** Where a run belongs: an asset's stage, or a library body sketch. `AnyRunView.target` is either. */
+export type AnyRunTarget = RunTarget | BodySketchRunTarget
+
+export function isBodySketchTarget(target: AnyRunTarget): target is BodySketchRunTarget {
+  return 'bodySketch' in target
+}
+
+/** The asset of an asset run; null for a body sketch run. */
+export function runAssetId(target: AnyRunTarget): string | null {
+  return isBodySketchTarget(target) ? null : target.assetId
+}
+
 /**
  * What the run is asked to do.
  * - `stage`: the stage's first run, as its stage guide says (01: candidates from the request text; 02/03: from the
@@ -66,6 +84,8 @@ export type RunTask =
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }
+  /** M28 그림으로 새 몸 틀: Codex draws `count` side-view sketches with their structure; `reason` is 다시 요청's. */
+  | { kind: 'bodySketch'; count: number; request: string; reason?: string }
   | MethodRunTask
 
 export interface MethodRunTask {
@@ -125,11 +145,13 @@ export interface RunFailure {
   detail: string | null
 }
 
-export interface RunView {
+/** A run as the screens see it. `RunView` is an asset run; the queue and change events carry `AnyRunView`. */
+export interface RunView<T extends AnyRunTarget = RunTarget> {
   runId: string
   /** 실행 7: per library, counts up, never reused. */
   number: number
-  target: RunTarget
+  /** `AnyRunView`: a body sketch run's target has no asset; check with `isBodySketchTarget` first. */
+  target: T
   task: RunTask
   worker: RunWorker
   state: RunState
@@ -160,6 +182,13 @@ export interface RunView {
   inputs?: { stageId: string; version: number }[]
   /** 01 디자인: the run this agy run was started with (one 시안 받기 asks the picked AI and agy together). */
   companionOf?: string
+}
+
+/** An asset run or a body sketch run (the run queue, run changes). */
+export type AnyRunView = RunView<AnyRunTarget>
+
+export function isAssetRun(run: AnyRunView): run is RunView {
+  return !isBodySketchTarget(run.target)
 }
 
 // ── 결과 ───────────────────────────────────────────────────
@@ -255,7 +284,7 @@ export interface RunAcceptRequest {
   detail?: unknown
 }
 
-export type RunActResult = { ok: true; run: RunView; message: string | null } | { ok: false; error: string; run: RunView | null }
+export type RunActResult<V extends AnyRunView = RunView> = { ok: true; run: V; message: string | null } | { ok: false; error: string; run: V | null }
 export type RunAcceptResult = RunActResult & ({ ok: false } | { ok: true; stage: StageView | null })
 
 // ── 대기열 ─────────────────────────────────────────────────
@@ -263,11 +292,11 @@ export type RunAcceptResult = RunActResult & ({ ok: false } | { ok: true; stage:
 export interface RunQueueView {
   /** How many runs go at once. */
   limit: number
-  running: RunView[]
+  running: AnyRunView[]
   /** Queue order. */
-  waiting: RunView[]
+  waiting: AnyRunView[]
   /** Ended runs, newest first, capped. */
-  recent: RunView[]
+  recent: AnyRunView[]
 }
 
 export interface RunLogLine {
@@ -284,7 +313,7 @@ export interface RunLog {
 
 // ── 창이 부르는 것 ─────────────────────────────────────────
 
-export function runNeedsLogin(run: RunView | null | undefined): boolean {
+export function runNeedsLogin(run: AnyRunView | null | undefined): boolean {
   return run?.state === 'failed' && run.worker.type === 'cli' &&
     /not logged in|please run \/login|login required|not authenticated|authentication required|authentication failed|run `?codex login/i.test(
       [run.failure?.reason, run.failure?.detail].join(' ')
@@ -293,8 +322,9 @@ export function runNeedsLogin(run: RunView | null | undefined): boolean {
 
 export interface AixelRunsApi {
   startRun(request: RunStartRequest): Promise<RunActResult>
-  retryRun(runId: string): Promise<RunActResult>
-  cancelRun(runId: string): Promise<RunActResult>
+  /** A body sketch run can be retried and canceled here too. */
+  retryRun(runId: string): Promise<RunActResult<AnyRunView>>
+  cancelRun(runId: string): Promise<RunActResult<AnyRunView>>
   /** Null result while the run is not `done`. */
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
   /** The refreshed stage includes the accepted draft's hash for the next request. */
@@ -305,7 +335,7 @@ export interface AixelRunsApi {
   /** Runs of one asset, newest first. */
   assetRuns(root: string, assetId: string): Promise<RunView[]>
   runLog(runId: string): Promise<RunLog | null>
-  onRunChanged(listener: (run: RunView) => void): () => void
+  onRunChanged(listener: (run: AnyRunView) => void): () => void
 }
 
 export const RUN_IPC = {

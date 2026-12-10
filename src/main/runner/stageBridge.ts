@@ -147,6 +147,7 @@ export function taskText(task: RunTask): string {
   if (task.kind === 'check') return `읽기만 하고 답합니다. 질문: ${task.question}\n그림을 고치지 않습니다.`
   if (task.kind === 'stage') return '이 단계의 지침대로 작업본을 고칩니다.'
   if (task.kind === 'body') return '06 부위로 몸 틀 초안을 짓습니다. 06 작업본은 고치지 않습니다.'
+  if (task.kind === 'bodySketch') throw new Error('몸 그림 실행은 단계 실행이 아닙니다.')
   // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.
   if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
   const { redo } = task

@@ -6,7 +6,7 @@ import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
-import type { RunView } from '../../shared/runs'
+import { isAssetRun, type RunView } from '../../shared/runs'
 import type { StageDefaults, StageView } from '../../shared/stages'
 import { KIND_CARDS, type KindId, type M6aKind } from '../../shared/kinds'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
@@ -87,7 +87,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const library = result?.ok ? result.library : null
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
-  const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent] : []), [queue])
+  const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
 
   const rows = useMemo(() => {
     if (!library) return []

@@ -46,6 +46,8 @@ function Screens(): React.JSX.Element {
   // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
   const runNav: RunNav = {
     open: ({ target: { assetId, stageId } }) => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null }),
+    // M28 S3 opens the 몸 틀 card at the sketch; until then the library.
+    openSketch: () => setScreen({ kind: 'library' }),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
