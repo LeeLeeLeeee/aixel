@@ -26,6 +26,8 @@ import { RigLayers } from './RigLayers'
 import { TurnRow, useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
+import { CompareView, type CompareMode } from '../stage/Picture'
+import { OpacityControl } from '../common/OpacityControl'
 import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
@@ -160,6 +162,10 @@ export function Editor({
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
   const [compare, setCompare] = useState(false)
+  const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
+  const [compareOpacity, setCompareOpacity] = useState(50)
+  const [underlayOpacity, setUnderlayOpacity] = useState(50)
+  const [onionOpacity, setOnionOpacity] = useState(50)
   const [hiddenView, setHiddenView] = useState(false)
   const [onion, setOnion] = useState(false)
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
@@ -774,7 +780,7 @@ export function Editor({
   const onionCells = at > 0 ? view.frames[at - 1].cells : null
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const hint = compare
-    ? '전후 비교 중에는 그리지 않습니다 · 가운데 선을 밀어 보세요'
+    ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
     : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${POP_HINT}`
@@ -1000,7 +1006,9 @@ export function Editor({
                 focus={showUnderlay ? null : focus}
                 points={points}
                 compare={compare}
+                compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
                 underlayView={showUnderlay}
+                underlayOpacity={showUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay ? undefined : underlayDiff}
                 selection={played ? null : shownSel}
                 marks={compare || played ? [] : marks}
@@ -1008,7 +1016,12 @@ export function Editor({
                 spot={spot}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
-                onion={onion && !showUnderlay ? onionCells : null}
+                onion={onion && !showUnderlay && !compare ? onionCells : null}
+                onionOpacity={onion && !showUnderlay && !compare ? onionOpacity : undefined}
+                compareControls={compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode}
+                  opacity={compareOpacity} setOpacity={setCompareOpacity} />
+                  : !played && (showUnderlay || (onion && onionCells)) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
+                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
@@ -1086,7 +1099,7 @@ export function Editor({
                         <TurnRow state={turn} boxW={120} label="고른 부위를 ±15° 돌려 보기 · 1배" />
                       </div>
                     ) : (
-                      <OthersRow rows={others} />
+                      <OthersRow rows={others} width={view.width} height={view.height} cells={composite} />
                     )}
                   </OneXPreview>
                 ) : null}

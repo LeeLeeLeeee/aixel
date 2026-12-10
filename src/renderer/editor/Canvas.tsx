@@ -17,7 +17,9 @@ interface Props {
   look: Look
   fadeAbove: string | null
   compare: boolean
+  compareOpacity?: number
   underlayView: boolean
+  underlayOpacity?: number
   underlayDiff?: number[]
   selection: Rect | null
   /** Squares on cells (a picked check, a proposal), with an optional label on the first. */
@@ -26,6 +28,7 @@ interface Props {
   ground: number | null
   /** The cut before, drawn faint under the picture (앞 컷 겹쳐 보기), or null. */
   onion?: (string | null)[] | null
+  onionOpacity?: number
   /** M5 rig: these cells drawn at full strength over a faint picture, with a label in the corner. */
   focus?: { cells: (string | null)[]; label: string } | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
@@ -46,6 +49,7 @@ interface Props {
   playCells?: (string | null)[] | null
   /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
   spot?: { area: Rect; key: number } | null
+  compareControls?: React.ReactNode
 }
 
 export interface CanvasPreview {
@@ -89,7 +93,9 @@ export function Canvas(props: Props): React.JSX.Element {
     one.height = view.height
     const oneCtx = one.getContext('2d')
     if (!oneCtx) return
-    drawComposite(oneCtx, view, layers, { references: true, fadeAbove: props.fadeAbove, underlayView: props.underlayView })
+    drawComposite(oneCtx, view, layers, {
+      references: !props.compare, fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity
+    })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
     if (props.playCells) {
@@ -97,16 +103,19 @@ export function Canvas(props: Props): React.JSX.Element {
       return
     }
     if (props.onion) {
-      ctx.globalAlpha = 0.3
       ctx.drawImage(cellsCanvas(view.width, view.height, props.onion), 0, 0, width, height)
-      ctx.globalAlpha = 1
     }
+    const opacity = props.onion ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
-      ctx.globalAlpha = 0.3
+      ctx.globalAlpha = opacity * 0.3
       ctx.drawImage(one, 0, 0, width, height)
-      ctx.globalAlpha = 1
+      ctx.globalAlpha = opacity
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
-    } else ctx.drawImage(one, 0, 0, width, height)
+    } else {
+      ctx.globalAlpha = opacity
+      ctx.drawImage(one, 0, 0, width, height)
+    }
+    ctx.globalAlpha = 1
     if (props.preview) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
       ctx.fillRect(0, 0, width, height)
@@ -137,7 +146,8 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.focus, props.underlayView, props.underlayDiff, props.preview, props.playCells])
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.onionOpacity, props.focus,
+    props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
   // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.
@@ -239,6 +249,8 @@ export function Canvas(props: Props): React.JSX.Element {
   const filter = FILTERS[props.look]
   const sel = props.selection
   const lineLeft = Math.round((width * pos) / 100)
+  const comparing = props.compare && !!view.compare
+  const overlaid = comparing && props.compareOpacity !== undefined
 
   return (
     <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
@@ -251,7 +263,15 @@ export function Canvas(props: Props): React.JSX.Element {
         }}
       >
         <div className="ed-art" style={{ width, height, cursor: space ? 'grab' : 'crosshair' }}>
-          <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          {comparing ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
+            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          </div> : null}
+          <div className="ed-layer" style={{
+            clipPath: comparing && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
+            opacity: overlaid ? props.compareOpacity! / 100 : undefined
+          }}>
+            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          </div>
           {sel ? (
             <div
               aria-hidden="true"
@@ -296,28 +316,20 @@ export function Canvas(props: Props): React.JSX.Element {
               </span>
             )
           })}
-          {props.compare && view.compare ? (
+          {comparing && view.compare ? (
             <>
-              <div className="ed-before" style={{ width: lineLeft, height }}>
-                <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
-              </div>
-              <div aria-hidden="true" className="ed-line" style={{ left: lineLeft - 1, height }} />
-              <div aria-hidden="true" className="ed-grip" style={{ left: lineLeft - 16, top: height / 2 - 16 }}>
-                <svg width="16" height="16" viewBox="0 0 16 16">
-                  <path d="M6 4 L2.5 8 L6 12 M10 4 L13.5 8 L10 12" />
-                </svg>
-              </div>
+              {overlaid ? null : <>
+                <div aria-hidden="true" className="ed-line" style={{ left: lineLeft - 1, height }} />
+                <div aria-hidden="true" className="ed-grip" style={{ left: lineLeft - 16, top: height / 2 - 16 }}>
+                  <svg width="16" height="16" viewBox="0 0 16 16">
+                    <path d="M6 4 L2.5 8 L6 12 M10 4 L13.5 8 L10 12" />
+                  </svg>
+                </div>
+                <input className="ed-slide" type="range" min={0} max={100} value={pos}
+                  onChange={(e) => setPos(Number(e.target.value))} aria-label="전후 비교 선 위치" />
+              </>}
               <span className="ed-tag" style={{ left: 12 }}>고치기 전 · {view.compare.label}</span>
               <span className="ed-tag" style={{ right: 12 }}>지금 작업본 · {diffCount}칸 다름</span>
-              <input
-                className="ed-slide"
-                type="range"
-                min={0}
-                max={100}
-                value={pos}
-                onChange={(e) => setPos(Number(e.target.value))}
-                aria-label="전후 비교 선 위치"
-              />
             </>
           ) : (
             <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => {
@@ -332,6 +344,7 @@ export function Canvas(props: Props): React.JSX.Element {
           })() : null}
         </div>
       </div>
+      <div className="ed-compare-controls">{props.compareControls}</div>
       {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}
       {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 칸 {props.underlayDiff.length}개</span> : null}
       <span className="ed-cursor mono">

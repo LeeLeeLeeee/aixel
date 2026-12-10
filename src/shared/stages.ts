@@ -384,6 +384,11 @@ export interface StageView {
     /** Cells changed since it started (고친 칸 5개 · 확정 전). */
     changedCells: number
     preview: string | null
+    /**
+     * M26 C 리뷰 2: 02 started from 01 and edited since: the preview of the draft as it started (the 02 script's
+     * result), so the 01 picture keeps the place the script gave it when the body is moved or resized. Absent otherwise.
+     */
+    startPreview?: string | null
   } | null
   /** Set when `state` is `upstream-changed`. */
   upstream: UpstreamChange[]

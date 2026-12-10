@@ -17,6 +17,10 @@
   box-shadow: 0 0 0 1px #404040;
 }
 .mq-pixel { display: block; image-rendering: pixelated; }
+.mq-pixel[hidden] { display: none; }
+.mq-image-stack { display: grid; }
+.mq-image-stack > canvas { grid-area: 1 / 1; }
+.mq-guide { position: absolute; inset: 0; }
 .mq-overlay-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mq-line { margin: 0; min-height: calc(3 * 1.45em); overflow-wrap: anywhere; }
 .mq-history { flex: 1; min-width: 0; color: #a3a3a3; overflow: hidden; text-overflow: ellipsis; }

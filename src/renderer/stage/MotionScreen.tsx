@@ -19,7 +19,7 @@ import { StepChips } from '../common/StepChips'
 import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
 import { ResultCard } from './Cards'
-import { Single, Slider } from './Picture'
+import { CompareView, Single, Slider, type CompareMode } from './Picture'
 import { motionConfirmedText } from './words'
 import { useRunReview } from './useRunReview'
 import './stage.css'
@@ -313,6 +313,8 @@ function MotionDetail({
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
   const [sent, setSent] = useState(false)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
+  const [resultMode, setResultMode] = useState<CompareMode>('wipe')
+  const [resultOpacity, setResultOpacity] = useState(50)
   // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
   const [cutIndex, setCutIndex] = useState(0)
   const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
@@ -518,10 +520,13 @@ function MotionDetail({
               {result?.afterPreview ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
-                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={painted ? '실행 전' : '지금 동작'} afterLabel="새 결과" backdrop="dark" marks={[]} />
+                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={painted ? '실행 전' : '지금 동작'} afterLabel="새 결과"
+                      backdrop="dark" marks={[]} opacity={resultMode === 'overlay' ? resultOpacity : undefined} />
                     : <Single src={result.afterPreview} label="새 결과" backdrop="dark" marks={[]} paint={null} />}
                 </div>
               ) : <p className="hint">{review.error ?? '결과를 읽는 중입니다…'}</p>}
+              <CompareView pair={!!result?.beforePreview && !!result?.afterPreview && !!view.draftHash} mode={resultMode} setMode={setResultMode}
+                opacity={resultOpacity} setOpacity={setResultOpacity} />
               {!painted ? <div className="motion-actions">
                 <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('cells'))}>받아들이기</button>
                 <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('discard'))}>버리기</button>
@@ -924,6 +929,8 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   view: MotionView; index: number; onIndex: (index: number) => void; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
 }) {
   const [playing, setPlaying] = useState(false)
+  const [mode, setMode] = useState<CompareMode>('split')
+  const [opacity, setOpacity] = useState(50)
   const selected = Math.min(index, Math.max(0, view.frames.length - 1))
   const frame = view.frames[selected]
   const duration = frame?.durationMs
@@ -931,6 +938,9 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   const loop = view.request.loop
   // M14b: cuts show 「마무리 후」 unless 「마무리 전」 is chosen; the checks and the cut cleanup count stay on the drawn cuts.
   const finishedCuts = useFinishedPictures(view.frames.map(({ preview }) => preview), view.finish)
+  const frameLabel = frame ? `컷 ${selected + 1} · ${frame.durationMs}ms` : ''
+  const framePreview = finishedCuts[selected] ?? frame?.preview ?? null
+  const referenceLabel = `기준 그림 v${view.sourceVersion}`
   useEffect(() => {
     if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
     setPlaying(false)
@@ -951,11 +961,17 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
         새로 짓는 컷 자동 정리 안 함
       </label> : null}
       <div className="motion-pictures">
-        <Single src={view.reference} label={`기준 그림 v${view.sourceVersion}`} backdrop="dark" marks={[]} paint={null} />
-        {frame ? <Single src={finishedCuts[selected] ?? frame.preview} label={`컷 ${selected + 1} · ${frame.durationMs}ms`} backdrop="dark" marks={[]} paint={null} /> : null}
+        {mode === 'overlay' && view.reference && framePreview
+          ? <Slider before={view.reference} after={framePreview} beforeLabel={referenceLabel} afterLabel={frameLabel}
+            backdrop="dark" marks={[]} opacity={opacity} />
+          : <>
+            <Single src={view.reference} label={referenceLabel} backdrop="dark" marks={[]} paint={null} />
+            {frame ? <Single src={framePreview} label={frameLabel} backdrop="dark" marks={[]} paint={null} /> : null}
+          </>}
       </div>
       {frame ? (
         <>
+          <CompareView pair={!!view.reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" />
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" onClick={() => {
               if (!playing && !loop && selected === count - 1) setIndex(0)

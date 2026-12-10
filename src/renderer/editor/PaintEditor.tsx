@@ -4,7 +4,7 @@ import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type 
 import { StepChips } from '../common/StepChips'
 import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
-import { Single, Slider } from '../stage/Picture'
+import { CompareView, Single, Slider, type CompareMode } from '../stage/Picture'
 import { clamp, DragHandle } from '../scene/DragHandle'
 import { EditorHeader, ToggleButton } from './Editor'
 import type { MethodEditorProps } from './methodEditors'
@@ -111,6 +111,8 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [transformLimit, setTransformLimit] = useState<string | null>(null)
   const [selectionPreview, setSelectionPreview] = useState<HTMLCanvasElement | null>(null)
   const [compare, setCompare] = useState(false)
+  const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
+  const [compareOpacity, setCompareOpacity] = useState(50)
   const [comparison, setComparison] = useState<PaintComparison | null>(null)
   const [baseline, setBaseline] = useState(0)
   const [showMask, setShowMask] = useState(true)
@@ -492,6 +494,9 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       cancel={() => { setValues(transformStart.current); setTransformLimit(null) }}>{kind === 'rotation' ? '↻' : '↘'}</DragHandle>)}
   </>
 
+  const overlayOpacity = compareMode === 'overlay' ? compareOpacity : undefined
+  const hasPair = comparingRun ? !!result?.beforePreview && !!result.afterPreview && !(overlap && result.detail.overlapPreview)
+    : compare && !!before && !!comparison?.after
   return (
     <div className="app ed-app pe-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? '2D 그림'} stage="02 다듬기" onBack={onBack}>
@@ -518,9 +523,9 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               overlap && result.detail.overlapPreview ?
                 <Single src={result.detail.overlapPreview} label="겹친 픽셀 표시" marks={[]} paint={null} backdrop="dark" /> :
                 <Slider before={result.beforePreview} beforeLabel="AI가 받은 그림" after={result.afterPreview}
-                  afterLabel="AI 그림" marks={[]} backdrop="dark" /> : <p>다시 그린 그림을 읽는 중입니다…</p> :
+                  afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림을 읽는 중입니다…</p> :
               compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
-              after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" /> : <p>{comparison ? '비교할 판이 없습니다.' : '비교할 그림을 읽는 중입니다…'}</p> :
+              after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판이 없습니다.' : '비교할 그림을 읽는 중입니다…'}</p> :
                 doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
                   style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
                     cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
@@ -528,6 +533,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
                   onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
                   onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
                   {transformHandles}</> : <p>작업본을 읽는 중입니다…</p>}
+            {compare || comparingRun ? <CompareView pair={hasPair} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
           </div>
           <footer className="pe-footer">
             <span>{doc && `${doc.canvas.width}×${doc.canvas.height}px`}{position && doc &&

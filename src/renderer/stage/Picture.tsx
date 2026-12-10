@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, useImageSize } from '../common/images'
+import { OpacityControl } from '../common/OpacityControl'
+import { useDesignPlacement, type Box } from './designPlacement'
 
 export type Backdrop = 'dark' | 'light'
 
@@ -32,7 +34,7 @@ function useBoxSize(ref: React.RefObject<HTMLElement | null>): { width: number; 
 const PAD = 32
 
 /** A picture centred in its layer at a whole-number zoom, with marks on its cells. */
-function Layer({ src, size, box, marks, children, style, oneToOne }: {
+function Layer({ src, size, box, marks, children, style, oneToOne, sharedScale, placement, upper }: {
   src: string | null
   size: { width: number; height: number } | null
   box: { width: number; height: number }
@@ -41,15 +43,28 @@ function Layer({ src, size, box, marks, children, style, oneToOne }: {
   style?: React.CSSProperties
   /** Show the picture at 1×, one screen pixel per picture pixel, instead of zooming it to fit. */
   oneToOne?: boolean
+  sharedScale?: number
+  placement?: { source: Box; placed: Box; width: number; height: number }
+  upper?: boolean
 }): React.JSX.Element {
   if (!size || box.width === 0) return <div className="pic-layer" style={style} />
-  const scale = oneToOne ? 1 : fitScale(size, { width: Math.max(1, box.width - PAD * 2), height: Math.max(1, box.height - PAD * 2) })
-  const w = size.width * scale
-  const h = size.height * scale
+  const scale = sharedScale ?? (oneToOne ? 1 : fitScale(size, { width: Math.max(1, box.width - PAD * 2), height: Math.max(1, box.height - PAD * 2) }))
+  const w = (placement?.width ?? size.width) * scale
+  const h = (placement?.height ?? size.height) * scale
+  const { source, placed } = placement ?? {}
   return (
-    <div className="pic-layer" style={style}>
+    <div className={upper ? 'pic-layer pic-upper' : 'pic-layer'} style={style}>
       <div className="pic-frame" style={{ width: w, height: h }}>
-        {src ? <img className="px" src={src} alt="" width={w} height={h} draggable={false} /> : null}
+        {src && source && placed ? (
+          <div className="pic-crop" style={{ left: placed.x * scale, top: placed.y * scale, width: placed.width * scale, height: placed.height * scale }}>
+            <img className="px" src={src} alt="" draggable={false} style={{
+              left: -source.x * placed.width * scale / source.width,
+              top: -source.y * placed.height * scale / source.height,
+              width: size.width * placed.width * scale / source.width,
+              height: size.height * placed.height * scale / source.height
+            }} />
+          </div>
+        ) : src ? <img className="px" src={src} alt="" width={w} height={h} draggable={false} /> : null}
         {children?.(scale)}
         {(marks ?? []).map((m) => (
           <MarkBox key={m.key} mark={m} scale={scale} />
@@ -80,8 +95,7 @@ function Tag({ side, text }: { side: 'left' | 'right'; text: string }): React.JS
   return <span className={`pic-tag pic-tag-${side}`}>{text}</span>
 }
 
-/** Before/after: the after picture is uncovered from the centre line; drag the line or use the arrow keys. */
-export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop, beforeOverlay, afterOverlay }: {
+type Pair = {
   before: string | null
   after: string | null
   beforeLabel: string
@@ -91,11 +105,29 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
   /** Drawn over each picture at its zoom (U2: the joints of a 관절 run). */
   beforeOverlay?: (scale: number) => React.ReactNode
   afterOverlay?: (scale: number) => React.ReactNode
+  /** The unmodified 02 result supplies the placed body, even when its finished preview is shown. */
+  pixelPlacement?: string | null
+}
+
+/** A wipe or an opacity overlay, using a common frame scale and origin. */
+export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop, beforeOverlay, afterOverlay,
+  pixelPlacement, opacity, oneToOne, side }: Pair & {
+  opacity?: number
+  oneToOne?: boolean
+  side?: number
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
   const beforeSize = useImageSize(before)
   const afterSize = useImageSize(after)
+  const design = useDesignPlacement(pixelPlacement ? before : null, pixelPlacement ?? null)
+  const sharedSize = design && afterSize ? afterSize : {
+    width: Math.max(beforeSize?.width ?? 1, afterSize?.width ?? 1),
+    height: Math.max(beforeSize?.height ?? 1, afterSize?.height ?? 1)
+  }
+  const pad = side === undefined ? PAD : 0
+  const scale = oneToOne ? 1 : fitScale(sharedSize, { width: Math.max(1, box.width - 2 * pad), height: Math.max(1, box.height - 2 * pad) })
+  const overlay = opacity !== undefined
   const [pos, setPos] = useState(50)
   const drag = useRef(false)
   const move = (clientX: number): void => {
@@ -106,20 +138,23 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
   return (
     <div
       ref={ref}
-      className={`pic pic-${backdrop}`}
-      onPointerDown={(e) => {
+      className={`pic pic-${backdrop}${overlay ? ' pic-overlay' : ''}`}
+      style={side === undefined ? undefined : { width: side, height: side }}
+      onPointerDown={overlay ? undefined : (e) => {
         drag.current = true
         e.currentTarget.setPointerCapture(e.pointerId)
         move(e.clientX)
       }}
-      onPointerMove={(e) => drag.current && move(e.clientX)}
-      onPointerUp={() => {
+      onPointerMove={overlay ? undefined : (e) => drag.current && move(e.clientX)}
+      onLostPointerCapture={() => {
         drag.current = false
       }}
     >
-      <Layer src={before} size={beforeSize} box={box}>{beforeOverlay}</Layer>
-      <Layer src={after} size={afterSize} box={box} marks={marks} style={{ clipPath: `inset(0 0 0 ${pos}%)` }}>{afterOverlay}</Layer>
-      <div className="pic-line" style={{ left: `${pos}%` }}>
+      <Layer src={before} size={beforeSize} box={box} sharedScale={scale} placement={design && afterSize ? { ...design, ...afterSize } : undefined}
+        style={overlay ? undefined : { clipPath: `inset(0 ${100 - pos}% 0 0)` }}>{beforeOverlay}</Layer>
+      <Layer src={after} size={afterSize} box={box} marks={marks} sharedScale={scale} upper
+        style={overlay ? { opacity: opacity / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}>{afterOverlay}</Layer>
+      {overlay ? null : <div className="pic-line" style={{ left: `${pos}%` }}>
         <button
           type="button"
           className="pic-grip"
@@ -133,9 +168,43 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
             <path d="M5 3 L1 7 L5 11 M9 3 L13 7 L9 11" />
           </svg>
         </button>
+      </div>}
+      {beforeLabel ? <Tag side="left" text={beforeLabel} /> : null}
+      {afterLabel ? <Tag side="right" text={afterLabel} /> : null}
+    </div>
+  )
+}
+
+export type CompareMode = 'wipe' | 'split' | '1x' | 'overlay'
+
+export function PicturePair({ mode, opacity, caption = null, ...pair }: Pair & {
+  mode: CompareMode
+  opacity: number
+  caption?: string | null
+}): React.JSX.Element {
+  if (mode === 'wipe' || mode === 'overlay') return <Slider {...pair} opacity={mode === 'overlay' ? opacity : undefined} />
+  const oneToOne = mode === '1x'
+  return <SideBySide left={pair.before} right={pair.after}
+    leftLabel={`${pair.beforeLabel}${oneToOne ? ' · 1배' : ''}`} rightLabel={`${pair.afterLabel}${oneToOne ? ' · 1배' : ''}`}
+    leftMarks={[]} rightMarks={pair.marks} leftOverlay={pair.beforeOverlay} rightOverlay={pair.afterOverlay}
+    backdrop={pair.backdrop} caption={caption} oneToOne={oneToOne} />
+}
+
+export function CompareView({ pair, mode, setMode, opacity, setOpacity, separate = '밀어 보기' }: {
+  pair: boolean
+  mode: CompareMode
+  setMode: (mode: CompareMode) => void
+  opacity: number
+  setOpacity: (opacity: number) => void
+  separate?: string
+}): React.JSX.Element {
+  return (
+    <div className="compare-view" style={pair ? undefined : { visibility: 'hidden' }}>
+      <div className="seg">
+        <button type="button" aria-pressed={mode !== 'overlay'} onClick={() => setMode(separate === '밀어 보기' ? 'wipe' : 'split')}>{separate}</button>
+        <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setMode('overlay')}>겹쳐 보기</button>
       </div>
-      <Tag side="left" text={beforeLabel} />
-      <Tag side="right" text={afterLabel} />
+      <OpacityControl visible={pair && mode === 'overlay'} value={opacity} onChange={setOpacity} />
     </div>
   )
 }
@@ -305,12 +374,13 @@ const DIRECTION_KIND_WORDS: Record<DirectionPicture['kind'], string> = { base: '
  * The pictures per direction in a row. `compare`: another version's row above, for 판 비교 (both rows the same size).
  * `marks`: check cells drawn on the picture of that frame (07 checks name the direction's frame).
  */
-export function DirectionStrip({ pictures, label, backdrop, compare = null, marks = null }: {
+export function DirectionStrip({ pictures, label, backdrop, compare = null, marks = null, opacity }: {
   pictures: DirectionPicture[]
   label: string
   backdrop: Backdrop
   compare?: { pictures: DirectionPicture[]; label: string } | null
   marks?: { frameId: string; marks: Mark[] } | null
+  opacity?: number
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
@@ -319,6 +389,7 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
   // Room above for the tag and below for the names; two rows share the height.
   const rowHeight = compare ? (box.height - 64) / 2 - 64 : box.height - 120
   const side = Math.floor(Math.max(48, Math.min((box.width - gap * (count + 1)) / count, rowHeight)))
+  const overlaid = compare && opacity !== undefined
   const row = (list: DirectionPicture[], marked: boolean): React.JSX.Element => (
     <div className="dir-strip-row">
       {list.map((picture) => (
@@ -333,10 +404,21 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
   return (
     <div ref={ref} className={`pic pic-${backdrop}`}>
       <div className="dir-strip">
-        {compare ? <p className="dir-strip-label">{compare.label}</p> : null}
-        {compare ? row(compare.pictures, false) : null}
+        {compare ? <p className="dir-strip-label">{overlaid ? `아래 그림 · ${compare.label}` : compare.label}</p> : null}
+        {compare && !overlaid ? row(compare.pictures, false) : null}
         {compare ? <p className="dir-strip-label">{label}</p> : null}
-        {row(pictures, true)}
+        {overlaid ? <div className="dir-strip-row">
+          {pictures.map((picture) => {
+            const before = compare.pictures.find(({ direction }) => direction === picture.direction)
+            const frameMarks = marks && picture.frameId === marks.frameId ? marks.marks : []
+            return <figure key={picture.direction} className="dir-pic">
+              {before ? <Slider before={before.preview} after={picture.preview} beforeLabel="" afterLabel=""
+                backdrop={backdrop} marks={frameMarks} opacity={opacity} side={side} /> :
+                <Mini src={picture.preview} width={side} height={side} marks={frameMarks} />}
+              <figcaption>{DIRECTION_WORDS[picture.direction]}{DIRECTION_KIND_WORDS[picture.kind]}{before ? '' : ' · 앞 그림 없음'}</figcaption>
+            </figure>
+          })}
+        </div> : row(pictures, true)}
       </div>
       {compare ? null : <Tag side="left" text={label} />}
       {!pictures.length ? <p className="pic-empty">아직 보여 줄 방향 그림이 없습니다.</p> : null}

@@ -9,12 +9,13 @@ import type { AssetFinishView, CellPoint, InputVersionRef, StageGraph, StageResu
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
+import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
   ChecksCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { DirectionStrip, Mini, SideBySide, Single, Slider, type Backdrop, type Mark } from './Picture'
+import { DirectionStrip, Mini, PicturePair, Single, type Backdrop, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
 import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY, type SceneSetView } from '../../shared/sceneEditor'
@@ -285,9 +286,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
     : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
-  const [split, setSplit] = useState(false)
-  // Pixel 02: 나란히 at 1×, the 01 picture (a 3D render, say) beside the pixel result as the game shows them.
-  const [splitOneToOne, setSplitOneToOne] = useState(false)
+  const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
+  const [opacity, setOpacity] = useState(50)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
   const statusLine = useRef<HTMLParagraphElement>(null)
@@ -354,7 +354,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
-  const [finishedShown, finishedDraft, finishedCompare] = useFinishedPictures([shownPreview, stage.draft?.preview ?? null, comparePreview], stage.finish, finishFrame)
+  const [finishedShown, finishedCompare] = useFinishedPictures([shownPreview, comparePreview], stage.finish, finishFrame)
   const finishedDirections = useFinishedPictures(stage.directionPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const finishedCompared = useFinishedPictures(comparedPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const shownDirections = stage.directionPictures?.map((d, i) => ({ ...d, preview: finishedDirections[i] ?? d.preview })) ?? null
@@ -392,7 +392,6 @@ function StageBody(p: BodyProps): React.JSX.Element {
     } satisfies PaintDesignRunTask['payload']
   } : task
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
-  const pixelOneToOne = pixel02 && split && splitOneToOne
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice }
     : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label } : workerFor(stage.def, pickedWorker.choice)
   const pickInput = takesInputVersion(stage, task)
@@ -626,27 +625,41 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const joints = waiting && result?.jointComparison && !scriptWaiting
     ? { ...result.jointComparison, moved: movedJoints(result.jointComparison.before, result.jointComparison.after) } : null
   const jointsText = joints ? `관절 ${joints.after.bones.length}개를 놓음 · ${joints.before?.bones.length ? `실행 전과 다른 관절 ${joints.moved.size}개` : '실행 전에는 관절이 없었습니다'}` : null
+  const comparedVersion = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
+  const sameVersion = !stage.draft && comparedVersion?.version === latest?.version
+  const comparedScene = comparedVersion && comparedVersion.documentHash !== (stage.draft?.documentHash ?? latest?.documentHash) ? comparedVersion : null
+  const ordinaryPair = !sameVersion && !!comparePreview && !!shownPreview && !going && !activeTile
+  const inReview = waiting && !!result?.afterPreview
+  const scenePlayer = sceneRenderStage && !inReview && !upstreamShown
+  const splitOnly = stripShown || scenePlayer || upstreamShown
+  const hasPair = !stage.def.candidates && !picking && (stripShown
+    ? !!comparedPictures && (waiting || !sameVersion)
+    : scenePlayer ? !!comparedScene : inReview || upstreamShown || ordinaryPair)
+  const mode = compareMode === '1x' && (!pixel02 || splitOnly) || compareMode === 'wipe' && splitOnly ? 'split' : compareMode
+  const overlayOpacity = mode === 'overlay' ? opacity : undefined
+  const pair = (props: Omit<React.ComponentProps<typeof PicturePair>, 'backdrop' | 'mode' | 'opacity'>): React.JSX.Element => (
+    <PicturePair {...props} mode={mode} opacity={opacity} backdrop={backdrop} />
+  )
+  const align01 = (sourceStageId: string | undefined, pixel: string | null): string | null => (
+    pixel02 && sourceStageId === '01-design' && stage.kindPanel?.panel !== 'tileset' ? pixel : null
+  )
   const picture = (() => {
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
     }
     if (paintRefine && waiting && result?.afterPreview) {
-      return <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel="AI가 받은 그림"
-        afterLabel="AI가 다시 그린 그림" marks={[]} backdrop={backdrop} />
+      return pair({ before: result.beforePreview, after: result.afterPreview, beforeLabel: 'AI가 받은 그림',
+        afterLabel: 'AI가 다시 그린 그림', marks: [] })
     }
     if (waiting && result?.directionPictures) {
       return <DirectionStrip pictures={result.directionPictures} label="받아들이면 이렇게 됩니다 · 방향마다" backdrop={backdrop}
-        compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} />
+        compare={comparedPictures ? { pictures: comparedPictures, label: compareRowLabel } : null} opacity={overlayOpacity} />
     }
     const sceneResult = scene && waiting ? sceneDetail(result) : null
     if (sceneResult && result) {
       const where = `${DIRECTION_WORDS[sceneResult.cut.direction]} ${sceneResult.cut.direction} · 컷 ${sceneResult.cut.frame + 1}`
-      return split ? (
-        <SideBySide left={result.beforePreview} right={result.afterPreview} leftLabel={`AI가 받은 장면 · ${where}`} rightLabel={`AI 장면 · ${where}`}
-          leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null} />
-      ) : (
-        <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={`AI가 받은 장면 · ${where}`} afterLabel={`AI 장면 · ${where}`} marks={[]} backdrop={backdrop} />
-      )
+      return pair({ before: result.beforePreview, after: result.afterPreview, beforeLabel: `AI가 받은 장면 · ${where}`,
+        afterLabel: `AI 장면 · ${where}`, marks: [] })
     }
     if (waiting && result && result.afterPreview && joints) {
       // U2 (4): a 관절 run compares the run's own before and after, joints drawn on both.
@@ -656,26 +669,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const before = joints.before
       const beforeOverlay = before ? (scale: number) => <JointOverlay rig={before} moved={joints.moved} side="before" scale={scale} /> : undefined
       const afterOverlay = (scale: number) => <JointOverlay rig={joints.after} moved={joints.moved} side="after" scale={scale} />
-      return split ? (
-        <SideBySide left={left} right={result.afterPreview} leftLabel={leftLabel} rightLabel={rightLabel} leftMarks={[]} rightMarks={[]} backdrop={backdrop} caption={null}
-          leftOverlay={beforeOverlay} rightOverlay={afterOverlay} />
-      ) : (
-        <Slider before={left} after={result.afterPreview} beforeLabel={leftLabel} afterLabel={rightLabel} marks={[]} backdrop={backdrop}
-          beforeOverlay={beforeOverlay} afterOverlay={afterOverlay} />
-      )
+      return pair({ before: left, after: result.afterPreview, beforeLabel: leftLabel, afterLabel: rightLabel, marks: [],
+        beforeOverlay, afterOverlay })
     }
     if (waiting && result && result.afterPreview) {
       const pinned = scriptWaiting ? run?.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
       const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
-      const before = stage.draft?.preview ?? inputPreview ?? result.beforePreview ?? null
-      const beforeLabel = stage.draft ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
+      const designInput = scriptWaiting && !!inputPreview && !!align01(pinned?.stageId, result.afterPreview)
+        && (run?.task.kind === 'stage' || (run?.task.kind === 'redo' && run.task.redo.kind === 'restart'))
+      // M26 C 리뷰 1: an existing draft is what accepting replaces, so it is the left picture unless 01 is picked.
+      const draftPreview = designInput && (!stage.draft || compareWith?.kind === 'input') ? null : stage.draft?.preview
+      const before = draftPreview ?? inputPreview ?? result.beforePreview ?? null
+      const beforeLabel = draftPreview ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
       const afterLabel = scriptWaiting ? '스크립트 결과' :
         picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
-      return split ? (
-        <SideBySide left={before} right={merged} leftLabel={beforeLabel} rightLabel={afterLabel} leftMarks={[]} rightMarks={resultMarks} backdrop={backdrop} caption={null} />
-      ) : (
-        <Slider before={before} after={merged} beforeLabel={beforeLabel} afterLabel={afterLabel} marks={resultMarks} backdrop={backdrop} />
-      )
+      return pair({ before, after: merged, beforeLabel, afterLabel, marks: resultMarks,
+        pixelPlacement: !draftPreview && inputPreview ? align01(pinned?.stageId, result.afterPreview) : null })
     }
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
@@ -683,18 +692,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const fresh = inputPreview(stages, stage.def.id, c.stageId, c.latest.version)
       const name = p.labels.get(c.stageId) ?? c.stageId
       const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
-      return (
-        <SideBySide
-          left={used}
-          right={fresh}
-          leftLabel={`이 판이 쓴 앞 판 · ${name} v${c.used.version}`}
-          rightLabel={`새 앞 판 · ${name} v${c.latest.version}`}
-          leftMarks={[]}
-          rightMarks={marks}
-          backdrop={backdrop}
-          caption={traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`}
-        />
-      )
+      return pair({
+        before: used, after: fresh, beforeLabel: `이 판이 쓴 앞 판 · ${name} v${c.used.version}`,
+        afterLabel: `새 앞 판 · ${name} v${c.latest.version}`, marks,
+        caption: traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`
+      })
     }
     if (picking && stage.draft) {
       return (
@@ -727,41 +729,29 @@ function StageBody(p: BodyProps): React.JSX.Element {
         }
       } : undefined
       const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `확정한 판의 그림만 쓸 수 있습니다. 먼저 v${next}${ro(next)} 확정하세요.`
-      const shown = (
+      return (
         <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
           readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
           label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `v${latest.version} 확정` : '작업본 없음'}
           open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
-          make={makeFrom(latest, makeWhy)} />
-      )
-      // A version card picked for comparison plays beside the shown set, unless it holds the same set.
-      const compared = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) ?? null : null
-      const shownHash = stage.draft?.documentHash ?? latest?.documentHash ?? null
-      if (!compared || compared.documentHash === shownHash) return shown
-      return (
-        <div className="scene-compare">
-          <ScenePlayer target={target} version={compared.version} readKey={compared.documentHash}
-            label={`v${compared.version} · 비교 중`} open={null} backdrop={backdrop} make={makeFrom(compared, null, true)} />
-          {shown}
-        </div>
+          make={makeFrom(latest, makeWhy)} comparison={comparedScene ? {
+            version: comparedScene.version, readKey: comparedScene.documentHash, label: `v${comparedScene.version} · 비교 중`,
+            make: makeFrom(comparedScene, null, true), opacity: overlayOpacity
+          } : undefined} />
       )
     }
     if (stage.directionPictures?.length) {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
-      const same = !stage.draft && compare?.kind === 'version' && compare.version === latest?.version
       return (
         <DirectionStrip pictures={shownDirections ?? stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
-          compare={shownCompared && !same ? { pictures: shownCompared, label: compareRowLabel } : null}
+          compare={shownCompared && !sameVersion ? { pictures: shownCompared, label: compareRowLabel } : null} opacity={overlayOpacity}
           marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
       )
     }
-    if (stage.draft && comparePreview && !going && !activeTile) {
-      return split ? (
-        <SideBySide left={finishedCompare ?? comparePreview} right={finishedDraft ?? stage.draft.preview} leftLabel={`${compareLabel}${pixelOneToOne ? ' · 1배' : ''}`} rightLabel={`${pixelOneToOne ? '작업본 · 1배' : '작업본'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
-          leftMarks={[]} rightMarks={checkMarks} backdrop={backdrop} caption={null} oneToOne={pixelOneToOne} />
-      ) : (
-        <Slider before={finishedCompare ?? comparePreview} after={finishedDraft ?? stage.draft.preview} beforeLabel={compareLabel} afterLabel={`작업본${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`} marks={checkMarks} backdrop={backdrop} />
-      )
+    if (ordinaryPair) {
+      return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
+        afterLabel: `${stage.draft ? '작업본' : `v${latest?.version}`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
+        pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null })
     }
     return (
       <Single
@@ -1218,16 +1208,19 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </>
             ) : (
               <>
-                <div className="seg" style={stripShown || (sceneRenderStage && !(waiting && result?.afterPreview)) ? { visibility: 'hidden' } : undefined}>
-                  <button type="button" aria-pressed={!split && !upstreamShown} onClick={() => setSplit(false)} disabled={stage.def.candidates || upstreamShown}>
+                <div className="seg" style={(stripShown || scenePlayer) && !hasPair ? { visibility: 'hidden' } : undefined}>
+                  <button type="button" hidden={stripShown || scenePlayer} aria-pressed={mode === 'wipe'} onClick={() => setCompareMode('wipe')} disabled={!hasPair || splitOnly}>
                     밀어 보기
                   </button>
-                  <button type="button" aria-pressed={(split && !pixelOneToOne) || upstreamShown} onClick={() => { setSplit(true); setSplitOneToOne(false) }} disabled={stage.def.candidates || upstreamShown}>
+                  <button type="button" aria-pressed={mode === 'split'} onClick={() => setCompareMode('split')} disabled={!hasPair}>
                     나란히
                   </button>
-                  {pixel02 ? <button type="button" aria-pressed={pixelOneToOne && !upstreamShown} onClick={() => { setSplit(true); setSplitOneToOne(true) }} disabled={upstreamShown}>
+                  {pixel02 ? <button type="button" aria-pressed={mode === '1x'} onClick={() => setCompareMode('1x')} disabled={!hasPair || splitOnly}>
                     1배 나란히
                   </button> : null}
+                  <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setCompareMode('overlay')} disabled={!hasPair}>
+                    겹쳐 보기
+                  </button>
                 </div>
                 <span className="hint">배경</span>
                 <div className="seg">
@@ -1238,6 +1231,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                     밝은
                   </button>
                 </div>
+                <OpacityControl value={opacity} onChange={setOpacity} visible={hasPair && mode === 'overlay'} />
               </>
             )}
             <span className="pic-summary">{summary}</span>
