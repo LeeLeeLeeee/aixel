@@ -373,7 +373,7 @@ export async function publishedVersion(dir: string): Promise<number> {
 }
 
 /** Swaps the finished temp folder in. The old bundle is moved aside first and put back if the swap fails. */
-async function publish(tmpDir: string, finalDir: string): Promise<void> {
+export async function publish(tmpDir: string, finalDir: string): Promise<void> {
   if (!(await exists(finalDir))) {
     await rename(tmpDir, finalDir)
     return

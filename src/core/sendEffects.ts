@@ -1,3 +1,4 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { EffectSendEntry, EffectSendOutcome, EffectSendRow } from '../shared/api'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
@@ -5,9 +6,12 @@ import type { EffectFile } from '../shared/effects/types'
 import { KIND_BUNDLE_FILES, type EffectJson } from '../shared/kinds'
 import { openAsset } from './asset'
 import { effectSheetSizeIssue } from './effectBakeSheet'
-import { writeExportBundle, type ExportOptions } from './exportBundle'
+import { publish, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
 import { kindExporter } from './kinds/export'
-import type { Library } from './library'
+import { libraryPaths, type Library } from './library'
+import { readEffectSetFile } from './effectSets'
+import { SET_PHASES } from '../shared/effectSets'
+import { sha256 } from './hash'
 import { effectCheckProfile, inspectEffectValues } from './methods/effectValues/export'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng } from './png'
@@ -111,19 +115,99 @@ export async function sendEffect(
   lib: Library, entry: EffectSendEntry, gameId: string | null, options?: ExportOptions
 ): Promise<EffectSendOutcome> {
   try {
-    const { asset } = await effectStage(lib, entry)
-    return await withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
-      const { stage } = await effectStage(lib, entry)
-      const latest = await stage.latestVersion()
-      if (!latest || entry.version > latest.version) throw new Error('보낼 확정 판을 찾을 수 없습니다.')
-      if (await bundleExportedAs(stage, entry.version, entry.version === latest.version) !== null) return { state: 'skipped' }
+    const { outcome } = await publishEffect(lib, entry, gameId, options)
+    return outcome
+  } catch (error) {
+    return { state: 'failed', error: errorText(error) }
+  }
+}
+
+async function publishEffect(lib: Library, entry: EffectSendEntry, gameId: string | null, options?: ExportOptions, target?: string) {
+  const { asset } = await effectStage(lib, entry)
+  return withStageLock(join(asset.dir, '.stage-graph-lock'), async () => {
+    const { stage } = await effectStage(lib, entry)
+    const latest = await stage.latestVersion()
+    if (!latest || entry.version > latest.version) throw new Error('보낼 확정 판을 찾을 수 없습니다.')
+    const already = await bundleExportedAs(stage, entry.version, entry.version === latest.version)
+    let outcome: EffectSendOutcome = { state: 'skipped' }
+    if (already === null) {
       if (asset.meta.method === 'pixel') {
         const row = await inspectEffect(lib, entry, gameId)
         const blockers = row.issues.filter(({ level }) => level === 'block')
         if (blockers.length) throw new Error(blockers.map(({ text }) => text).join(' · '))
       }
       const { exportJson } = await writeExportBundle(lib, entry.assetId, { ...options, exportGameId: gameId }, entry.version)
-      return { state: 'sent', exportVersion: exportJson.exportVersion }
+      outcome = { state: 'sent', exportVersion: exportJson.exportVersion }
+    }
+    const files: Record<string, string> = {}
+    if (target) {
+      const dir = libraryPaths.export(lib.root, entry.assetId)
+      const bytes = await readFile(join(dir, 'export.json'))
+      const manifest = JSON.parse(bytes.toString('utf8')) as { exportVersion: number; files: Record<string, string> }
+      if (manifest.exportVersion !== (outcome.state === 'sent' ? outcome.exportVersion : already)) throw new Error('이펙트가 다시 보내졌습니다. 다시 시도해 주세요.')
+      await mkdir(target, { recursive: true })
+      await writeFile(join(target, 'export.json'), bytes)
+      files['export.json'] = sha256(bytes)
+      for (const [path, hash] of Object.entries(manifest.files)) {
+        if (!['asset.json', 'effect.json', 'sheet.png'].includes(path)) throw new Error('이펙트의 묶음 파일을 확인해 주세요.')
+        const data = await readFile(join(dir, path))
+        if (sha256(data) !== hash) throw new Error('이펙트가 다시 보내졌습니다. 다시 시도해 주세요.')
+        await writeFile(join(target, path), data)
+        files[path] = hash
+      }
+    }
+    return { outcome, files }
+  })
+}
+
+export async function sendEffectSet(lib: Library, setId: string, entries: EffectSendEntry[], gameId: string | null,
+  options?: ExportOptions): Promise<EffectSendOutcome> {
+  try {
+    const root = libraryPaths.exports(lib.root)
+    await mkdir(root, { recursive: true })
+    return await withStageLock(join(root, '.effect-set-' + (await readEffectSetFile(lib, setId)).setId + '-lock'), async () => {
+      const set = await readEffectSetFile(lib, setId)
+      const members = new Map<string, EffectSendEntry>()
+      const refs = SET_PHASES.flatMap(phase => set.phases[phase] ?? [])
+      if (!refs.length || refs.length !== entries.length ||
+        refs.some((ref, i) => ref.assetId !== entries[i]?.assetId || ref.version !== entries[i]?.version)) {
+        throw new Error('묶음의 이펙트가 바뀌었습니다. 다시 열어 주세요.')
+      }
+      for (const { assetId, version } of refs) {
+        if (!/^[a-f0-9-]{36}$/.test(assetId)) throw new Error('이펙트 ID를 확인해 주세요.')
+        const old = members.get(assetId)
+        if (old && old.version !== version) throw new Error('묶음에서 같은 이펙트의 판을 하나로 맞춰 주세요.')
+        members.set(assetId, { assetId, version })
+      }
+      const checks = await inspectEffects(lib, [...members.values()], gameId)
+      const blocked = checks.flatMap(row => row.issues.filter(issue => issue.level === 'block'))
+      if (blocked.length) throw new Error(blocked.map(issue => issue.text).join(' · '))
+      const staging = await mkdtemp(join(root, '.effect-set-'))
+      try {
+        const files: Record<string, string> = {}
+        async function write(path: string, value: unknown) {
+          const bytes = Buffer.from(JSON.stringify(value, null, 2) + '\n')
+          await writeFile(join(staging, path), bytes)
+          files[path] = sha256(bytes)
+        }
+        await write('asset.json', { version: 1, kind: 'effect-set' })
+        await write('set.json', { version: 1, phases: Object.fromEntries(SET_PHASES.map(phase => [phase, set.phases[phase]?.assetId ?? null])) })
+        for (const [id, entry] of members) {
+          const prefix = 'effects/' + id
+          const child = await publishEffect(lib, entry, gameId, options, join(staging, prefix))
+          for (const [path, hash] of Object.entries(child.files)) files[prefix + '/' + path] = hash
+        }
+        const final = libraryPaths.export(lib.root, setId)
+        const exportVersion = await publishedVersion(final) + 1
+        const manifest = { version: 2, libraryId: lib.info.libraryId, assetId: setId, exportVersion,
+          exportedAt: new Date().toISOString(), kind: 'effect-set', name: set.name, motions: {}, files,
+          profile: null, rig: { body: null, weaponPart: false, hasPartRig: false } }
+        await writeFile(join(staging, 'export.json'), JSON.stringify(manifest, null, 2) + '\n')
+        await publish(staging, final)
+        return { state: 'sent', exportVersion }
+      } finally {
+        await rm(staging, { recursive: true, force: true })
+      }
     })
   } catch (error) {
     return { state: 'failed', error: errorText(error) }

@@ -251,6 +251,9 @@ AI 실행은 따로 떨어진 AI 작업본에 쓰고, 받아들이면 `takeRun`(
 - `prop.json`(`PropJson`)은 game-workbench `prop.json` 그대로입니다: `footprint`, `tileSize`, `anchor`, `collision`, 있으면 `light`(`color`, `radius`, `at`)와 `exitFrame`. 위쪽 여유, 그림자, 시점은 aixel의 제작 설정이라 넣지 않습니다. game-workbench도 등록된 소품에서는 이 셋을 읽지 않습니다.
 - 프레임 이펙트의 `effect.json`(`EffectJson`)은 `sheet`만 담습니다: `file: "sheet.png"`, `frameWidth`, `frameHeight`, `frameCount`, `durations`(04 문서의 프레임 시간), `loop`, `anchor: { x, y }`. `display`는 픽셀이라 뺍니다. `id`, `name`, `description`, `style`, 스킬 연결은 게임이 정합니다.
 - 값 이펙트의 `effect.json`은 `version: 2` 층 문서 전체를 담습니다. 확정판의 층 순서, 앞뒤, 따라감, 숨김, 그리기 경로, 색과 시드를 그대로 보냅니다. Workbench가 가져올 때 Godot용 시트를 굽습니다. 값 묶음에는 제작 팔레트를 생략할 수 있습니다.
+
+스킬 그림 묶음은 별도 `kind: "effect-set"`으로 보냅니다. `asset.json`은 종류와 버전 1을, `set.json`은 버전 1과 `phases`를 담습니다. `phases`의 `cast`, `travel`, `hit`, `end`는 보낸 이펙트의 aixel ID이며, 비운 칸의 값은 `null`입니다. 각 이펙트 묶음은 고른 확정판의 파일과 자체 `export.json`을 갖추어 `effects/<aixel ID>/`에 들어갑니다. 바깥 `export.json`의 `files`에는 안쪽 파일도 모두 SHA-256과 함께 기록합니다.
+
 - 파일 이름을 고정한 까닭: game-workbench는 설치한 폴더 이름으로 파일 이름을 정합니다(`<폴더>.png`, `<폴더>.poses.png`, 그리고 `poseSet.sheet`도 그 이름이어야 함). aixel은 게임의 폴더 이름을 모르고, 제작 이름은 바뀔 수 있습니다. 그래서 묶음은 고정 이름으로 내고, 가져오기가 설치하면서 이름을 바꿉니다. 캐릭터의 `기준그림.png`와 같은 방식입니다.
 - 자세가 옛 05 판에서 만들어졌으면 보내기를 거절합니다. 이때 까닭은 「06 자세가 05 마무리 v1에서 만들어졌습니다. 06을 다시 확정한 뒤 보내 주세요」처럼 적습니다. 동작은 옛 판이어도 함께 보내는데 자세는 막는 까닭이 있습니다. 아이콘 크기나 잡는 점이 바뀌면 자세의 길이와 각도 검사가 맞지 않게 되고, 게임은 그 어긋남을 고칠 길이 없습니다.
 - `.aseprite`, 자세 원본(`sources/`), 검토 그림은 넣지 않습니다.

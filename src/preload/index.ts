@@ -134,6 +134,7 @@ import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 const exportApi: AixelExportApi = {
   sendToGame: (target, version) => ipcRenderer.invoke(EXPORT_IPC.send, target, version),
   inspectEffects: (root, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectEffects, root, entries, gameId),
+  sendEffectSet: (root, setId, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffectSet, root, setId, entries, gameId),
   sendEffect: (root, entry, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffect, root, entry, gameId),
   gameInfo: (target) => ipcRenderer.invoke(EXPORT_IPC.info, target),
   openFolder: (target) => ipcRenderer.invoke(EXPORT_IPC.open, target)
