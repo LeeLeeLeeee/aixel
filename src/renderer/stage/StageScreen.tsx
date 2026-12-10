@@ -578,7 +578,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [layeredSend, setLayeredSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
-  const onEditor = stage.def.editable ? () => p.onEditor(stage.def.id, graph.method) : null
+  // M38: a layered effect's pixel picture is a blank stand-in that is never drawn or sent; its pictures are made in the
+  // layer editor this screen shows (직접 그리기 per layer), so it offers no pixel editor.
+  const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
+  const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
   const editLabel = traits.mannequin ? '모형 맞추기' : '직접 고치기'
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
