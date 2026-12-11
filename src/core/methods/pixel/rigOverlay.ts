@@ -1,0 +1,84 @@
+/**
+ * 2판 2-1: the 05 관절 and 06 부위 stage pictures show what the stage is about, drawn the way the 모형 editor draws its
+ * guide: 05 gets the bones as light lines and the joints as dark cells, 06 gets each part's cells tinted in its guide
+ * colour. Only the stage screen's pictures use these; the documents and the exports are not changed.
+ */
+import { guideColor } from '../../../shared/mannequinModel'
+import { decodePng, type Rgba } from '../../png'
+import type { MethodContext } from '../../method'
+import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
+import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from './render'
+
+/** The part index (in `layer.parts`) drawn on top at each cell of a cut, or -1. */
+export function partOwners(layer: RigPartLayer, frameId: string, images: ReadonlyMap<string, Rgba>, width: number, height: number): Int32Array {
+  const ids = layer.parts.map(({ id }) => id)
+  const index = new Map(ids.map((id, i) => [id, i]))
+  const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape]))
+  const top = new Int32Array(width * height).fill(-1)
+  for (const place of rigDrawOrder(ids, layer.frames[frameId] ?? [])) {
+    const shape = shapes.get(place.shapeId)
+    const image = shape && images.get(shape.image.hash)
+    if (!image) continue
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      if (image.data[(y * image.width + x) * 4 + 3] === 0) continue
+      const cx = place.x + x, cy = place.y + y
+      if (cx >= 0 && cy >= 0 && cx < width && cy < height) top[cy * width + cx] = index.get(place.partId) ?? -1
+    }
+  }
+  return top
+}
+
+/** Each owned cell half its picture colour and half its part's guide colour, as the 모형 guide over the picture. */
+export function tintParts(picture: Rgba, owners: Int32Array, partCount: number): Rgba {
+  const out = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data) }
+  for (let i = 0; i < owners.length; i++) {
+    if (owners[i] < 0 || out.data[i * 4 + 3] === 0) continue
+    const hex = guideColor(owners[i], partCount)
+    const rgb = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16))
+    for (let c = 0; c < 3; c++) out.data[i * 4 + c] = Math.round((out.data[i * 4 + c] + rgb[c]) / 2)
+  }
+  return out
+}
+
+const BONE: readonly number[] = [235, 235, 235]
+const JOINT: readonly number[] = [20, 20, 20]
+
+/** The bones as light lines (half over the picture) from each joint to its parent's, then the joints as dark cells. */
+export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
+  const out = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data) }
+  const at = (x: number, y: number): number => x >= 0 && y >= 0 && x < out.width && y < out.height ? (y * out.width + x) * 4 : -1
+  const pivots = new Map(skeleton.bones.map((bone) => [bone.id, bone.pivot]))
+  for (const bone of skeleton.bones) {
+    const from = bone.parent ? pivots.get(bone.parent) : undefined
+    if (!from) continue
+    const steps = Math.max(Math.abs(bone.pivot.x - from.x), Math.abs(bone.pivot.y - from.y))
+    for (let s = 1; s < steps; s++) {
+      const p = at(Math.round(from.x + (bone.pivot.x - from.x) * s / steps), Math.round(from.y + (bone.pivot.y - from.y) * s / steps))
+      if (p < 0) continue
+      const shown = out.data[p + 3] > 0
+      for (let c = 0; c < 3; c++) out.data[p + c] = shown ? Math.round((out.data[p + c] + BONE[c]) / 2) : BONE[c]
+      out.data[p + 3] = 255
+    }
+  }
+  for (const { pivot } of skeleton.bones) {
+    const p = at(Math.round(pivot.x), Math.round(pivot.y))
+    if (p >= 0) out.data.set([...JOINT, 255], p)
+  }
+  return out
+}
+
+/** The stage picture of a 05 or 06 document: its first cut with the bones or the part colours, or null without a rig. */
+export async function rigStagePicture(doc: PixelDocument, ctx: MethodContext, show: 'joints' | 'parts'): Promise<Rgba | null> {
+  const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
+  const frameId = doc.frames[0]?.id
+  if (!layer || !frameId) return null
+  const picture = await renderFrame(doc, ctx, frameId, PREVIEW_KINDS)
+  if (show === 'joints') return layer.skeleton?.bones.length ? drawBones(picture, layer.skeleton) : null
+  if (!layer.parts.length) return null
+  const images = new Map<string, Rgba>()
+  for (const place of layer.frames[frameId] ?? []) {
+    const shape = layer.shapes.find(({ id }) => id === place.shapeId)
+    if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await ctx.blobs.get(shape.image)))
+  }
+  return tintParts(picture, partOwners(layer, frameId, images, doc.width, doc.height), layer.parts.length)
+}

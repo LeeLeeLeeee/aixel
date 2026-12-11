@@ -210,12 +210,17 @@ const HELD = /weapon|sword|blade|dagger|axe|pick|spear|staff|bow|club|hammer|mac
  * item changes hands there. Said for every flip, since an item may be drawn on the arm itself; the confirmed 06's
  * `equip` part, or a part named like a held item, gives the item's name. Never blocks.
  */
+/** The confirmed 06's held item: its `equip` part, or a part named like a held item (sword, torch, 방패…). */
+export function heldPart(layer: RigPartLayer | undefined): RigPartLayer['parts'][number] | undefined {
+  return layer?.parts.find(({ id, name, role }) => role === 'equip' || (role !== 'fx' && HELD.test(`${id} ${name}`)))
+}
+
 export async function flipNotice(asset: AssetHandle, doc: PixelDocument, inputs: InputRef[]): Promise<StageCheck | null> {
   const flips = Object.entries(doc.directions?.flip ?? {}) as [Direction, Direction][]
   if (!flips.length) return null
   const partsRef = inputs.find(({ stageId }) => isPartsStage(stageId))
   const layer = partsRef ? rigLayer((await readPinned(asset, partsRef)).document) : null
-  const held = layer?.parts.find(({ id, name, role }) => role === 'equip' || (role !== 'fx' && HELD.test(`${id} ${name}`)))
+  const held = heldPart(layer ?? undefined)
   const item = held ? `${held.name || held.id}${wordJosa(held.name || held.id, '이', '가')}` : '든 물건과 쓰는 손이'
   return {
     ...rigCheck('flipHand', false, `${flips.map(([to, from]) => `${DIRECTION_WORDS[to]}(${to})${wordJosa(DIRECTION_WORDS[to], '은', '는')} ${DIRECTION_WORDS[from]}(${from}) 그림을 뒤집으므로 ${item} 반대 손으로 갑니다`).join('. ')}. 손이 중요하면 그 방향을 따로 그리세요.`),

@@ -84,7 +84,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     const rows = page.locator('.ed-history-row')
 
     // The timeline shows 8 cuts with their times and the walk motion, once opened under the picture (U4-1).
-    await page.getByRole('button', { name: /^타임라인/ }).click()
+    await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
     await expect(page.locator('.ed-tl-title')).toHaveText('걷기 · 8컷 · 1배')
     await expect(page.getByText('한 바퀴 830ms')).toBeVisible()
     await expect(page.locator('.ed-tl-cutbox')).toHaveCount(8)

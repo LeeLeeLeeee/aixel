@@ -1,3 +1,4 @@
+import { modeHelp } from './modeHelp'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../shared/bodyPlan'
@@ -33,7 +34,8 @@ type HandleMode = 'rotate' | 'translate' | 'nudge'
 /** M15a: the 내려다보기 steps when the character has no 방향 그림 choices. */
 const ELEVATION_STEPS: Step<number>[] = [0, 20, 30, 40, 50].map((n) => ({ text: `${n}°`, value: n }))
 /** The zoomed overlay box keeps this size whatever the canvas size (smaller in a narrow window): nothing around it moves. */
-const ZOOM_BOX = 256
+// 2판 2-15: large enough for a 64-cell picture (and its 8-cell rim) at 4 times.
+const ZOOM_BOX = 320
 const ZOOM_BOX_NARROW = 160
 const NARROW = '(max-width: 1279px)'
 /** M29: cells drawn round the canvas in the overlay, dimmed, so a model past the edge shows where it went. */
@@ -616,6 +618,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
   const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}는 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
     : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
+  const modeWords = modeHelp(mode, !!part)
   const savePng = (k: 1 | 4): void => {
     if (!view || !fit) return
     setSaved(null)
@@ -639,7 +642,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   return (
     <div className="app ed-app sc-app mq-app" onKeyDown={key}>
-      <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} onBack={leave(onBack)}>
+      <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} title="모형 맞추기" onBack={leave(onBack)}>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">손질 그림에 맞추기</button>
         <MoreMenu>
@@ -735,7 +738,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 0 }))}>앞</button>
             <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
             <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
-            <span className="sc-footer-why">{moveWhy ?? ''}</span>
+            <span className="sc-footer-why" title={moveWhy ?? modeWords}>{moveWhy ?? modeWords}</span>
           </footer>
           <footer className="sc-footer">
             <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => history('undo')}>되돌리기</button>

@@ -45,6 +45,15 @@ interface VersionFile {
   confirmedAt: string
   hash: string
   document: MannequinLibraryDoc
+  /** 2판 2-6: the character a motion was made on (「이 캐릭터에 짓기」), shown on its card. */
+  madeFor?: string
+}
+
+/** 2판 2-6: when a confirmed version was confirmed and, for a motion made on a character, which one. */
+export async function libraryVersionInfo(lib: Library, kind: MannequinDocKind, id: string, n: number): Promise<{ confirmedAt: string; madeFor?: string }> {
+  const path = versionPath(lib, kind, id, n)
+  const file = asRecord(await readJson(path), path)
+  return { confirmedAt: typeof file.confirmedAt === 'string' ? file.confirmedAt : '', ...(typeof file.madeFor === 'string' ? { madeFor: file.madeFor } : {}) }
 }
 
 const docDir = (lib: Library, kind: MannequinDocKind, id: string): string => join(lib.root, 'mannequin', FOLDER[kind], id)
@@ -252,7 +261,7 @@ export function actLibraryDocAs(lib: Library, kind: MannequinDocKind, id: string
   })
 }
 
-async function act(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction, by?: string, guard?: () => void): Promise<MannequinDocView> {
+async function act(lib: Library, kind: MannequinDocKind, id: string, action: MannequinDocAction, by?: string, guard?: () => void, madeFor?: string): Promise<MannequinDocView> {
   const draft = await readDraft(lib, kind, id)
   if (hashJson(draft.document) !== action.hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
   switch (action.type) {
@@ -284,7 +293,7 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
       const last = list.at(-1)
       if (last !== undefined && hashJson(await readLibraryVersion(lib, kind, id, last)) === action.hash) throw new Error('이미 확정한 판입니다.')
       const version = (last ?? 0) + 1
-      const file: VersionFile = { schemaVersion: 1, version, confirmedAt: new Date().toISOString(), hash: action.hash, document: draft.document }
+      const file: VersionFile = { schemaVersion: 1, version, confirmedAt: new Date().toISOString(), hash: action.hash, document: draft.document, ...(madeFor ? { madeFor } : {}) }
       await writeJsonAtomic(versionPath(lib, kind, id, version), file)
       return openLibraryDoc(lib, kind, id)
     }
@@ -299,17 +308,22 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
  * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
  * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
  */
-export async function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean): Promise<{ id: string; version: number | null }> {
+export async function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
   if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)
-  const used = new Set(await ids(lib, 'motion'))
+  const all = await ids(lib, 'motion')
+  const used = new Set(all)
   let n = 1
   while (used.has(`${base}-${n}`)) n++
   const id = `${base}-${n}`
-  const doc = parseLibraryDoc(document, '새 동작')
+  // 2판 2-6: a confirmed motion gets a name no other library motion has (「걷기」, then 「걷기 2」), so cards differ.
+  const names = confirm ? new Set((await Promise.all(all.map((other) => readDraft(lib, 'motion', other).then((d) => d.document.name.toLowerCase(), () => null)))).filter((name): name is string => !!name)) : new Set<string>()
+  let name = document.name
+  for (let k = 2; names.has(name.toLowerCase()); k++) name = `${document.name} ${k}`
+  const doc = parseLibraryDoc({ ...document, name }, '새 동작')
   return locked(lib, 'motion', id, async () => {
     await newDoc(lib, 'motion', id, doc)
     if (!confirm) return { id, version: null }
-    await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) })
+    await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) }, undefined, undefined, madeFor)
     return { id, version: 1 }
   })
 }

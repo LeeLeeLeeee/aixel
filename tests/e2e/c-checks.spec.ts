@@ -208,7 +208,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
           await page.getByRole('navigation', { name: '동작 목록' })
             .getByRole('button', { name: new RegExp(`^${MOTION_NAME}`) }).click()
         }
-        const notice = page.locator('.motion-rig-issues').getByText(PLAN_PROBLEM, { exact: false })
+        const notice = page.locator('.motion-rig-issues summary', { hasText: PLAN_PROBLEM })
         const todoHasNotice = () => page.evaluate(async ({ target, problem }) => {
           const { aixelStages } = globalThis as unknown as { aixelStages: AixelStagesApi }
           return (await aixelStages.characterTodos(target)).rows.some((row) => row.problem.includes(problem))

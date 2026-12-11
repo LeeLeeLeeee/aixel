@@ -100,6 +100,8 @@ export interface PartsBodyStatus {
   /** 06 parts the run reads (0 while 06 cannot be read). */
   parts: number
   plan: { id: string; label: string; summary: string } | null
+  /** 2판 2-12: 05 was jointed from the 모형, whose editor makes the 몸 틀: with no draft yet the 06 card is not shown. */
+  fromModel?: boolean
 }
 
 // ── 판 ────────────────────────────────────────────────────

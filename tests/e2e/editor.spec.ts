@@ -59,11 +59,11 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     // The library opens the stage screen; 직접 고치기 opens the editor.
     await page.getByRole('button', { name: '생쥐 2' }).click()
     const effect = page.locator('.asset-finish')
-    await expect(effect.locator('summary')).toHaveText('보낼 때 외곽선: 꺼짐')
+    await expect(effect.locator('summary')).toHaveText('보낼 때 덧그리기: 꺼짐')
     await effect.locator('summary').click()
     const effectOutline = effect.getByRole('checkbox', { name: '외곽선', exact: true })
     await effectOutline.check()
-    await expect(effect.locator('summary')).toContainText('보낼 때 외곽선: 외곽선')
+    await expect(effect.locator('summary')).toContainText('보낼 때 덧그리기: 외곽선')
     await expect(page.getByText('외곽선은 보낼 때 그림', { exact: true })).toBeVisible()
     const effectToggle = page.getByRole('group', { name: '보낼 때 외곽선 전후 보기' })
     const effectAfter = effectToggle.getByRole('button', { name: '외곽선 입힌 뒤' })
@@ -81,12 +81,12 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(outlineSetting).toBeChecked()
     const beforeToggle = await editButton.boundingBox()
     await outlineSetting.uncheck()
-    await expect(page.getByText('외곽선 선택', { exact: true })).toBeVisible()
+    await expect(page.getByText('외곽선 검사: 선택', { exact: true })).toBeVisible()
     await expect(outlineSetting).toBeEnabled()
     expect(await editButton.boundingBox()).toEqual(beforeToggle)
     expect((await openAsset(lib, assetId)).meta.outline).toBe(false)
     await editButton.click()
-    await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
+    await expect(page.locator('h1')).toContainText('손질 · 편집기')
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)
 

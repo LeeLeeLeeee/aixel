@@ -1787,6 +1787,19 @@ exports[`M22 R3 단계 검사 기록 > 모형과 관절: 모형은 제 검사만
   "blocked": 2,
   "checks": [
     {
+      "amount": "",
+      "candidateId": null,
+      "cellCount": 0,
+      "cells": [],
+      "frameId": "f1",
+      "id": "brokenParts",
+      "label": "빈 몸통과 팔다리",
+      "level": "block",
+      "ok": true,
+      "proposalId": null,
+      "text": "몸통과 팔다리에 모두 칸이 있습니다.",
+    },
+    {
       "amount": "2칸",
       "candidateId": null,
       "cellCount": 2,

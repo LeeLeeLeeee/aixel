@@ -21,7 +21,7 @@ async function store(target: EditorTarget): Promise<StageStore<PixelDocument>> {
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   if (asset.meta.method !== 'pixel' || !asset.meta.mannequin) throw new Error('모형 단계가 있는 픽셀 캐릭터를 열어 주세요.')
   const stage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
-  if (!(await stage.hasDraft())) throw new Error('모형 작업본이 아직 없습니다. 04를 확정한 뒤 단계 화면에서 모형을 열어 주세요.')
+  if (!(await stage.hasDraft())) throw new Error('모형 작업본이 아직 없습니다. 손질을 확정한 뒤 단계 화면에서 모형을 열어 주세요.')
   return stage
 }
 

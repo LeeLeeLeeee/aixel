@@ -1,7 +1,7 @@
 import type { StageCheck } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import type { Rgba } from '../png'
+import { decodePng, type Rgba } from '../png'
 import { documentHash, type InputRef } from '../stage'
 import { DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -10,7 +10,7 @@ import { drawnPicture, flipNotice } from './directionParts'
 import type { KindArtifacts } from './kinds'
 import { body, changedCells } from './pictures'
 import { rigLookChecks } from './rigLook'
-import { modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
+import { brokenPartsCheck, modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { isTileKindStage, readPinned, store } from './state'
 import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 
@@ -75,7 +75,17 @@ const PARTS_RULE: StageCheckRule = {
     const joints = inputs.find(({ stageId }) => stageId === JOINTS)
     const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
     const picture = touch ? await body(ctx.asset, (await readPinned(ctx.asset, touch)).document) : null
+    const layer = rigLayer(doc)
+    const frameId = doc.frames[0].id
+    // 2판 2-2: the setup cut's shapes, decoded once for the 빈 몸통과 팔다리 check.
+    const images = new Map<string, Rgba>()
+    for (const place of layer?.frames[frameId] ?? []) {
+      const shape = layer!.shapes.find(({ id }) => id === place.shapeId)
+      if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await ctx.asset.blobs.get(shape.image)))
+    }
+    const broken = layer?.parts.length ? brokenPartsCheck(layer, frameId, images, doc.width, doc.height) : null
     return [
+      ...(broken ? [broken] : []),
       ...await rigLookChecks(store(ctx).dir, doc),
       ...await putBackChecks(ctx, doc, saved, picture, '관절 판에서 사용한 손질 기준 그림이 없습니다.', '손질 기준 그림')
     ]

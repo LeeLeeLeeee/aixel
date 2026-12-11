@@ -133,7 +133,7 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
             </section>
           )
         })}
-        {outline ? <p className="hint">외곽선 검사(외곽선 끊김, 외곽선 뭉침, 외곽선 섞임, 두 칸 외곽선) · 이 줄의 「외곽선 필수」 체크 상자에서 정합니다</p> : null}
+        {outline ? <p className="hint">외곽선 검사(외곽선 끊김, 외곽선 뭉침, 외곽선 섞임, 두 칸 외곽선) · 이 줄의 「외곽선 검사」 체크 상자에서 정합니다</p> : null}
         {view?.locked.length ? (
           <details className="asset-checks-locked">
             <summary>끌 수 없는 검사 {view.locked.length}개</summary>

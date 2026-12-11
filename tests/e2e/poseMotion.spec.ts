@@ -109,7 +109,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
 
       // 자세 모음: 겨누기를 다른 이름으로 저장하고 뒤집는다.
       await card.getByRole('button', { name: '사람형 기본 자세', exact: true }).click()
-      await expect(page.locator('.ed-title')).toHaveText('자세 모음 · 손질 화면')
+      await expect(page.locator('.ed-title')).toHaveText('자세 모음 · 편집기')
       await page.locator('.pm-item', { hasText: '겨누기' }).click()
       await shot(page, '02-poses-aim')
       const nameField = page.getByLabel('자세 이름')
@@ -156,7 +156,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.getByLabel('기본 동작').selectOption('humanoid-walk')
       await button('기본 동작에서 시작').click()
-      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
+      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
       await expect(page.locator('.pm-cut')).toHaveCount(6)
       await page.locator('.pm-item', { hasText: '걷기 한 발' }).click()
       await button('이 컷에 불러오기').click()

@@ -33,8 +33,9 @@ import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
+import { rigStagePicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
-import { rigCheck } from './rigStages'
+import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
@@ -246,7 +247,7 @@ async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], gua
 
 export async function appendDesignCandidates(target: StageTarget, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
   const ctx = await stageContext(target)
-  if (ctx.id !== DESIGN || inputs.length === 0) throw new Error('01 디자인에 추가할 시안이 없습니다')
+  if (ctx.id !== DESIGN || inputs.length === 0) throw new Error('디자인 단계에 추가할 시안이 없습니다')
   return graphLock(ctx.asset, () => appendCandidates(ctx, inputs, guard, verify))
 }
 
@@ -281,7 +282,7 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
     return viewMethodStage(asset, def)
   }
   const ctx = await stageContext(target)
-  if (ctx.id !== DESIGN) throw new Error('01 디자인에서 시안을 고를 수 있습니다')
+  if (ctx.id !== DESIGN) throw new Error('디자인 단계에서 시안을 고를 수 있습니다')
   await graphLock(ctx.asset, async () => {
     const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
     if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
@@ -627,7 +628,8 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   }
   const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
   const blocked = failedChecks.length
-  const reasonChecks: readonly string[] = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : ctx.id === MANNEQUIN_STAGE ? MANNEQUIN_REASON_CHECKS : []
+  const reasonChecks: readonly string[] = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : ctx.id === MANNEQUIN_STAGE ? MANNEQUIN_REASON_CHECKS
+    : ctx.id === PARTS ? [BROKEN_PARTS_CHECK] : []
   // M50 리뷰 2: the confirmed version itself, confirmed past these very checks with a written reason, asks no reason again.
   const noted = matchesLatest && latest?.confirmNote ? new Set(latest.confirmNote.checks) : null
   const passedByNote = !!noted && failedChecks.every(({ id }) => noted.has(id))
@@ -635,7 +637,8 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
-        : ctx.id === MANNEQUIN_STAGE ? '모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+        : ctx.id === MANNEQUIN_STAGE ? '모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.'
+          : ctx.id === PARTS ? '몸통이나 팔다리 하나가 통째로 비었습니다. 편집기에서 칸을 그 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0
@@ -649,7 +652,13 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
   // 흠 12: an effect's 04 and 05 show every cut on one sheet.
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
-  const picture = (doc: PixelDocument): Promise<string> => sheet ? sheetPreview(doc, { blobs: ctx.asset.blobs }) : preview(ctx.asset, doc)
+  // 2판 2-1: 05 관절 shows its bones and 06 부위 its part colours on the picture.
+  const rigShow = ctx.id === JOINTS ? 'joints' : ctx.id === PARTS ? 'parts' : null
+  const picture = async (doc: PixelDocument): Promise<string> => {
+    if (sheet) return sheetPreview(doc, { blobs: ctx.asset.blobs })
+    const shown = rigShow ? await rigStagePicture(doc, { blobs: ctx.asset.blobs }, rigShow) : null
+    return shown ? pngUrl(encodePng(shown)) : preview(ctx.asset, doc)
+  }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
   return {

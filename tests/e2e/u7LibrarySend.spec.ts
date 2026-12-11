@@ -130,7 +130,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     }
     // The same v1 again, after 보낼 때 외곽선 changed: the count, not a second version number.
     const effect = page.locator('.asset-finish')
-    if (!before) await expect(effect.locator('summary')).toHaveText('보낼 때 외곽선: 꺼짐')
+    if (!before) await expect(effect.locator('summary')).toHaveText('보낼 때 덧그리기: 꺼짐')
     await effect.locator('summary').click()
     await effect.getByRole('checkbox', { name: '외곽선', exact: true }).check()
     await page.getByRole('button', { name: '게임에 보내기' }).click()

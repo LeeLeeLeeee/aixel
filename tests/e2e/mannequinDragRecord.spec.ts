@@ -168,7 +168,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await button('모형 시험').click()
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
       const modelRead = async (): Promise<Step> => {
         const fit = await savedFit(lib, assetId)
         return {
@@ -233,7 +233,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await button('라이브러리').click()
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
-      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
+      await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
       const motionReadOf = (id: string) => async (): Promise<Step> => {
         const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
         return {

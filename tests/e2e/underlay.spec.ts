@@ -62,8 +62,8 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     }
     await button('두 컷 시험').click()
     await button('직접 고치기').click()
-    await page.getByRole('button', { name: /^타임라인/ }).click()
-    await button('다음 컷').click()
+    await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
+    await button('다음 컷 보기').click()
     await expect(preview(2)).toBeVisible()
     await button(RED).click()
     await page.mouse.click(...await at(4, 8))
@@ -86,7 +86,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await accept.click()
     await expect(accept).toHaveCount(0)
     await button('편집기에서 따라 칠하기').click()
-    await page.getByRole('button', { name: /^타임라인/ }).click()
+    await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
     await expect(preview(2)).toBeVisible()
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
     await expect(highlight).toBeVisible()
@@ -106,7 +106,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     })
     expect(pixels).toEqual([[115, 241, 255, 255], [192, 96, 46, 255]])
 
-    await button('앞 컷').click()
+    await button('이전 컷 보기').click()
     await expect(preview(1)).toBeVisible()
     await expect(highlight).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^밑바탕 보기/ })).toBeDisabled()
@@ -120,7 +120,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await expect(page.locator('.ed-msg')).toContainText('컷 2의 밑바탕입니다')
     await expect(button('밑바탕 색 (U)')).toHaveAttribute('aria-pressed', 'false')
 
-    await button('다음 컷').click()
+    await button('다음 컷 보기').click()
     await expect(preview(2)).toBeVisible()
     await button(RED).click()
     await page.keyboard.down('u')
@@ -222,7 +222,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     draft = await touch.readDraft()
     await takeUnderlay({ stage: touch, ctx: { blobs: touch.asset.blobs }, png: encodePng(reference), draftHash: documentHash(draft.document), source: '시험', runId: 'r-test' })
     await page.getByRole('button', { name: '직접 고치기' }).click()
-    await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
+    await expect(page.locator('h1')).toContainText('손질 · 편집기')
     const removeReference = page.getByRole('button', { name: '밑바탕 지우기' })
     await page.getByRole('button', { name: 'swatch', exact: true }).click()
     await expect(removeReference).toBeDisabled()

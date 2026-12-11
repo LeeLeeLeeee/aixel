@@ -148,6 +148,7 @@ export function Editor({
   /** U4-1: the one drawer open over the bottom of the canvas; all folded when the editor opens. */
   const [drawer, setDrawer] = useState<Drawer>(null)
   const [drawerH, setDrawerH] = useState(0)
+  const fitSize = useRef('')
   const drawerRef = useRef<HTMLDivElement>(null)
   /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
   const [playAt, setPlayAt] = useState<number | null>(null)
@@ -250,6 +251,8 @@ export function Editor({
       const opened = result.view
       if (!opened) return
       setTool(opened.rig?.stage === 'joints' ? 'joint' : opened.rig?.stage === 'parts' ? 'part' : 'pencil')
+      // 2판 2-8: a picture of several cuts opens with its timeline out, so the cuts are in sight from the start.
+      if (opened.timeline && opened.frames.length > 1) setDrawer((open) => open ?? 'timeline')
       if (!localStorage.getItem(POP_INTRO_KEY)) {
         localStorage.setItem(POP_INTRO_KEY, '1')
         setPopIntro(true)
@@ -281,7 +284,14 @@ export function Editor({
     const update = (): void => {
       const inset = drawer ? panel.offsetHeight : 0
       setDrawerH(inset)
-      if (autoFit) setFittedZoom(fitZoom(width, height, area, inset))
+      if (!autoFit) return
+      const fit = fitZoom(width, height, area, inset)
+      // 2판 2-8: a drawer opening or folding keeps the zoom; it only shrinks when the picture would hide behind the
+      // drawer. A new window size fits again.
+      const size = `${area.clientWidth}x${area.clientHeight}:${width}x${height}`
+      const resized = fitSize.current !== size
+      fitSize.current = size
+      setFittedZoom((now) => resized || now <= 0 ? fit : Math.min(now, fit))
     }
     update()
     if (!drawer && !autoFit) return
@@ -854,6 +864,22 @@ export function Editor({
     />
   ) : null
   const selectedTool = fxPanel ? null : tool
+  const rigFirst = rigTools.length > 0 && rig?.stage === 'joints'
+  const rigButtons = rigTools.map((t) => (
+    <button
+      key={t.id}
+      type="button"
+      aria-pressed={selectedTool === t.id}
+      className="ed-tool"
+      style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
+      onClick={() => setTool(t.id)}
+    >
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+        <path d={t.d} />
+      </svg>
+      <span>{t.label}</span>
+    </button>
+  ))
   const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })) } : null
   const cutAt = cutIndexOf(view)
   const drawerButton = (id: Exclude<Drawer, null>, title: string, text: string): React.JSX.Element => (
@@ -921,6 +947,14 @@ export function Editor({
       </EditorHeader>
       <div className="ed-body">
         <nav className="ed-tools" aria-label="도구">
+          {/* 2판 2-9: on 05 관절 the person came to move joints, so the 관절 tool is the first in the bar. */}
+          {rigFirst ? (
+            <>
+              <span className="ed-tools-label">부위 도구</span>
+              {rigButtons}
+              <div aria-hidden="true" className="ed-tools-sep" />
+            </>
+          ) : null}
           <span className="ed-tools-label">도구</span>
           {TOOLS.map((t) => (
             <button
@@ -947,25 +981,11 @@ export function Editor({
             <span>밑바탕 색 (U)</span>
             {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
           </button>
-          {rigTools.length > 0 ? (
+          {rigTools.length > 0 && !rigFirst ? (
             <>
               <div aria-hidden="true" className="ed-tools-sep" />
               <span className="ed-tools-label">부위 도구</span>
-              {rigTools.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={selectedTool === t.id}
-                  className="ed-tool"
-                  style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
-                  onClick={() => setTool(t.id)}
-                >
-                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-                    <path d={t.d} />
-                  </svg>
-                  <span>{t.label}</span>
-                </button>
-              ))}
+              {rigButtons}
             </>
           ) : null}
         </nav>
@@ -1196,16 +1216,19 @@ export function Editor({
           <div className="ed-bar">
             {view.timeline ? (
               <>
-                {drawerButton('timeline', '타임라인', `컷 ${cutAt + 1}/${view.frames.length}`)}
-                <button type="button" className="ed-btn-sm ed-bar-step" aria-label="이전 컷 보기" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt - 1 + view.frames.length) % view.frames.length].id })}>‹</button>
-                {view.frames.length > 1 && range ? (
-                  <button type="button" className="ed-btn-sm ed-bar-play" aria-pressed={playAt !== null}
-                    title={`${range.label} · 그림 칸에서 1배로 재생`}
-                    onClick={() => setPlayAt(playAt !== null ? null : Math.max(0, range.frames.findIndex((f) => f.id === view.frameId)))}>
-                    {playAt !== null ? '멈춤' : '재생'}
-                  </button>
-                ) : null}
-                <button type="button" className="ed-btn-sm ed-bar-step" aria-label="다음 컷 보기" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt + 1) % view.frames.length].id })}>›</button>
+                {drawerButton('timeline', '타임라인', `컷 ${cutAt + 1}/${view.frames.length}${view.frames.length > 1 ? ' · , . 키로 넘김' : ''}`)}
+                {/* 2판 2-8: the one set of cut buttons; the timeline has none of its own. */}
+                <>
+                  <button type="button" className="ed-btn-sm ed-bar-step" aria-label="이전 컷 보기" aria-keyshortcuts="," title="이전 컷 (,)" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt - 1 + view.frames.length) % view.frames.length].id })}>‹</button>
+                  {view.frames.length > 1 && range ? (
+                    <button type="button" className="ed-btn-sm ed-bar-play" aria-pressed={playAt !== null}
+                      title={`${range.label} · 그림 칸에서 1배로 재생`}
+                      onClick={() => setPlayAt(playAt !== null ? null : Math.max(0, range.frames.findIndex((f) => f.id === view.frameId)))}>
+                      {playAt !== null ? '멈춤' : '재생'}
+                    </button>
+                  ) : null}
+                  <button type="button" className="ed-btn-sm ed-bar-step" aria-label="다음 컷 보기" aria-keyshortcuts="." title="다음 컷 (.)" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt + 1) % view.frames.length].id })}>›</button>
+                </>
               </>
             ) : drawerButton('preview', '1배 미리 보기', rig ? '고른 부위 돌려 보기' : '다른 캐릭터와 나란히')}
             <div className="ed-history-btns">
@@ -1329,7 +1352,8 @@ export function ToggleButton(o: { label: string; shortLabel?: string; on: boolea
   )
 }
 
-export function EditorHeader({ name, stage, onBack, children }: { name: string; stage: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
+// 2판 2-7: every editor is called 「편집기」; a screen with its own job (모형 맞추기) passes its own title.
+export function EditorHeader({ name, stage, title, onBack, children }: { name: string; stage: string; title?: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />
@@ -1341,7 +1365,7 @@ export function EditorHeader({ name, stage, onBack, children }: { name: string; 
       <span className="crumb-sep">/</span>
       <span className="ed-crumb-dim">{name}</span>
       <span className="crumb-sep">/</span>
-      <h1 className="ed-title">{stage ? `${stage} · 손질 화면` : '손질 화면'}</h1>
+      <h1 className="ed-title">{title ?? (stage ? `${stage} · 편집기` : '편집기')}</h1>
       <div className="ed-head-right">{children}</div>
     </header>
   )

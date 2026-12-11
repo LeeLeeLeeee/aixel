@@ -1174,12 +1174,14 @@
 }
 .ed-tl-why {
   flex: none;
-  height: 14px;
+  /* 2판 2-8: two lines of fixed height, so a long reason is read to its end and nothing below moves. */
+  height: 28px;
   font-size: 11px;
   line-height: 14px;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .ed-tl-tagedit {
   position: absolute;

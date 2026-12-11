@@ -65,7 +65,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.pic-area .pic-empty')).toHaveCount(0)
       await button('직접 고치기').click()
 
-      await expect(page.locator('h1')).toHaveText('모델 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모델 · 편집기')
       await expect(page.locator('.sc-props h2')).toHaveText('모델 · 모델')
       await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
       await expect(page.locator('.sc-view-label')).toHaveText('자유 보기 · 보기만 바뀜')
@@ -253,7 +253,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         await page.getByRole('button', { name: '라이브러리' }).first().click()
         await button('픽셀 생쥐').click()
         await button('직접 고치기').click()
-        await expect(page.locator('h1')).toContainText('손질 화면')
+        await expect(page.locator('h1')).toContainText('편집기')
         await page.screenshot({ path: join(shots, 'pixel-editor-1280.png') })
       }
     } finally {

@@ -129,7 +129,10 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await expect(page.locator('.stage-title h1')).toHaveText('손질')
       const send = next.getByRole('button', { name: '게임에 보내기', exact: true })
       await expect(send).toBeEnabled({ timeout: 15_000 })
-      await expect(send).toHaveClass(/btn-primary/)
+      // 2판 2-3: a character with no confirmed motion gets 「동작 만들기」 as the orange button; sending stays possible.
+      await expect(next.getByRole('button', { name: '동작 만들기', exact: true })).toHaveClass(/btn-primary/)
+      await expect(send).not.toHaveClass(/btn-primary/)
+      await expect(next).toContainText('확정한 동작이 아직 없습니다.')
       await expect(next).toContainText('v1을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.')
       await expect(page.locator('.confirm-card')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveCount(1)

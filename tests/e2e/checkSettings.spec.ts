@@ -105,7 +105,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await expect(locked).not.toContainText('시험을 마친 뒤')
       await expect(locked).toContainText('동작 그림 검사 · 끄면 컷마다 키나 자리가 흔들리는 동작이 게임에 그대로 갑니다.')
       await expect(locked).toContainText('보낼 그림 파일')
-      await expect(pop).toContainText('「외곽선 필수」 체크 상자에서 정합니다')
+      await expect(pop).toContainText('「외곽선 검사」 체크 상자에서 정합니다')
       await shot(page, 'm20-10-locked')
       await locked.locator('summary').click()
       await pop.getByRole('button', { name: '그림 품질 알림 모두 끄기' }).click()

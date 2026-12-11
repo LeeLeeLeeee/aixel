@@ -89,7 +89,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       // 04에 맞추기 and the height angle, without a direction set.
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-elevation')).toHaveCount(4)
       const first = await savedFit(lib, assetId)
       expect(first.view.elevation).toBe(30)
@@ -202,7 +202,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
 
       // M18c: when that save is refused (the draft changed elsewhere meanwhile), the editor stays and says what was not saved.
       await button('바닥 기준점').focus()
@@ -216,7 +216,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect(page.getByText('저장하지 못해 이 화면에 남았습니다', { exact: false })).toBeVisible()
       await shot(page, 'm18c-leave-refused')
       await page.keyboard.up('ArrowRight')
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.getByText(`저장 못 한 값: 바닥 기준점 ${numberText(moved + 1)}, `, { exact: false })).toBeVisible()
       await expect(page.getByText('그사이 작업본이 바뀌었습니다', { exact: false })).toBeVisible()
       // The editor reads the changed draft: the other size stays, the ground point is the saved one.

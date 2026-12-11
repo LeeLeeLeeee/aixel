@@ -114,7 +114,7 @@ test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
 
       // ① 부위 편집기에서 왼 앞다리 위의 모양을 복제한다.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('손질 화면')
+      await expect(page.locator('h1')).toContainText('편집기')
       await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
       const shapes = page.locator('.ed-rig-facts .ed-rig-shape')
       await expect(shapes).toHaveCount(1)

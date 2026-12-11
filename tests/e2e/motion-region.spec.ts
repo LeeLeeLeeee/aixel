@@ -92,8 +92,8 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     }
     const openRedo = async () => {
       await button('편집기에서 손질').click()
-      await page.getByRole('button', { name: /^타임라인/ }).click()
-      await button('다음 컷').click()
+      await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
+      await button('다음 컷 보기').click()
       await expect(preview(2)).toBeVisible()
       await button('몸').click()
       await button('사각형 선택').click()
@@ -145,14 +145,14 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     const underlay = button('밑바탕으로 받기')
     await expect(underlay).toBeEnabled({ timeout: 40_000 })
     await underlay.click()
-    await page.getByRole('button', { name: /^타임라인/ }).click()
+    await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
     await expect(preview(2)).toBeVisible()
     expect(await grids()).toEqual(expected)
     expect((await stage.readDraft()).document.layers.find((layer) => layer.kind === 'reference')).toMatchObject({ frameId: second })
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
     await expect(highlight).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'underlay-cut2.png'), scale: 'css' })
-    await button('앞 컷').click()
+    await button('이전 컷 보기').click()
     await expect(preview(1)).toBeVisible()
     await expect(highlight).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^밑바탕 보기/ })).toBeDisabled()
@@ -167,7 +167,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await expect(page.locator('.ed-msg')).toContainText('컷 2의 밑바탕입니다')
     expect(await grids()).toEqual(expected)
 
-    await button('다음 컷').click()
+    await button('다음 컷 보기').click()
     await button(DARK).click()
     await page.keyboard.down('u')
     await page.mouse.click(...await at(9, 8))

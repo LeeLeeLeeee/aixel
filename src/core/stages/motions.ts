@@ -2,7 +2,8 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
-import { isMotionStage, isPictureRigIssue, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
@@ -239,7 +240,9 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
     canConfirm: readyToConfirm && blockingIssues.length === 0,
     pictureIssueCount,
-    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length
+    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length,
+    confirmedSame: !!draftHash && confirmed?.documentHash === draftHash && confirmed?.inputs[0]?.version === used.version,
+    reviewNo: review ? reviewNoWords(review.report) : null
   }
 }
 
@@ -435,7 +438,7 @@ export async function recordMotionReview(stage: StageStore<PixelDocument>, hash:
   await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
 }
 
-export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false): Promise<MotionView> {
+export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false, reason = ''): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const off = await readCheckSettings(asset)
@@ -446,11 +449,15 @@ export async function confirmMotion(target: StageTarget, seenHash: string, leave
       if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
       throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
     }
+    const why = reason.trim()
+    if (view.reviewNo && !why) throw new Error(`그림 검토가 ${view.reviewNo}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요`)
+    if (why.length > CONFIRM_REASON_LIMIT) throw new Error(`확정 까닭은 ${CONFIRM_REASON_LIMIT}자까지 적을 수 있습니다`)
     const doc = (await stage.readDraft()).document
     const checksOff = offRowsFor(stage.stageId, [...skipped]).map(({ key }) => key)
     await stage.commitVersion('human', undefined, seenHash, (current) => {
       if (documentHash(current.document) !== documentHash(doc)) throw new Error('확정하려던 사이 작업본이 바뀌었습니다')
-    }, undefined, undefined, leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined, checksOff)
+    }, undefined, view.reviewNo ? { reason: why, checks: [MOTION_REVIEW_CHECK] } : undefined,
+    leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined, checksOff)
   })
   return openMotion(target)
 }

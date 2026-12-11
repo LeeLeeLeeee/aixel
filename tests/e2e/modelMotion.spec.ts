@@ -145,7 +145,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
       const reopen = async (): Promise<void> => {
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
         await expect(page.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
@@ -178,6 +178,11 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       expect(await (await stage()).hasDraft()).toBe(false)
+      // 2판 2-5: the refusal names its two ways; the plan's orange button re-reviews a changed plan.
+      await expect(rejected).toContainText('계획을 고쳐 다시 검토받기')
+      await expect(rejected).toContainText('검토를 넘기고 지금 계획으로 짓기')
+      await expect(page.getByRole('button', { name: '고친 계획으로 다시 검토받기', exact: true })).toBeVisible()
+      await expect(page.locator('.motion-page .btn-primary')).toHaveCount(1)
       const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', '자세 검토가 짓기를 거절')
       await rejectionTodo.click()
       await expect(page.locator('.motion-status')).toBeFocused()
@@ -233,7 +238,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(loginRow).toHaveCount(0)
       await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
       // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
-      await expect(page.getByText('알림: 디딤과 무게는 그림 검토로 판단합니다. 확정을 막지 않습니다.')).toBeVisible()
+      await expect(page.getByText('알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)')).toBeVisible()
       await expect(button('동작 확정')).toBeDisabled()
       await shot(page, '03-reviewed')
       const v1 = await snap()
@@ -404,7 +409,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const issueRow = todo('옆걸음 (오른쪽 위) · 컷 2', '컷 2에서 튀는 칸')
       await issueRow.click()
       // The timeline is folded under the picture until it is opened (U4-1).
-      await page.getByRole('button', { name: /^타임라인/ }).click()
+      await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
       await expect(page.getByRole('button', { name: '컷 2 · 편집 중', exact: true })).toBeVisible()
       await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()
       await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
@@ -578,6 +583,16 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(preview.getByRole('button', { name: '정지', exact: true })).toBeVisible()
         await preview.getByRole('button', { name: '정지', exact: true }).click()
         await shot(page, `m11e-todo-${width}`)
+        if (width === 1440) {
+          // 2판 2-10: every cut card fits one row (none cut off on the right), and 「밀어 보기」 sits beside 「나란히」.
+          const cuts = await preview.locator('.motion-cuts').boundingBox()
+          const last = await preview.locator('.motion-cuts button').last().boundingBox()
+          expect(cuts && last && last.x + last.width).toBeLessThanOrEqual((cuts?.x ?? 0) + (cuts?.width ?? 0) + 1)
+          await preview.getByRole('button', { name: '밀어 보기', exact: true }).click()
+          await expect(preview.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
+          await expect(preview.locator('.motion-cleanup-help')).toContainText('자동 정리')
+          await preview.getByRole('button', { name: '나란히', exact: true }).click()
+        }
       }
       await directionalStage.saveEdit({
         author: 'human', reason: '컷 손질', baseHash: documentHash(draft.document), changes: [

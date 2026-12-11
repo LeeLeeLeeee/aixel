@@ -301,7 +301,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
 
     // The editor: checks, the stage button in the header.
     await page.getByRole('button', { name: '직접 고치기' }).click()
-    await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
+    await expect(page.locator('h1')).toContainText('손질 · 편집기')
     await expect(page.getByRole('button', { name: '단계 화면으로' })).toBeVisible()
     await page.getByRole('button', { name: /^검사/ }).click()
     await expect(page.locator('.ed-checks')).toBeVisible()

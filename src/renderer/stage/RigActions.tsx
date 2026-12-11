@@ -93,7 +93,8 @@ export function useRigActions({
     ? `실행 ${checks.checkRun.number} 검사 실패 · ${checks.checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null
   const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
-  const partsBody = traits.parts ? graph.partsBody ?? null : null
+  // 2판 2-12: a character jointed from the 모형 makes its 몸 틀 in the 모형 editor; with no draft the card would be a dead end.
+  const partsBody = traits.parts && !(graph.partsBody?.fromModel && !graph.partsBody.plan) ? graph.partsBody ?? null : null
   const bodyRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'body').sort((a, b) => b.number - a.number)[0] ?? null
   const bodyGoing = bodyRun !== null && !isEnded(bodyRun)
   const bodyEnded = bodyRun && isEnded(bodyRun) ? `${bodyRun.runId}:${bodyRun.state}` : null

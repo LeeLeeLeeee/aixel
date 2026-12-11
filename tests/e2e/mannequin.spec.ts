@@ -125,7 +125,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await shot(page, '01-stage-model-added')
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-check').first()).toBeVisible()
       // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save, the toggles and the body plan buttons wait in 「더 보기」.
       for (const name of ['손질 그림에 맞추기', '크기', '바닥 기준점', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()

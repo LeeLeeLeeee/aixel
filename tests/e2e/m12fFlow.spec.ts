@@ -77,17 +77,18 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       const checkCard = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
       await checkCard.getByRole('button', { name: /에게 검토 요청/ }).click()
       await expect(checkCard.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
       const savedChecks = await readRigMotionChecks(tested.stage, testedDraft, tested.settings.source) ?? []
       const drawnGround = { text: '3번: 가장 낮은 칸이 58행 (바닥 59행)', rule: 'ground', check: 'drawn' } as const
       await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [
         ...savedChecks, drawnGround, { text: '3번 계획 바닥 지적', rule: 'ground', check: 'plan' }
       ])
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
-      await expect(checkCard.locator('.motion-rig-issues li').filter({ hasText: '그림 검사 · 3번: 가장 낮은 칸이 58행 (바닥 59행)' })).toBeVisible()
-      await expect(checkCard.locator('.motion-rig-issues li').filter({ hasText: '계획 검사 · 3번 계획 바닥 지적' })).toBeVisible()
+      // 2판 2-4: each list says whether it stops confirming; a rule is one row, its items open under it.
+      await expect(checkCard.getByLabel(/^그림 검사 · /).locator('summary', { hasText: '가장 낮은 칸이 58행 (바닥 59행)' })).toBeVisible()
+      await expect(checkCard.getByLabel(/^계획 검사 · 확정을 막음/).locator('summary', { hasText: '3번 계획 바닥 지적' })).toBeVisible()
       await expect(checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })).toBeDisabled()
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
       await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [...savedChecks, drawnGround])
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       const baseOverride = checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })
@@ -112,7 +113,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       for (const label of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
         await job.getByRole('button', { name: `${label} · 지음` }).click()
         await reviewAndConfirm(page)
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
       }
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()

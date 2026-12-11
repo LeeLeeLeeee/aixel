@@ -95,7 +95,9 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await page.getByText('더 보기', { exact: true }).click()
       const small = await zoom.innerText()
       await drawerButton.click()
-      await expect(zoom).not.toHaveText(small)
+      // 2판 2-8: the zoom fitted with the drawer open at this size stays when the drawer opens again.
+      await expect(zoom).toHaveText(small)
+      await expect.poll(pictureFits).toBe(true)
       const rows = drawer.locator('.ed-check-item')
       await expect(rows).toHaveCount(3)
       for (const row of await rows.all()) {
@@ -108,7 +110,9 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await drawerButton.click()
       await expect(zoom).toHaveText(small)
       await page.setViewportSize({ width: 1440, height: 900 })
-      await expect(zoom).toHaveText(large)
+      // 2판 2-8: 「large」 was fitted with the timeline out (several cuts open it); folded at 1440 the picture fits larger.
+      await expect.poll(pictureFits).toBe(true)
+      await expect(zoom).not.toHaveText(small)
       await page.getByRole('button', { name: '크게 보기' }).click()
       const manual = await zoom.innerText()
       await drawerButton.click()
@@ -117,7 +121,9 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await expect(zoom).toHaveText(manual)
       await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
       await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
-      await expect(zoom).toHaveText(small)
+      // Opened again, it fits anew (with the timeline out, 2판 2-8) instead of keeping the hand-picked zoom.
+      await expect(page.locator('.ed-bar-btn', { hasText: '타임라인' })).toHaveAttribute('aria-expanded', 'true')
+      await expect(zoom).not.toHaveText(manual)
       await expect.poll(pictureFits).toBe(true)
     } finally {
       await app.close()

@@ -181,6 +181,9 @@ export interface PickOption extends ModelMotionOption {
   parts: { match: number; total: number }
   /** Made from a 동작 틀 and its keys still follow the values. */
   fromTemplate: boolean
+  /** 2판 2-6: when this version was confirmed (ISO), and the character it was made on, for telling cards apart. */
+  confirmedAt?: string
+  madeFor?: string
 }
 
 /** What 「이 캐릭터에 짓기」 needs before it can start: the stage, its label and its confirmed 판 (null: not yet). */
@@ -201,6 +204,8 @@ export interface PickInfo {
   options: PickOption[]
   why: string | null
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
+  /** M50 남은 것 (2판): the held item of the latest 06, whose arm swings with the motion like the other arm. */
+  held?: string
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
@@ -271,6 +276,19 @@ export interface RigMotionIssue {
 const LEGACY_PICTURE_RULES = new Set(['outline', 'placement', 'height', 'shape', 'joints', 'rigid', 'turned', 'keep', 'clean', 'palette', 'jitter', 'mass', 'same'])
 
 /** Missing provenance in older results is classified conservatively, especially for the shared ground rule. */
+/** 2판 2-2: what a picture review report said 「아니요」 to (either look), in its own words; null when both said 예. */
+export function reviewNoWords(report: string): string | null {
+  const said = new Set<string>()
+  for (const [, requested, natural] of report.matchAll(/^\d+번째 보기 · 요청대로 보임 (예|아니요) · 자연스러움 (예|아니요)$/gm)) {
+    if (requested === '아니요') said.add('요청대로 보임 아니요')
+    if (natural === '아니요') said.add('자연스러움 아니요')
+  }
+  return said.size ? [...said].map((words) => `「${words}」`).join(', ') : null
+}
+
+/** The note a motion confirmed past a 「아니요」 review keeps (`ConfirmNote.checks`). */
+export const MOTION_REVIEW_CHECK = 'motion-review'
+
 export function isPictureRigIssue(issue: RigMotionIssue): boolean {
   if (issue.check !== undefined) return issue.check === 'drawn'
   // Old drawn ground results have no air guidance; the plan result always adds it or describes a touch.
@@ -322,6 +340,13 @@ export interface MotionView extends MotionSummary {
   canConfirm: boolean
   pictureIssueCount: number
   canConfirmWithIssues: boolean
+  /** 2판 2-4: the draft is the confirmed version (same cuts on the same 기준): nothing to confirm until a cut changes. */
+  confirmedSame?: boolean
+  /**
+   * 2판 2-2: the picture review said 「아니요」 (요청대로 보임 or 자연스러움) on the draft: confirming needs a reason.
+   * The words name what it said.
+   */
+  reviewNo?: string | null
   /** A rig pose review that said no to building this plan from this draft state: 「그래도 짓기」 can pass it. */
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
@@ -363,7 +388,8 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
-  confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean): Promise<MotionView>
+  /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
+  confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */

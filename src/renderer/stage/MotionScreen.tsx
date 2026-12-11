@@ -23,6 +23,7 @@ import '../scene/sceneEditor.css'
 import { ResultCard } from './Cards'
 import { CompareView, Single, Slider, type CompareMode } from './Picture'
 import { motionConfirmedText } from './words'
+import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
 import { useRunReview } from './useRunReview'
 import './stage.css'
 import './motion.css'
@@ -97,6 +98,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
       <div className="motion-workspace">
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
+            {/* 2판 2-3: the motion screen has no stage strip, so the way back is a button, not only the crumb. */}
+            <button type="button" className="btn motion-back" onClick={onBase}>단계 화면으로</button>
             {list?.motions.map((motion) => (
               <button type="button" className="btn" key={motion.stageId} aria-current={stageId === motion.stageId ? 'page' : undefined} onClick={() => onOpen(motion.stageId)}>
                 <span>{motionName(motion)}{motion.version ? ` · v${motion.version}` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}</span>
@@ -104,7 +107,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
                 <span className={stageId === motion.stageId ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             ))}
-            <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>새 동작 <span className={stageId === null ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span></button>
+            <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>{PICK_TAB} <span className={stageId === null ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span></button>
           </nav>
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {stageId ? (
@@ -125,11 +128,17 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
         <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
-          next={next?.node} nextPrimary={!!next?.primary} />
+          next={next?.node} nextPrimary={!!next?.primary} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
       </div>
     </div>
   )
 }
+
+/** 2판 2-5: after a refused pose review, the plan's button sends the changed plan to be reviewed again. */
+const RE_REVIEW = '고친 계획으로 다시 검토받기'
+
+/** 2판 2-13: the tab is named as the library's guide names it (「동작」 맨 위 「동작 고르기」). */
+export const PICK_TAB = '동작 고르기'
 
 /** M20 (8): the two ways of a planned motion. 「틀」 read as 몸 틀, so the first is named by what it does. */
 const DRAW_WORDS = '컷마다 새로 그리기'
@@ -310,6 +319,7 @@ function MotionDetail({
   // M12e: agy only draws a new sheet: a motion drawn anew along its plan (not a 모형 motion, which the app builds).
   const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  const [confirmReason, setConfirmReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
@@ -385,7 +395,7 @@ function MotionDetail({
     } catch (error) { setStatus(messageOf(error)) }
   }
   const { direction, poseRejected } = view
-  const sourceLabel = direction ? directionPartsLabel(direction.dir) : view.plan.kind === 'rig' ? '06 부위' : '04 손질'
+  const sourceLabel = direction ? directionPartsLabel(direction.dir) : view.plan.kind === 'rig' ? '부위' : '손질'
   const description = direction ? view.request.description.replace(
     ` ${direction.dir} 방향(${direction.of}을 돌린 동작).`, ` 「${direction.of}」의 ${DIRECTION_WORDS[direction.dir]} 방향 동작입니다.`
   ) : view.request.description
@@ -433,6 +443,15 @@ function MotionDetail({
   const failure = run?.failure ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
   const runStatus = failure ? <FailureWords reason={failure.reason} detail={failure.detail} /> : run?.cancelReason
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
+  const confirmWhy = view.reviewNo && view.canConfirm && canRun && !confirmReason.trim()
+    ? '까닭을 적으면 확정할 수 있습니다.' : motionConfirmWhy(view, runWhy)
+  const issueConfirmWhy = view.confirmedSame && view.version !== null ? `v${view.version}로 확정했습니다.` : runWhy ??
+    (!view.review ? '그림 검토를 받으면 확정할 수 있습니다.' : !view.canConfirmWithIssues ? '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
+      : view.reviewNo && !confirmReason.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
+  const blocking = view.rigFailures?.filter(({ notice }) => !notice) ?? []
+  const planIssues = blocking.filter((issue) => issue.recheck || !isPictureRigIssue(issue))
+  const pictureIssues = blocking.filter((issue) => !issue.recheck && isPictureRigIssue(issue))
+  const noticeIssues = view.rigFailures?.filter(({ notice }) => notice) ?? []
   const confirmHelp = (
     <div className="motion-confirm-help">
       {failedReview ? <RunLoginHelp key={loginRun.runId} run={loginRun} compact /> : !view.review ? (
@@ -457,6 +476,11 @@ function MotionDetail({
               </div>
               {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
                 <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
+                  {/* 2판 2-5: the two ways on from a refusal, one line each; the orange button stays the plan's own. */}
+                  <ul className="motion-ways-on">
+                    <li><strong>계획을 고쳐 다시 검토받기</strong> · 아래 컷 계획을 고친 뒤 「{RE_REVIEW}」를 누릅니다.</li>
+                    <li><strong>검토를 넘기고 지금 계획으로 짓기</strong> · 「그래도 짓기」를 누릅니다.</li>
+                  </ul>
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
                     setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
                     setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
@@ -615,11 +639,10 @@ function MotionDetail({
                     setRigText(null)
                     setStatus('컷 계획을 저장했습니다.')
                   })}>계획 저장</button>
-                  <button type="submit" className="btn btn-primary motion-main-btn" disabled={drawWhy !== null} aria-describedby={view.rigRefresh ? 'motion-plan-why motion-rig-refresh' : 'motion-plan-why'}>계획 승인하고 컷 만들기</button>
+                  <button type="submit" className="btn btn-primary motion-main-btn" disabled={drawWhy !== null} aria-describedby={view.rigRefresh ? 'motion-plan-why motion-rig-refresh' : 'motion-plan-why'}>{rejection ? RE_REVIEW : '계획 승인하고 컷 만들기'}</button>
                   <p id="motion-plan-why" className="hint hint-warn why-slot motion-plan-why">{drawWhy ?? ''}</p>
                 </div>
               </fieldset>
-              <div className="motion-actions"><button type="button" className="btn" disabled>동작 확정</button></div>
               {confirmHelp}
             </form>
           ) : null}
@@ -650,27 +673,39 @@ function MotionDetail({
             <section className="motion-card">
               <h2>그림 검토</h2>
               {view.outlineRequired !== undefined && <p className="hint">{view.finish?.settings.outline ? '외곽선은 보낼 때 그림' : `외곽선 ${view.outlineRequired ? '필수' : '선택'}`}</p>}
+              {/* 2판 2-4: an off confirm button says why beside it; 「지적 남긴 채 확정」 shows only when there is something to leave. */}
+              {view.reviewNo && !view.confirmedSame ? (
+                <label className="motion-confirm-reason">확정 까닭 · 그림 검토가 {view.reviewNo}를 냈습니다
+                  <textarea className="input" rows={2} maxLength={200} value={confirmReason} placeholder="손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요"
+                    onChange={(e) => setConfirmReason(e.target.value)} />
+                </label>
+              ) : null}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
                 )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
-                <button type="button" className="btn" disabled={!canRun || !view.canConfirm} onClick={() => void act(async () => {
-                  const next = await window.aixelMotions.confirm(target, view.draftHash!)
+                <button type="button" className="btn" disabled={confirmWhy !== null} aria-describedby="motion-confirm-why" onClick={() => void act(async () => {
+                  const next = await window.aixelMotions.confirm(target, view.draftHash!, false, confirmReason)
                   setView(next)
+                  setConfirmReason('')
                   setStatus(motionConfirmedText(next.name, next.version))
                   onSummaryChange()
                 })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
               </div>
-              <div className="motion-issue-confirm">
-                <button type="button" className="btn" disabled={!canRun || !view.canConfirmWithIssues} onClick={() => void act(async () => {
-                  const next = await window.aixelMotions.confirm(target, view.draftHash!, true)
-                  setView(next)
-                  setStatus(motionConfirmedText(next.name, next.version))
-                  onSummaryChange()
-                })}>지적 남긴 채 확정</button>
-                <span className="hint">그림 검사 지적 {view.pictureIssueCount}건</span>
-              </div>
-              {confirmHelp}
+              <p id="motion-confirm-why" className="hint why-slot" role="status">{confirmWhy ?? ''}</p>
+              {view.pictureIssueCount > 0 ? (
+                <div className="motion-issue-confirm">
+                  <button type="button" className="btn" disabled={issueConfirmWhy !== null} onClick={() => void act(async () => {
+                    const next = await window.aixelMotions.confirm(target, view.draftHash!, true, confirmReason)
+                    setView(next)
+                    setConfirmReason('')
+                    setStatus(motionConfirmedText(next.name, next.version))
+                    onSummaryChange()
+                  })}>지적 남긴 채 확정</button>
+                  <span className="hint">{issueConfirmWhy ?? `그림 검사 지적 ${view.pictureIssueCount}건을 남기고 확정합니다.`}</span>
+                </div>
+              ) : null}
+              {failedReview ? <div className="motion-confirm-help"><RunLoginHelp key={loginRun.runId} run={loginRun} compact /></div> : null}
               {view.review ? (
                 <>
                   <p className="hint">{RUN_TOOL_LABELS[view.review.tool]} 검토</p>
@@ -686,27 +721,10 @@ function MotionDetail({
                   </details>
                 </>
               ) : <p className="hint">확정하기 전에 그림과 동작이 어떻게 보이는지 검토합니다.</p>}
-              {view.rigFailures?.some(({ notice }) => notice) ? (
-                <div>
-                  <p className="hint">알림: 디딤과 무게는 그림 검토로 판단합니다. 확정을 막지 않습니다.</p>
-                  <ul className="motion-rig-issues">
-                    {view.rigFailures.filter(({ notice }) => notice).map(({ text }, i) => <li key={i}>{text}</li>)}
-                  </ul>
-                </div>
-              ) : null}
-              {view.rigFailures?.some(({ notice }) => !notice) ? (
-                <div>
-                  <p className="hint hint-warn">그림 검사 지적은 남긴 채 확정할 수 있습니다. 계획 검사에서 막힌 곳은 고쳐 주세요.
-                    {view.rigFailures.some(({ cell }) => cell) ? ' 칸을 누르면 해당 컷과 부위가 열립니다.' : null}</p>
-                  <ul className="motion-rig-issues">
-                    {view.rigFailures.filter(({ notice }) => !notice).map((issue, i) => (
-                      <li key={i}>{isPictureRigIssue(issue) ? '그림 검사' : '계획 검사'} · {issue.cell
-                        ? <button type="button" className="btn btn-sm" onClick={() => onEditor(stageId, issue.cell)}>{issue.text}</button>
-                        : issue.text}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
+              {/* 2판 2-4, 2-11: each list says whether it stops confirming; one row per rule, its cells only when opened. */}
+              <IssueList title="계획 검사 · 확정을 막음" issues={planIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
+              <IssueList title="그림 검사 · 「지적 남긴 채 확정」으로 넘길 수 있음" issues={pictureIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
+              <IssueList title="알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)" issues={noticeIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
             </section>
           ) : null}
           {view.poseOverrides?.length ? (
@@ -739,6 +757,36 @@ function MotionDetail({
           ) : null}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** 2판 2-11: a rule per row (its cuts beside it); opening it lists every item, with its cells and the editor link. */
+function IssueList({ title, issues, frames, onCell }: { title: string; issues: NonNullable<MotionView['rigFailures']>; frames: { id: string }[]; onCell: (cell: RigMotionIssueCell) => void }) {
+  if (!issues.length) return null
+  return (
+    <div className="motion-issue-list" aria-label={title}>
+      <p className="hint">{title}</p>
+      <ul className="motion-rig-issues">
+        {groupIssues(issues, frames).map((group) => (
+          <li key={group.key}>
+            <details>
+              <summary>{group.label}{group.cuts.length ? ` · 컷 ${group.cuts.join(', ')}` : ''}{group.items.length > 1 ? ` · ${group.items.length}건` : ''}</summary>
+              <ul>
+                {group.items.map((issue, i) => {
+                  const { head, cells } = splitCells(issue.text)
+                  return (
+                    <li key={i}>
+                      {issue.cell ? <button type="button" className="btn btn-sm" onClick={() => onCell(issue.cell!)}>{head}</button> : head}
+                      {cells ? <span className="hint"> {cells}</span> : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </details>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -777,7 +825,7 @@ function RigPlanEditor({ rig, bones, onChange }: {
 }) {
   const [selected, setSelected] = useState<Record<number, string>>({})
   const root = bones.find((bone) => bone.parent === null)
-  if (!root) return <p className="hint hint-warn">기준 부위의 뼈대를 읽지 못했습니다. 06 부위를 확인해 주세요.</p>
+  if (!root) return <p className="hint hint-warn">기준 부위의 뼈대를 읽지 못했습니다. 부위 단계를 확인해 주세요.</p>
   const updatePose = (index: number, edit: (pose: RigPose) => RigPose): void => onChange((plan) => ({
     ...plan, poses: plan.poses.map((pose, i) => i === index ? edit(pose) : pose)
   }))
@@ -1036,10 +1084,12 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
         <input type="checkbox" checked={skipCutCleanup} onChange={(e) => onSkipCutCleanup(e.currentTarget.checked)} />
         새로 짓는 컷 자동 정리 안 함
       </label> : null}
+      {/* 2판 2-10: what the 「자동 정리 N칸」 under each cut means. */}
+      {view.model ? <p className="hint motion-cleanup-help">{CLEANUP_HELP}</p> : null}
       <div className="motion-pictures">
-        {mode === 'overlay' && view.reference && framePreview
+        {(mode === 'overlay' || mode === 'wipe') && view.reference && framePreview
           ? <Slider before={view.reference} after={framePreview} beforeLabel={referenceLabel} afterLabel={frameLabel}
-            backdrop="dark" marks={[]} opacity={opacity} />
+            backdrop="dark" marks={[]} opacity={mode === 'overlay' ? opacity : undefined} />
           : <>
             <Single src={view.reference} label={referenceLabel} backdrop="dark" marks={[]} paint={null} />
             {frame ? <Single src={framePreview} label={frameLabel} backdrop="dark" marks={[]} paint={null} /> : null}
@@ -1047,7 +1097,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
       </div>
       {frame ? (
         <>
-          <CompareView pair={!!view.reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" />
+          <CompareView pair={!!view.reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" wipe />
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" onClick={() => {
               if (!playing && !loop && selected === count - 1) setIndex(0)
