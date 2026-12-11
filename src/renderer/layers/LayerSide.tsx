@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
-import { ValueFields, ValueNumber } from '../effects/ValueFields'
+import { ValueFields, ValueNumber, type ValueFieldsPart } from '../effects/ValueFields'
 import { drawLayerAt, sentAsValues, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
@@ -13,6 +13,9 @@ const ARROWS: Readonly<Record<ScrollDirection, string>> = { down: '↓', up: '�
 type SideGroup = 'play' | 'place' | 'motion'
 /** M49: the right column's three groups, always in this order, so picking another layer keeps every tab in its place. */
 const SIDE_GROUPS: readonly (readonly [SideGroup, string])[] = [['play', '재생'], ['place', '위치와 크기'], ['motion', '움직임']]
+type ValuePart = 'spawn' | ValueFieldsPart
+/** M49: a value layer's 움직임 in five short parts, so each fits the column without scrolling. */
+const VALUE_PARTS: readonly (readonly [ValuePart, string])[] = [['spawn', '뿜기'], ['numbers', '값'], ['color', '색'], ['curves', '곡선'], ['place', '자리']]
 
 function paint(ctx: CanvasRenderingContext2D, image: Rgba, x: number, y: number, alpha: number, scale: number): void {
   const canvas = document.createElement('canvas')
@@ -144,6 +147,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   const { body } = layer
   const [valueId, setValueId] = useState<string | null>(null)
   const [group, setGroup] = useState<SideGroup>('place')
+  const [valuePart, setValuePart] = useState<ValuePart>('numbers')
   const fields = (patch: Parameters<typeof setLayerFields>[2], reason: string) => onEdit(setLayerFields(doc, layer.id, patch, reason))
   const pattern = body.kind === 'scroll' && body.pattern ? sources.picture(body.pattern) : null
   const valueLayer = body.kind === 'values' ? body.layers.find((item) => item.id === valueId) ?? body.layers[0] : null
@@ -270,22 +274,29 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           </div> : null}
 
           {body.kind === 'values' && valueLayer ? <div className="side-values">
-            <div className="side-grid">
-              <NumberBox label="뿜는 간격" unit="ms" value={body.everyMs} min={20} max={10000} disabled={busy}
-                onValue={(everyMs) => onEdit(setLayerBody(doc, layer.id, { ...body, everyMs }, `뿜는 간격 ${everyMs}ms`))} />
-              <NumberBox label="변형 수" value={body.variants} min={1} max={16} disabled={busy}
-                onValue={(variants) => onEdit(setLayerBody(doc, layer.id, { ...body, variants }, `변형 수 ${variants}`))} />
+            <div className="side-subtabs" role="tablist" aria-label="값 레이어 움직임">
+              {VALUE_PARTS.map(([key, label]) => (
+                <button key={key} type="button" role="tab" aria-selected={valuePart === key} className={valuePart === key ? 'btn btn-sm btn-on' : 'btn btn-sm'}
+                  onClick={() => setValuePart(key)}>{label}</button>
+              ))}
             </div>
-            <p className="side-note">한 바퀴 = 간격 × 변형 수 = {body.everyMs * body.variants}ms · 저절로 이어짐</p>
-            {body.layers.length > 1 ? <div className="side-row">{body.layers.map((item) => (
+            {body.layers.length > 1 && valuePart !== 'spawn' ? <div className="side-row">{body.layers.map((item) => (
               <button key={item.id} type="button" className={item.id === valueLayer.id ? 'btn btn-sm btn-on' : 'btn btn-sm'} onClick={() => setValueId(item.id)}>{item.id}</button>
             ))}</div> : null}
-            <fieldset disabled={busy} className="side-valuefields">
-              <ValueFields layer={valueLayer} palettes={{ game: palette }} seed={body.seed}
+            {valuePart === 'spawn' ? <>
+              <div className="side-grid">
+                <NumberBox label="뿜는 간격" unit="ms" value={body.everyMs} min={20} max={10000} disabled={busy}
+                  onValue={(everyMs) => onEdit(setLayerBody(doc, layer.id, { ...body, everyMs }, `뿜는 간격 ${everyMs}ms`))} />
+                <NumberBox label="변형 수" value={body.variants} min={1} max={16} disabled={busy}
+                  onValue={(variants) => onEdit(setLayerBody(doc, layer.id, { ...body, variants }, `변형 수 ${variants}`))} />
+              </div>
+              <p className="side-note">한 바퀴 = 간격 × 변형 수 = {body.everyMs * body.variants}ms · 저절로 이어짐</p>
+              <ValueNumber label="시드" value={body.seed} min={0} max={9999} step={1} slider={false}
+                onValue={(seed) => onEdit(setLayerBody(doc, layer.id, { ...body, seed }, `시드 ${seed}`))} />
+            </> : <fieldset disabled={busy} className="side-valuefields">
+              <ValueFields layer={valueLayer} palettes={{ game: palette }} seed={body.seed} part={valuePart}
                 onChange={(next, reason) => onEdit(setLayerBody(doc, layer.id, { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} />
-            </fieldset>
-            <ValueNumber label="시드" value={body.seed} min={0} max={9999} step={1} slider={false}
-              onValue={(seed) => onEdit(setLayerBody(doc, layer.id, { ...body, seed }, `시드 ${seed}`))} />
+            </fieldset>}
           </div> : null}
         </> : null}
       </div>

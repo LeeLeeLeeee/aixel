@@ -139,6 +139,22 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
       await page.getByRole('tab', { name: tab }).click()
       expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), `rune ${tab}`).toEqual([])
     }
+
+    // 값 레이어의 「움직임」은 뿜기, 값, 색, 곡선, 자리로 나뉘어, 바뀌는 색과 곡선을 켜도 칸 안 스크롤이 없습니다.
+    await page.getByTestId('layer-row-rise').locator('.layer-pick').click()
+    await page.getByRole('tab', { name: '움직임' }).click()
+    for (const part of ['뿜기', '값', '색', '곡선', '자리']) {
+      await page.getByRole('tab', { name: part, exact: true }).click()
+      if (part === '색') {
+        await page.getByLabel('시간에 따라 바뀌는 색').click()
+        await expect(page.getByLabel('색 점 1 색 출처')).toBeVisible()
+      }
+      if (part === '곡선') {
+        await page.getByRole('button', { name: '빠르게 퍼짐' }).click()
+        await expect(page.getByRole('spinbutton', { name: '진하기 끝' })).toHaveValue('0')
+      }
+      expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), `rise ${part}`).toEqual([])
+    }
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { STROKE_LIMITS } from '../../shared/effects/stroke'
 import { PARAM_SPECS, STYLE_LABEL } from '../../shared/effects/params'
 import type { ColorStop, CurvePoint, EffectLayer, EffectPalettes } from '../../shared/effects/types'
@@ -92,9 +92,15 @@ function RampFields({ ramp, palettes, onRamp }: {
   </>
 }
 
-export function ValueFields({ layer, palettes, seed, onChange }: {
+/** M49: one part of the fields, for the layer editor's narrow column (no sliders, no size strip). Absent: all of them. */
+export type ValueFieldsPart = 'numbers' | 'color' | 'curves' | 'place'
+
+export function ValueFields({ layer, palettes, seed, onChange, part }: {
   layer: EffectLayer; palettes: EffectPalettes; seed?: number; onChange: (layer: EffectLayer, reason: string) => void
+  part?: ValueFieldsPart
 }): React.JSX.Element {
+  const show = (which: ValueFieldsPart): boolean => !part || part === which
+  const slider = !part
   const colors = fixedColors(layer)
   const changeParams = (values: Record<string, string | number | string[]>, reason: string) =>
     onChange({ ...layer, params: { ...layer.params, ...values } } as EffectLayer, reason)
@@ -103,27 +109,41 @@ export function ValueFields({ layer, palettes, seed, onChange }: {
     else changeParams({ [layer.style === 'trail' ? 'tint' : index ? 'core' : 'color']: color }, '색 바꾸기')
   }
   const oneLayer = [{ ...layer, delayMs: 0, offsetX: 0, offsetY: 0, hidden: undefined }]
+  const curve = (property: 'size' | 'opacity') => {
+    const label = property === 'size' ? '크기' : '진하기'
+    const points = layer.curves?.[property]
+    const change = (next?: CurvePoint[]) => onChange({ ...layer, curves: { ...layer.curves, [property]: next } }, `${label} 곡선 편집`)
+    const toggle = <label><input type="checkbox" checked={!!points} onChange={(event) => change(event.target.checked ? FLAT : undefined)} /> {label} 곡선</label>
+    const numbers = points ? <>
+      <ValueNumber label={`${label} 가운데 점 시각`} value={points[1].t} min={0.01} max={0.99} step={0.01} slider={slider}
+        onValue={(t) => change([points[0], { ...points[1], t }, points[2]])} />
+      {points.map((point, i) => <ValueNumber key={i} label={`${label} ${['시작', '가운데', '끝'][i]}`} value={point.value}
+        min={0} max={property === 'size' ? Math.max(4, point.value) : 1} step={0.05} slider={slider}
+        onValue={(value) => change(points.map((other, index) => index === i ? { ...other, value } : other))} />)}
+    </> : null
+    return { toggle, numbers }
+  }
   return <section aria-label="층 값">
-    <h3>{STYLE_LABEL[layer.style]} 값</h3>
-    <div className="value-numbers">
+    {part ? null : <h3>{STYLE_LABEL[layer.style]} 값</h3>}
+    {show('numbers') ? <div className="value-numbers">
       {PARAM_SPECS[layer.style].map((spec) => {
         const value = Number(Object.entries(layer.params).find(([key]) => key === spec.key)?.[1])
         const min = layer.style === 'ring' && spec.key === 'endRadius' ? Math.max(spec.min, layer.params.startRadius + 1) : spec.min
         const max = layer.style === 'ring' && spec.key === 'startRadius' ? Math.min(spec.max, layer.params.endRadius - 1) : spec.max
-        return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max}
+        return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max} slider={slider}
           onValue={(next) => changeParams({ [spec.key]: next }, `${spec.label} 바꾸기`)} />
       })}
       {layer.style === 'stroke' ? <>
         {layer.trace.kind === 'shape' ? <ValueNumber label="펼침 시간" unit="ms" value={layer.params.drawMs}
-          min={STROKE_LIMITS.drawMs.min} max={Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - layer.params.lifeMs + layer.params.drawMs)} step={1}
+          min={STROKE_LIMITS.drawMs.min} max={Math.min(STROKE_LIMITS.drawMs.max, STROKE_LIMITS.lifeMs.max - layer.params.lifeMs + layer.params.drawMs)} step={1} slider={slider}
           onValue={(drawMs) => changeParams({ drawMs, lifeMs: drawMs + layer.params.lifeMs - layer.params.drawMs }, '펼침 시간 바꾸기')} />
           : <span>경로 길이 {layer.params.drawMs} ms</span>}
         <ValueNumber label="옅어짐" unit="ms" value={layer.params.lifeMs - layer.params.drawMs}
-          min={0} max={STROKE_LIMITS.lifeMs.max - layer.params.drawMs} step={1}
+          min={0} max={STROKE_LIMITS.lifeMs.max - layer.params.drawMs} step={1} slider={slider}
           onValue={(fade) => changeParams({ lifeMs: layer.params.drawMs + fade }, '옅어짐 바꾸기')} />
       </> : null}
-    </div>
-    <div className="value-row">
+    </div> : null}
+    {show('color') ? <><div className="value-row">
       {colors.map((color, i) => <label key={i}>색{colors.length > 1 ? ` ${i + 1}` : ''} <input type="color" value={color}
         onChange={(event) => changeColor(event.target.value, i)} /></label>)}
       {layer.style === 'sparks' ? <label>모양 <select className="input" value={layer.params.shape}
@@ -135,39 +155,40 @@ export function ValueFields({ layer, palettes, seed, onChange }: {
     </div>
     {layer.colorRamp ? <RampFields ramp={layer.colorRamp} palettes={palettes}
       onRamp={(colorRamp) => onChange({ ...layer, colorRamp }, '시간에 따라 바뀌는 색')} /> : null}
-    <h4>크기·진하기 곡선</h4>
+    </> : null}
+    {show('curves') ? <>
+    {part ? null : <h4>크기·진하기 곡선</h4>}
     <div className="pill-row">
       {CURVE_PRESETS.map(({ label, curves }) => <button key={label} className="pill" type="button"
         onClick={() => onChange({ ...layer, curves }, label)}>{label}</button>)}
       <button className="pill" type="button" onClick={() => onChange({ ...layer, curves: undefined }, '곡선 끄기')}>직접</button>
     </div>
-    {(['size', 'opacity'] as const).map((property) => {
-      const points = layer.curves?.[property]
-      const label = property === 'size' ? '크기' : '진하기'
-      const change = (next?: CurvePoint[]) => onChange({ ...layer, curves: { ...layer.curves, [property]: next } }, `${label} 곡선 편집`)
+    {part ? <div className="value-curve-grid" role="group" aria-label="크기·진하기 곡선">
+      <span /><span>가운데 시각</span><span>시작</span><span>가운데</span><span>끝</span>
+      {(['size', 'opacity'] as const).map((property) => {
+        const { toggle, numbers } = curve(property)
+        return <Fragment key={property}>{toggle}{numbers ?? <span className="hint value-curve-off">꺼짐 · 처음부터 끝까지 그대로</span>}</Fragment>
+      })}
+    </div> : (['size', 'opacity'] as const).map((property) => {
+      const { toggle, numbers } = curve(property)
       return <div className="value-curve" key={property}>
-        <label><input type="checkbox" checked={!!points} onChange={(event) => change(event.target.checked ? FLAT : undefined)} /> {label} 곡선</label>
-        {points ? <div className="value-numbers">
-          <ValueNumber label={`${label} 가운데 점 시각`} value={points[1].t} min={0.01} max={0.99} step={0.01}
-            onValue={(t) => change([points[0], { ...points[1], t }, points[2]])} />
-          {points.map((point, i) => <ValueNumber key={i} label={`${label} ${['시작', '가운데', '끝'][i]}`} value={point.value}
-            min={0} max={property === 'size' ? Math.max(4, point.value) : 1} step={0.05}
-            onValue={(value) => change(points.map((other, index) => index === i ? { ...other, value } : other))} />)}
-        </div> : null}
+        {toggle}
+        {numbers ? <div className="value-numbers">{numbers}</div> : null}
       </div>
     })}
-    <h4>크기 시간 띠</h4>
+    </> : null}
+    {part ? null : <><h4>크기 시간 띠</h4>
     <div className="value-size-strip">{Array.from({ length: 7 }, (_, i) => {
       const time = layer.params.lifeMs * i / 7
       return <figure key={i}><EffectPicture layers={oneLayer} palettes={palettes} seed={seed} time={time} />
         <figcaption>{Math.round(time)} ms</figcaption></figure>
-    })}</div>
-    <div className="value-numbers">
+    })}</div></>}
+    {show('place') ? <><div className="value-numbers">
       {([
         ['offsetX', '위치 X', 'px', -128, 128, 1], ['offsetY', '위치 Y', 'px', -128, 128, 1],
         ['scale', '배율', '배', 0.05, 4, 0.05], ['delayMs', '지연', 'ms', 0, 6000, 1]
       ] as const).map(([key, label, unit, min, max, step]) =>
-        <ValueNumber key={key} label={label} unit={unit} step={step} value={layer[key]}
+        <ValueNumber key={key} label={label} unit={unit} step={step} value={layer[key]} slider={slider}
           min={Math.min(min, layer[key])} max={Math.max(max, layer[key])}
           onValue={(value) => onChange({ ...layer, [key]: value }, `${label} 바꾸기`)} />)}
     </div>
@@ -180,6 +201,6 @@ export function ValueFields({ layer, palettes, seed, onChange }: {
         onChange={(event) => onChange({ ...layer, order: event.target.value === 'behind' ? -1 : 0 }, '앞뒤 바꾸기')}>
         <option value="front">앞</option><option value="behind">뒤</option>
       </select></label>
-    </div>
+    </div></> : null}
   </section>
 }
