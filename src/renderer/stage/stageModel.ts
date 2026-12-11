@@ -260,7 +260,10 @@ export interface NextStepInput {
 
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
 export function modelLegProblems(stage: StageView): string[] {
-  return (stage.checks?.checks ?? []).filter((c) => !c.ok && c.level === 'block' && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(c.id)).map((c) => c.text)
+  // M50 리뷰 2: checks the confirmed version was confirmed past with a reason are settled while the draft is that version.
+  const latest = stage.versions.at(-1)
+  const noted = latest && (!stage.draft || stage.draft.matchesLatest) ? latest.confirmNote?.checks ?? [] : []
+  return (stage.checks?.checks ?? []).filter((c) => !c.ok && c.level === 'block' && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(c.id) && !noted.includes(c.id)).map((c) => c.text)
 }
 
 export function nextStep(s: StageSituation, input: NextStepInput): NextStep | null {
