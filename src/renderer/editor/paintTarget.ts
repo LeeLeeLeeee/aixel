@@ -1,5 +1,6 @@
 import type { CellEdit } from '../../core/methods/pixel/tools'
 import type { EditorCell, EditorLayer, EditorRigPart } from '../../shared/editor'
+import { wordJosa } from '../../shared/korean'
 
 type Placed = NonNullable<EditorRigPart['placed']>
 
@@ -23,7 +24,7 @@ export function layerTarget(active: EditorLayer | null): LayerTarget | Refused {
 /** The chosen part's shape in this cut (the pencil and eraser on the rig layer). */
 export function partTarget(part: EditorRigPart | null): PartTarget | Refused {
   if (!part) return { kind: 'refused', why: '고칠 부위를 먼저 고르세요' }
-  if (!part.placed) return { kind: 'refused', why: `이 컷에 ${part.name}가 없습니다` }
+  if (!part.placed) return { kind: 'refused', why: `이 컷에 ${part.name}${wordJosa(part.name, '이', '가')} 없습니다` }
   return { kind: 'part', part, placed: part.placed }
 }
 

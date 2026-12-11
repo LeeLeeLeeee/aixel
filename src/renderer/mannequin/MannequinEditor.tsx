@@ -28,6 +28,7 @@ import { MoreMenu } from './MoreMenu'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
+import { wordJosa, wordRo } from '../../shared/korean'
 
 /** 돌리기 (one ring), 옮기기 (the body, or a part's joint place), 자세 옮기기 (a part's own small move in the pose). */
 type HandleMode = 'rotate' | 'translate' | 'nudge'
@@ -609,14 +610,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       if (!result.ok) throw new Error(result.error)
       await publish(result.value)
       setPlanNote(type === 'takePlan'
-        ? `${from}에서 ${result.value.plan.name}로 바꿨습니다. 확정하면 관절 단계부터 앞 단계가 바뀐 것으로 봅니다.`
-        : `이 캐릭터용 몸 틀 ${result.value.plan.name}을 만들고 모형을 옮겼습니다. 「몸 틀 열기」에서 고쳐 확정한 뒤 「새 판 받기」를 누릅니다.`)
+        ? `${from}에서 ${result.value.plan.name}${wordRo(result.value.plan.name)} 바꿨습니다. 확정하면 관절 단계부터 앞 단계가 바뀐 것으로 봅니다.`
+        : `이 캐릭터용 몸 틀 ${result.value.plan.name}${wordJosa(result.value.plan.name, '을', '를')} 만들고 모형을 옮겼습니다. 「몸 틀 열기」에서 고쳐 확정한 뒤 「새 판 받기」를 누릅니다.`)
       onPlansChanged?.()
     })
   }
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoId && !wheelFit.current ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
-  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}는 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
+  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}${wordJosa(part.label, '은', '는')} 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
     : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
   const modeWords = modeHelp(mode, !!part)
   const savePng = (k: 1 | 4): void => {

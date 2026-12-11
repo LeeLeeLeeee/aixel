@@ -670,7 +670,7 @@ export async function buildGameKind(
     const island = data.island && await staged.blobs.put(encodePng(data.island), 'png')
     await confirmPictures(staged, TILESET_FINISH_STAGE, images, palette, [...ids.tiles, ...(ids.lower ? [ids.lower] : []), ...ids.variants.upper, ...ids.variants.lower], (doc) => {
       doc.finish = finish
-      if (island) doc.layers.push(reference('island', '04 섬 그림', island, false))
+      if (island) doc.layers.push(reference('island', '섬 그림', island, false))
     }, touch ? [versionRef(staged, touch)] : [])
   }, options.reserved)
   return openAsset(lib, created.meta.assetId)

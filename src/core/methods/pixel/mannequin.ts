@@ -20,6 +20,7 @@ import { renderPixelLayers } from './render'
 import { MODEL_PART_ON_PICTURE_MIN, partCounts, plantChainFits } from './mannequinRig'
 import { partLabel } from './rigNames'
 import { drawPose, plantParts } from '../../../shared/drawPose'
+import { wordJosa } from '../../../shared/korean'
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
@@ -337,7 +338,7 @@ export function legChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
     {
       id: 'legs-hidden', level, ok: hidden.length === 0,
       text: hidden.length === 0 ? `${word}가 모두 보입니다`
-        : `${hidden.map((c) => c.partner ? `${c.label}가 ${c.partner} 뒤에 숨어` : `${c.label}가 숨어`).join(', ')} 안 보입니다. ${word}를 벌려 그림의 다리에 맞춰 주세요.`
+        : `${hidden.map((c) => c.partner ? `${c.label}${wordJosa(c.label, '이', '가')} ${c.partner} 뒤에 숨어` : `${c.label}${wordJosa(c.label, '이', '가')} 숨어`).join(', ')} 안 보입니다. ${word}를 벌려 그림의 다리에 맞춰 주세요.`
     },
     {
       id: 'legs-off', level, ok: off.length === 0,
@@ -346,7 +347,7 @@ export function legChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
     }
   ]
   const notes = [
-    ...unavoidable.length ? [`${unavoidable.map((c) => c.label).join(', ')}는 이 방향에서 그리기 자세로도 가려져 안 보입니다.`] : [],
+    ...unavoidable.length ? [`${unavoidable.map((c) => c.label).join(', ')}${wordJosa(unavoidable.map((c) => c.label).join(', '), '은', '는')} 이 방향에서 그리기 자세로도 가려져 안 보입니다.`] : [],
     ...loose.length ? [`${loose.map((c) => `${c.label} ${c.share}%`).join(', ')}가 그림 위에 있습니다. 다리 각도를 확인해 주세요.`] : []
   ]
   if (notes.length) checks.push({ id: 'legs-fit', level: 'warn', ok: false, text: notes.join(' ') })

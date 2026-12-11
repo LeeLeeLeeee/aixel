@@ -268,7 +268,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
 
     await commit(DIRECTIONS_STAGE, await directionsDoc(['nw']), [versionRef(asset, parts)])
     view = await openStage(target('08-parts-ne'))
-    expect(view.upstream).toMatchObject([{ stageId: DIRECTIONS_STAGE, note: '새 07 판에는 ne 방향 그림이 없습니다' }])
+    expect(view.upstream).toMatchObject([{ stageId: DIRECTIONS_STAGE, note: '새 방향 그림 판에는 ne 방향 그림이 없습니다' }])
     expect(view.redoWhy).toBe('바뀐 앞 판을 어떻게 쓸지 골라 주세요.')
     // The 07 that goes to the game no longer draws ne: 걷기-ne stays out, and the game turns 걷기 for ne.
     const again = JSON.parse(await readFile(join((await writeExportBundle(await openLibrary(root), assetId, options)).dir, 'asset.json'), 'utf8'))

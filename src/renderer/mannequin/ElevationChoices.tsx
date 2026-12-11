@@ -64,13 +64,13 @@ export function ElevationChoices({ fit, picture, canvas, disabledWhy, defaultEle
             <button key={elevation} type="button" className="mq-elevation" disabled={!!disabledWhy || now}
               onPointerEnter={() => onPreview(atElevation(fit, elevation, picture))} onPointerLeave={() => onPreview(null)}
               onClick={() => onPick(atElevation(fit, elevation, picture))}>
-              <canvas ref={(el) => { refs.current[i] = el }} className="mq-pixel" aria-label={`${elevation}° 가이드와 04 그림 1배`} />
+              <canvas ref={(el) => { refs.current[i] = el }} className="mq-pixel" aria-label={`${elevation}° 가이드와 손질 그림 1배`} />
               <span>{elevation}°{now ? ' · 지금' : elevation === defaultElevation ? ' · 기본' : ''}</span>
             </button>
           )
         })}
       </div>
-      <span className="dim-text">{disabledWhy ?? '04 그림과 가장 닮은 각도를 고릅니다. 방향 그림(07)의 가이드와 방향 부위(08)가 이 각도로 찍힙니다.'}</span>
+      <span className="dim-text">{disabledWhy ?? '손질 그림과 가장 닮은 각도를 고릅니다. 방향 그림 단계의 가이드와 방향마다의 부위가 이 각도로 찍힙니다.'}</span>
     </div>
   )
 }

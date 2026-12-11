@@ -26,7 +26,7 @@ describe('paintTarget', () => {
     expect(layerTarget(rig)).toEqual({ kind: 'refused', why: '부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다' })
     expect(paintTarget(rig, part(true))).toEqual({ kind: 'part', part: part(true), placed })
     expect(paintTarget(rig, null)).toEqual({ kind: 'refused', why: '고칠 부위를 먼저 고르세요' })
-    expect(paintTarget(rig, part(false))).toEqual({ kind: 'refused', why: '이 컷에 팔가 없습니다' })
+    expect(paintTarget(rig, part(false))).toEqual({ kind: 'refused', why: '이 컷에 팔이 없습니다' })
     // A locked rig layer refuses before the part is asked for.
     expect(paintTarget(layer('rig-part', '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다'), null))
       .toEqual({ kind: 'refused', why: '부위로 움직이는 캐릭터가 아니라 부위 레이어를 고치지 않습니다' })
@@ -34,7 +34,7 @@ describe('paintTarget', () => {
 
   it('연필의 부위 대상과 모양 좌표', () => {
     expect(partTarget(null)).toEqual({ kind: 'refused', why: '고칠 부위를 먼저 고르세요' })
-    expect(partTarget(part(false))).toEqual({ kind: 'refused', why: '이 컷에 팔가 없습니다' })
+    expect(partTarget(part(false))).toEqual({ kind: 'refused', why: '이 컷에 팔이 없습니다' })
     expect(toShape(placed, [{ x: 2, y: 4, before: null, after: '#c0602e' }])).toEqual([{ x: 0, y: 1, before: null, after: '#c0602e' }])
   })
 })

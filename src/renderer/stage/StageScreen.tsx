@@ -589,9 +589,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     const overlap = model.stage.checks?.checks.find(({ id }) => id === 'mannequin-overlap')
     // M50: legs hidden or off the picture stop confirming; the model stage then offers 「AI로 모형 맞추기」.
     const legs = modelLegProblems(model.stage)
-    if (legs.length) return p.onStage(MANNEQUIN_STAGE, `04를 확정하고 모형을 그리기 자세로 04 그림에 놓았습니다. ${legs.join(' ')}`)
+    if (legs.length) return p.onStage(MANNEQUIN_STAGE, `손질을 확정하고 모형을 그리기 자세로 손질 그림에 놓았습니다. ${legs.join(' ')}`)
     if (overlap && !overlap.ok) return p.onEditor(MANNEQUIN_STAGE, graph.method, `체형 값을 손으로 맞춰 주세요. ${overlap.text}.`)
-    p.onStage(MANNEQUIN_STAGE, `04를 확정하고 모형을 04 그림에 맞췄습니다${overlap ? ` · ${overlap.text}` : ''}. 겹쳐 보고 확정해 주세요.`)
+    p.onStage(MANNEQUIN_STAGE, `손질을 확정하고 모형을 손질 그림에 맞췄습니다${overlap ? ` · ${overlap.text}` : ''}. 겹쳐 보고 확정해 주세요.`)
   }
   const confirm = async (): Promise<void> => {
     if (!stage.draft) return
@@ -1479,7 +1479,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <div>
                 <button type="button" className="btn btn-sm" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 관절 놓기</button>
               </div>
-              <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 04를 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
+              <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 손질 그림을 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
             </section>
           ) : null}
           {checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} /> : null}
@@ -1494,7 +1494,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {scene && (traits.exportStage || traits.sceneMotion) ? (
             <section className="card">
               <button type="button" className="btn" disabled>게임에 보내기</button>
-              <p className="hint">{traits.sceneMotion ? '05 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
+              <p className="hint">{traits.sceneMotion ? '동작 단계의 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
           {stage.confirmReason ? (

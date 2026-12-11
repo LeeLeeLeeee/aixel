@@ -4,6 +4,7 @@ import type { ValueCandidate, ValueCandidatesProps, ValueRequestRunView, ValueRe
 import { EffectThumb } from './EffectThumb'
 import { valueStageEffect } from './valueStageEffect'
 import './effectSet.css'
+import { wordRo } from '../../shared/korean'
 
 const going = (run: ValueRequestRunView | undefined): boolean => run?.state === 'queued' || run?.state === 'running'
 
@@ -135,7 +136,7 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
         <button type="button" className="btn" disabled={busy || !request.trim() || going(latest)} onClick={() => void start()}>후보 3개 받기</button>
       </div>
       <div className="value-candidate-row">
-        <span className="hint" style={{ flex: 1 }}>{pickedCandidate ? `쓰면 작업본이 ${name(pickedCandidate)}로 바뀝니다. 되돌릴 수 있습니다.` : '후보를 누르면 미리 보기에서 작업본과 견줍니다.'}</span>
+        <span className="hint" style={{ flex: 1 }}>{pickedCandidate ? `쓰면 작업본이 ${name(pickedCandidate)}${wordRo(name(pickedCandidate))} 바뀝니다. 되돌릴 수 있습니다.` : '후보를 누르면 미리 보기에서 작업본과 견줍니다.'}</span>
         <button type="button" className="btn" disabled={!pickedCandidate?.file} onClick={() => pickedCandidate?.file && onUse({ ...pickedCandidate.file, id: working.id, name: working.name })}>
           {pickedCandidate ? `${name(pickedCandidate)} 쓰기` : '후보 쓰기'}
         </button>

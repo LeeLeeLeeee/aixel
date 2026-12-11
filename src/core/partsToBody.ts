@@ -134,9 +134,9 @@ export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, sou
   const checks: PartsDraftCheck[] = []
   const overlap = mannequinChecks(fit, source.picture).find((c) => c.id === 'overlap')
   const share = Number(/(\d+)%/.exec(overlap?.text ?? '')?.[1] ?? 0)
-  checks.push({ id: 'overlap', ok: share >= ON_PICTURE_MIN, text: overlap?.text ?? '모형이 04 위에 없습니다' })
+  checks.push({ id: 'overlap', ok: share >= ON_PICTURE_MIN, text: overlap?.text ?? '모형이 손질 그림 위에 없습니다' })
   const off = modelOverlap(fit, source.picture).off
-  checks.push({ id: 'partsOff', ok: off.length === 0, text: off.length ? `04 위에 절반이 안 놓인 부위 ${off.length}개: ${off.map((p) => `${p.label} ${p.share}%`).join(', ')}` : '부위마다 절반 넘게 04 위에 있습니다' })
+  checks.push({ id: 'partsOff', ok: off.length === 0, text: off.length ? `손질 그림 위에 절반이 안 놓인 부위 ${off.length}개: ${off.map((p) => `${p.label} ${p.share}%`).join(', ')}` : '부위마다 절반 넘게 손질 그림 위에 있습니다' })
   const detached = detachedParts(fit, plan)
   checks.push({ id: 'detached', ok: detached.length === 0, text: detached.length ? `부모에서 떨어진 부위 ${detached.length}개: ${detached.map((p) => `${p.label} ${p.cells}칸`).join(', ')}` : '떨어진 부위가 없습니다' })
   const map = modelBoneMap(source.skeleton, fit)

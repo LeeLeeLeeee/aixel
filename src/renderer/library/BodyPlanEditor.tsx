@@ -15,6 +15,7 @@ import { chainLabel, distinguishChainLabels, partLabel } from '../../shared/part
 import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
 import type { SketchCharacterFields } from './Library'
+import { wordJosa } from '../../shared/korean'
 
 type Raw = Record<string, unknown>
 
@@ -309,7 +310,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     if (delta < -180) delta += 360
     const step = e.shiftKey ? 15 : 1
     const value = Math.round((d.before - delta) / step) * step
-    setError(value < d.min || value > d.max ? `${angle?.label ?? '각도'}는 ${d.min}–${d.max}° 범위에서 멈춥니다` : '')
+    setError(value < d.min || value > d.max ? `${angle?.label ?? '각도'}${wordJosa(angle?.label ?? '각도', '은', '는')} ${d.min}–${d.max}° 범위에서 멈춥니다` : '')
     setPoseValue(d.key, Math.max(d.min, Math.min(d.max, value)))
   }
   const turnBy = (step: number): void => {
@@ -317,7 +318,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     const key = `${part.id}.${angle.name}`
     const want = (pose[key] ?? 0) + step
     const value = Math.max(angle.min, Math.min(angle.max, want))
-    setError(value !== want ? `${angle.label}는 ${angle.min}–${angle.max}° 범위에서 멈춥니다` : '')
+    setError(value !== want ? `${angle.label}${wordJosa(angle.label, '은', '는')} ${angle.min}–${angle.max}° 범위에서 멈춥니다` : '')
     setPoseValue(key, value)
   }
   const partWhy = !chosen ? '나무에서 부모 부위를 고르면 그 아래에 더합니다.' : null

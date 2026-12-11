@@ -114,7 +114,7 @@ export function registerSceneEditorIpc(): void {
   }))
   ipcMain.handle(SCENE_IPC.act, (_event, target: EditorTarget, action: SceneEditorAction) => reply(() => act(target, action)))
   ipcMain.handle(SCENE_IPC.previewState, (_event, target: EditorTarget) => reply(async () => {
-    if (!target.stageId || !SCENE_EDITOR_STAGES.includes(target.stageId)) throw new Error('미리보기는 01–03 단계에서 그립니다.')
+    if (!target.stageId || !SCENE_EDITOR_STAGES.includes(target.stageId)) throw new Error('미리보기는 디자인, 픽셀, 정리 단계에서 그립니다.')
     const asset = await openAsset(await openLibrary(target.root), target.assetId)
     if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋이 아닙니다.')
     const stage = new StageStore<SceneDocument>(asset, target.stageId)

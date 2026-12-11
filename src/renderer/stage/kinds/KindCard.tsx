@@ -1,5 +1,6 @@
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
+import { wordJosa } from '../../../shared/korean'
 
 const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '아직 없음')
 
@@ -87,12 +88,12 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
     }
     if (field.kind === 'box') {
       const box = numbers(text, 4)
-      if (!box) return `${field.label}은 「x, y, 너비, 높이」 네 정수로 적어 주세요.`
+      if (!box) return `${field.label}${wordJosa(field.label, '은', '는')} 「x, y, 너비, 높이」 네 정수로 적어 주세요.`
       if (next.kind === 'prop') next.collision = { x: box[0], y: box[1], width: box[2], height: box[3] }
       continue
     }
     const xy = field.empty && !text.trim() ? null : numbers(text, 2)
-    if (!xy && !(field.empty && !text.trim())) return `${field.label}은 「x, y」 두 정수로 적어 주세요.`
+    if (!xy && !(field.empty && !text.trim())) return `${field.label}${wordJosa(field.label, '은', '는')} 「x, y」 두 정수로 적어 주세요.`
     const at = xy ? { x: xy[0], y: xy[1] } : null
     if (next.kind === 'item') next.grip = at
     if (next.kind === 'poses') {

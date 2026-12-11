@@ -390,7 +390,7 @@ with open('checks.json', 'w') as report:
     expect(probe).toMatchObject({
       found: expect.any(Boolean), source: { width: 80, height: 96 }, logical: { width: expect.any(Number), height: expect.any(Number) }
     })
-    await expect(probePixelGrid(stage, 2, { pythonPath })).rejects.toThrow('01 확정 판')
+    await expect(probePixelGrid(stage, 2, { pythonPath })).rejects.toThrow('디자인 확정 판')
     expect(await probePixelGrid(stage, 1, { pythonPath }, true)).toBeNull()
     const direct = (width: number) => prepareStageRun(
       setup(stage, null, { kind: 'stage', logicalSize: { width, height: 48 } }), { pythonPath }

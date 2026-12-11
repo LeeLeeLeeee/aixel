@@ -82,6 +82,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   const todos = useCharacterTodos({ root, assetId, current: stageId, runs, revision })
+  // p2b 4: the cut plan's main button is the screen's orange one while it shows; the to-do buttons stay plain.
+  const [planShown, setPlanShown] = useState(false)
   useEffect(() => {
     let live = true
     void window.aixelMotions.list({ root, assetId }).then((value) => {
@@ -111,7 +113,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           </nav>
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {stageId ? (
-            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} onSummaryChange={refresh} />
+            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} onSummaryChange={refresh} onPlanShown={setPlanShown} />
           ) : list ? (
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
@@ -128,7 +130,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
         <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
-          next={next?.node} nextPrimary={!!next?.primary} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
+          next={next?.node} nextPrimary={!!next?.primary || (stageId !== null && planShown)} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
       </div>
     </div>
   )
@@ -311,8 +313,8 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, onSummaryChange
-}: Props & { stageId: string; runs: RunView[]; onSummaryChange: () => void }) {
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, onSummaryChange, onPlanShown
+}: Props & { stageId: string; runs: RunView[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
@@ -375,6 +377,9 @@ function MotionDetail({
     catch (error) { setStatus(messageOf(error)) }
     finally { setBusy(false) }
   }
+  const planShown = !!view && (!view.draftHash || view.sourceVersion !== view.selectedSourceVersion)
+  useEffect(() => { onPlanShown(planShown) }, [planShown, onPlanShown])
+  useEffect(() => () => onPlanShown(false), [onPlanShown])
   if (!view) return <div className={status ? 'motion-status' : 'hint'} role="status">{status ? <ErrorWords text={status} /> : '동작을 읽는 중입니다…'}</div>
   const currentPlan = plan ?? view.plan
   const planForSave = (): MotionPlan => {

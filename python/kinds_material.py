@@ -226,7 +226,7 @@ def start(folder, spec, args, review, *, skips=None):
     if 2 <= count <= 4 and swatch_file.is_file():
         swatch = to_palette(load_rgba(swatch_file), colors)
         if min(swatch.shape[:2]) < size * 2:
-            raise ValueError("02 견본이 타일 2×2칸보다 작습니다.")
+            raise ValueError("픽셀 단계의 견본이 타일 2×2칸보다 작습니다.")
         anchor = next(((x, y) for y in range(swatch.shape[0] - size + 1) for x in range(swatch.shape[1] - size + 1)
                        if np.array_equal(swatch[y:y + size, x:x + size], picture)), None)
         tiles, crops, complete, rejected = pick_swatch_tiles(swatch, picture, {**settings, "variants": count}, anchor)
@@ -238,7 +238,7 @@ def start(folder, spec, args, review, *, skips=None):
             failed = as_check({"id": "swatchVariants", "ok": False, "detail": text}, f"{len(tiles)}장 / {count}장")
             return [*rows, failed], {"tiles": [], "found": len(tiles), "failure": {
                 "cause": "design", "result": "견본에서 요청한 장수의 변형을 찾지 못했습니다.", "reason": text,
-                "judgment": "작업본은 04 그림 한 장 그대로입니다.", "next": f"찾은 {len(tiles)}장으로 만들거나 손질에서 그림을 고쳐 주세요."}}
+                "judgment": "작업본은 손질 그림 한 장 그대로입니다.", "next": f"찾은 {len(tiles)}장으로 만들거나 손질에서 그림을 고쳐 주세요."}}
         cuts = [None, *({"x": int(x), "y": int(y)} for x, y in crops)]
         route = True
     else:

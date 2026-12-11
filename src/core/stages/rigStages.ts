@@ -21,6 +21,7 @@ import { body, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
+import { wordJosa } from '../../shared/korean'
 
 export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
   return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
@@ -134,7 +135,7 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
     coverage,
     o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 부위 단계에서 가까운 뼈의 부위로 갑니다.` : '',
     o.off.length ? `그림과 어긋나는 부위: ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}.` : '',
-    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}는 부위 단계에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
+    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}${wordJosa(o.hidden.map(({ label }) => label).join(', '), '은', '는')} 부위 단계에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
     ok ? '' : '모형 단계에서 다시 맞춘 뒤 관절을 모형으로 다시 채우면 부위가 나아집니다.'
   ]
   return {
@@ -332,7 +333,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     }
     if (!check) {
       const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
-      const original = reference('base-reference', '04 기준 그림', await asset.blobs.put(base, 'png'), false)
+      const original = reference('base-reference', '손질 그림', await asset.blobs.put(base, 'png'), false)
       // These effects get new slots in the rebuilt document, so old reference offsets no longer apply.
       const effects = (old ?? setup).layers.filter(({ kind }) => kind === 'fx').map(({ orderOffset: _offset, ...layer }) => layer)
       document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...effects] }

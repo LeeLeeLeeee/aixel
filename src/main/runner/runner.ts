@@ -485,7 +485,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!RUN_TOOLS.includes(worker.choice.tool)) return `모르는 프로그램입니다: ${String(worker.choice.tool)}`
     // M12e: agy only draws new pictures (01 시안, 07 방향, a motion's sheet); it has no aixel tools to change cells.
     const drawing = ['01-design', DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(request.target.stageId) || isMotionStage(request.target.stageId)
-    if (worker.choice.tool === 'agy' && (!drawing || task.kind === 'check' || task.kind === 'method')) return 'agy는 그림을 새로 그리는 요청(01 시안, 방향, 동작과 프레임 그림)에만 쓸 수 있습니다'
+    if (worker.choice.tool === 'agy' && (!drawing || task.kind === 'check' || task.kind === 'method')) return 'agy는 그림을 새로 그리는 요청(디자인 시안, 방향, 동작과 프레임 그림)에만 쓸 수 있습니다'
     return modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
   }
 

@@ -22,6 +22,7 @@ import {
   type MannequinTemplate, type PartBuild, type PartDef, type ShapeSpec, type Vec3Expr
 } from './mannequin'
 import { chainLabel, distinguishChainLabels, partLabel } from './partNames'
+import { wordJosa } from './korean'
 
 /** What a document names its body plan by. */
 export interface BodyPlanRef {
@@ -124,7 +125,7 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
         return o ? angle({ ...a, ...o }, `${at}.angles.${a.name}`) : a
       })
       const unknown = overrides.find((o) => !angles.some((a) => a.name === o.name))
-      if (unknown) fail(`${at}: ${String(unknown.name)}는 ${kind} 관절의 각도가 아닙니다`)
+      if (unknown) fail(`${at}: ${String(unknown.name)}${wordJosa(String(unknown.name), '은', '는')} ${kind} 관절의 각도가 아닙니다`)
       if (new Set(angles.map((a) => a.name)).size !== angles.length) fail(`${at}: 각도 이름이 겹칩니다`)
       const parent = p.parent === null || p.parent === undefined ? null : text(p.parent, `${at}.parent`)
       const sz = size(p.size, `${at}.size`)

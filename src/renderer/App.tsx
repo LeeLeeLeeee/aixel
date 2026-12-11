@@ -305,7 +305,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         todoFocus={screen.todoFocus}
         onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={toLibrary}
-        onBase={() => setScreen({ kind: 'stage', assetId, stageId: '04-touch', note: null })}
+        // p2b 3: back to the stage the library row would open (the last confirmed stage, 부위 for a finished character), not 손질.
+        onBase={() => open({ assetId, stageId: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
         onEditor={(stageId, issueCell, frameId) => setScreen({ kind: 'editor', assetId, stageId, issueCell, frameId })}
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}

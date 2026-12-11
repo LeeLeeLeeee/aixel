@@ -164,6 +164,10 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
       // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
       await button('모형 두발').click()
+      // p2b 3: the stage the library row opens; 「단계 화면으로」 from the motion screen comes back here, not to 손질.
+      await expect(page.locator('.stage-title h1')).toBeVisible()
+      await expect(page.locator('.stage-title h1')).not.toHaveText('손질')
+      const opened = (await page.locator('.stage-title h1').textContent()) ?? ''
       await button('동작').first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
@@ -183,6 +187,13 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(rejected).toContainText('검토를 넘기고 지금 계획으로 짓기')
       await expect(page.getByRole('button', { name: '고친 계획으로 다시 검토받기', exact: true })).toBeVisible()
       await expect(page.locator('.motion-page .btn-primary')).toHaveCount(1)
+      // p2b 4: the to-do's button stays plain while the plan's button is the orange one.
+      await expect(page.locator('.btn.todo-go')).toHaveCount(0)
+      await button('단계 화면으로').click()
+      await expect(page.locator('.stage-title h1')).toHaveText(opened)
+      await button('동작').first().click()
+      await tab().click()
+      await expect(rejected).toBeVisible({ timeout: 60_000 })
       const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', '자세 검토가 짓기를 거절')
       await rejectionTodo.click()
       await expect(page.locator('.motion-status')).toBeFocused()

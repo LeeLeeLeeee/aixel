@@ -159,7 +159,7 @@ const at = (p: CellPoint): string => `(${p.x}, ${p.y})`
 
 function cellProblem(doc: PixelDocument, point: CellPoint | null, name: string): string | null {
   if (point === null) return null
-  if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) return `${name}는 정수 칸이어야 합니다`
+  if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) return `${name}${wordJosa(name, '은', '는')} 정수 칸이어야 합니다`
   if (point.x < 0 || point.y < 0 || point.x >= doc.width || point.y >= doc.height) {
     return `${name} ${at(point)}${wordJosa(at(point), '이', '가')} 그림 밖입니다(0–${doc.width - 1}, 0–${doc.height - 1})`
   }
@@ -167,7 +167,7 @@ function cellProblem(doc: PixelDocument, point: CellPoint | null, name: string):
 }
 
 function edgeProblem(doc: PixelDocument, point: CellPoint, name: string): string | null {
-  if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) return `${name}는 정수 칸 경계여야 합니다`
+  if (!Number.isInteger(point.x) || !Number.isInteger(point.y)) return `${name}${wordJosa(name, '은', '는')} 정수 칸 경계여야 합니다`
   if (point.x < 0 || point.y < 0 || point.x > doc.width || point.y > doc.height) {
     return `${name} ${at(point)}${wordJosa(at(point), '이', '가')} 그림 밖입니다(0–${doc.width}, 0–${doc.height})`
   }

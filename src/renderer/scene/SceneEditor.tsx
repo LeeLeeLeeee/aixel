@@ -13,6 +13,7 @@ import { clamp, DragHandle } from './DragHandle'
 import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
 import './sceneEditor.css'
+import { wordJosa } from '../../shared/korean'
 
 type Item = 'model' | 'materials' | 'lighting' | 'camera' | 'canvas' | 'takes'
 const ITEMS: Record<string, [Item, string][]> = {
@@ -314,7 +315,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   const cancelDrag = () => { setPending(null); setProblem(null) }
   function bounded(value: number, min: number, max: number, label: string) {
     const result = clamp(value, min, max)
-    if (value <= min || value >= max) setProblem(`${label}은 ${min}–${max} 범위에서 멈춥니다.`)
+    if (value <= min || value >= max) setProblem(`${label}${wordJosa(label, '은', '는')} ${min}–${max} 범위에서 멈춥니다.`)
     return result
   }
   function sceneDrag<K extends SceneEditField>(

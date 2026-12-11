@@ -30,6 +30,7 @@ import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
 import './poseMotion.css'
+import { wordJosa } from '../../shared/korean'
 
 const ZOOM_BOX = 200
 /** M15a: values picked from named steps instead of number fields. */
@@ -421,7 +422,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
 
   const otherLabel = part ? otherSideLabel(ref, part.id) : null
   const flipWhy = editWhy
-  const copyWhy = editWhy ?? (!part ? '부위를 고르면 반대쪽으로 복사합니다.' : !otherLabel ? `${part.label}는 가운데 부위라 반대쪽이 없습니다.` : null)
+  const copyWhy = editWhy ?? (!part ? '부위를 고르면 반대쪽으로 복사합니다.' : !otherLabel ? `${part.label}${wordJosa(part.label, '은', '는')} 가운데 부위라 반대쪽이 없습니다.` : null)
   const flip = (): void => commitPose(flipPose(ref, current), '좌우 뒤집기')
   const copy = (): void => {
     if (!part) return
@@ -739,8 +740,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     return [...named, ...(cutFiles.length ? [`${cutFiles[0].split('/')[0]}/ 안 컷 PNG ${cutFiles.length}장`] : [])].join(', ')
   }
   const outsideWords = outsideCuts.length && previewModel
-    ? `컷 ${outsideCuts.join(', ')}이 ${previewModel.name}의 손질 그림 캔버스 ${previewModel.canvas.width}×${previewModel.canvas.height} 밖으로 나가 잘립니다.` : null
-  const savedWords = (s: SheetSaved): string => `저장함: ${s.folder} · ${s.files.length}개 파일${s.outside.length ? ` · 컷 ${s.outside.join(', ')}은 캔버스에서 잘림` : ''}`
+    ? `컷 ${outsideCuts.join(', ')}${wordJosa(outsideCuts.join(', '), '이', '가')} ${previewModel.name}의 손질 그림 캔버스 ${previewModel.canvas.width}×${previewModel.canvas.height} 밖으로 나가 잘립니다.` : null
+  const savedWords = (s: SheetSaved): string => `저장함: ${s.folder} · ${s.files.length}개 파일${s.outside.length ? ` · 컷 ${s.outside.join(', ')}${wordJosa(s.outside.join(', '), '은', '는')} 캔버스에서 잘림` : ''}`
   const viewRow = (
     <footer className="sc-footer pm-row">
       <span className="sc-footer-label">시점</span>

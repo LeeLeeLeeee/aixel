@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { StepChips } from '../common/StepChips'
+import { wordJosa } from '../../shared/korean'
 
 /** A draggable value for coordinates and angles; the number is a readout, not an input. */
 export function DragField(o: {
@@ -23,7 +24,7 @@ export function DragField(o: {
     <span>{o.label}</span>
     <input type="range" aria-label={`${o.label} 끌어 조절`} min={min} max={max} step={o.step ?? 1}
       value={shown} disabled={!!o.disabledWhy} title={o.disabledWhy ?? `${o.min}–${o.max}${o.unit ?? ''} 안에서 끌어 조절`}
-      onChange={(e) => { const value = e.currentTarget.valueAsNumber; pending.current = value; setShown(value); o.onProblem(value === min || value === max ? (value === o.min || value === o.max ? `${o.label}은 ${o.min}–${o.max}${o.unit ?? ''} 범위에서 멈춥니다` : '놓고 다시 끌면 더 움직입니다.') : null); o.onPreview(value) }}
+      onChange={(e) => { const value = e.currentTarget.valueAsNumber; pending.current = value; setShown(value); o.onProblem(value === min || value === max ? (value === o.min || value === o.max ? `${o.label}${wordJosa(o.label, '은', '는')} ${o.min}–${o.max}${o.unit ?? ''} 범위에서 멈춥니다` : '놓고 다시 끌면 더 움직입니다.') : null); o.onPreview(value) }}
       onPointerUp={finish} onKeyUp={finish} onBlur={finish} />
     <output>{Math.round(shown * 10000) / 10000}{o.unit ?? ''}</output>
   </label>
@@ -58,7 +59,7 @@ export function NumberField(o: {
     if (raw.trim() === '' || !Number.isFinite(n) || n < o.min || n > o.max || (o.integer && !Number.isInteger(n))) return null
     return n
   }
-  const problem = `${o.label}은 ${o.min}–${o.max}${o.unit ?? ''}${o.integer ? ' 정수' : ''}로 적어 주세요.`
+  const problem = `${o.label}${wordJosa(o.label, '은', '는')} ${o.min}–${o.max}${o.unit ?? ''}${o.integer ? ' 정수' : ''}로 적어 주세요.`
   const commit = (): void => {
     const n = parse(text)
     o.onPreview(null)

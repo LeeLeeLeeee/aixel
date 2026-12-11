@@ -2,6 +2,7 @@ import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from
 import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
+import { wordJosa } from './korean'
 
 export const motionGround = (motion: MotionDoc): 'floor' | 'none' => motion.ground ?? bodyPlanFor(motion).ground ?? 'floor'
 
@@ -63,7 +64,7 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
     const a = chainOf(from, name)
     const b = chainOf(to, name)
     if (!a || !b || a.kind !== b.kind || (plants(name, from) && !plants(name, to))) {
-      problem = `이 동작은 ${bodyPlanName(motion)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(fit)}입니다. 이 몸에는 ${plants(name, from) ? '디딤' : a ? chainWord[a.kind] : '필수'} 사슬 ${name}이 없습니다`
+      problem = `이 동작은 ${bodyPlanName(motion)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(fit)}입니다. 이 몸에는 ${plants(name, from) ? '디딤' : a ? chainWord[a.kind] : '필수'} 사슬 ${name}${wordJosa(name, '이', '가')} 없습니다`
       break
     }
     const waves = motion.waves?.filter((wave) => wave.chain === name) ?? []

@@ -179,7 +179,7 @@ function refuseLogicalSize(ctx: StageContext, task: RunTask): void {
   if ((task.kind !== 'stage' && task.kind !== 'redo') || task.logicalSize === undefined) return
   const size = task.logicalSize
   if (!isCharacterPixelStage(ctx) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
-    throw new Error('픽셀 캐릭터의 02를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
+    throw new Error('픽셀 캐릭터의 픽셀 단계를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
   }
   if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
     throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)
@@ -396,7 +396,7 @@ function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: Run
     const scope = { cells: true, finish: null }
     if (aiDraft?.from !== 'draft' || !baseDocument) return { scope }
     const editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
-    if (!editableCuts.length) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
+    if (!editableCuts.length) throw new Error('첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
     return { scope, editableCuts }
   }
   if (!run.tileFinish || run.worker.type !== 'cli' || task.kind !== 'redo') return {}
@@ -561,8 +561,8 @@ function isCharacterPixelStage(ctx: StageContext): boolean {
 async function designPng(ctx: StageContext, input: InputRef): Promise<Buffer> {
   const design = (await readPinned(ctx.asset, input)).document.layers.find((layer) => layer.kind === 'reference')
   if (!design) throw pixelFailure('확정한 디자인 판에 시안 PNG가 없습니다', undefined, {
-    cause: 'design', result: '02 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
-    judgment: '읽을 원본이 없습니다.', next: '01에서 시안 PNG를 확인하고 입력 판을 다시 골라 주세요.'
+    cause: 'design', result: '픽셀 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
+    judgment: '읽을 원본이 없습니다.', next: '디자인 단계에서 시안 PNG를 확인하고 입력 판을 다시 골라 주세요.'
   })
   return ctx.asset.blobs.get(design.image)
 }
@@ -585,10 +585,10 @@ async function designFromScene(ctx: StageContext, candidateId: string | undefine
  */
 export async function probePixelGrid(target: StageTarget, version: number, options: PrepareStageOptions, onlyFromScene = false) {
   const ctx = await stageContext(target)
-  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 02에서 시안 격자를 검사할 수 있습니다.')
+  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 픽셀 단계에서 시안 격자를 검사할 수 있습니다.')
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
   if (!Number.isSafeInteger(version) || !(await design.listVersions()).includes(version)) {
-    throw new Error('검사할 01 확정 판을 골라 주세요.')
+    throw new Error('검사할 디자인 확정 판을 골라 주세요.')
   }
   const picked = await design.readVersion(version)
   const fromScene = await designFromScene(ctx, picked.candidateId)

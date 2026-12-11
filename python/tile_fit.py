@@ -15,7 +15,7 @@ from pixel import ALPHA, block_index, block_mode, off_palette, to_palette
 SQUARE_TOL = 0.05     # same as pixel.SQUARE_TOL: x and y block sizes further apart are not one square grid
 MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircase, not a misplaced picture
 # game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
-MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 01에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
+MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
 
 
 def material_grid(source, settings):

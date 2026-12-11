@@ -3,6 +3,7 @@ import { isBlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord } from '../../json'
 import type { DrawingMethod } from '../../method'
 import { decodePng } from '../../png'
+import { wordJosa } from '../../../shared/korean'
 
 export const PICTURE_SET_METHOD = 'picture-set'
 export const PICTURE_SET_STAGE = '01-import'
@@ -77,7 +78,7 @@ export const pictureSetMethod: DrawingMethod<PictureSet> = {
         try {
           const image = decodePng(await blobs.get(frame.blob))
           if (image.width !== set.canvas.width || image.height !== set.canvas.height) blockers.push(`${label}의 캔버스 크기가 다릅니다.`)
-          if (!image.data.some((alpha, i) => i % 4 === 3 && alpha > 0)) blockers.push(`${label}이 비어 있습니다.`)
+          if (!image.data.some((alpha, i) => i % 4 === 3 && alpha > 0)) blockers.push(`${label}${wordJosa(label, '이', '가')} 비어 있습니다.`)
         } catch {
           blockers.push(`${label}의 PNG를 읽을 수 없습니다.`)
         }

@@ -189,7 +189,7 @@ async function act(target: StageTarget, operation: () => Promise<StageView>, mes
 async function layerPictureDraft(target: StageTarget, seenHash: string) {
   const asset = await stageAsset(target)
   if (target.stageId !== '04-layers' || asset.meta.kind !== 'prop' || asset.meta.method !== 'pixel') {
-    throw new Error('레이어 소품의 04 레이어 단계에서 그림을 넣어 주세요.')
+    throw new Error('레이어 소품의 레이어 편집 단계에서 그림을 넣어 주세요.')
   }
   const store = new StageStore<PixelDocument & { layered?: LayeredDoc | null }>(asset, target.stageId)
   if (!await store.hasDraft()) await openStage(target)

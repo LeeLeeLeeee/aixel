@@ -14,6 +14,7 @@ import {
 import { exprValue, rawGeometry, type Prim } from './mannequinModel'
 import { chainLabel, partLabel } from './partNames'
 import type { Vector3 } from 'three'
+import { wordJosa } from './korean'
 
 type Raw = Record<string, unknown>
 
@@ -510,7 +511,7 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
     const to = unit([raw[0] * mirror, raw[1], raw[2]])
     if (!to) throw new Error('뻗는 쪽 {x,y,z}는 0이 아닌 수입니다')
     const from = unit(at(part.tip as Vec3Expr))
-    if (!from) throw new Error(`${String(part.label)}은 길이가 없어 돌릴 수 없습니다`)
+    if (!from) throw new Error(`${String(part.label)}${wordJosa(String(part.label), '은', '는')} 길이가 없어 돌릴 수 없습니다`)
     const m = turnBetween(from, to)
     // The part's tip and shapes turn about its joint; every part below turns with it.
     const below = new Set([id, ...writtenChildren(out, id)])
@@ -527,7 +528,7 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
     const parent = parts.find((p) => p.id === part.parent)
     if (!parent) throw new Error('맨 위 부위는 붙는 자리가 없습니다')
     const d = unit(at(parent.tip as Vec3Expr))
-    if (!d) throw new Error(`부모 ${String(parent.label)}은 길이가 없어 붙는 자리를 옮길 수 없습니다`)
+    if (!d) throw new Error(`부모 ${String(parent.label)}${wordJosa(String(parent.label), '은', '는')} 길이가 없어 붙는 자리를 옮길 수 없습니다`)
     // Only the place along the parent changes; the side and front offsets stay.
     const joint = part.joint as Vec3Expr
     const dot = addExpr(addExpr(scaleExpr(joint.x, d[0]), scaleExpr(joint.y, d[1])), scaleExpr(joint.z, d[2]))
@@ -538,7 +539,7 @@ function placePart(document: Raw, edit: Extract<BodyPlanStructureEdit, { type: '
     // A 좌우 짝's joint nearer the middle or further out (D5: a shoulder off the body could not come in).
     if (!(edit.across >= 0 && edit.across <= 2)) throw new Error('가로 붙는 자리(across)는 지금 몸 가운데에서 떨어진 거리의 0–2배입니다')
     const joint = part.joint as Vec3Expr
-    if (Math.abs(exprValue(joint.x, values)) < 1e-9) throw new Error(`${String(part.label)}은 몸 가운데에 붙어 있어 가로로 옮길 수 없습니다`)
+    if (Math.abs(exprValue(joint.x, values)) < 1e-9) throw new Error(`${String(part.label)}${wordJosa(String(part.label), '은', '는')} 몸 가운데에 붙어 있어 가로로 옮길 수 없습니다`)
     part.joint = { ...joint, x: scaleExpr(joint.x, edit.across) }
     words.push(`가로 붙는 자리 ×${round(edit.across)}`)
   }
@@ -592,7 +593,7 @@ function reshape(document: Raw, partId: string, shape: PartShape): Edited {
   if (index < 0) throw new Error(`${label}에는 바꿀 모양이 없습니다`)
   const shapes = part.shapes as Raw[]
   const old = shapes[index]
-  if (old.kind === shape) throw new Error(`${label}은 이미 ${SHAPE_WORDS[shape]}입니다`)
+  if (old.kind === shape) throw new Error(`${label}${wordJosa(label, '은', '는')} 이미 ${SHAPE_WORDS[shape]}입니다`)
   const values = Object.fromEntries((out.body as Raw[]).map((b) => [String(b.id), Number(b.value)]))
   const at = (e: Vec3Expr): number[] => [exprValue(e.x, values), exprValue(e.y, values), exprValue(e.z, values)]
   const unit = (v: number[]): [number, number, number] | null => {

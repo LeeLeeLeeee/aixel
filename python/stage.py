@@ -22,9 +22,9 @@ class StageFailure(Exception):
 
 def empty_design(reason):
     return StageFailure(
-        "design", "02 변환에서 본체를 얻지 못했습니다.", reason,
+        "design", "픽셀 변환에서 본체를 얻지 못했습니다.", reason,
         "현재 시안에서 본체의 불투명한 칸을 읽을 수 없습니다.",
-        "01 시안의 배경과 본체를 확인하고, 본체가 없으면 시안을 다시 요청해 주세요.",
+        "디자인 시안의 배경과 본체를 확인하고, 본체가 없으면 시안을 다시 요청해 주세요.",
     )
 
 
@@ -84,8 +84,8 @@ def check_design_alpha(image):
         raise empty_design("원본에 불투명한 본체가 없습니다.")
     if opaque.all():
         raise StageFailure(
-            "design", "02 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
-            "본체와 배경을 분리할 수 없습니다.", "01에서 투명한 시안을 골라 주세요.",
+            "design", "픽셀 변환에서 본체를 분리하지 못했습니다.", "원본에 투명한 배경이 없습니다.",
+            "본체와 배경을 분리할 수 없습니다.", "디자인 단계에서 투명한 시안을 골라 주세요.",
         )
 
 
@@ -201,8 +201,8 @@ def pixelize(image, spec, run_dir):
             figure = pixel.to_palette(figure, colors)
             return place_design(figure, width, height, fit, pixel.darkest(colors)), colors, grid, None, fit, width
         except ValueError as error:
-            raise StageFailure("size", "02에서 그림을 넣지 못했습니다.", str(error),
-                               "캔버스에 맞는 그림이 없습니다.", "01에서 다른 시안을 골라 주세요.") from error
+            raise StageFailure("size", "픽셀 단계에서 그림을 넣지 못했습니다.", str(error),
+                               "캔버스에 맞는 그림이 없습니다.", "디자인 단계에서 다른 시안을 골라 주세요.") from error
     logical = spec.get("logicalSize")
     method_name = "논리 크기 직접 입력"
     if logical is None and spec.get("fromScene"):
@@ -258,10 +258,10 @@ def pixelize(image, spec, run_dir):
         break
     fit = f"들어가는 안의 키는 {actual}칸입니다." if actual is not None else "여백에 들어가는 안이 없습니다."
     raise StageFailure(
-        "size", f"02 크기 기준에 맞추지 못했습니다. {fit}",
+        "size", f"픽셀 단계의 크기 기준에 맞추지 못했습니다. {fit}",
         f"복원한 본체의 키는 {recovered}칸이며, 기준은 키 {want}칸과 {width}×{height} 캔버스입니다.",
         "본체의 비율을 유지하면 투명 여백과 키 기준을 함께 맞출 수 없습니다.",
-        "프로필 크기와 키를 확인하고 02를 다시 실행해 주세요.",
+        "프로필 크기와 키를 확인하고 픽셀 단계를 다시 실행해 주세요.",
     )
 
 
@@ -357,9 +357,9 @@ def tile_pixelize(image, spec, run_dir):
     if failure or not (result["ok"] or repairable):
         message = failure["message"] if failure else result["message"]
         raise StageFailure(
-            (failure or result).get("cause") or "design", "02에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
+            (failure or result).get("cause") or "design", "픽셀 단계에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
             "이 시안으로는 기준 틀에 맞는 그림을 만들 수 없습니다.",
-            "01에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
+            "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
         )
     notes = []
     if repairable:

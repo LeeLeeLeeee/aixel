@@ -176,7 +176,7 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
       const change = await directionInputChange(ctx.asset, direction, used, latest)
       if (change.same) continue
       changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: change.cells,
-        ...(change.gone && { note: `새 07 판에는 ${direction} 방향 그림이 없습니다` }) })
+        ...(change.gone && { note: `새 방향 그림 판에는 ${direction} 방향 그림이 없습니다` }) })
       continue
     }
     const [before, after] = await Promise.all([readPinned(ctx.asset, used), readPinned(ctx.asset, latest)])
@@ -521,7 +521,7 @@ function cutChecks(doc: PixelDocument, findings: CheckFinding[], saved: StageChe
 /** 모형: the model must stay on the canvas (막음); how it lies over the 04 picture is 알림. */
 async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<StageCheck[]> {
   const found = mannequinLayer(doc)
-  if (!found) return [rigCheck('mannequin', false, '모형이 없습니다. 04를 다시 확정하거나 모형 단계를 새로 시작해 주세요.', 'block')]
+  if (!found) return [rigCheck('mannequin', false, '모형이 없습니다. 손질을 다시 확정하거나 모형 단계를 새로 시작해 주세요.', 'block')]
   const picture = await body(ctx.asset, doc)
   return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
     ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),

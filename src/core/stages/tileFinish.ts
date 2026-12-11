@@ -84,7 +84,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
           tiles: ids.slice(0, sheet.tiles.length), lower: sheet.lower ? ids[sheet.tiles.length] : null,
           variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
         })
-        document.layers.push(reference('island', '04 섬 그림', await asset.blobs.put(island, 'png'), false))
+        document.layers.push(reference('island', '섬 그림', await asset.blobs.put(island, 'png'), false))
         output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
       }
     }

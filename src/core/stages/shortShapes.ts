@@ -33,6 +33,7 @@ import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validat
 import { pngUrl } from './pictures'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { graphLock, readPinned } from './state'
+import { wordJosa } from '../../shared/korean'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 
@@ -169,7 +170,7 @@ export function shortPose(skeleton: RigSkeleton, parts: RigPartLayer['parts'], b
     delete pose.ik[name]
     const foot = skeleton.bones.find((bone) => bone.parent === chain.bones[1] && support?.has(drawnOn.get(bone.id) ?? bone.id))
     if (foot) affected.set(chain.bones[0], { chain, foot: foot.id })
-    else notes.push(`${partLabel(chain.bones[1])}은 새로 그린 모양을 붙여 IK 없이 돌립니다`)
+    else notes.push(`${partLabel(chain.bones[1])}${wordJosa(partLabel(chain.bones[1]), '은', '는')} 새로 그린 모양을 붙여 IK 없이 돌립니다`)
   }
   const planted = new Set<string>()
   const knees = new Set<string>()

@@ -92,7 +92,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
  */
 export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped' | 'custom', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
-  if (!box) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
+  if (!box) throw new Error('관절을 맞출 손질 그림이 없습니다')
   const template = bodyPlanFor(fit)
   const model = posedModel(fit)
   const defs = template.parts

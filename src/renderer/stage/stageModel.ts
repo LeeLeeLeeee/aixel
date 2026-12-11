@@ -115,7 +115,7 @@ export interface StageSituation {
   /** 게임에 보내기: the confirmed version the draft is, or the latest. */
   sendable: StageVersionRow | null
   confirmable: boolean
-  /** The stage after this one, which 「다음 단계로」 opens. */
+  /** The next stage with work left after this one (else the last), which 「다음 단계로」 opens. */
   following: StageView | null
 }
 
@@ -147,8 +147,14 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
     sendable,
     confirmable: !!stage.draft && !isLatest && stage.confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
       (!going || sideRun) && !waiting && stage.state !== 'upstream-changed',
-    following: stages[at + 1] ?? null
+    // p2b 3: skip later stages already confirmed (손질 opened again after 모형 v1 no longer says 「다음 단계로 · 모형」).
+    following: laterToDo(stages.slice(at + 1))
   }
+}
+
+/** The first later stage with work left; with every later stage confirmed, the last one (where the asset is sent). */
+function laterToDo(later: StageView[]): StageView | null {
+  return later.find((stage) => stage.state !== 'confirmed') ?? later.at(-1) ?? null
 }
 
 export function titleLine(s: StageSituation): string {
