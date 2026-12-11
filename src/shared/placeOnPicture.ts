@@ -14,6 +14,23 @@ type Picture = { width: number; height: number; data: ArrayLike<number> }
 const PLACE_HEIGHT = [0.85, 1.15] as const
 const PLACE_SIZE_COST = 0.6
 const PLACE_MOVE_COST = 0.01
+/** Below this share of a 디딤 chain on the picture the 모형 stage stops confirming (`legChecks`, 그림 밖 다리). */
+export const LEG_ON_PICTURE_MIN = 50
+
+/**
+ * M50 리뷰 1: whether every shown 디딤 chain of the model, placed as it is, lies at least LEG_ON_PICTURE_MIN % on paint,
+ * counted cell for cell as the 모형 checks count it (the search above samples one mask for every try).
+ */
+function legsOnPicture(fit: MannequinFit, picture: Picture): boolean {
+  const mask = partMask(fit, posedModel(fit), picture.width, picture.height)
+  const shown = mask.parts.map(() => 0), on = mask.parts.map(() => 0)
+  mask.cells.forEach((cell, i) => {
+    if (!cell) return
+    shown[cell - 1]++
+    if (picture.data[i * 4 + 3] > 0) on[cell - 1]++
+  })
+  return plantChainShares(bodyPlanFor(fit), { parts: mask.parts, shown, on }).every((c) => c.hidden || c.share >= LEG_ON_PICTURE_MIN)
+}
 
 /**
  * M50 자리 맞춤: the scale and ground for a model whose pose stays as it is. The feet stand on the picture's lowest
@@ -64,10 +81,12 @@ export function placeOnPicture(given: MannequinFit, picture: Picture): Pick<Mann
     return total / 2 + legs / 2
   }
   let best = { k: 1, dx: 0, score: -1 }
+  const tried: { k: number; dx: number; score: number }[] = []
   // A smaller model always lies more on paint (a thin figure under the clothes), so each try pays for leaving the
   // painted height and the body's middle: a few points of cover do not shrink the model off the head line.
   const tryAt = (k: number, dx: number): void => {
     const s = score(k, dx) - PLACE_SIZE_COST * Math.abs(k - 1) - PLACE_MOVE_COST * Math.abs(dx) / step
+    tried.push({ k, dx, score: s })
     if (s > best.score + 1e-9) best = { k, dx, score: s }
   }
   const ks = [lo, (lo + 1) / 2, 1, (1 + hi) / 2, hi]
@@ -80,6 +99,15 @@ export function placeOnPicture(given: MannequinFit, picture: Picture): Pick<Mann
       tryAt(k, dx)
     }
   }
-  const placed = { ...fit, scale: Math.round(start.scale * best.k * 1000) / 1000, ground: { x: Math.round((start.ground.x + best.dx) * 1000) / 1000, y: box.bottom + 1 } }
-  return insideCanvas(placed, picture.width, picture.height)
+  const placeAt = ({ k, dx }: { k: number; dx: number }): Pick<MannequinFit, 'scale' | 'ground'> => insideCanvas({
+    ...fit, scale: Math.round(start.scale * k * 1000) / 1000, ground: { x: Math.round((start.ground.x + dx) * 1000) / 1000, y: box.bottom + 1 }
+  }, picture.width, picture.height)
+  // M50 리뷰 1: the best try whose legs pass the 모형 stage's own leg check, so a picture drawn in the 그리기 자세 never
+  // opens on a blocked first draft; when no try passes, the best one (the person or the AI fits it from there).
+  const ranked = tried.sort((a, b) => b.score - a.score)
+  for (const at of ranked) {
+    const placed = placeAt(at)
+    if (legsOnPicture({ ...fit, ...placed }, picture)) return placed
+  }
+  return placeAt(best)
 }

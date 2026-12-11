@@ -12,7 +12,7 @@ import {
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
-import { placeOnPicture } from '../../../shared/placeOnPicture'
+import { LEG_ON_PICTURE_MIN, placeOnPicture } from '../../../shared/placeOnPicture'
 import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
@@ -309,7 +309,7 @@ export const MANNEQUIN_CHECK_LABELS: Record<MannequinCheck['id'], string> = {
 export { MANNEQUIN_REASON_CHECKS } from '../../../shared/mannequin'
 
 /** Below this share of a 디딤 chain on the picture it stops confirming; below LEG_FIT_SHARE it is a notice. */
-export const LEG_ON_PICTURE_MIN = 50
+export { LEG_ON_PICTURE_MIN } from '../../../shared/placeOnPicture'
 const LEG_FIT_SHARE = 70
 
 /**
